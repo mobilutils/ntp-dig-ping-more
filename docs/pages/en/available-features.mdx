@@ -245,7 +245,7 @@ import Img from '../../components/Img'
      <div style={{ flex: 1 }}>
         - Built-in HTTP/1.1 & HTTPS diagnostic client (default target: `notes.phttp.com` with `https (--secure)` checked)
         - Paste or type `http://` / `https://` to automatically strip the scheme and sync the `https (--secure)` checkbox
-        - Option toggles: `https (--secure)`, `-v` (verbose DNS, connect, TLS certificate & wire headers), `-I` (`HEAD`), `-i` (include headers), `-L` (follow redirects up to 10 hops with cross-origin sensitive-header stripping), `-k` (allow untrusted/mismatched certs with warning), `-w` (stage timings & metrics), `--compressed` (`gzip` / `deflate`)
+        - Compact controls row: `https` switch + multi-select **Options** dropdown (`Clear all`, `-v`, `-I`, `-i`, `-L`, `-k`, `-w`, `--compressed`) showing active flags inline
         - Collapsible **Advanced** section: custom headers (`Name: value`), editable `User-Agent`, method override, and max time (`s`, initialized from global Settings)
         - Respects **IPv6 dns resolution** (top-right `IPv6` badge, AAAA-only lookup) and **Proxy PAC** routing (top-right proxy icon; `HTTP CONNECT` for HTTPS, absolute-form for plain HTTP, SOCKS)
         - Selectable monospace output with color-coded prefixes (`*`, `>`, `<`, errors), Copy & Share buttons, 256 KB body cap, and clickable 5-entry persisted history
