@@ -478,6 +478,9 @@
     <string name="curl_opt_insecure_desc">(bypass secure verif)</string>
     <string name="curl_opt_timing_desc">(timing)</string>
     <string name="curl_opt_compressed_desc">(gzip / deflate)</string>
+    <string name="curl_options_label">Options</string>
+    <string name="curl_options_none">None</string>
+    <string name="curl_options_clear_all">Clear all</string>
     <string name="curl_warning_insecure">TLS certificate &amp; hostname verification disabled (-k)</string>
     <string name="curl_advanced_title">Advanced</string>
     <string name="curl_label_headers">Custom headers (Name: value, one per line)</string>

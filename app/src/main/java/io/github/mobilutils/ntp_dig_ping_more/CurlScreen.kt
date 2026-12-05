@@ -10,8 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,15 +41,21 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,13 +79,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CurlScreen(
     vm: CurlViewModel = viewModel(factory = CurlViewModel.factory(LocalContext.current)),
@@ -103,6 +108,7 @@ fun CurlScreen(
     val history by vm.history.collectAsState()
 
     var advancedExpanded by remember { mutableStateOf(false) }
+    var optionsExpanded by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val isLoading = uiState is CurlUiState.Loading
 
@@ -153,71 +159,143 @@ fun CurlScreen(
             )
         }
 
-        // ── Option FilterChips (no -4 or --ipv6 here; obeys global Settings) ─
+        // ── HTTPS switch + multi-select Options dropdown (obeys global IPv6 Settings) ─
         item {
+            val activeOptionsSummary = remember(
+                verbose, head, include, followRedirects, insecure, timing, compressed
+            ) {
+                buildList {
+                    if (verbose) add("-v")
+                    if (head) add("-I")
+                    if (include) add("-i")
+                    if (followRedirects) add("-L")
+                    if (insecure) add("-k")
+                    if (timing) add("-w")
+                    if (compressed) add("--compressed")
+                }.joinToString(", ")
+            }
+            val hasAnyDropdownOption = activeOptionsSummary.isNotEmpty()
+            val noneLabel = stringResource(R.string.curl_options_none)
+
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                FlowRow(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    CurlFlagCheckbox(
-                        flag = stringResource(R.string.curl_opt_https),
-                        description = stringResource(R.string.curl_opt_https_desc),
-                        checked = https,
-                        onCheckedChange = vm::onHttpsChange,
-                        enabled = !isLoading,
-                    )
-                    CurlFlagCheckbox(
-                        flag = "-v",
-                        description = stringResource(R.string.curl_opt_verbose_desc),
-                        checked = verbose,
-                        onCheckedChange = vm::onVerboseChange,
-                        enabled = !isLoading,
-                    )
-                    CurlFlagCheckbox(
-                        flag = "-I",
-                        description = stringResource(R.string.curl_opt_head_desc),
-                        checked = head,
-                        onCheckedChange = vm::onHeadChange,
-                        enabled = !isLoading,
-                    )
-                    CurlFlagCheckbox(
-                        flag = "-i",
-                        description = stringResource(R.string.curl_opt_include_desc),
-                        checked = include,
-                        onCheckedChange = vm::onIncludeChange,
-                        enabled = !isLoading,
-                    )
-                    CurlFlagCheckbox(
-                        flag = "-L",
-                        description = stringResource(R.string.curl_opt_location_desc),
-                        checked = followRedirects,
-                        onCheckedChange = vm::onFollowRedirectsChange,
-                        enabled = !isLoading,
-                    )
-                    CurlFlagCheckbox(
-                        flag = "-k",
-                        description = stringResource(R.string.curl_opt_insecure_desc),
-                        checked = insecure,
-                        onCheckedChange = vm::onInsecureChange,
-                        enabled = !isLoading,
-                        isErrorTint = insecure,
-                    )
-                    CurlFlagCheckbox(
-                        flag = "-w",
-                        description = stringResource(R.string.curl_opt_timing_desc),
-                        checked = timing,
-                        onCheckedChange = vm::onTimingChange,
-                        enabled = !isLoading,
-                    )
-                    CurlFlagCheckbox(
-                        flag = "--compressed",
-                        description = stringResource(R.string.curl_opt_compressed_desc),
-                        checked = compressed,
-                        onCheckedChange = vm::onCompressedChange,
-                        enabled = !isLoading,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .clickable(enabled = !isLoading) { vm.onHttpsChange(!https) }
+                            .padding(vertical = 4.dp),
+                    ) {
+                        Switch(
+                            checked = https,
+                            onCheckedChange = vm::onHttpsChange,
+                            enabled = !isLoading,
+                        )
+                        Text(
+                            text = stringResource(R.string.curl_opt_https),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+
+                    ExposedDropdownMenuBox(
+                        expanded = optionsExpanded && !isLoading,
+                        onExpandedChange = { if (!isLoading) optionsExpanded = it },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        OutlinedTextField(
+                            value = activeOptionsSummary.ifEmpty { noneLabel },
+                            onValueChange = {},
+                            readOnly = true,
+                            singleLine = true,
+                            enabled = !isLoading,
+                            label = { Text(stringResource(R.string.curl_options_label)) },
+                            trailingIcon = {
+                                ExposedDropdownMenuDefaults.TrailingIcon(
+                                    expanded = optionsExpanded && !isLoading,
+                                )
+                            },
+                            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = !isLoading),
+                        )
+
+                        ExposedDropdownMenu(
+                            expanded = optionsExpanded && !isLoading,
+                            onDismissRequest = { optionsExpanded = false },
+                            matchTextFieldWidth = false,
+                        ) {
+                            DropdownMenuItem(
+                                enabled = hasAnyDropdownOption,
+                                onClick = { vm.clearDropdownOptions() },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.Clear,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.curl_options_clear_all),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                },
+                            )
+                            HorizontalDivider()
+
+                            CurlDropdownOptionItem(
+                                flag = "-v",
+                                description = stringResource(R.string.curl_opt_verbose_desc),
+                                checked = verbose,
+                                onToggle = { vm.onVerboseChange(!verbose) },
+                            )
+                            CurlDropdownOptionItem(
+                                flag = "-I",
+                                description = stringResource(R.string.curl_opt_head_desc),
+                                checked = head,
+                                onToggle = { vm.onHeadChange(!head) },
+                            )
+                            CurlDropdownOptionItem(
+                                flag = "-i",
+                                description = stringResource(R.string.curl_opt_include_desc),
+                                checked = include,
+                                onToggle = { vm.onIncludeChange(!include) },
+                            )
+                            CurlDropdownOptionItem(
+                                flag = "-L",
+                                description = stringResource(R.string.curl_opt_location_desc),
+                                checked = followRedirects,
+                                onToggle = { vm.onFollowRedirectsChange(!followRedirects) },
+                            )
+                            CurlDropdownOptionItem(
+                                flag = "-k",
+                                description = stringResource(R.string.curl_opt_insecure_desc),
+                                checked = insecure,
+                                onToggle = { vm.onInsecureChange(!insecure) },
+                                isErrorTint = insecure,
+                            )
+                            CurlDropdownOptionItem(
+                                flag = "-w",
+                                description = stringResource(R.string.curl_opt_timing_desc),
+                                checked = timing,
+                                onToggle = { vm.onTimingChange(!timing) },
+                            )
+                            CurlDropdownOptionItem(
+                                flag = "--compressed",
+                                description = stringResource(R.string.curl_opt_compressed_desc),
+                                checked = compressed,
+                                onToggle = { vm.onCompressedChange(!compressed) },
+                            )
+                        }
+                    }
                 }
 
                 if (insecure) {
@@ -401,57 +479,49 @@ fun CurlScreen(
 }
 
 @Composable
-private fun CurlFlagCheckbox(
+private fun CurlDropdownOptionItem(
     flag: String,
     description: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    enabled: Boolean,
+    onToggle: () -> Unit,
     isErrorTint: Boolean = false,
 ) {
-    FilterChip(
-        selected = checked,
-        onClick = { onCheckedChange(!checked) },
-        enabled = enabled,
-        leadingIcon = if (checked) {
-            {
-                Icon(
-                    imageVector = Icons.Filled.Check,
-                    contentDescription = null,
-                    modifier = Modifier.size(FilterChipDefaults.IconSize),
-                )
-            }
-        } else {
-            null
-        },
-        colors = if (isErrorTint) {
-            FilterChipDefaults.filterChipColors(
-                selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
-                selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer,
-                selectedLeadingIconColor = MaterialTheme.colorScheme.onErrorContainer,
+    DropdownMenuItem(
+        onClick = onToggle,
+        leadingIcon = {
+            Checkbox(
+                checked = checked,
+                onCheckedChange = null,
+                colors = if (isErrorTint) {
+                    CheckboxDefaults.colors(
+                        checkedColor = MaterialTheme.colorScheme.error,
+                        uncheckedColor = MaterialTheme.colorScheme.error,
+                    )
+                } else {
+                    CheckboxDefaults.colors()
+                },
             )
-        } else {
-            FilterChipDefaults.filterChipColors()
         },
-        label = {
+        text = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = flag,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.bodyMedium,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.SemiBold,
+                    color = if (isErrorTint) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 )
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = description,
                     style = MaterialTheme.typography.bodySmall,
                     color = if (isErrorTint) {
-                        MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
-                    } else if (checked) {
-                        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                        MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         },

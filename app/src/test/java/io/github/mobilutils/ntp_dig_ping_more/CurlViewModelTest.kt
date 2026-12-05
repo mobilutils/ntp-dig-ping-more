@@ -211,4 +211,30 @@ class CurlViewModelTest {
         assertTrue(vm.head.value)
         assertEquals("", vm.method.value)
     }
+
+    @Test
+    fun `clearDropdownOptions resets all 7 dropdown flags and preserves https`() = runTest {
+        val vm = CurlViewModel(repository, historyStore, settingsRepository)
+        advanceUntilIdle()
+
+        vm.onHttpsChange(true)
+        vm.onVerboseChange(true)
+        vm.onHeadChange(true)
+        vm.onIncludeChange(true)
+        vm.onFollowRedirectsChange(true)
+        vm.onInsecureChange(true)
+        vm.onTimingChange(true)
+        vm.onCompressedChange(true)
+
+        vm.clearDropdownOptions()
+
+        assertTrue(vm.https.value)
+        assertFalse(vm.verbose.value)
+        assertFalse(vm.head.value)
+        assertFalse(vm.include.value)
+        assertFalse(vm.followRedirects.value)
+        assertFalse(vm.insecure.value)
+        assertFalse(vm.timing.value)
+        assertFalse(vm.compressed.value)
+    }
 }

@@ -188,6 +188,18 @@ class CurlViewModel(
     fun onInsecureChange(checked: Boolean) { _insecure.value = checked }
     fun onTimingChange(checked: Boolean) { _timing.value = checked }
     fun onCompressedChange(checked: Boolean) { _compressed.value = checked }
+
+    /** Clears all options inside the Options dropdown while keeping [https] untouched. */
+    fun clearDropdownOptions() {
+        _verbose.value = false
+        _head.value = false
+        _include.value = false
+        _followRedirects.value = false
+        _insecure.value = false
+        _timing.value = false
+        _compressed.value = false
+    }
+
     fun onHeadersRawChange(value: String) { _headersRaw.value = value }
     fun onUserAgentChange(value: String) { _userAgent.value = value }
     fun onMethodChange(value: String) {

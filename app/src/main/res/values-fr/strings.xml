@@ -473,6 +473,9 @@
     <string name="curl_opt_insecure_desc">(ignorer vérif TLS)</string>
     <string name="curl_opt_timing_desc">(chronométrie)</string>
     <string name="curl_opt_compressed_desc">(gzip / deflate)</string>
+    <string name="curl_options_label">Options</string>
+    <string name="curl_options_none">Aucune</string>
+    <string name="curl_options_clear_all">Tout effacer</string>
     <string name="curl_warning_insecure">Vérification du certificat TLS et du nom d\'hôte désactivée (-k)</string>
     <string name="curl_advanced_title">Avancé</string>
     <string name="curl_label_headers">En-têtes personnalisés (Nom: valeur, un par ligne)</string>
