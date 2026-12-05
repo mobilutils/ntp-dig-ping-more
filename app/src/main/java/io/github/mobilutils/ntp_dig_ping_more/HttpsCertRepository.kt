@@ -5,30 +5,17 @@ import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.Inet6Address
 import java.net.InetSocketAddress
 import java.net.Proxy
-import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.security.MessageDigest
 import java.security.cert.CertificateExpiredException
 import java.security.cert.X509Certificate
-import java.security.interfaces.ECPublicKey
-import java.security.interfaces.RSAPublicKey
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
-import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
-import javax.security.auth.x500.X500Principal
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Domain models
@@ -132,37 +119,6 @@ sealed class HttpsCertResult {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Recording TrustManager
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * A [X509TrustManager] that wraps the system default PKIX trust manager.
- *
- * The full chain is recorded **before** calling the system trust manager,
- * so untrusted or expired chains are still captured for inspection.
- * The system manager's [checkServerTrusted] still enforces PKIX rules —
- * if validation fails the exception propagates but the chain is already recorded.
- */
-private class RecordingTrustManager(private val systemTm: X509TrustManager) : X509TrustManager {
-
-    /** Populated on every [checkServerTrusted] call, regardless of validation outcome. */
-    var chain: Array<out X509Certificate>? = null
-        private set
-
-    override fun checkServerTrusted(chain: Array<out X509Certificate>, authType: String) {
-        // Record BEFORE validation so untrusted/expired chains are still captured.
-        this.chain = chain
-        systemTm.checkServerTrusted(chain, authType)
-    }
-
-    override fun checkClientTrusted(chain: Array<out X509Certificate>, authType: String) =
-        systemTm.checkClientTrusted(chain, authType)
-
-    override fun getAcceptedIssuers(): Array<X509Certificate> =
-        systemTm.acceptedIssuers
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // Repository
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -184,20 +140,14 @@ class HttpsCertRepository(
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS    = 10_000
 
-        private val ISO_FMT = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
-
-        private val EXPIRY_WARN_DAYS = 30L
-
         const val ERROR_NO_CERT_IN_CHAIN = "No certificate in chain"
         const val ERROR_TLS_HANDSHAKE_FAILED = "TLS handshake failed"
         const val ERROR_NETWORK_UNREACHABLE = "Network is unreachable"
         const val ERROR_UNKNOWN = "Unknown error"
         const val ERROR_PROXY_CLOSED = "Proxy closed connection before sending CONNECT response"
         const val ERROR_UNKNOWN_HOST = "Unknown host"
-        const val SAN_TYPE_DNS = "DNS"
-        const val SAN_TYPE_IP = "IP"
+        const val SAN_TYPE_DNS = TlsSupport.SAN_TYPE_DNS
+        const val SAN_TYPE_IP = TlsSupport.SAN_TYPE_IP
     }
 
     // ── Public API ────────────────────────────────────────────────────────────
@@ -264,12 +214,15 @@ class HttpsCertRepository(
 
             socket = if (proxy != null && proxy.type() == Proxy.Type.HTTP) {
                 // HTTP CONNECT tunneling for proxied SSL
-                createProxiedSSLSocket(
-                    targetHost  = host,
-                    targetPort  = port,
-                    proxy       = proxy,
-                    sslFactory  = sslContext.socketFactory,
-                    forceIpv6   = forceIpv6,
+                TlsSupport.createProxiedSSLSocket(
+                    targetHost       = host,
+                    targetPort       = port,
+                    proxy            = proxy,
+                    sslFactory       = sslContext.socketFactory,
+                    hostResolver     = hostResolver,
+                    forceIpv6        = forceIpv6,
+                    connectTimeoutMs = CONNECT_TIMEOUT_MS,
+                    readTimeoutMs    = READ_TIMEOUT_MS,
                 )
             } else {
                 // Direct connection (no proxy, or SOCKS proxy handled by Socket)
@@ -300,18 +253,18 @@ class HttpsCertRepository(
                 ?: socket.session.peerCertificates.filterIsInstance<X509Certificate>().toTypedArray()
             if (chain.isEmpty()) return@withContext HttpsCertResult.Error(ERROR_NO_CERT_IN_CHAIN)
 
-            val chainInfo = parseChain(host, port, chain, resolvedTargetIp)
+            val chainInfo = TlsSupport.parseChain(host, port, chain, resolvedTargetIp)
             HttpsCertResult.Success(chainInfo.first())
 
         } catch (e: CertificateExpiredException) {
             // Chain was recorded before PKIX expiry check — always available.
-            val chainInfo = parseChain(host, port, recorder.chain!!, resolvedTargetIp)
+            val chainInfo = TlsSupport.parseChain(host, port, recorder.chain!!, resolvedTargetIp)
             HttpsCertResult.CertExpired(chainInfo, "Certificate expired ${chainInfo.first().notAfter}")
 
         } catch (e: SSLHandshakeException) {
             // Could be self-signed, wrong host, or other trust failure.
             // Chain was recorded before PKIX validation — always available.
-            val chainInfo = parseChain(host, port, recorder.chain!!, resolvedTargetIp)
+            val chainInfo = TlsSupport.parseChain(host, port, recorder.chain!!, resolvedTargetIp)
             val reason = e.localizedMessage ?: ERROR_TLS_HANDSHAKE_FAILED
 
             // Distinguish expired specifically (PKIX embeds it in the handshake ex)
@@ -358,182 +311,5 @@ class HttpsCertRepository(
         } finally {
             runCatching { socket?.close() }
         }
-    }
-    // ── CONNECT tunnel (proxied SSL) ───────────────────────────────────────────
-
-    /**
-     * Establishes an HTTP CONNECT tunnel through [proxy], then wraps the raw
-     * socket with SSL for a transparent TLS handshake to [targetHost]:[targetPort].
-     *
-     * Steps:
-     *  1. Open a raw TCP [Socket] to the proxy address.
-     *  2. Send `CONNECT targetHost:targetPort HTTP/1.1\r\n\r\n`.
-     *  3. Read the proxy's response; expect `HTTP/1.x 200 ...`.
-     *  4. Wrap the raw socket with [sslFactory] for the real TLS handshake.
-     *
-     * @throws java.io.IOException if the proxy rejects the CONNECT or if the
-     *         connection cannot be established within [CONNECT_TIMEOUT_MS].
-     */
-    // TODO: Proxy authentication is deferred — CONNECT does not send
-    //       Proxy-Authorization headers. Add support when needed.
-    private suspend fun createProxiedSSLSocket(
-        targetHost: String,
-        targetPort: Int,
-        proxy: java.net.Proxy,
-        sslFactory: javax.net.ssl.SSLSocketFactory,
-        forceIpv6: Boolean = false,
-    ): SSLSocket {
-        val proxyAddr = proxy.address() as InetSocketAddress
-        val resolvedProxyAddr = if (proxyAddr.isUnresolved || (forceIpv6 && proxyAddr.address !is Inet6Address)) {
-            hostResolver.resolve(proxyAddr.hostString, forceIpv6)
-        } else {
-            proxyAddr.address
-        }
-
-        // 1. Raw TCP connection to the proxy
-        val rawSocket = Socket()
-        rawSocket.connect(
-            InetSocketAddress(resolvedProxyAddr, proxyAddr.port),
-            CONNECT_TIMEOUT_MS,
-        )
-        rawSocket.soTimeout = READ_TIMEOUT_MS
-
-        // 2. Send CONNECT request
-        val connectRequest = "CONNECT $targetHost:$targetPort HTTP/1.1\r\n" +
-                "Host: $targetHost:$targetPort\r\n" +
-                "\r\n"
-        rawSocket.getOutputStream().apply {
-            write(connectRequest.toByteArray(Charsets.US_ASCII))
-            flush()
-        }
-
-        // 3. Read the proxy's response status line and headers
-        val reader = BufferedReader(InputStreamReader(rawSocket.getInputStream(), Charsets.US_ASCII))
-        val statusLine = reader.readLine()
-            ?: throw java.io.IOException("Proxy closed connection before sending CONNECT response")
-
-        // Expect "HTTP/1.x 200 ..."
-        if (!statusLine.contains(" 200 ")) {
-            rawSocket.close()
-            throw java.io.IOException("Proxy CONNECT failed: $statusLine")
-        }
-
-        // Consume remaining headers until the blank line
-        while (true) {
-            val line = reader.readLine() ?: break
-            if (line.isEmpty()) break
-        }
-
-        // 4. Wrap with SSL — autoClose=true so closing SSLSocket also closes rawSocket
-        val sslSocket = sslFactory.createSocket(
-            rawSocket, targetHost, targetPort, /* autoClose = */ true,
-        ) as SSLSocket
-        DnsResolutionHelper.applySniHostName(sslSocket, targetHost)
-        sslSocket.soTimeout = READ_TIMEOUT_MS
-        sslSocket.useClientMode = true
-
-        return sslSocket
-    }
-
-    // ── Certificate parsing ───────────────────────────────────────────────────
-
-     /**
-       * Parses every certificate in the chain and returns a list ordered
-       * leaf → intermediate(s) → root.
-       */
-    private fun parseChain(
-        host: String,
-        port: Int,
-        chain: Array<out X509Certificate>,
-        resolvedIp: String? = null,
-     ): List<CertificateInfo> {
-        return chain.mapIndexed { index, cert ->
-            val now = Date()
-            val notAfter = cert.notAfter
-            val isExpired = now.after(notAfter)
-            val daysLeft = TimeUnit.MILLISECONDS.toDays(notAfter.time - now.time)
-            val status = when {
-                isExpired -> CertValidityStatus.EXPIRED
-                daysLeft <= EXPIRY_WARN_DAYS -> CertValidityStatus.EXPIRING_SOON
-                else -> CertValidityStatus.VALID
-             }
-
-            CertificateInfo(
-                host = host,
-                port = port,
-                subject = parseDn(cert.subjectX500Principal),
-                issuer = parseDn(cert.issuerX500Principal),
-                notBefore = "${ISO_FMT.format(cert.notBefore)} UTC",
-                notAfter = "${ISO_FMT.format(cert.notAfter)} UTC",
-                validityStatus = status,
-                daysUntilExpiry = daysLeft,
-                serialNumber = cert.serialNumber.toString(16).uppercase(),
-                sha256Fingerprint = fingerprint(cert, "SHA-256"),
-                sha1Fingerprint = fingerprint(cert, "SHA-1"),
-                subjectAltNames = parseSans(cert),
-                keyAlgorithm = cert.publicKey.algorithm,
-                keySize = keySize(cert),
-                version = cert.version,
-                signatureAlgorithm = cert.sigAlgName,
-                chainDepth = chain.size,
-                chainPosition = index,
-                resolvedIp = resolvedIp,
-             )
-         }
-     }
-
-    /** Parses a [X500Principal] into its component parts. */
-    private fun parseDn(principal: X500Principal): DistinguishedName {
-        // RFC 2253 format: CN=foo,O=bar,OU=baz,C=US
-        val rfc2253 = principal.getName(X500Principal.RFC2253)
-        return DistinguishedName(
-            cn = dnComponent(rfc2253, "CN"),
-            o  = dnComponent(rfc2253, "O"),
-            ou = dnComponent(rfc2253, "OU"),
-            c  = dnComponent(rfc2253, "C"),
-        )
-    }
-
-    /**
-     * Extracts a single attribute value from an RFC 2253 DN string.
-     *
-     * Handles quoted values and escaped commas (simplified — sufficient for
-     * most real-world certs).
-     */
-    private fun dnComponent(rfc2253: String, attr: String): String? {
-        // Regex: attr=<value> where value stops at an unescaped comma
-        val pattern = Regex("""(?:^|,)\s*${Regex.escape(attr)}=([^,]*)""", RegexOption.IGNORE_CASE)
-        return pattern.find(rfc2253)?.groupValues?.getOrNull(1)?.trim()?.ifEmpty { null }
-    }
-
-    /** Computes a colon-separated hex fingerprint of the certificate's DER encoding. */
-    private fun fingerprint(cert: X509Certificate, algorithm: String): String {
-        val digest = MessageDigest.getInstance(algorithm).digest(cert.encoded)
-        return digest.joinToString(":") { "%02X".format(it) }
-    }
-
-    /** Extracts Subject Alternative Names from the certificate extension. */
-    @Suppress("UNCHECKED_CAST")
-    private fun parseSans(cert: X509Certificate): List<SanEntry> {
-        return try {
-            cert.subjectAlternativeNames?.mapNotNull { san ->
-                val typeCode = (san[0] as? Int) ?: return@mapNotNull null
-                val value    = san[1]?.toString() ?: return@mapNotNull null
-                when (typeCode) {
-                    2  -> SanEntry(SAN_TYPE_DNS, value)   // dNSName
-                    7  -> SanEntry(SAN_TYPE_IP,  value)   // iPAddress
-                    else -> null                   // skip URI, email, etc.
-                }
-            }.orEmpty()
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    /** Returns the public key size in bits, or -1 if the type is not recognised. */
-    private fun keySize(cert: X509Certificate): Int = when (val key = cert.publicKey) {
-        is RSAPublicKey -> key.modulus.bitLength()
-        is ECPublicKey  -> key.params?.order?.bitLength() ?: -1
-        else            -> -1
     }
 }

@@ -10,6 +10,7 @@ export default {
   'lan-scan': 'LAN Scan',
   'google-time-sync': 'Google Time Sync',
   'https-cert': 'HTTPS Cert',
+  'curl': 'Curl',
   'device-info': 'Device Info',
   'bulk-actions': 'Bulk Actions',
   'settings': 'Settings',

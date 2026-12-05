@@ -6,7 +6,7 @@ title: Pseudo Commandes
 
 ## Vue d'ensemble
 
-Une **pseudo-commande** est un mot-clé intégré reconnu par la fonctionnalité Actions en Lots. Contrairement aux exécutables shell (par ex. `ping` ou `dig` qui invoquent des binaires système via `Runtime.exec`), les pseudo-commandes déclenchent du code Kotlin personnalisé directement dans `BulkActionsRepository`. Il existe 9 pseudo-commandes :
+Une **pseudo-commande** est un mot-clé intégré reconnu par la fonctionnalité Actions en Lots. Contrairement aux exécutables shell (par ex. `ping` ou `dig` qui invoquent des binaires système via `Runtime.exec`), les pseudo-commandes déclenchent du code Kotlin personnalisé directement dans `BulkActionsRepository`. Il existe 12 pseudo-commandes :
 
 | Mot-clé | Objectif |
 |---|---|
@@ -15,6 +15,7 @@ Une **pseudo-commande** est un mot-clé intégré reconnu par la fonctionnalité
 | `ntp` | Requête de temps NTP |
 | `port-scan` | Scan de ports TCP |
 | `checkcert` | Inspection de certificats HTTPS |
+| `curl` | Inspection de requêtes HTTP/1.1 & HTTPS |
 | `device-info` | Infos d'identité de l'appareil |
 | `tracert` | Traceroute (sondage TTL) |
 | `google-timesync` | Google Time Sync |
@@ -22,7 +23,13 @@ Une **pseudo-commande** est un mot-clé intégré reconnu par la fonctionnalité
 | `sleep` | Pause de l'exécution pendant N secondes |
 | `comment` | Ajout de commentaire dans les rapports (non comptabilisé comme action) |
 
-Les commandes `ping`, `ntp`, `port-scan` (sans alias `portscan`), `checkcert`, `tracert` et `google-timesync` acceptent également le paramètre par commande `--ipv6` pour forcer une résolution DNS `AAAA` explicite (avec contournement pour les IP littérales et erreur explicite si l'appareil n'a pas d'adresse IPv6 routable ou si aucun enregistrement `AAAA` n'existe). Les mots-clés non reconnus passent par un fallback `Runtime.exec()` brut.
+Les commandes `ping`, `ntp`, `port-scan` (sans alias `portscan`), `checkcert`, `curl`, `tracert` et `google-timesync` acceptent également le paramètre par commande `--ipv6` pour forcer une résolution DNS `AAAA` explicite (avec contournement pour les IP littérales et erreur explicite si l'appareil n'a pas d'adresse IPv6 routable ou si aucun enregistrement `AAAA` n'existe). Les mots-clés non reconnus passent par un fallback `Runtime.exec()` brut.
+
+### Détails de la pseudo-commande `curl`
+
+- **Options supportées :** `--secure` (spécifique à l'application — force HTTPS pour un hôte nu), `-v`/`--verbose`, `-I`/`--head`, `-i`/`--include`, `-L`/`--location`, `-k`/`--insecure`, `-w`, `--compressed`, `--ipv6`, `-m`/`--max-time <s>`, `-X`/`--request <méthode>`, `-H`/`--header "Nom: valeur"` (répétable), `-A`/`--user-agent <ua>`. Les drapeaux courts combinés (ex. `-vikL`) sont supportés ; les options non supportées (dont `-4`, `-d`, `-u`, `-x`) échouent immédiatement avec une erreur.
+- **Règles de schéma :** hôte nu → `http` (port 80) ; hôte nu + `--secure` → `https` (port 443) ; `https://` explicite → `https` ; `http://` explicite → `http` (si combiné avec `--secure`, `http://` l'emporte avec un avertissement).
+- **Statut de résultat :** HTTP `< 400` sans avertissement → `SUCCESS` ; HTTP `≥ 400`, contournement TLS `-k`, ou conflit `--secure` + `http://` → `WARNING` ; erreurs transport/DNS/proxy/timeout/TLS/option → `ERROR`. Les corps de réponse sont tronqués à 2 Ko dans les rapports groupés.
 
 ## Comment ça fonctionne
 
@@ -53,6 +60,7 @@ BulkActionsRepository.executeAllCommands(commands)
          │             "ntp"           → executeNtp()            → NtpRepository.query()
          │             "port-scan"     → executePortScan()       → Socket.connect(port, timeout) × N
          │             "checkcert"     → executeCheckcert()      → HttpsCertRepository.fetchCertificate()
+│             "curl"          → executeCurl()           → CurlRepository.execute()
          │             "device-info"   → executeDeviceInfo()     → SystemInfoRepository.getDeviceInfo()
          │             "tracert"       → executeTracert()        → Runtime.exec("ping -c 1 -t TTL host")
          │             "google-timesync" → executeGoogleTimeSync() → GoogleTimeSyncRepository.fetchGoogleTime()
@@ -81,7 +89,7 @@ BulkCommandResult    (hiérarchie scellée — expose les drapeaux isProxyfied e
 |---|---|
 | `BulkConfigParser` | Analyse JSON en `BulkConfig` data class |
 | `BulkActionsRepository.executeSingleCommand()` | Dispatche chaque mot-clé de commande vers l'exécuteur correct |
-| `executePing()` … `executeLanScan()` | 9 exécuteurs privés — invoquent les dépôts ou binaires système |
+| `executePing()` … `executeCurl()` | 12 exécuteurs privés — invoquent les dépôts ou binaires système |
 | `BulkCommandResult` (+ sous-classes) | Hiérarchie scellée représentant les résultats d'exécution |
 | `BulkActionsViewModel.generateOutputContent()` | Formate les résultats en rapport texte avec tableau récapitulatif |
 | `BulkActionsViewModel.generateCsvContent()` | Formate les résultats en CSV |

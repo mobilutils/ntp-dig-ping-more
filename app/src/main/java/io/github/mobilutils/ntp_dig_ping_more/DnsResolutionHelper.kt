@@ -59,6 +59,14 @@ interface HostResolver {
     suspend fun resolve(host: String, forceIpv6: Boolean): InetAddress
 
     /**
+     * Resolves [host] to all matching [InetAddress] records in order.
+     *
+     * Default delegates to [resolve] so existing test fakes remain compatible.
+     */
+    suspend fun resolveAll(host: String, forceIpv6: Boolean): List<InetAddress> =
+        listOf(resolve(host, forceIpv6))
+
+    /**
      * Returns `true` if the device's active network (or interfaces) currently has
      * at least one routable (non-link-local, non-loopback) IPv6 address.
      */
@@ -75,6 +83,9 @@ class AndroidHostResolver(
 
     override suspend fun resolve(host: String, forceIpv6: Boolean): InetAddress =
         DnsResolutionHelper.resolveHost(host = host, forceIpv6 = forceIpv6, context = context)
+
+    override suspend fun resolveAll(host: String, forceIpv6: Boolean): List<InetAddress> =
+        DnsResolutionHelper.resolveAllHosts(host = host, forceIpv6 = forceIpv6, context = context)
 
     override fun hasDeviceIpv6Address(): Boolean =
         DnsResolutionHelper.hasDeviceIpv6Address(context)
@@ -158,6 +169,44 @@ object DnsResolutionHelper {
     }
 
     /**
+     * Resolves [host] to all matching [InetAddress] records.
+     *
+     * - Literal IPv4/IPv6 strings bypass DNS lookup completely.
+     * - When [forceIpv6] is `false`, returns all system `A`/`AAAA` addresses via [InetAddress.getAllByName].
+     * - When [forceIpv6] is `true`, explicitly queries all `AAAA` records with no fallback to `A` records.
+     */
+    suspend fun resolveAllHosts(
+        host: String,
+        forceIpv6: Boolean,
+        context: Context? = null,
+    ): List<InetAddress> {
+        val trimmed = host.trim()
+        if (trimmed.isEmpty()) throw UnknownHostException("Empty host")
+
+        val literal = parseLiteralAddress(trimmed)
+        if (literal != null) {
+            if (forceIpv6 && literal !is Inet4Address && context != null && !hasDeviceIpv6Address(context)) {
+                throw NoIpv6NetworkException()
+            }
+            return listOf(literal)
+        }
+
+        if (forceIpv6 && context != null && !hasDeviceIpv6Address(context)) {
+            throw NoIpv6NetworkException()
+        }
+
+        return withContext(Dispatchers.IO) {
+            if (!forceIpv6) {
+                val all = InetAddress.getAllByName(trimmed).toList()
+                if (all.isEmpty()) throw UnknownHostException(trimmed)
+                all
+            } else {
+                resolveAllAaaa(trimmed, context)
+            }
+        }
+    }
+
+    /**
      * Explicitly resolves [host] via AAAA DNS record only (no IPv4 fallback).
      * Wraps the resulting IPv6 bytes with the original [host] name so callers
      * preserve TLS SNI and HTTP `Host` headers without triggering another DNS lookup.
@@ -165,15 +214,23 @@ object DnsResolutionHelper {
     suspend fun resolveAaaa(
         host: String,
         context: Context? = null,
-    ): Inet6Address = withContext(Dispatchers.IO) {
-        val resolved: Inet6Address? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && context != null) {
-            resolveAaaaViaPlatformDnsResolver(host, context)
+    ): Inet6Address = resolveAllAaaa(host, context).first()
+
+    /**
+     * Explicitly resolves all AAAA DNS records for [host] (no IPv4 fallback).
+     */
+    suspend fun resolveAllAaaa(
+        host: String,
+        context: Context? = null,
+    ): List<Inet6Address> = withContext(Dispatchers.IO) {
+        val resolved: List<Inet6Address> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && context != null) {
+            resolveAllAaaaViaPlatformDnsResolver(host, context)
         } else {
-            resolveAaaaViaDnsJava(host, context)
+            resolveAllAaaaViaDnsJava(host, context)
         }
 
-        val addr = resolved ?: throw NoAaaaRecordException(host)
-        Inet6Address.getByAddress(host, addr.address, null)
+        if (resolved.isEmpty()) throw NoAaaaRecordException(host)
+        resolved.map { addr -> Inet6Address.getByAddress(host, addr.address, null) }
     }
 
     /**
@@ -220,11 +277,11 @@ object DnsResolutionHelper {
     // ── Platform DnsResolver (API 29+) ────────────────────────────────────────
 
     @Suppress("DEPRECATION")
-    private suspend fun resolveAaaaViaPlatformDnsResolver(
+    private suspend fun resolveAllAaaaViaPlatformDnsResolver(
         host: String,
         context: Context,
-    ): Inet6Address? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+    ): List<Inet6Address> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return emptyList()
 
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         val activeNetwork = cm?.activeNetwork
@@ -236,9 +293,9 @@ object DnsResolutionHelper {
 
             val callback = object : DnsResolver.Callback<List<InetAddress>> {
                 override fun onAnswer(answer: List<InetAddress>, rcode: Int) {
-                    val ipv6 = answer.filterIsInstance<Inet6Address>().firstOrNull()
+                    val ipv6s = answer.filterIsInstance<Inet6Address>()
                     if (continuation.isActive) {
-                        continuation.resume(ipv6)
+                        continuation.resume(ipv6s)
                     }
                 }
 
@@ -272,31 +329,34 @@ object DnsResolutionHelper {
     internal fun resolveAaaaViaDnsJava(
         host: String,
         context: Context?,
-    ): Inet6Address? {
+    ): Inet6Address? = resolveAllAaaaViaDnsJava(host, context).firstOrNull()
+
+    internal fun resolveAllAaaaViaDnsJava(
+        host: String,
+        context: Context?,
+    ): List<Inet6Address> {
         val name = try {
             val raw = if (host.endsWith(".")) host else "$host."
             Name.fromString(raw)
         } catch (_: Exception) {
-            return null
+            return emptyList()
         }
 
         val dnsServers = getActiveDnsServers(context)
         if (dnsServers.isNotEmpty()) {
             for (dnsServer in dnsServers) {
-                val result = queryDnsServerForAaaa(name, dnsServer)
-                if (result != null) return result
+                val results = queryDnsServerForAllAaaa(name, dnsServer)
+                if (results.isNotEmpty()) return results
             }
-            return null
+            return emptyList()
         }
 
-        // If no LinkProperties DNS servers are known (e.g., context is null),
-        // try dnsjava default Lookup(AAAA) and finally InetAddress.getAllByName filtered to Inet6Address.
-        val defaultResult = queryDnsServerForAaaa(name, null)
-        if (defaultResult != null) return defaultResult
+        val defaultResults = queryDnsServerForAllAaaa(name, null)
+        if (defaultResults.isNotEmpty()) return defaultResults
 
         return runCatching {
-            InetAddress.getAllByName(host).filterIsInstance<Inet6Address>().firstOrNull()
-        }.getOrNull()
+            InetAddress.getAllByName(host).filterIsInstance<Inet6Address>()
+        }.getOrDefault(emptyList())
     }
 
     private fun getActiveDnsServers(context: Context?): List<InetAddress> {
@@ -308,7 +368,7 @@ object DnsResolutionHelper {
         }.getOrDefault(emptyList())
     }
 
-    private fun queryDnsServerForAaaa(name: Name, dnsServer: InetAddress?): Inet6Address? {
+    private fun queryDnsServerForAllAaaa(name: Name, dnsServer: InetAddress?): List<Inet6Address> {
         return runCatching {
             val resolver = if (dnsServer != null) {
                 SimpleResolver().apply {
@@ -322,9 +382,8 @@ object DnsResolutionHelper {
             val response = resolver.send(query)
             val answers = response.getSection(Section.ANSWER) ?: emptyList()
             answers.filterIsInstance<AAAARecord>()
-                .firstOrNull()
-                ?.address as? Inet6Address
-        }.getOrNull()
+                .mapNotNull { it.address as? Inet6Address }
+        }.getOrDefault(emptyList())
     }
 
     // ── HTTP/HTTPS IPv6 connection helpers (for HttpURLConnection callers) ────

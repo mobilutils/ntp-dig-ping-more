@@ -1,0 +1,84 @@
+---
+title: Curl
+description: HTTP/1.1 & HTTPS diagnostic client built on Socket and SSLSocket
+---
+
+# Curl
+
+## Overview
+
+The **Curl** tool provides a `curl`-style HTTP/1.1 and HTTPS diagnostic client accessible both as an interactive screen (`CurlScreen`) and as a Bulk Actions pseudo-command (`curl`).
+
+- **Default target:** `notes.phttp.com` with `https (--secure)` enabled.
+- **Supported options (UI):** `https (--secure)`, `-v` (verbose wire & TLS trace), `-I` (HEAD), `-i` (include response headers), `-L` (follow redirects, max 10 hops), `-k` (allow untrusted/hostname-mismatched certs with warning), `-w` (stage timings & metrics), `--compressed` (`gzip` / `deflate`), plus Advanced fields (custom headers, `User-Agent`, method override, max time).
+- **IPv6 & Proxy:** Obeys the global **IPv6 dns resolution** setting (or per-command `--ipv6` in Bulk Actions) and global **Proxy PAC** routing (`HTTP CONNECT` for HTTPS, absolute-form request lines for plain HTTP over HTTP proxy, and `Socket(proxy)` for SOCKS). Target DNS resolution is delegated to the proxy when proxied.
+- **Global timeout default:** `SettingsKeys.DEFAULT_TIMEOUT_SECONDS` defaults to `30` seconds; `CurlScreen` syncs its Advanced max time from `SettingsRepository.timeoutSecondsFlow` until manually edited or restored from history.
+
+---
+
+## Architecture
+
+```
+CurlScreen ──► CurlViewModel ──► CurlRepository ──► TlsSupport (RecordingTrustManager, CONNECT, X.509)
+                    │                  │
+                    ▼                  ├──► ProxyResolver (PAC / MDM per hop)
+             CurlHistoryStore          └──► HostResolver / DnsResolutionHelper (resolveAll)
+                                            ▲
+BulkActionsRepository (curl) ───────────────┘
+```
+
+### Key Files
+
+| File | Role |
+|---|---|
+| `CurlRepository.kt` | Own HTTP/1.1 client on `Socket` / `SSLSocket`, byte-level CRLF parser, redirect loop, `-w` timing, error & curl exit-code mapping |
+| `TlsSupport.kt` | Shared `RecordingTrustManager` (supports `allowUntrusted` for `-k`), thread-safe UTC `DateTimeFormatter` cert parsing, and byte-level `HTTP CONNECT` tunnel |
+| `CurlViewModel.kt` | Form & checkbox `StateFlow`s surviving rotation, `SettingsRepository` sync, `run()` / `stop()`, history deduplication & restore |
+| `CurlHistoryStore.kt` | Preferences DataStore persisting up to 5 entries as a `JSONArray` of `JSONObject`s |
+| `CurlScreen.kt` | Compose UI with target auto-scheme stripping, `FlowRow` option checkboxes, collapsible Advanced section, chunked monospace output with `SelectionContainer` + Copy/Share, and history card |
+| `BulkCurlParser.kt` | Quote-aware tokenizer, combined short-flag parser (`-vikL`), fail-fast flag validation, `--secure` scheme rules, and 2 KB Bulk report body truncation |
+
+---
+
+## Protocol & Security Details
+
+- **Byte-level HTTP/1.1 framing:** Status lines and headers are read directly from a `BufferedInputStream` (and `TlsSupport.readCrLfLine` for `CONNECT`) without `BufferedReader`, preserving exact header ordering, casing, and stream alignment. Interim `100 Continue` responses are skipped.
+- **Body framing & caps:** Handles `HEAD`, `1xx`, `204`, and `304` (no body), `Transfer-Encoding: chunked` (including trailers), `Content-Length`, and read-until-EOF. Responses are capped at **256 KB** in the UI (`2 KB` in Bulk reports), closing the socket immediately without draining excess bytes. Binary responses (`0x00` byte in initial chunk or binary `Content-Type`) are suppressed.
+- **Verbose header deduplication:** When `-v` is combined with `-i` or `-I`, response headers are printed once as `< ` lines rather than duplicated as a raw block.
+- **Redirect security (`-L`):** Follows up to 10 redirects (`301`/`302`/`303` rewrite method to `GET` while keeping `HEAD`; `307`/`308` preserve method). Sensitive headers (`Authorization`, `Cookie`, `Proxy-Authorization`) are stripped whenever redirecting to a different host or effective port, or downgrading `https` → `http`.
+- **Cancellation & `-m` timeout:** Tracks the active `Socket` in an `AtomicReference` hooked to coroutine job completion so `Stop` or `maxTimeSec` expiry interrupts blocking `connect`, `startHandshake`, and `read` calls immediately.
+
+---
+
+## Why our own HTTP client?
+
+| Option | Summary | Verdict |
+|---|---|---|
+| A. `HttpURLConnection` | Cheapest and no new dependency. HTTP/1.1 only, exact wire request/header bytes are not observable, opaque connection/header mangling, and no TLS handshake or ALPN detail. | Rejected |
+| B. Own HTTP/1.1 client on `Socket`/`SSLSocket` | Exact request and response wire lines, full verbose TLS/cert trace, reuses `TlsSupport`/`ProxyResolver`/`DnsResolutionHelper`, zero new dependencies, plain HTTP & HTTP proxy absolute-form work cleanly. No HTTP/2 or HTTP/3. | **Chosen** |
+| C. OkHttp with `EventListener` | Closest to curl, with HTTP/2 and ALPN info. Adds ~1 MB and a new dependency, plus custom `Dns`/`ProxySelector`/`SSLSocketFactory` glue for PAC, forced IPv6, and `-k` cert inspection. | Rejected |
+
+> **Note:** Output is curl-style for diagnostic clarity and is not guaranteed to be byte-identical to native `curl` (for example, Java's JSSE TLS stack does not expose raw TLS handshake packets).
+
+---
+
+## Known limits and roadmap
+
+The following features are intentionally out of scope for v1:
+
+| # | Item | Why postponed | Rough cost later |
+|---|---|---|---|
+| 1 | **Request body (`-d` / `--data`)**, in the UI and in Bulk | Deferred. Needs a body editor, content-type handling, and re-send rules on redirects. | ~0.5 d |
+| 2 | **Full method list UI (POST, PUT, PATCH, DELETE, …)** with proper semantics | Depends on item 1. v1 has a plain method override field only. | ~0.25 d (with item 1) |
+| 3 | **MDM default host/port for Curl** (like `httpsCertHost`) | Deferred. Touches the managed-config XML schema, the MDM screen, `AppRestrictionsXmlSchemaTest` and docs. | ~0.5 d |
+| 4 | **HTTP/2 and HTTP/3** (and `--http1.1` / `--http2` flags) | Option B is HTTP/1.1 only. Needs OkHttp (option C) or custom framing + HPACK. | ≥2 d, or a new dependency |
+| 5 | **Brotli decoding** (`--compressed` handles gzip/deflate only) | No built-in platform decoder; needs a library. | ~0.25 d + dependency |
+| 6 | **Proxy authentication** (`Proxy-Authorization`) | Already a TODO in the existing CONNECT code. | ~0.5 d (shared with HTTPS Cert) |
+| 7 | **ALPN detail on API 26–28** | `SSLParameters.applicationProtocols` needs API 29. The ALPN line is omitted on older devices. | n/a (platform limit) |
+| 8 | **Exact curl handshake lines** (`(304) (OUT), TLS handshake, Client hello`) | Java's TLS stack does not expose handshake messages. Equivalent TLS version, cipher and certificate lines are printed. | not feasible without a native TLS library |
+| 9 | **Persisting the last-used form state** across app restarts (history is persisted; live form state survives rotation only) | Keeps v1 simple. | ~0.25 d |
+| 10 | **Repeating response headers under `-v -i`** like real curl | Shown once by design. Could become an option later. | ~0.1 d |
+| 11 | **Other curl features:** `-4`/`--ipv4`, cookies (`-b`/`-c`), basic auth (`-u`), client certificates (`--cert`), `--resolve`, `-o`/`-D` save to file, `--trace-ascii` hex dump, `--http1.0`, `-x` custom proxy per request, retries (`--retry`) | Not requested; each is separable later. | ~0.25–0.5 d each |
+| 12 | **Exporting output to a file** (only Copy and Share in v1) | Not requested. | ~0.25 d |
+| 13 | **Full body in Bulk reports** (v1 truncates to 2 KB) and a UI body cap above 256 KB | Report size and UI performance. | ~0.25 d |
+| 14 | **TLS unit tests with a self-signed local server**, if not clean on the JVM test classpath | Covered by manual device checks if needed. | ~0.5 d |

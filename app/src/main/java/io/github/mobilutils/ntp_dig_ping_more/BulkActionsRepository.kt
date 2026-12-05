@@ -148,17 +148,31 @@ object BulkConfigParser {
     internal var skipFileValidation: Boolean = false
 
     /**
-     * Parses a per-command `-t N` timeout from the command string.
-     * Returns the timeout in milliseconds, or null if not present.
-     * Example: "ping -c 4 -t 10 google.com" → 10_000L
+     * Parses a per-command timeout from the command string (`-m`/`--max-time` for `curl`,
+     * `-t` for other commands). Returns the timeout in milliseconds, or null if not present.
      */
     fun extractCommandTimeout(cmd: String): Long? {
-        val parts = cmd.trim().split(Regex("\\s+"))
+        val trimmed = cmd.trim()
+        val firstWord = trimmed.split(Regex("\\s+")).firstOrNull()?.lowercase()
+        if (firstWord == "curl") {
+            return BulkCurlCommandParser.extractMaxTimeMs(trimmed)
+        }
+        val parts = trimmed.split(Regex("\\s+"))
         val tIdx = parts.indexOf("-t")
         if (tIdx >= 0 && tIdx < parts.size - 1) {
             return parts[tIdx + 1].toLongOrNull()?.takeIf { it > 0 }?.let { it * 1000L }
         }
         return null
+    }
+
+    /**
+     * Returns the outer coroutine `withTimeout` budget for [cmd].
+     * For `curl`, adds a 1.5 s grace buffer so [CurlRepository] emits its own `curl: (28)`
+     * timeout trace before the outer coroutine wrapper fires.
+     */
+    fun outerTimeoutWithGrace(cmd: String, commandTimeoutMs: Long): Long {
+        val firstWord = cmd.trim().split(Regex("\\s+")).firstOrNull()?.lowercase()
+        return if (firstWord == "curl") commandTimeoutMs + 1_500L else commandTimeoutMs
     }
 
     /**
@@ -337,7 +351,15 @@ class BulkActionsRepository(
     private val ntpRepo: NtpRepository? = null,
     private val certRepo: HttpsCertRepository? = null,
     private val hostResolver: HostResolver = AndroidHostResolver(context),
+    private val curlRepo: CurlRepository? = null,
 ) {
+
+    private val bulkUserAgent: String by lazy {
+        val versionName = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.0"
+        "ntp_dig_ping_more/$versionName"
+    }
 
     private val effectiveNtpRepo: NtpRepository by lazy {
         ntpRepo ?: NtpRepository(hostResolver)
@@ -345,6 +367,10 @@ class BulkActionsRepository(
 
     private val effectiveCertRepo: HttpsCertRepository by lazy {
         certRepo ?: HttpsCertRepository(hostResolver = hostResolver)
+    }
+
+    private val effectiveCurlRepo: CurlRepository by lazy {
+        curlRepo ?: CurlRepository(hostResolver = hostResolver, defaultUserAgent = bulkUserAgent)
     }
 
     private val timestampFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
@@ -406,20 +432,6 @@ class BulkActionsRepository(
     }
 
     /**
-     * Parses a per-command `-t N` timeout from the command string.
-     * Returns the timeout in milliseconds, or null if not present.
-     * Example: "ping -c 4 -t 10 google.com" → 10_000L
-     */
-    private fun extractCommandTimeout(cmd: String): Long? {
-        val parts = cmd.trim().split(Regex("\\s+"))
-        val tIdx = parts.indexOf("-t")
-        if (tIdx >= 0 && tIdx < parts.size - 1) {
-            return parts[tIdx + 1].toLongOrNull()?.takeIf { it > 0 }?.let { it * 1000L }
-        }
-        return null
-    }
-
-    /**
      * Executes all commands in [config] sequentially.
      */
     suspend fun executeCommands(
@@ -447,10 +459,11 @@ class BulkActionsRepository(
 
                 onProgress?.invoke(BulkProgress(index, total, name, cmd))
 
-                // Per-command `-t N` overrides config-level timeout
-                val commandTimeoutMs = extractCommandTimeout(cmd) ?: defaultTimeoutMs
+                // Per-command timeout overrides config-level timeout
+                val commandTimeoutMs = BulkConfigParser.extractCommandTimeout(cmd) ?: defaultTimeoutMs
+                val outerTimeoutMs = BulkConfigParser.outerTimeoutWithGrace(cmd, commandTimeoutMs)
 
-                val result = withTimeoutOrNull(commandTimeoutMs) {
+                val result = withTimeoutOrNull(outerTimeoutMs) {
                     executeSingleCommand(name, cmd, commandTimeoutMs)
                 }
 
@@ -475,6 +488,7 @@ class BulkActionsRepository(
             prefix == "ntp"             -> executeNtp(name, trimmed, timeoutMs)
             prefix == "port-scan"       -> executePortScan(name, trimmed, timeoutMs)
             prefix == "checkcert"       -> executeCheckcert(name, trimmed, timeoutMs)
+            prefix == "curl"            -> executeCurl(name, trimmed, timeoutMs)
             prefix == "device-info"     -> executeDeviceInfo(name, trimmed)
             prefix == "tracert"         -> executeTracert(name, trimmed, timeoutMs)
             prefix == "google-timesync" -> executeGoogleTimeSync(name, trimmed, timeoutMs)
@@ -919,6 +933,105 @@ class BulkActionsRepository(
                  }
              } catch (e: Exception) {
                 BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN, isProxyfied = bulkProxyResolver != null, isIpv6 = hasIpv6)
+            }
+        }
+    }
+
+    // ── curl ────────────────────────────────────────────────────────────
+
+    private suspend fun executeCurl(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
+        val defaultMaxSec = ((timeoutMs ?: 30_000L) / 1000L).toInt().coerceAtLeast(1)
+        val parsed = when (val p = BulkCurlCommandParser.parse(cmd, defaultMaxSec)) {
+            is BulkCurlParseResult.Error ->
+                return BulkCommandError(
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = p.message,
+                    isProxyfied = bulkProxyResolver != null,
+                )
+            is BulkCurlParseResult.Success -> p
+        }
+
+        val request = parsed.request
+        return withContext(Dispatchers.IO) {
+            try {
+                if (request.forceIpv6 && !hostResolver.hasDeviceIpv6Address()) {
+                    return@withContext deviceIpv6MissingError(name, cmd)
+                }
+
+                val repo = curlRepo ?: bulkProxyResolver?.let {
+                    CurlRepository(proxyResolver = it, hostResolver = hostResolver, defaultUserAgent = bulkUserAgent)
+                } ?: effectiveCurlRepo
+
+                val result = repo.execute(request)
+                val isProxyfied = (bulkProxyResolver != null) || result.proxyUsed
+                val formattedLines = BulkCurlCommandParser.formatLinesForBulk(result)
+
+                if (result.curlExitCode != 0) {
+                    val errText = if (formattedLines.isNotEmpty()) {
+                        formattedLines.joinToString("\n")
+                    } else {
+                        "curl (${result.curlExitCode}) failed"
+                    }
+                    return@withContext BulkCommandError(
+                        commandName = name,
+                        command = cmd,
+                        errorMessage = errText,
+                        isProxyfied = isProxyfied,
+                        isIpv6 = request.forceIpv6,
+                    )
+                }
+
+                val hasWarning = (result.httpStatus ?: 0) >= 400 ||
+                    result.tlsBypassedWarning ||
+                    parsed.secureConflictWarning != null
+
+                val statusText = when {
+                    parsed.secureConflictWarning != null -> "WARNING (${result.durationMs}ms)"
+                    result.tlsBypassedWarning -> "WARNING - TLS bypassed with -k (${result.durationMs}ms)"
+                    (result.httpStatus ?: 0) >= 400 -> "WARNING - HTTP ${result.httpStatus} (${result.durationMs}ms)"
+                    else -> "SUCCESS - HTTP ${result.httpStatus ?: 0} (${result.durationMs}ms)"
+                }
+
+                val lines = buildList {
+                    add("[${timestampFmt.format(LocalDateTime.now())}] $cmd")
+                    add("[${timestampFmt.format(LocalDateTime.now())}] Status: $statusText")
+                    parsed.secureConflictWarning?.let { add(it) }
+                    if (result.tlsBypassedWarning) {
+                        add("Warning: TLS certificate/hostname verification failed and was bypassed with -k")
+                    }
+                    addAll(formattedLines)
+                }
+
+                if (hasWarning) {
+                    BulkCommandWarning(
+                        commandName = name,
+                        command = cmd,
+                        outputLines = lines,
+                        durationMs = result.durationMs,
+                        isProxyfied = isProxyfied,
+                        isIpv6 = request.forceIpv6,
+                    )
+                } else {
+                    BulkCommandSuccess(
+                        commandName = name,
+                        command = cmd,
+                        outputLines = lines,
+                        durationMs = result.durationMs,
+                        isProxyfied = isProxyfied,
+                        isIpv6 = request.forceIpv6,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                BulkCommandError(
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = e.message ?: ERROR_UNKNOWN,
+                    isProxyfied = bulkProxyResolver != null,
+                    isIpv6 = request.forceIpv6,
+                )
             }
         }
     }

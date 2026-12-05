@@ -138,4 +138,15 @@ class DnsResolutionHelperTest {
         }.exceptionOrNull()
         assertTrue(literal6Error is NoIpv6NetworkException)
     }
+
+    @Test
+    fun `resolveAllHosts bypasses DNS for IP literals and returns list`() = runTest {
+        val v4 = DnsResolutionHelper.resolveAllHosts("127.0.0.1", forceIpv6 = false)
+        assertEquals(1, v4.size)
+        assertEquals("127.0.0.1", v4.first().hostAddress)
+
+        val v6 = DnsResolutionHelper.resolveAllHosts("[2001:db8::1]", forceIpv6 = true)
+        assertEquals(1, v6.size)
+        assertEquals("2001:db8:0:0:0:0:0:1", v6.first().hostAddress)
+    }
 }
