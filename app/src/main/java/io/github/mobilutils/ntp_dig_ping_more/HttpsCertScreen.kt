@@ -323,6 +323,10 @@ private fun CertResultContent(
             CertRow(label = stringResource(R.string.https_cert_label_sig_algorithm),       value = info.signatureAlgorithm)
             Spacer(Modifier.height(6.dp))
             CertRow(label = stringResource(R.string.https_cert_label_chain_depth),         value = "${info.chainDepth} cert(s)")
+            info.resolvedIp?.let { ip ->
+                Spacer(Modifier.height(6.dp))
+                CertRow(label = stringResource(R.string.common_label_resolved_ip), value = ip)
+            }
          }
 
          // ── Subject Alternative Names ──────────────────────────────────

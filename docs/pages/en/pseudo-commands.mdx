@@ -22,7 +22,7 @@ A **pseudo-command** is a built-in command keyword recognized by the Bulk Action
 | `sleep` | Pause execution for N seconds |
 | `comment` | Add comment/annotation to reports (not counted as action) |
 
-Unrecognized keywords fall through to a raw `Runtime.exec()` fallback.
+Commands `ping`, `ntp`, `port-scan` (no `portscan` alias), `checkcert`, `tracert`, and `google-timesync` also accept the per-command `--ipv6` flag to force AAAA-only DNS resolution (with literal-IP bypass and explicit error if the device has no routable IPv6 address or no AAAA record exists). Unrecognized keywords fall through to a raw `Runtime.exec()` fallback.
 
 ## How It Works
 
@@ -62,7 +62,7 @@ BulkActionsRepository.executeAllCommands(commands)
         │           else            → executeRaw()           → Runtime.exec(full string)
         │
         ▼
-BulkCommandResult   (sealed hierarchy)
+BulkCommandResult   (sealed hierarchy — carries isProxyfied and isIpv6 flags)
    ├── BulkCommandSuccess    — succeeded with output lines
    ├── BulkCommandError      — failed with error message
    ├── BulkCommandTimeout    — timed out
@@ -70,9 +70,9 @@ BulkCommandResult   (sealed hierarchy)
    ├── BulkCommandWarning    — succeeded but with a warning (e.g. expired cert)
    └── BulkCommandComment    — comment annotation (not accounted for as action in summaries)
         │
-        ├──→ BulkActionsViewModel.generateOutputContent()   → text report with summary table
+        ├──→ BulkActionsViewModel.generateOutputContent()   → text report with summary table & ( IPv6 ) / ( PROXYFIED ) tags
         ├──→ BulkActionsViewModel.generateCsvContent()       → CSV export
-        └──→ BulkActionsScreen.ResultItem()                  → Compose UI display (icon + lines)
+        └──→ BulkActionsScreen.ResultItem()                  → Compose UI display (icon + IPv6/PROXY badges + lines)
 ```
 
 ## Key Classes

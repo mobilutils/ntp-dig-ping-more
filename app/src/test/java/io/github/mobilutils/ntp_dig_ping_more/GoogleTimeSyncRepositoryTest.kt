@@ -139,4 +139,33 @@ class GoogleTimeSyncRepositoryTest {
             assertTrue(true)
         }
     }
+
+    @Test
+    fun `fetchGoogleTime with forceIpv6 returns Error when no AAAA record exists`() = runTest {
+        val fakeResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress {
+                if (forceIpv6) throw NoAaaaRecordException(host)
+                return java.net.InetAddress.getLoopbackAddress()
+            }
+            override fun hasDeviceIpv6Address(): Boolean = true
+        }
+        val repository = GoogleTimeSyncRepository(hostResolver = fakeResolver)
+        val result = repository.fetchGoogleTime("http://ipv4-only.example.com/time/1/current", true)
+        assertTrue(result is GoogleTimeSyncResult.Error)
+        assertTrue((result as GoogleTimeSyncResult.Error).message.contains("No AAAA record"))
+    }
+
+    @Test
+    fun `fetchGoogleTime with forceIpv6 returns Error when device has no routable IPv6`() = runTest {
+        val noIpv6Resolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress {
+                throw NoIpv6NetworkException()
+            }
+            override fun hasDeviceIpv6Address(): Boolean = false
+        }
+        val repository = GoogleTimeSyncRepository(hostResolver = noIpv6Resolver)
+        val result = repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL, true)
+        assertTrue(result is GoogleTimeSyncResult.Error)
+        org.junit.Assert.assertEquals("Device has no routable IPv6 address", (result as GoogleTimeSyncResult.Error).message)
+    }
 }

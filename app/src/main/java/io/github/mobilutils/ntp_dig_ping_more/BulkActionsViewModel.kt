@@ -509,8 +509,9 @@ class BulkActionsViewModel(
                 }
                 else -> {
                     actionIndex++
+                    val ipv6Suffix = if (result.isIpv6) " ( IPv6 )" else ""
                     val proxySuffix = if (result.isProxyfied) " ( PROXYFIED )" else ""
-                    lines.add("[$actionIndex] ${result.commandName}: ${result.command}$proxySuffix")
+                    lines.add("[$actionIndex] ${result.commandName}: ${result.command}$ipv6Suffix$proxySuffix")
                     when (result) {
                         is BulkCommandSuccess -> {
                             lines.add("    Status: SUCCESS (${result.durationMs}ms)")

@@ -6,6 +6,8 @@ import androidx.javascriptengine.IsolateStartupParameters
 import androidx.javascriptengine.JavaScriptIsolate
 import androidx.javascriptengine.JavaScriptSandbox
 import androidx.javascriptengine.SandboxDeadException
+import io.github.mobilutils.ntp_dig_ping_more.AndroidHostResolver
+import io.github.mobilutils.ntp_dig_ping_more.HostResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.sync.Mutex
@@ -37,14 +39,22 @@ class AndroidXJsEngine(
     private val context: Context,
     private val maxHeapSizeBytes: Long = 16 * 1024 * 1024L,
     private val evalTimeoutMs: Long = 5_000L,
+    private val hostResolver: HostResolver = AndroidHostResolver(context),
 ) : JsEngine, Closeable {
 
     override suspend fun evaluatePac(
         pacScript: String,
         targetUrl: String,
         targetHost: String,
+    ): String = evaluatePac(pacScript, targetUrl, targetHost, forceIpv6 = false)
+
+    override suspend fun evaluatePac(
+        pacScript: String,
+        targetUrl: String,
+        targetHost: String,
+        forceIpv6: Boolean,
     ): String = withContext(Dispatchers.IO) {
-        val resolvedIp = resolveHost(targetHost)
+        val resolvedIp = resolveHost(targetHost, forceIpv6)
 
         // Attempt evaluation; if the sandbox was dead or closed, retry once after resetting
         for (attempt in 1..2) {
@@ -100,9 +110,9 @@ class AndroidXJsEngine(
         "DIRECT"
     }
 
-    private fun resolveHost(host: String): String =
+    private suspend fun resolveHost(host: String, forceIpv6: Boolean = false): String =
         try {
-            InetAddress.getByName(host).hostAddress ?: "127.0.0.1"
+            hostResolver.resolve(host, forceIpv6).hostAddress ?: "127.0.0.1"
         } catch (_: UnknownHostException) {
             "127.0.0.1"
         } catch (_: Exception) {

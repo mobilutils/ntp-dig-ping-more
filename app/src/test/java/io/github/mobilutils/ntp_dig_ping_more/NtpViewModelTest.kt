@@ -378,4 +378,30 @@ class NtpViewModelTest {
         val state = viewModel.uiState.value
         assertTrue(state.result is NtpResult.Success)
     }
+
+    @Test
+    fun `checkReachability with ipv6DnsResolution enabled passes forceIpv6 true to repository`() = runTest {
+        val repository = mockk<NtpRepository>(relaxed = true)
+        val historyStore = mockk<NtpHistoryStore>(relaxed = true)
+        coEvery { historyStore.historyFlow } returns flowOf(emptyList())
+
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(5)
+            coEvery { it.ipv6DnsResolutionFlow } returns flowOf(true)
+        }
+
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val viewModel = SimpleNtpViewModel(repository, historyStore, settingsRepo)
+        viewModel.onServerAddressChange("pool.ntp.org")
+
+        coEvery { repository.query("pool.ntp.org", 123, true) } returns NtpResult.DnsFailure("pool.ntp.org")
+
+        viewModel.checkReachability()
+        advanceUntilIdle()
+
+        coVerify { repository.query("pool.ntp.org", 123, true) }
+        assertTrue(viewModel.uiState.value.result is NtpResult.DnsFailure)
+    }
 }

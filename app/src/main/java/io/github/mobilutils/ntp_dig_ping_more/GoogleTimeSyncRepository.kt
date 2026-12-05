@@ -8,8 +8,11 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.Proxy
 import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
+import javax.net.ssl.HttpsURLConnection
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Domain model
@@ -35,6 +38,7 @@ data class TimeSyncResult(
     val correctedServerTimeMillis: Long,
     val requestTimestamp: Long,
     val responseTimestamp: Long,
+    val resolvedIp: String? = null,
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -65,6 +69,7 @@ sealed class GoogleTimeSyncResult {
  */
 class GoogleTimeSyncRepository(
     private val proxyResolver: ProxyResolver? = null,
+    private val hostResolver: HostResolver = AndroidHostResolver(),
 ) {
 
     companion object {
@@ -86,6 +91,15 @@ class GoogleTimeSyncRepository(
      */
     suspend fun fetchGoogleTime(
         url: String = DEFAULT_URL,
+    ): GoogleTimeSyncResult = fetchGoogleTime(url = url, forceIpv6 = false)
+
+    /**
+     * Performs a synchronous HTTP GET on the IO dispatcher with optional forced
+     * IPv6 (AAAA-only) hostname resolution.
+     */
+    suspend fun fetchGoogleTime(
+        url: String,
+        forceIpv6: Boolean,
     ): GoogleTimeSyncResult = withContext(Dispatchers.IO) {
         var connection: HttpURLConnection? = null
 
@@ -98,11 +112,16 @@ class GoogleTimeSyncRepository(
 
             // Resolve proxy (if configured); use strict resolution to detect PAC failures
             val proxy = if (proxyResolver != null) {
-                when (val result = proxyResolver.resolveProxyStrict(url)) {
-                    is ProxyResolutionResult.Resolved -> result.proxy
+                val resolution = if (forceIpv6) {
+                    proxyResolver.resolveProxyStrict(url, true)
+                } else {
+                    proxyResolver.resolveProxyStrict(url)
+                }
+                when (resolution) {
+                    is ProxyResolutionResult.Resolved -> resolution.proxy
                     is ProxyResolutionResult.NoProxyConfigured -> null
                     is ProxyResolutionResult.PacFetchFailed ->
-                        return@withContext GoogleTimeSyncResult.ProxyError(result.reason)
+                        return@withContext GoogleTimeSyncResult.ProxyError(resolution.reason)
                 }
             } else {
                 null
@@ -110,18 +129,18 @@ class GoogleTimeSyncRepository(
 
             // Check for cancellation before opening connection
             ensureActive()
-            connection = if (proxy != null) {
-                URL(url).openConnection(proxy) as HttpURLConnection
-            } else {
-                URL(url).openConnection() as HttpURLConnection
+            val (openedConn, resolvedIp) = DnsResolutionHelper.openHttpConnection(
+                urlStr = url,
+                proxy = proxy,
+                forceIpv6 = forceIpv6,
+                hostResolver = hostResolver,
+                method = "GET",
+                connectTimeoutMs = CONNECT_TIMEOUT_MS,
+                readTimeoutMs = READ_TIMEOUT_MS,
+            ) { conn ->
+                conn.setRequestProperty("Accept", "application/json")
             }
-            connection.apply {
-                requestMethod        = "GET"
-                connectTimeout       = CONNECT_TIMEOUT_MS
-                readTimeout          = READ_TIMEOUT_MS
-                instanceFollowRedirects = true
-                setRequestProperty("Accept", "application/json")
-            }
+            connection = openedConn
 
             val responseCode = connection.responseCode
             if (responseCode != HttpURLConnection.HTTP_OK) {
@@ -175,11 +194,18 @@ class GoogleTimeSyncRepository(
                     correctedServerTimeMillis = correctedServerTime,
                     requestTimestamp          = t1,
                     responseTimestamp         = t4,
+                    resolvedIp                = resolvedIp,
                 )
             )
 
+        } catch (e: NoIpv6NetworkException) {
+            GoogleTimeSyncResult.Error(e.message ?: "Device has no routable IPv6 address")
+
         } catch (e: SocketTimeoutException) {
             GoogleTimeSyncResult.Timeout(url)
+
+        } catch (e: UnknownHostException) {
+            GoogleTimeSyncResult.Error(e.message ?: "Cannot resolve host: $url")
 
         } catch (e: IOException) {
             val msg = e.message.orEmpty()

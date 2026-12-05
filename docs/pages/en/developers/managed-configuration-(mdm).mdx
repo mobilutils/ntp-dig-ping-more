@@ -33,7 +33,7 @@ UI state  (user can still edit all fields)
 |---|---|
 | `app/src/main/res/xml/app_restrictions.xml` | Schema exposed to MDM consoles |
 | `settings/ManagedConfigRepository.kt` | Reads `RestrictionsManager`, exposes `StateFlow<ManagedConfig>` |
-| `settings/ManagedConfig.kt` | Typed data class (14 fields) |
+| `settings/ManagedConfig.kt` | Typed data class (15 fields) |
 | `AndroidManifest.xml` | `android.content.APP_RESTRICTIONS` meta-data registration |
 
 ---
@@ -88,10 +88,11 @@ so the app behaves identically to before — no code path is affected.
 | `https_cert_default_host` | `HttpsCertViewModel._host` | `google.com` |
 | `https_cert_default_port` | `HttpsCertViewModel._port` | `443` |
 
-### Proxy PAC (`Settings` screen)
+### Settings — Network & Proxy PAC (`Settings` screen)
 
 | Key | Type | Default | ViewModel field |
 |---|---|---|---|
+| `ipv6_dns_resolution` | `bool` | `false` | `SettingsUiState.ipv6DnsResolution` |
 | `proxy_enabled` | `bool` | `false` | `SettingsUiState.proxyEnabled` |
 | `proxy_pac_url` | `string` | `""` | `SettingsUiState.proxyPacUrl` |
 | `proxy_logging_enabled` | `bool` | `false` | `SettingsUiState.proxyLoggingEnabled` |

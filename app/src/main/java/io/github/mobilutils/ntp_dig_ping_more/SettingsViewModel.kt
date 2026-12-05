@@ -66,6 +66,8 @@ data class SettingsUiState(
     val timeoutInput: String = SettingsKeys.DEFAULT_TIMEOUT_SECONDS.toString(),
     val isError: Boolean = false,
     val savedTimeout: Int = SettingsKeys.DEFAULT_TIMEOUT_SECONDS,
+    val ipv6DnsResolution: Boolean = false,
+    val hasDeviceIpv6: Boolean = true,
      // Proxy / PAC fields
     val proxyEnabled: Boolean = false,
     val pacSourceMode: PacSourceMode = PacSourceMode.Default,
@@ -102,6 +104,9 @@ class SettingsViewModel(
     private val proxyPacLogger: ProxyPacLogger,
     private val appContext: Context? = null,     // for file-based PAC (copy-to-storage)
     private val managedConfigRepository: ManagedConfigRepository? = null,
+    private val deviceIpv6Checker: () -> Boolean = {
+        appContext?.let { DnsResolutionHelper.hasDeviceIpv6Address(it) } ?: true
+    },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -130,6 +135,15 @@ class SettingsViewModel(
                  }
              }
          }
+
+        viewModelScope.launch {
+            settingsRepository.ipv6DnsResolutionFlow.collect { persisted ->
+                _uiState.value = _uiState.value.copy(
+                    ipv6DnsResolution = persisted,
+                    hasDeviceIpv6 = deviceIpv6Checker(),
+                )
+            }
+        }
 
          // Load persisted proxy config on creation, then apply MDM overrides on top.
         viewModelScope.launch {
@@ -178,6 +192,16 @@ class SettingsViewModel(
                         _uiState.value = updated
                         saveCurrentProxyConfig()
                     }
+
+                    config.ipv6DnsResolution?.let { mdmIpv6 ->
+                        if (mdmIpv6 != _uiState.value.ipv6DnsResolution) {
+                            _uiState.value = _uiState.value.copy(
+                                ipv6DnsResolution = mdmIpv6,
+                                hasDeviceIpv6 = deviceIpv6Checker(),
+                            )
+                            settingsRepository.updateIpv6DnsResolution(mdmIpv6)
+                        }
+                    }
                 }
             }
         }
@@ -225,6 +249,23 @@ class SettingsViewModel(
             isError = false,
          )
      }
+
+     // ── IPv6 DNS resolution actions ──────────────────────────────────────────
+
+     /**
+      * Toggles forced IPv6 AAAA DNS resolution and persists immediately.
+      * Refreshes [SettingsUiState.hasDeviceIpv6] so the UI can warn if the active
+      * network currently lacks a routable IPv6 address.
+      */
+    fun onIpv6DnsResolutionChange(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(
+            ipv6DnsResolution = enabled,
+            hasDeviceIpv6 = deviceIpv6Checker(),
+        )
+        viewModelScope.launch {
+            settingsRepository.updateIpv6DnsResolution(enabled)
+        }
+    }
 
      // ── Proxy / PAC actions ──────────────────────────────────────────────────
 

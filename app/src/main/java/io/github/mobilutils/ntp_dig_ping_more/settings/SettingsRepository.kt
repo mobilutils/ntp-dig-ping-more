@@ -52,6 +52,25 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    // ── IPv6 DNS resolution ──────────────────────────────────────────────────
+
+    /**
+     * Emits whether FQDN resolution across supported features should explicitly
+     * query AAAA (IPv6) records. Defaults to `false`.
+     */
+    val ipv6DnsResolutionFlow: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[SettingsKeys.IPV6_DNS_RESOLUTION] ?: false
+    }
+
+    /**
+     * Persists [enabled] for forced IPv6 AAAA DNS resolution.
+     */
+    suspend fun updateIpv6DnsResolution(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[SettingsKeys.IPV6_DNS_RESOLUTION] = enabled
+        }
+    }
+
     // ── Proxy / PAC ──────────────────────────────────────────────────────────
 
     /**

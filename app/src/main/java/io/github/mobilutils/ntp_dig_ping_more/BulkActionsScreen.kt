@@ -927,8 +927,15 @@ private fun ResultItem(result: BulkCommandResult, configTimeoutMs: Long? = null)
                     ),
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                if (result.isProxyfied) {
+                if (result.isIpv6 || result.isProxyfied) {
                     Spacer(Modifier.weight(1f))
+                }
+                if (result.isIpv6) {
+                    Ipv6Badge(
+                        contentDescriptionText = stringResource(R.string.cd_ipv6_used),
+                    )
+                }
+                if (result.isProxyfied) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_proxy),
                         contentDescription = stringResource(R.string.cd_proxy_used),

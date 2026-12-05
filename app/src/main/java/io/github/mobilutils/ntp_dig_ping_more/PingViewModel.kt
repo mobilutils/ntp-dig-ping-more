@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -18,7 +19,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.BufferedReader
+import java.io.IOException
 import java.io.InputStreamReader
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.UnknownHostException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -79,6 +84,8 @@ class PingViewModel(
     private val historyStore: PingHistoryStore,
     private val settingsRepository: SettingsRepository,
     private val managedConfigRepository: ManagedConfigRepository? = null,
+    private val hostResolver: HostResolver = AndroidHostResolver(),
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PingUiState())
@@ -89,8 +96,8 @@ class PingViewModel(
 
     // Regex to extract the icmp_seq number from a reply or timeout line
     private val icmpSeqRegex = Regex("""icmp_seq=(\d+)""")
-    // Regex to extract the RTT (time=X.X) from a reply line
-    private val rttRegex = Regex("""time=(\d+\.?\d*)""")
+    // Regex to extract the RTT (time=X.X or time<X.X) from a reply line
+    private val rttRegex = Regex("""time[=<](\d+\.?\d*)""")
 
 
     init {
@@ -130,15 +137,39 @@ class PingViewModel(
 
         pingJob = viewModelScope.launch {
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
+            val forceIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
             try {
                 withTimeout(timeoutMs) {
-                    val process = withContext(Dispatchers.IO) {
-                        Runtime.getRuntime().exec(arrayOf("ping", "-c", "100", host))
+                    val literalAddr = DnsResolutionHelper.parseLiteralAddress(host)
+                    val resolvedTarget: InetAddress? = if (forceIpv6 || literalAddr != null) {
+                        withContext(ioDispatcher) { hostResolver.resolve(host, forceIpv6) }
+                    } else {
+                        null
+                    }
+                    val pingTarget = resolvedTarget?.hostAddress ?: host
+                    val isIpv6Target = resolvedTarget is Inet6Address
+
+                    val process = withContext(ioDispatcher) {
+                        if (isIpv6Target) {
+                            try {
+                                ProcessBuilder("ping6", "-c", "100", pingTarget)
+                                    .redirectErrorStream(true)
+                                    .start()
+                            } catch (_: IOException) {
+                                ProcessBuilder("ping", "-6", "-c", "100", pingTarget)
+                                    .redirectErrorStream(true)
+                                    .start()
+                            }
+                        } else {
+                            ProcessBuilder("ping", "-c", "100", pingTarget)
+                                .redirectErrorStream(true)
+                                .start()
+                        }
                     }
                     pingProcess = process
 
                     val reader = BufferedReader(InputStreamReader(process.inputStream))
-                    withContext(Dispatchers.IO) {
+                    withContext(ioDispatcher) {
                         var line: String? = null
                         while (isActive && reader.readLine().also { line = it } != null) {
                             val trimmed = line!!
@@ -153,6 +184,14 @@ class PingViewModel(
                     }
                     process.waitFor()
                 }
+            } catch (e: NoIpv6NetworkException) {
+                _uiState.value = _uiState.value.copy(
+                    outputLines = listOf(e.message ?: "Device has no routable IPv6 address"),
+                )
+            } catch (e: UnknownHostException) {
+                _uiState.value = _uiState.value.copy(
+                    outputLines = listOf(e.message ?: "Cannot resolve \"$host\""),
+                )
             } catch (_: TimeoutCancellationException) {
                 // Signal timeout via UiText so the UI layer can localise the marker.
                 _uiState.value = _uiState.value.copy(
@@ -235,22 +274,22 @@ class PingViewModel(
      * - Running average RTT is computed in O(1) without storing all values.
      */
     internal fun updateStats(line: String, current: PingStats): PingStats {
-        // Update sent count from icmp_seq
-        val seq = icmpSeqRegex.find(line)?.groupValues?.get(1)?.toIntOrNull()
-        val newSent = if (seq != null) maxOf(current.sent, seq) else current.sent
-
         // Check for a successful reply
         val isReply = line.contains("bytes from")
         val rtt = if (isReply) rttRegex.find(line)?.groupValues?.get(1)?.toFloatOrNull() else null
 
         val newReceived = if (isReply) current.received + 1 else current.received
+        // Update sent count from icmp_seq, ensuring sent is never less than received (e.g. emulator icmp_seq=0)
+        val seq = icmpSeqRegex.find(line)?.groupValues?.get(1)?.toIntOrNull()
+        val newSent = maxOf(current.sent, seq ?: 0, newReceived)
+
         val newMin = if (rtt != null) minOf(current.minMs ?: Float.MAX_VALUE, rtt) else current.minMs
         val newMax = if (rtt != null) maxOf(current.maxMs ?: Float.MIN_VALUE, rtt) else current.maxMs
-        // Welford-style running mean (avoids storing all RTTs)
+        // Running mean using Double precision to avoid Float accumulation error
         val newAvg = if (rtt != null) {
-            val prevAvg = current.avgMs ?: 0f
+            val prevAvg = current.avgMs?.toDouble() ?: 0.0
             val prevCount = current.received   // count before increment
-            if (prevCount == 0) rtt else prevAvg + (rtt - prevAvg) / newReceived
+            if (prevCount == 0) rtt else (((prevAvg * prevCount) + rtt.toDouble()) / newReceived).toFloat()
         } else current.avgMs
 
         val newLoss = if (newSent > 0)
@@ -295,6 +334,7 @@ class PingViewModel(
                         historyStore = PingHistoryStore(context.applicationContext),
                         settingsRepository = SettingsRepository(context.applicationContext),
                         managedConfigRepository = ManagedConfigRepository(context.applicationContext),
+                        hostResolver = AndroidHostResolver(context.applicationContext),
                     ) as T
             }
     }

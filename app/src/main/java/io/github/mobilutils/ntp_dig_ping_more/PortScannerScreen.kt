@@ -219,8 +219,16 @@ fun PortScannerScreen() {
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(bottom = 8.dp)
+                        modifier = Modifier.padding(bottom = if (uiState.resolvedIp != null) 2.dp else 8.dp)
                     )
+                    uiState.resolvedIp?.let { ip ->
+                        Text(
+                            text = "${stringResource(R.string.common_label_resolved_ip)}: $ip",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -234,7 +242,14 @@ fun PortScannerScreen() {
                                 .fillMaxWidth()
                                 .padding(8.dp),
                         ) {
-                            if (uiState.discoveredPorts.isEmpty() && uiState.isScanFinished) {
+                            if (uiState.errorMessage != null && uiState.isScanFinished) {
+                                Text(
+                                    text = uiState.errorMessage!!,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.padding(4.dp)
+                                )
+                            } else if (uiState.discoveredPorts.isEmpty() && uiState.isScanFinished) {
                                 Text(
                                     text = stringResource(R.string.port_scanner_msg_no_open_ports),
                                     style = MaterialTheme.typography.bodyMedium,

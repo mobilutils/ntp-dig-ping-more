@@ -231,6 +231,9 @@
     <string name="settings_label_timeout">Délai d\'attente (secondes)</string>
     <string name="settings_timeout_hint">S\'applique à la durée totale des scans/demandes.</string>
     <string name="settings_timeout_error">Doit être entre %1$d et %2$d</string>
+    <string name="settings_ipv6_dns_resolution_label">IPv6 dns resolution</string>
+    <string name="settings_ipv6_dns_resolution_desc">Forcer la résolution FQDN via les enregistrements AAAA</string>
+    <string name="settings_ipv6_no_device_ipv6_warning">Avertissement : aucune adresse IPv6 routable détectée sur le réseau actif. Les connexions IPv6 risquent d\'échouer.</string>
     <string name="settings_proxy_enable_label">Activer le proxy</string>
     <string name="settings_proxy_enable_desc">Acheminer le trafic via un proxy résolu par PAC</string>
     <string name="settings_proxy_pac_mode_url">URL</string>
@@ -366,6 +369,7 @@
     <string name="mdm_section_ping">Ping</string>
     <string name="mdm_section_port_scanner">Scan de Ports</string>
     <string name="mdm_section_https_cert">Inspecteur de Certificat HTTPS</string>
+    <string name="mdm_section_network">Paramètres — Réseau</string>
     <string name="mdm_section_proxy">Paramètres — Proxy PAC</string>
     <string name="mdm_section_bulk_actions">Actions Groupées (Provisionnement Zero-Touch)</string>
     <string name="mdm_status_configured">Configuré</string>
@@ -393,6 +397,7 @@
     <string name="mdm_port_scanner_host_title">Hôte par défaut Scan Port</string>
     <string name="mdm_https_cert_host_title">Hôte par défaut Cert HTTPS</string>
     <string name="mdm_https_cert_port_title">Port par défaut Cert HTTPS</string>
+    <string name="mdm_ipv6_dns_resolution_title">Résolution DNS IPv6</string>
     <string name="mdm_proxy_enabled_title">Activer le proxy PAC</string>
     <string name="mdm_proxy_pac_url_title">URL proxy PAC</string>
     <string name="mdm_proxy_logging_title">Activer les journaux PAC</string>
@@ -445,5 +450,11 @@
     <string name="traceroute_cd_error">Erreur</string>
     <string name="cd_proxy_active">Routage proxy actif</string>
     <string name="cd_proxy_used">Exécuté via proxy</string>
+    <string name="badge_ipv6">IPv6</string>
+    <string name="cd_ipv6_active">Résolution DNS IPv6 active</string>
+    <string name="cd_ipv6_used">Exécuté avec résolution DNS IPv6</string>
+    <string name="error_no_device_ipv6">L\'appareil ne dispose pas d\'adresse IPv6 routable</string>
+    <string name="error_no_aaaa_record">Aucun enregistrement AAAA trouvé pour « %1$s »</string>
+    <string name="common_label_resolved_ip">IP résolue</string>
 
 </resources>

@@ -20,4 +20,15 @@ interface JsEngine {
      * @throws Exception if the script is malformed or evaluation fails.
      */
     suspend fun evaluatePac(pacScript: String, targetUrl: String, targetHost: String): String
+
+    /**
+     * Evaluates a PAC script's `FindProxyForURL` function with optional forced
+     * IPv6 (AAAA-only) resolution for `dnsResolve()` / `isInNet()`.
+     */
+    suspend fun evaluatePac(
+        pacScript: String,
+        targetUrl: String,
+        targetHost: String,
+        forceIpv6: Boolean,
+    ): String = evaluatePac(pacScript, targetUrl, targetHost)
 }

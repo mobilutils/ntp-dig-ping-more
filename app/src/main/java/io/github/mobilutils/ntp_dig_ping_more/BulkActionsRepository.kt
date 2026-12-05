@@ -17,6 +17,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.net.Inet6Address
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
@@ -61,6 +63,7 @@ sealed class BulkCommandResult {
     abstract val commandName: String
     abstract val command: String
     abstract val isProxyfied: Boolean
+    abstract val isIpv6: Boolean
 }
 
 data class BulkCommandSuccess(
@@ -69,6 +72,7 @@ data class BulkCommandSuccess(
     val outputLines: List<String>,
     val durationMs: Long,
     override val isProxyfied: Boolean = false,
+    override val isIpv6: Boolean = false,
 ) : BulkCommandResult()
 
 data class BulkCommandError(
@@ -76,12 +80,14 @@ data class BulkCommandError(
     override val command: String,
     val errorMessage: String,
     override val isProxyfied: Boolean = false,
+    override val isIpv6: Boolean = false,
 ) : BulkCommandResult()
 
 data class BulkCommandTimeout(
     override val commandName: String,
     override val command: String,
     override val isProxyfied: Boolean = false,
+    override val isIpv6: Boolean = false,
 ) : BulkCommandResult()
 
 data class BulkCommandClosed(
@@ -90,6 +96,7 @@ data class BulkCommandClosed(
     val outputLines: List<String>,
     val durationMs: Long,
     override val isProxyfied: Boolean = false,
+    override val isIpv6: Boolean = false,
 ) : BulkCommandResult()
 
 
@@ -103,6 +110,7 @@ data class BulkCommandWarning(
     val outputLines: List<String>,
     val durationMs: Long,
     override val isProxyfied: Boolean = false,
+    override val isIpv6: Boolean = false,
 ) : BulkCommandResult()
 
 /**
@@ -114,6 +122,7 @@ data class BulkCommandComment(
     override val command: String,
     val comment: String,
     override val isProxyfied: Boolean = false,
+    override val isIpv6: Boolean = false,
 ) : BulkCommandResult()
 
 /** Progress callback emitted during bulk execution. */
@@ -325,9 +334,18 @@ object BulkConfigParser {
 class BulkActionsRepository(
     private val context: Context,
     private val digRepo: DigRepository = DigRepository(),
-    private val ntpRepo: NtpRepository = NtpRepository(),
-    private val certRepo: HttpsCertRepository = HttpsCertRepository(),
+    private val ntpRepo: NtpRepository? = null,
+    private val certRepo: HttpsCertRepository? = null,
+    private val hostResolver: HostResolver = AndroidHostResolver(context),
 ) {
+
+    private val effectiveNtpRepo: NtpRepository by lazy {
+        ntpRepo ?: NtpRepository(hostResolver)
+    }
+
+    private val effectiveCertRepo: HttpsCertRepository by lazy {
+        certRepo ?: HttpsCertRepository(hostResolver = hostResolver)
+    }
 
     private val timestampFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
@@ -354,11 +372,14 @@ class BulkActionsRepository(
         val logger = io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyPacLogger.getInstance(
             logFile = context.filesDir.resolve("proxypac-logs.txt")
         )
-        return ProxyResolver.forStaticPacUrl(
-            pacUrl = pacUrl,
-            context = context,
+        return ProxyResolver(
+            settingsRepository = io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository(context),
+            jsEngine = io.github.mobilutils.ntp_dig_ping_more.proxy.AndroidXJsEngine(context, hostResolver = hostResolver),
+            staticPacUrl = pacUrl,
             logger = logger,
             forceLogging = forceLogging,
+            appContext = context,
+            hostResolver = hostResolver,
         )
     }
 
@@ -466,9 +487,14 @@ class BulkActionsRepository(
 
     // ── ping ───────────────────────────────────────────────────────
 
-    private suspend fun executePing(name: String, cmd: String, parts: List<String>, timeoutMs: Long?): BulkCommandResult {
+    private suspend fun executePing(name: String, cmd: String, rawParts: List<String>, timeoutMs: Long?): BulkCommandResult {
         return withContext(Dispatchers.IO) {
+            val (hasIpv6, parts) = extractIpv6Flag(rawParts)
             try {
+                if (hasIpv6 && !hostResolver.hasDeviceIpv6Address()) {
+                    return@withContext deviceIpv6MissingError(name, cmd)
+                }
+
                 val t0 = System.currentTimeMillis()
 
                 // Parse -c count (default 4)
@@ -499,14 +525,41 @@ class BulkActionsRepository(
                     parts.getOrNull(i) ?: parts.last()
                 }
 
-                val pingArgs = mutableListOf("ping", "-c", count.toString())
+                val literalAddr = DnsResolutionHelper.parseLiteralAddress(host)
+                val resolvedTarget = if (hasIpv6 || literalAddr != null) {
+                    try {
+                        hostResolver.resolve(host, hasIpv6)
+                    } catch (e: java.net.UnknownHostException) {
+                        return@withContext BulkCommandError(
+                            commandName = name,
+                            command = cmd,
+                            errorMessage = e.message ?: ERROR_UNKNOWN_HOST,
+                            isIpv6 = hasIpv6,
+                        )
+                    }
+                } else {
+                    null
+                }
+                val pingTarget = resolvedTarget?.hostAddress ?: host
+                val isIpv6Target = resolvedTarget is Inet6Address
+
+                val pingArgs = mutableListOf(if (isIpv6Target) "ping6" else "ping", "-c", count.toString())
                 if (timeout > 0) {
                     pingArgs.add("-W")
                     pingArgs.add(timeout.toString())
                 }
-                pingArgs.add(host)
+                pingArgs.add(pingTarget)
 
-                val process = Runtime.getRuntime().exec(pingArgs.toTypedArray())
+                val process = if (isIpv6Target) {
+                    try {
+                        ProcessBuilder(pingArgs).redirectErrorStream(true).start()
+                    } catch (_: IOException) {
+                        val fallbackArgs = mutableListOf("ping", "-6") + pingArgs.drop(1)
+                        ProcessBuilder(fallbackArgs).redirectErrorStream(true).start()
+                    }
+                } else {
+                    ProcessBuilder(pingArgs).redirectErrorStream(true).start()
+                }
                 val output = process.inputStream.bufferedReader().readLines()
                 val exitCode = process.waitFor()
                 val duration = System.currentTimeMillis() - t0
@@ -518,11 +571,11 @@ class BulkActionsRepository(
                 }
 
                 when (exitCode) {
-                    0 -> BulkCommandSuccess(name, cmd, lines, duration)
-                    else -> BulkCommandError(name, cmd, lines.lastOrNull() ?: ERROR_UNKNOWN)
+                    0 -> BulkCommandSuccess(name, cmd, lines, duration, isIpv6 = hasIpv6)
+                    else -> BulkCommandError(name, cmd, lines.lastOrNull() ?: ERROR_UNKNOWN, isIpv6 = hasIpv6)
                  }
             } catch (e: Exception) {
-                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN)
+                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN, isIpv6 = hasIpv6)
             }
         }
     }
@@ -592,14 +645,37 @@ class BulkActionsRepository(
 
     // ── ntp ─────────────────────────────────────────────────────────────────
 
+    private fun extractIpv6Flag(parts: List<String>): Pair<Boolean, List<String>> {
+        val hasIpv6 = parts.any { it == "--ipv6" }
+        val cleanParts = if (hasIpv6) parts.filterNot { it == "--ipv6" } else parts
+        return hasIpv6 to cleanParts
+    }
+
+    private fun deviceIpv6MissingError(name: String, cmd: String): BulkCommandError =
+        BulkCommandError(
+            commandName = name,
+            command = cmd,
+            errorMessage = "Device has no routable IPv6 address (only has an IPv4 address)",
+            isIpv6 = true,
+        )
+
     private suspend fun executeNtp(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
         return withContext(Dispatchers.IO) {
+            val parts = cmd.split(Regex("\\s+"))
+            val (hasIpv6, cleanParts) = extractIpv6Flag(parts)
             try {
-                val t0 = System.currentTimeMillis()
-                val parts = cmd.split(Regex("\\s+"))
-                val pool = parts.getOrNull(1) ?: "pool.ntp.org"
+                if (hasIpv6 && !hostResolver.hasDeviceIpv6Address()) {
+                    return@withContext deviceIpv6MissingError(name, cmd)
+                }
 
-                val result = ntpRepo.query(pool)
+                val t0 = System.currentTimeMillis()
+                val pool = cleanParts.getOrNull(1) ?: "pool.ntp.org"
+
+                val result = if (hasIpv6) {
+                    effectiveNtpRepo.query(pool, 123, true)
+                } else {
+                    effectiveNtpRepo.query(pool)
+                }
                 val duration = System.currentTimeMillis() - t0
 
                 val lines = buildList {
@@ -612,7 +688,11 @@ class BulkActionsRepository(
                             add("  Round-Trip:   ${result.delayMs} ms")
                         }
                         is NtpResult.DnsFailure ->
-                            add("[${timestampFmt.format(LocalDateTime.now())}] Status: DNS FAILURE - ${result.host} (${duration}ms)")
+                            if (hasIpv6) {
+                                add("[${timestampFmt.format(LocalDateTime.now())}] Status: DNS FAILURE (AAAA) - No AAAA record found for \"${result.host}\" (${duration}ms)")
+                            } else {
+                                add("[${timestampFmt.format(LocalDateTime.now())}] Status: DNS FAILURE - ${result.host} (${duration}ms)")
+                            }
                         is NtpResult.Timeout ->
                             add("[${timestampFmt.format(LocalDateTime.now())}] Status: TIMEOUT - ${result.host} (${duration}ms)")
                         is NtpResult.NoNetwork ->
@@ -623,11 +703,11 @@ class BulkActionsRepository(
                 }
 
                 when (result) {
-                    is NtpResult.Success -> BulkCommandSuccess(name, cmd, lines, duration)
-                    else -> BulkCommandError(name, cmd, lines.lastOrNull() ?: ERROR_UNKNOWN)
+                    is NtpResult.Success -> BulkCommandSuccess(name, cmd, lines, duration, isIpv6 = hasIpv6)
+                    else -> BulkCommandError(name, cmd, lines.lastOrNull() ?: ERROR_UNKNOWN, isIpv6 = hasIpv6)
                  }
             } catch (e: Exception) {
-                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN)
+                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN, isIpv6 = hasIpv6)
             }
         }
     }
@@ -636,10 +716,15 @@ class BulkActionsRepository(
 
     private suspend fun executePortScan(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
         return withContext(Dispatchers.IO) {
+            val rawParts = cmd.split(Regex("\\s+"))
+            val (hasIpv6, parts) = extractIpv6Flag(rawParts)
             try {
+                if (hasIpv6 && !hostResolver.hasDeviceIpv6Address()) {
+                    return@withContext deviceIpv6MissingError(name, cmd)
+                }
+
                 val t0 = System.currentTimeMillis()
                 // Parse: port-scan [-p ports] [-t timeout] host  OR  port-scan ports host  (positional)
-                val parts = cmd.split(Regex("\\s+"))
                 val portIdx = parts.indexOfFirst { it == "-p" }
                 val (portStr, hasFlag) = if (portIdx >= 0) {
                     parts.getOrNull(portIdx + 1) to true
@@ -670,17 +755,16 @@ class BulkActionsRepository(
 
                 val ports = parsePortRange(portStr ?: "22")
 
-                // Validate host resolves before scanning
-                try {
-                    java.net.InetAddress.getByName(host)
-                } catch (e: java.net.UnknownHostException) {
-                    val duration = System.currentTimeMillis() - t0
-                    val lines = buildList {
-                        add("[${timestampFmt.format(java.time.LocalDateTime.now())}] $cmd")
-                        add("[${timestampFmt.format(java.time.LocalDateTime.now())}] Status: HOST NOT FOUND (${duration}ms)")
-                        add("    ${e.message}")
-                    }
-                    return@withContext BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN_HOST)
+                // Resolve host before scanning (explicitly AAAA-only when --ipv6 is set)
+                val resolvedAddr = try {
+                    hostResolver.resolve(host, hasIpv6)
+                } catch (e: UnknownHostException) {
+                    return@withContext BulkCommandError(
+                        commandName = name,
+                        command = cmd,
+                        errorMessage = e.message ?: ERROR_UNKNOWN_HOST,
+                        isIpv6 = hasIpv6,
+                    )
                 }
 
                 val openPorts = mutableListOf<Int>()
@@ -695,7 +779,7 @@ class BulkActionsRepository(
                         async {
                             val isOpen = try {
                                 val socket = Socket()
-                                socket.connect(InetSocketAddress(host, port), connectTimeout)
+                                socket.connect(InetSocketAddress(resolvedAddr, port), connectTimeout)
                                 socket.close()
                                 true
                             } catch (_: Exception) {
@@ -725,12 +809,12 @@ class BulkActionsRepository(
                      }
                  }
                 if (openPorts.isEmpty()) {
-                    BulkCommandClosed(name, cmd, lines, duration)
+                    BulkCommandClosed(name, cmd, lines, duration, isIpv6 = hasIpv6)
                 } else {
-                    BulkCommandSuccess(name, cmd, lines, duration)
+                    BulkCommandSuccess(name, cmd, lines, duration, isIpv6 = hasIpv6)
                 }
             } catch (e: Exception) {
-                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN)
+                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN, isIpv6 = hasIpv6)
             }
         }
     }
@@ -739,23 +823,37 @@ class BulkActionsRepository(
 
     private suspend fun executeCheckcert(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
         return withContext(Dispatchers.IO) {
+            val rawParts = cmd.split(Regex("\\s+"))
+            val (hasIpv6, parts) = extractIpv6Flag(rawParts)
             try {
+                if (hasIpv6 && !hostResolver.hasDeviceIpv6Address()) {
+                    return@withContext deviceIpv6MissingError(name, cmd)
+                }
+
                 val t0 = System.currentTimeMillis()
                 // Parse: checkcert -p port [-t timeout] host
-                val parts = cmd.split(Regex("\\s+"))
                 val portIdx = parts.indexOfFirst { it == "-p" }
-                val port = parts.getOrNull(portIdx + 1)?.toIntOrNull() ?: 443
-                // Skip -t N if present between port and host
-                val tIdx = parts.indexOf("-t")
-                val host = if (tIdx > portIdx && tIdx < parts.size - 1) {
-                    parts.getOrNull(tIdx + 2) ?: parts.last()
-                } else {
-                    parts.getOrNull(portIdx + 2) ?: parts.last()
+                val port = if (portIdx >= 0) parts.getOrNull(portIdx + 1)?.toIntOrNull() ?: 443 else 443
+                val host = run {
+                    var i = 1
+                    val valueFlags = setOf("-p", "-t")
+                    while (i < parts.size) {
+                        if (parts[i] in valueFlags && i + 1 < parts.size) i += 2
+                        else if (parts[i].startsWith("-")) i++
+                        else break
+                    }
+                    parts.getOrNull(i) ?: parts.last()
                 }
 
                 // Use proxy-aware repo if bulk config provides a PAC URL
-                val repo = bulkProxyResolver?.let { HttpsCertRepository(proxyResolver = it) } ?: certRepo
-                val result = repo.fetchCertificate(host, port)
+                val repo = bulkProxyResolver?.let {
+                    HttpsCertRepository(proxyResolver = it, hostResolver = hostResolver)
+                } ?: effectiveCertRepo
+                val result = if (hasIpv6) {
+                    repo.fetchCertificate(host, port, true)
+                } else {
+                    repo.fetchCertificate(host, port)
+                }
                 val duration = System.currentTimeMillis() - t0
 
                 val lines = mutableListOf<String>()
@@ -774,7 +872,11 @@ class BulkActionsRepository(
                     is HttpsCertResult.NoNetwork ->
                         lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: NO NETWORK (${duration}ms)")
                     is HttpsCertResult.HostnameUnresolved ->
-                        lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: HOST UNRESOLVED - ${result.host} (${duration}ms)")
+                        if (hasIpv6) {
+                            lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: HOST UNRESOLVED (AAAA) - No AAAA record found for \"${result.host}\" (${duration}ms)")
+                        } else {
+                            lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: HOST UNRESOLVED - ${result.host} (${duration}ms)")
+                        }
                     is HttpsCertResult.Timeout ->
                         lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: TIMEOUT - ${result.host} (${duration}ms)")
                     is HttpsCertResult.CertExpired -> {
@@ -805,16 +907,18 @@ class BulkActionsRepository(
                         lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: ERROR - ${result.message} (${duration}ms)")
                     is HttpsCertResult.ProxyError ->
                         lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: PROXY ERROR - ${result.reason} (${duration}ms)")
+                    is HttpsCertResult.NoIpv6Network ->
+                        lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: ERROR - ${result.message} (${duration}ms)")
                     }
 
                 val isProxyfied = bulkProxyResolver != null
                 when {
-                    warningResult != null -> warningResult.copy(isProxyfied = isProxyfied)
-                    result is HttpsCertResult.Success -> BulkCommandSuccess(name, cmd, lines, duration, isProxyfied = isProxyfied)
-                    else -> BulkCommandError(name, cmd, lines.lastOrNull() ?: ERROR_UNKNOWN, isProxyfied = isProxyfied)
+                    warningResult != null -> warningResult.copy(isProxyfied = isProxyfied, isIpv6 = hasIpv6)
+                    result is HttpsCertResult.Success -> BulkCommandSuccess(name, cmd, lines, duration, isProxyfied = isProxyfied, isIpv6 = hasIpv6)
+                    else -> BulkCommandError(name, cmd, lines.lastOrNull() ?: ERROR_UNKNOWN, isProxyfied = isProxyfied, isIpv6 = hasIpv6)
                  }
              } catch (e: Exception) {
-                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN, isProxyfied = bulkProxyResolver != null)
+                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN, isProxyfied = bulkProxyResolver != null, isIpv6 = hasIpv6)
             }
         }
     }
@@ -874,10 +978,12 @@ class BulkActionsRepository(
 
     private suspend fun executeTracert(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
         return withContext(Dispatchers.IO) {
+            val rawParts = cmd.split(Regex("\\s+"))
+            val (hasIpv6, parts) = extractIpv6Flag(rawParts)
             try {
-                val parts = cmd.split(Regex("\\s+"))
-                val host = parts.getOrNull(1)
-                    ?: return@withContext BulkCommandError(name, cmd, "Usage: tracert <host>")
+                if (hasIpv6 && !hostResolver.hasDeviceIpv6Address()) {
+                    return@withContext deviceIpv6MissingError(name, cmd)
+                }
 
                 // Parse per-command -t as max hops (default 30)
                 val tIdx = parts.indexOf("-t")
@@ -886,6 +992,34 @@ class BulkActionsRepository(
                 } else {
                     timeoutMs?.toInt()?.takeIf { it > 0 } ?: 30
                 }
+
+                val host = run {
+                    var i = 1
+                    while (i < parts.size) {
+                        if (parts[i] == "-t" && i + 1 < parts.size) i += 2
+                        else if (parts[i].startsWith("-")) i++
+                        else break
+                    }
+                    parts.getOrNull(i)
+                } ?: return@withContext BulkCommandError(name, cmd, "Usage: tracert [--ipv6] <host>", isIpv6 = hasIpv6)
+
+                val literalAddr = DnsResolutionHelper.parseLiteralAddress(host)
+                val resolvedTarget = if (hasIpv6 || literalAddr != null) {
+                    try {
+                        hostResolver.resolve(host, hasIpv6)
+                    } catch (e: UnknownHostException) {
+                        return@withContext BulkCommandError(
+                            commandName = name,
+                            command = cmd,
+                            errorMessage = e.message ?: ERROR_UNKNOWN_HOST,
+                            isIpv6 = hasIpv6,
+                        )
+                    }
+                } else {
+                    null
+                }
+                val pingTarget = resolvedTarget?.hostAddress ?: host
+                val isIpv6Target = resolvedTarget is Inet6Address
 
                 val t0 = System.currentTimeMillis()
                 val out = mutableListOf<String>()
@@ -896,15 +1030,28 @@ class BulkActionsRepository(
                 out.add("traceroute to $host, $maxHops hops max")
 
                 val ttlIpRegex = Regex("""From (\S+).*[Tt]ime to live exceeded""")
+                val hopLimitRegex = Regex("""From (\S+).*[Tt]ime exceeded:\s*[Hh]op limit""", RegexOption.IGNORE_CASE)
                 val dstReplyRegex = Regex("""bytes from (\S+):""")
                 val ttlAltRegex = Regex("""From (\S+):.*ttl""", RegexOption.IGNORE_CASE)
 
                 for (ttl in 1..maxHops) {
                     val num = ttl.toString().padStart(2)
                     try {
-                        val proc = Runtime.getRuntime().exec(
-                            arrayOf("ping", "-c", "1", "-t", ttl.toString(), "-W", "2", host)
-                        )
+                        val proc = if (isIpv6Target) {
+                            try {
+                                Runtime.getRuntime().exec(
+                                    arrayOf("ping6", "-c", "1", "-t", ttl.toString(), "-W", "2", pingTarget)
+                                )
+                            } catch (_: IOException) {
+                                Runtime.getRuntime().exec(
+                                    arrayOf("ping", "-6", "-c", "1", "-t", ttl.toString(), "-W", "2", pingTarget)
+                                )
+                            }
+                        } else {
+                            Runtime.getRuntime().exec(
+                                arrayOf("ping", "-c", "1", "-t", ttl.toString(), "-W", "2", pingTarget)
+                            )
+                        }
                         val stdout = proc.inputStream.bufferedReader().readText()
                         val stderr = proc.errorStream.bufferedReader().readText()
                         proc.waitFor()
@@ -914,6 +1061,11 @@ class BulkActionsRepository(
                         when {
                             ttlIpRegex.containsMatchIn(combined) -> {
                                 val ip = ttlIpRegex.find(combined)!!.groupValues[1].trimEnd(':')
+                                out.add("$num  $ip  ${elapsed} ms")
+                                hops++
+                            }
+                            hopLimitRegex.containsMatchIn(combined) -> {
+                                val ip = hopLimitRegex.find(combined)!!.groupValues[1].trimEnd(':')
                                 out.add("$num  $ip  ${elapsed} ms")
                                 hops++
                             }
@@ -941,9 +1093,9 @@ class BulkActionsRepository(
                 val dur = System.currentTimeMillis() - t0
                 out.add("[${timestampFmt.format(LocalDateTime.now())}] Status: COMPLETE (${dur}ms)")
                 out.add("  Reachable hops: $hops, Destination reached: $dstReached")
-                BulkCommandSuccess(name, cmd, out, dur)
+                BulkCommandSuccess(name, cmd, out, dur, isIpv6 = hasIpv6)
             } catch (e: Exception) {
-                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN)
+                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN, isIpv6 = hasIpv6)
             }
         }
     }
@@ -952,11 +1104,25 @@ class BulkActionsRepository(
 
     private suspend fun executeGoogleTimeSync(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
         return withContext(Dispatchers.IO) {
+            val rawParts = cmd.split(Regex("\\s+"))
+            val (hasIpv6, cleanParts) = extractIpv6Flag(rawParts)
             try {
+                if (hasIpv6 && !hostResolver.hasDeviceIpv6Address()) {
+                    return@withContext deviceIpv6MissingError(name, cmd)
+                }
+
                 val t0 = System.currentTimeMillis()
+                val targetUrl = cleanParts.getOrNull(1)?.takeIf {
+                    it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
+                } ?: GoogleTimeSyncRepository.DEFAULT_URL
+
                 // Use proxy-aware repo if bulk config provides a PAC URL
-                val repo = GoogleTimeSyncRepository(proxyResolver = bulkProxyResolver)
-                val result = repo.fetchGoogleTime()
+                val repo = GoogleTimeSyncRepository(proxyResolver = bulkProxyResolver, hostResolver = hostResolver)
+                val result = if (hasIpv6) {
+                    repo.fetchGoogleTime(targetUrl, true)
+                } else {
+                    repo.fetchGoogleTime(targetUrl)
+                }
                 val dur = System.currentTimeMillis() - t0
 
                 val lines = buildList {
@@ -986,11 +1152,11 @@ class BulkActionsRepository(
 
                 val isProxyfied = bulkProxyResolver != null
                 when (result) {
-                    is GoogleTimeSyncResult.Success -> BulkCommandSuccess(name, cmd, lines, dur, isProxyfied = isProxyfied)
-                    else -> BulkCommandError(name, cmd, lines.lastOrNull() ?: ERROR_UNKNOWN, isProxyfied = isProxyfied)
+                    is GoogleTimeSyncResult.Success -> BulkCommandSuccess(name, cmd, lines, dur, isProxyfied = isProxyfied, isIpv6 = hasIpv6)
+                    else -> BulkCommandError(name, cmd, lines.lastOrNull() ?: ERROR_UNKNOWN, isProxyfied = isProxyfied, isIpv6 = hasIpv6)
                  }
             } catch (e: Exception) {
-                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN, isProxyfied = bulkProxyResolver != null)
+                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN, isProxyfied = bulkProxyResolver != null, isIpv6 = hasIpv6)
             }
         }
     }

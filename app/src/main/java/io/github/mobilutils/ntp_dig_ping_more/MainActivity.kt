@@ -14,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -60,6 +61,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -75,6 +77,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -214,6 +218,9 @@ fun AppRoot(
     val proxyConfig by settingsRepository.proxyConfigFlow.collectAsState(
         initial = io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig()
     )
+    val ipv6DnsResolution by settingsRepository.ipv6DnsResolutionFlow.collectAsState(
+        initial = false
+    )
 
     Scaffold(
         topBar = {
@@ -230,6 +237,19 @@ fun AppRoot(
                     }
                 },
                 actions = {
+                    if (ipv6DnsResolution && currentScreen in listOf(
+                            AppScreen.NtpCheck,
+                            AppScreen.Ping,
+                            AppScreen.PortScanner,
+                            AppScreen.GoogleTimeSync,
+                            AppScreen.HttpsCert,
+                            AppScreen.Traceroute,
+                        )
+                    ) {
+                        Ipv6Badge(
+                            modifier = Modifier.padding(end = 8.dp),
+                        )
+                    }
                     if (proxyConfig.enabled && currentScreen in listOf(
                             AppScreen.GoogleTimeSync,
                             AppScreen.HttpsCert,
@@ -347,6 +367,31 @@ fun AppRoot(
                 ShowMDMConfigurationsScreen()
             }
         }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Shared IPv6 visual mark
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+fun Ipv6Badge(
+    modifier: Modifier = Modifier,
+    contentDescriptionText: String = stringResource(R.string.cd_ipv6_active),
+) {
+    Surface(
+        modifier = modifier.semantics { contentDescription = contentDescriptionText },
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.35f)),
+    ) {
+        Text(
+            text = stringResource(R.string.badge_ipv6),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onTertiaryContainer,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
     }
 }
 
@@ -504,6 +549,10 @@ private fun ResultCard(result: NtpResult) {
                 MetricRow(label = stringResource(R.string.ntp_result_label_clock_offset), value = "${result.offsetMs} ms")
                 Spacer(Modifier.height(10.dp))
                 MetricRow(label = stringResource(R.string.ntp_result_label_rtt),          value = "${result.delayMs} ms")
+                result.resolvedIp?.let { ip ->
+                    Spacer(Modifier.height(10.dp))
+                    MetricRow(label = stringResource(R.string.common_label_resolved_ip), value = ip)
+                }
             }
 
             if (result is NtpResult.NoNetwork) {

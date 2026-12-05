@@ -98,9 +98,14 @@ class GoogleTimeSyncViewModel(
         syncJob = viewModelScope.launch {
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
             val isProxyfied = runCatching { settingsRepository.proxyConfigFlow.first().enabled }.getOrDefault(false)
+            val forceIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
             val result = try {
                 withTimeout(timeoutMs) {
-                    repository.fetchGoogleTime(effectiveUrl)
+                    if (forceIpv6) {
+                        repository.fetchGoogleTime(effectiveUrl, true)
+                    } else {
+                        repository.fetchGoogleTime(effectiveUrl)
+                    }
                 }
             } catch (_: TimeoutCancellationException) {
                 GoogleTimeSyncResult.Timeout(effectiveUrl)
@@ -189,7 +194,7 @@ class GoogleTimeSyncViewModel(
                     )
                     val proxyResolver = ProxyResolver(settingsRepo, io.github.mobilutils.ntp_dig_ping_more.proxy.AndroidXJsEngine(appContext), logger = logger, appContext = appContext)
                     return GoogleTimeSyncViewModel(
-                        repository   = GoogleTimeSyncRepository(proxyResolver),
+                        repository   = GoogleTimeSyncRepository(proxyResolver, AndroidHostResolver(appContext)),
                         historyStore = GoogleTimeSyncHistoryStore(appContext),
                         settingsRepository = settingsRepo,
                     ) as T

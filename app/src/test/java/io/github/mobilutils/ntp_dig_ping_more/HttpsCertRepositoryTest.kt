@@ -139,4 +139,33 @@ class HttpsCertRepositoryTest {
             assertTrue(true)
         }
     }
+
+    @Test
+    fun `fetchCertificate with forceIpv6 returns HostnameUnresolved when no AAAA record exists`() = runTest {
+        val fakeResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress {
+                if (forceIpv6) throw NoAaaaRecordException(host)
+                return java.net.InetAddress.getLoopbackAddress()
+            }
+            override fun hasDeviceIpv6Address(): Boolean = true
+        }
+        val repository = HttpsCertRepository(hostResolver = fakeResolver)
+        val result = repository.fetchCertificate("ipv4-only.example.com", 443, true)
+        assertTrue(result is HttpsCertResult.HostnameUnresolved)
+        org.junit.Assert.assertEquals("ipv4-only.example.com", (result as HttpsCertResult.HostnameUnresolved).host)
+    }
+
+    @Test
+    fun `fetchCertificate with forceIpv6 returns NoIpv6Network when device has no routable IPv6`() = runTest {
+        val noIpv6Resolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress {
+                throw NoIpv6NetworkException()
+            }
+            override fun hasDeviceIpv6Address(): Boolean = false
+        }
+        val repository = HttpsCertRepository(hostResolver = noIpv6Resolver)
+        val result = repository.fetchCertificate("google.com", 443, true)
+        assertTrue(result is HttpsCertResult.NoIpv6Network)
+        org.junit.Assert.assertEquals("Device has no routable IPv6 address", (result as HttpsCertResult.NoIpv6Network).message)
+    }
 }

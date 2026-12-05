@@ -270,4 +270,74 @@ class PingViewModelStatsTest {
         assertEquals(PingStats(), vm.uiState.value.stats)
         assertFalse(vm.uiState.value.isRunning)
     }
+
+    @Test
+    fun `emulator icmp_seq=0 replies keep sent at least equal to received and never negative lost`() {
+        val vm = createViewModel()
+        var stats = PingStats()
+        repeat(5) {
+            stats = vm.updateStats(
+                "64 bytes from sm-in-f113.1e100.net (142.250.4.113): icmp_seq=0 ttl=255 time=15.0 ms",
+                stats,
+            )
+        }
+
+        assertEquals(5, stats.received)
+        assertEquals(5, stats.sent)
+        assertEquals(0, stats.sent - stats.received)
+        assertEquals(0f, stats.lossPercent, 0.01f)
+        assertEquals(15f, stats.avgMs!!, 0.01f)
+    }
+
+    @Test
+    fun `startPing with ipv6DnsResolution enabled fails when device has no routable IPv6`() = runTest {
+        val historyStore = mockk<PingHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(5)
+            coEvery { it.ipv6DnsResolutionFlow } returns flowOf(true)
+        }
+        val noIpv6Resolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress {
+                throw NoIpv6NetworkException()
+            }
+            override fun hasDeviceIpv6Address(): Boolean = false
+        }
+
+        val vm = PingViewModel(historyStore, settingsRepo, hostResolver = noIpv6Resolver, ioDispatcher = testDispatcher)
+        vm.onHostChange("google.com")
+        vm.startPing()
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertFalse(state.isRunning)
+        assertTrue(state.outputLines.any { it.contains("Device has no routable IPv6 address") })
+    }
+
+    @Test
+    fun `startPing with ipv6DnsResolution enabled fails when host has no AAAA record`() = runTest {
+        val historyStore = mockk<PingHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(5)
+            coEvery { it.ipv6DnsResolutionFlow } returns flowOf(true)
+        }
+        val noAaaaResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress {
+                throw NoAaaaRecordException(host)
+            }
+            override fun hasDeviceIpv6Address(): Boolean = true
+        }
+
+        val vm = PingViewModel(historyStore, settingsRepo, hostResolver = noAaaaResolver, ioDispatcher = testDispatcher)
+        vm.onHostChange("ipv4-only.example.com")
+        vm.startPing()
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertFalse(state.isRunning)
+        assertTrue(state.outputLines.any { it.contains("No AAAA record") })
+    }
 }

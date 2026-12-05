@@ -22,7 +22,7 @@ Une **pseudo-commande** est un mot-clé intégré reconnu par la fonctionnalité
 | `sleep` | Pause de l'exécution pendant N secondes |
 | `comment` | Ajout de commentaire dans les rapports (non comptabilisé comme action) |
 
-Les mots-clés non reconnus passent par un fallback `Runtime.exec()` brut.
+Les commandes `ping`, `ntp`, `port-scan` (sans alias `portscan`), `checkcert`, `tracert` et `google-timesync` acceptent également le paramètre par commande `--ipv6` pour forcer une résolution DNS `AAAA` explicite (avec contournement pour les IP littérales et erreur explicite si l'appareil n'a pas d'adresse IPv6 routable ou si aucun enregistrement `AAAA` n'existe). Les mots-clés non reconnus passent par un fallback `Runtime.exec()` brut.
 
 ## Comment ça fonctionne
 
@@ -62,7 +62,7 @@ BulkActionsRepository.executeAllCommands(commands)
          │           else              → executeRaw()            → Runtime.exec(full string)
          │
          ▼
-BulkCommandResult    (hiérarchie scellée)
+BulkCommandResult    (hiérarchie scellée — expose les drapeaux isProxyfied et isIpv6)
     ├── BulkCommandSuccess     — réussi avec lignes de sortie
     ├── BulkCommandError       — échoué avec message d'erreur
     ├── BulkCommandTimeout     — délai d'attente dépassé
@@ -70,9 +70,9 @@ BulkCommandResult    (hiérarchie scellée)
     ├── BulkCommandWarning     — réussi mais avec un avertissement (ex: cert expiré)
     └── BulkCommandComment     — commentaire/annotation (non comptabilisé comme action)
          │
-         ├──→ BulkActionsViewModel.generateOutputContent()    → rapport texte avec tableau récapitulatif
+         ├──→ BulkActionsViewModel.generateOutputContent()    → rapport texte avec tableau récapitulatif & tags ( IPv6 ) / ( PROXYFIED )
          ├──→ BulkActionsViewModel.generateCsvContent()        → export CSV
-         └──→ BulkActionsScreen.ResultItem()                   → affichage UI Compose (icône + lignes)
+         └──→ BulkActionsScreen.ResultItem()                   → affichage UI Compose (icône + badges IPv6/PROXY + lignes)
 ```
 
 ## Classes Clés

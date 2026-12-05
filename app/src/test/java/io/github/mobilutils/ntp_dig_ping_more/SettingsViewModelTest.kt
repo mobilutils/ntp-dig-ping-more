@@ -5,6 +5,8 @@ import android.net.Uri
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyPacLogger
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyTestResult
+import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfig
+import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import io.mockk.coEvery
@@ -14,6 +16,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -52,6 +55,7 @@ class SettingsViewModelTest {
         proxyPacLogger = mockk(relaxed = true)
 
         coEvery { settingsRepository.timeoutSecondsFlow } returns flowOf(5)
+        coEvery { settingsRepository.ipv6DnsResolutionFlow } returns flowOf(false)
         coEvery { settingsRepository.proxyConfigFlow } returns flowOf(ProxyConfig())
         every { proxyPacLogger.getLogs() } returns emptyList()
 
@@ -444,5 +448,57 @@ class SettingsViewModelTest {
     fun `validatePacUrl in URL mode rejects FTP URL`() {
         val error = viewModel.validatePacUrl("ftp://proxy.corp.com/proxy.pac", PacSourceMode.URL)
         assertTrue(error != null)
+    }
+
+    // ── IPv6 DNS resolution tests ────────────────────────────────────────────
+
+    @Test
+    fun `initial state loads persisted ipv6DnsResolution`() = runTest {
+        coEvery { settingsRepository.ipv6DnsResolutionFlow } returns flowOf(true)
+        val vm = SettingsViewModel(
+            settingsRepository, proxyResolver, proxyPacLogger,
+            appContext = null,
+            deviceIpv6Checker = { false },
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.ipv6DnsResolution)
+        assertFalse(vm.uiState.value.hasDeviceIpv6)
+    }
+
+    @Test
+    fun `onIpv6DnsResolutionChange persists and allows checking even without device IPv6`() = runTest {
+        val vm = SettingsViewModel(
+            settingsRepository, proxyResolver, proxyPacLogger,
+            appContext = null,
+            deviceIpv6Checker = { false },
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.onIpv6DnsResolutionChange(true)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.ipv6DnsResolution)
+        assertFalse(vm.uiState.value.hasDeviceIpv6)
+        coVerify { settingsRepository.updateIpv6DnsResolution(true) }
+    }
+
+    @Test
+    fun `MDM ipv6DnsResolution overrides default and persists`() = runTest {
+        val mdmFlow = MutableStateFlow(ManagedConfig(ipv6DnsResolution = true))
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns mdmFlow
+        }
+        val vm = SettingsViewModel(
+            settingsRepository, proxyResolver, proxyPacLogger,
+            appContext = null,
+            managedConfigRepository = mdmRepo,
+            deviceIpv6Checker = { true },
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.ipv6DnsResolution)
+        assertTrue(vm.uiState.value.hasDeviceIpv6)
+        coVerify { settingsRepository.updateIpv6DnsResolution(true) }
     }
 }

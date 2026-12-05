@@ -28,6 +28,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import kotlin.coroutines.resume
@@ -42,6 +43,8 @@ data class PortScannerUiState(
     val progress: Float = 0f,
     val discoveredPorts: List<Int> = emptyList(),
     val history: List<PortScannerHistoryEntry> = emptyList(),
+    val errorMessage: String? = null,
+    val resolvedIp: String? = null,
 )
 
 class PortScannerViewModel(
@@ -49,6 +52,7 @@ class PortScannerViewModel(
     private val settingsRepository: SettingsRepository,
     private val managedConfigRepository: ManagedConfigRepository? = null,
     private val scanDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
+    private val hostResolver: HostResolver = AndroidHostResolver(),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PortScannerUiState())
@@ -106,10 +110,13 @@ class PortScannerViewModel(
             isScanFinished = false,
             progress = 0f,
             discoveredPorts = emptyList(),
+            errorMessage = null,
+            resolvedIp = null,
         )
 
         scanJob = viewModelScope.launch(scanDispatcher) {
             val baseTimeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
+            val forceIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
             val portCount = endPort - startPort + 1
             // Port scanning takes longer than ping/dig/ntp — calculate a minimum timeout
             // based on port range size, capped at 5 minutes to avoid hanging forever.
@@ -117,8 +124,35 @@ class PortScannerViewModel(
             val timeoutMs = maxOf(baseTimeoutMs, minOf(estimatedScanTimeout, 300_000L))
             try {
                 withTimeout(timeoutMs) {
+                    val resolvedAddress: InetAddress = try {
+                        hostResolver.resolve(host, forceIpv6)
+                    } catch (e: NoIpv6NetworkException) {
+                        withContext(Dispatchers.Main) {
+                            _uiState.value = _uiState.value.copy(
+                                isRunning = false,
+                                isScanFinished = true,
+                                errorMessage = e.message ?: "Device has no routable IPv6 address",
+                            )
+                            saveHistory(host, startPort.toString(), endPort.toString(), protocol)
+                        }
+                        return@withTimeout
+                    } catch (e: UnknownHostException) {
+                        withContext(Dispatchers.Main) {
+                            _uiState.value = _uiState.value.copy(
+                                isRunning = false,
+                                isScanFinished = true,
+                                errorMessage = e.message ?: "Cannot resolve \"$host\"",
+                            )
+                            saveHistory(host, startPort.toString(), endPort.toString(), protocol)
+                        }
+                        return@withTimeout
+                    }
+                    withContext(Dispatchers.Main) {
+                        _uiState.value = _uiState.value.copy(resolvedIp = resolvedAddress.hostAddress)
+                    }
                     val totalPorts = endPort - startPort + 1
                     var scannedCount = 0
+                    var networkUnreachableError: String? = null
                     val discovered = mutableListOf<Int>()
                     val mutex = Mutex()
 
@@ -133,17 +167,25 @@ class PortScannerViewModel(
 
                         val deferreds = chunk.map { port ->
                             async {
-                                val isOpen = if (protocol == PortScannerProtocol.TCP) {
-                                    checkTcpPort(host, port)
+                                val outcome = if (protocol == PortScannerProtocol.TCP) {
+                                    checkTcpPort(resolvedAddress, port)
                                 } else {
-                                    checkUdpPort(host, port)
+                                    checkUdpPort(resolvedAddress, port)
                                 }
 
                                 mutex.withLock {
                                     scannedCount++
-                                    if (isOpen) {
-                                        discovered.add(port)
-                                        discovered.sort()
+                                    when (outcome) {
+                                        is PortProbeResult.Open -> {
+                                            discovered.add(port)
+                                            discovered.sort()
+                                        }
+                                        is PortProbeResult.NetworkUnreachable -> {
+                                            if (networkUnreachableError == null) {
+                                                networkUnreachableError = outcome.reason
+                                            }
+                                        }
+                                        PortProbeResult.Closed -> Unit
                                     }
 
                                     val currentProgress = scannedCount.toFloat() / totalPorts
@@ -157,11 +199,19 @@ class PortScannerViewModel(
                             }
                         }
                         deferreds.awaitAll()
+                        if (discovered.isEmpty() && networkUnreachableError != null) {
+                            break
+                        }
                     }
 
                     // Once scan completes
                     withContext(Dispatchers.Main) {
-                        _uiState.value = _uiState.value.copy(isRunning = false, isScanFinished = true, progress = 1f)
+                        _uiState.value = _uiState.value.copy(
+                            isRunning = false,
+                            isScanFinished = true,
+                            progress = 1f,
+                            errorMessage = if (discovered.isEmpty()) networkUnreachableError else null,
+                        )
                         saveHistory(host, startPort.toString(), endPort.toString(), protocol)
                     }
                 }
@@ -194,7 +244,21 @@ class PortScannerViewModel(
         startScan()
     }
 
-    private suspend fun checkTcpPort(host: String, port: Int): Boolean = withContext(Dispatchers.IO) {
+    private sealed class PortProbeResult {
+        data object Open : PortProbeResult()
+        data object Closed : PortProbeResult()
+        data class NetworkUnreachable(val reason: String) : PortProbeResult()
+    }
+
+    private fun isUnreachableMessage(msg: String?): Boolean {
+        val text = msg.orEmpty()
+        return text.contains("ENETUNREACH", ignoreCase = true) ||
+            text.contains("Network is unreachable", ignoreCase = true) ||
+            text.contains("EHOSTUNREACH", ignoreCase = true) ||
+            text.contains("No route to host", ignoreCase = true)
+    }
+
+    private suspend fun checkTcpPort(address: InetAddress, port: Int): PortProbeResult = withContext(Dispatchers.IO) {
         val socket = Socket()
         try {
             suspendCancellableCoroutine { continuation ->
@@ -202,12 +266,16 @@ class PortScannerViewModel(
                     runCatching { socket.close() }
                 }
                 try {
-                    socket.connect(InetSocketAddress(host, port), 2000)
-                    continuation.resume(true)
+                    socket.connect(InetSocketAddress(address, port), 2000)
+                    continuation.resume(PortProbeResult.Open)
                 } catch (_: SocketTimeoutException) {
-                    continuation.resume(false)
-                } catch (_: Exception) {
-                    continuation.resume(false)
+                    continuation.resume(PortProbeResult.Closed)
+                } catch (e: Exception) {
+                    if (isUnreachableMessage(e.message)) {
+                        continuation.resume(PortProbeResult.NetworkUnreachable(e.message ?: "Network is unreachable"))
+                    } else {
+                        continuation.resume(PortProbeResult.Closed)
+                    }
                 }
             }
         } finally {
@@ -215,7 +283,7 @@ class PortScannerViewModel(
         }
     }
 
-    private suspend fun checkUdpPort(host: String, port: Int): Boolean = withContext(Dispatchers.IO) {
+    private suspend fun checkUdpPort(address: InetAddress, port: Int): PortProbeResult = withContext(Dispatchers.IO) {
         var socket: DatagramSocket? = null
         try {
             suspendCancellableCoroutine { continuation ->
@@ -227,7 +295,6 @@ class PortScannerViewModel(
                         soTimeout = 1000 // 1 second timeout
                     }
                     socket = ds
-                    val address = InetAddress.getByName(host)
                     val buffer = ByteArray(0)
                     val packet = DatagramPacket(buffer, buffer.size, address, port)
                     ds.send(packet)
@@ -235,11 +302,15 @@ class PortScannerViewModel(
                     val receiveData = ByteArray(1024)
                     val receivePacket = DatagramPacket(receiveData, receiveData.size)
                     ds.receive(receivePacket)
-                    continuation.resume(true) // got a response
+                    continuation.resume(PortProbeResult.Open) // got a response
                 } catch (_: SocketTimeoutException) {
-                    continuation.resume(false)
-                } catch (_: Exception) {
-                    continuation.resume(false)
+                    continuation.resume(PortProbeResult.Closed)
+                } catch (e: Exception) {
+                    if (isUnreachableMessage(e.message)) {
+                        continuation.resume(PortProbeResult.NetworkUnreachable(e.message ?: "Network is unreachable"))
+                    } else {
+                        continuation.resume(PortProbeResult.Closed)
+                    }
                 }
             }
         } finally {
@@ -280,6 +351,7 @@ class PortScannerViewModel(
                         historyStore = PortScannerHistoryStore(context.applicationContext),
                         settingsRepository = SettingsRepository(context.applicationContext),
                         managedConfigRepository = ManagedConfigRepository(context.applicationContext),
+                        hostResolver = AndroidHostResolver(context.applicationContext),
                     ) as T
             }
     }

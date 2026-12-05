@@ -11,8 +11,9 @@ How the Settings screen works: timeout, Proxy/PAC configuration, PAC file mode, 
 The Settings screen is the **global configuration hub** for the app. It provides:
 
 1. **Operation Timeout** — a numeric field (1–60 s, default 5 s) applied to all network-based tools
-2. **Proxy / PAC Configuration** — enable/disable proxy routing, choose PAC source (URL or local file), validate PAC syntax, and test connectivity
-3. **Proxy PAC Logging** — toggle high-level PAC event logging, view the in-memory log buffer, and clear persisted logs
+2. **IPv6 dns resolution** — a checkbox under Network Configuration (`ipv6_dns_resolution`) that forces FQDN resolution via explicit `AAAA` DNS records (no fallback to `A` records) across NTP, Ping, Port Scan, Google Time Sync, HTTPS Cert, Traceroute, and Proxy PAC, with an inline warning when the active network has no routable IPv6 address
+3. **Proxy / PAC Configuration** — enable/disable proxy routing, choose PAC source (URL or local file), validate PAC syntax, and test connectivity
+4. **Proxy PAC Logging** — toggle high-level PAC event logging, view the in-memory log buffer, and clear persisted logs
 
 The feature spans **six source files** across the app module plus **three proxy module files**:
 
@@ -53,6 +54,9 @@ object SettingsKeys {
     const val DEFAULT_TIMEOUT_SECONDS: Int = 5
     const val MIN_TIMEOUT_SECONDS: Int     = 1
     const val MAX_TIMEOUT_SECONDS: Int     = 60
+
+    // IPv6 DNS resolution
+    val IPV6_DNS_RESOLUTION      = booleanPreferencesKey("ipv6_dns_resolution")
 
     // Proxy / PAC
     val PROXY_ENABLED            = booleanPreferencesKey("proxy_enabled")
@@ -114,6 +118,24 @@ suspend fun updateTimeout(seconds: Int) {
 
 **Design note:** Clamping is enforced at the Repository level, not the ViewModel. This means `timeoutSecondsFlow` never emits an out-of-range value, even if the store is corrupted.
 
+### IPv6 DNS resolution
+
+```kotlin
+val ipv6DnsResolutionFlow: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+    prefs[SettingsKeys.IPV6_DNS_RESOLUTION] ?: false
+}
+
+suspend fun updateIpv6DnsResolution(enabled: Boolean) {
+    context.settingsDataStore.edit { prefs ->
+        prefs[SettingsKeys.IPV6_DNS_RESOLUTION] = enabled
+    }
+}
+```
+
+Shared resolution helpers live in `DnsResolutionHelper.kt` (`HostResolver` / `AndroidHostResolver`):
+- `parseLiteralAddress(host)` bypasses DNS completely for IPv4 or IPv6 literals (including bracketed `[::1]`).
+- When `forceIpv6 = true`, explicit IPv4 literals succeed even on IPv4-only devices, whereas FQDNs and IPv6 literals check `hasDeviceIpv6Address()` (throwing `NoIpv6NetworkException("Device has no routable IPv6 address")` when unavailable) and FQDNs query `AAAA` records explicitly (`DnsResolver.TYPE_AAAA` on API 29+, `dnsjava` `Type.AAAA` on API 26–28) with no IPv4 fallback (`NoAaaaRecordException` if none exists).
+
 ### Proxy / PAC
 
 ```kotlin
@@ -153,19 +175,21 @@ suspend fun saveProxyConfig(config: ProxyConfig) {
 
 **File:** `app/src/main/java/.../SettingsViewModel.kt`
 
-The ViewModel coordinates three concerns: timeout input, proxy/PAC configuration, and PAC logging. It exposes a single `StateFlow<SettingsUiState>` with **17 fields**.
+The ViewModel coordinates four concerns: timeout input, IPv6 DNS resolution (plus active-network IPv6 availability), proxy/PAC configuration, and PAC logging.
 
 ### SettingsUiState
 
 ```kotlin
 data class SettingsUiState(
-    val timeoutInput: String = "5",
+    val timeoutInput: String = SettingsKeys.DEFAULT_TIMEOUT_SECONDS.toString(),
     val isError: Boolean = false,
-    val savedTimeout: Int = 5,
+    val savedTimeout: Int = SettingsKeys.DEFAULT_TIMEOUT_SECONDS,
+    val ipv6DnsResolution: Boolean = false,
+    val hasDeviceIpv6: Boolean = true,
     val proxyEnabled: Boolean = false,
     val pacSourceMode: PacSourceMode = PacSourceMode.Default,
     val proxyPacUrl: String = "",
-    val proxyPacUrlError: String? = null,
+    @StringRes val proxyPacUrlError: Int? = null,
     val isTestingProxy: Boolean = false,
     val proxyTestResult: String? = null,
     val proxyLastTested: Long = 0L,
@@ -178,6 +202,7 @@ data class SettingsUiState(
 | Field Group | Fields | Purpose |
 |---|---|---|
 | **Timeout** | `timeoutInput`, `isError`, `savedTimeout` | Raw text, validation flag, revert anchor |
+| **IPv6 DNS** | `ipv6DnsResolution`, `hasDeviceIpv6` | Explicit AAAA toggle and active-network routable IPv6 check (drives inline warning) |
 | **Proxy / PAC** | `proxyEnabled`, `pacSourceMode`, `proxyPacUrl`, `proxyPacUrlError`, `isTestingProxy`, `proxyTestResult`, `proxyLastTested` | Proxy toggle, source mode, PAC input, validation, test state |
 | **Logging** | `proxyLoggingEnabled`, `showLogDialog`, `proxyLogs` | Logger toggle, dialog visibility, log snapshot |
 

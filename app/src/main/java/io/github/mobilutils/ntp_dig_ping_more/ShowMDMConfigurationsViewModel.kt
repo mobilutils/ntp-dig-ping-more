@@ -22,6 +22,7 @@ enum class MdmFieldCategory(@get:StringRes val titleResId: Int) {
     PING(R.string.mdm_section_ping),
     PORT_SCANNER(R.string.mdm_section_port_scanner),
     HTTPS_CERT(R.string.mdm_section_https_cert),
+    NETWORK(R.string.mdm_section_network),
     PROXY(R.string.mdm_section_proxy),
     BULK_ACTIONS(R.string.mdm_section_bulk_actions),
 }
@@ -57,7 +58,7 @@ data class ShowMdmConfigUiState(
     val displayedFields: List<MdmRestrictionField> = emptyList(),
     val groupedFields: Map<MdmFieldCategory, List<MdmRestrictionField>> = emptyMap(),
     val configuredCount: Int = 0,
-    val totalCount: Int = 14,
+    val totalCount: Int = 15,
     val selectedFilter: ShowMdmConfigFilter = ShowMdmConfigFilter.ALL,
     val searchQuery: String = "",
 )
@@ -192,7 +193,7 @@ class ShowMDMConfigurationsViewModel(
 
     companion object {
         /**
-         * Builds the canonical list of all 14 restriction fields from app_restrictions.xml.
+         * Builds the canonical list of all 15 restriction fields from app_restrictions.xml.
          */
         fun mapConfigToFields(config: ManagedConfig): List<MdmRestrictionField> {
             return listOf(
@@ -278,7 +279,16 @@ class ShowMDMConfigurationsViewModel(
                     isSet = config.httpsCertPort != null,
                 ),
 
-                // 6. Settings / Proxy PAC
+                // 6. Settings / Network & Proxy PAC
+                MdmRestrictionField(
+                    key = "ipv6_dns_resolution",
+                    titleResId = R.string.mdm_ipv6_dns_resolution_title,
+                    type = "bool",
+                    category = MdmFieldCategory.NETWORK,
+                    defaultValue = "false",
+                    value = config.ipv6DnsResolution?.toString(),
+                    isSet = config.ipv6DnsResolution != null,
+                ),
                 MdmRestrictionField(
                     key = "proxy_enabled",
                     titleResId = R.string.mdm_proxy_enabled_title,
