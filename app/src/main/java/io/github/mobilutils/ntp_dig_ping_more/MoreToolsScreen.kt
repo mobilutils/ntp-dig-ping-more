@@ -98,6 +98,7 @@ fun MoreToolsContent(
             AppScreen.LanScanner,
             AppScreen.GoogleTimeSync,
             AppScreen.HttpsCert,
+            AppScreen.Curl,
             AppScreen.DeviceInfo,
         )
 

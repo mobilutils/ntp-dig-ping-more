@@ -54,7 +54,7 @@ class SettingsViewModelTest {
         proxyResolver = mockk(relaxed = true)
         proxyPacLogger = mockk(relaxed = true)
 
-        coEvery { settingsRepository.timeoutSecondsFlow } returns flowOf(5)
+        coEvery { settingsRepository.timeoutSecondsFlow } returns flowOf(30)
         coEvery { settingsRepository.ipv6DnsResolutionFlow } returns flowOf(false)
         coEvery { settingsRepository.proxyConfigFlow } returns flowOf(ProxyConfig())
         every { proxyPacLogger.getLogs() } returns emptyList()
@@ -72,7 +72,7 @@ class SettingsViewModelTest {
     @Test
     fun `initial state has default timeout`() = runTest {
         testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals("5", viewModel.uiState.value.timeoutInput)
+        assertEquals("30", viewModel.uiState.value.timeoutInput)
     }
 
     @Test
@@ -155,7 +155,7 @@ class SettingsViewModelTest {
         assertTrue(viewModel.uiState.value.isError)
 
         viewModel.revert()
-        assertEquals("5", viewModel.uiState.value.timeoutInput)
+        assertEquals("30", viewModel.uiState.value.timeoutInput)
         assertFalse(viewModel.uiState.value.isError)
     }
 

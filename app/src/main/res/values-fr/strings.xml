@@ -17,6 +17,7 @@
     <string name="nav_lan_scanner">Scan LAN</string>
     <string name="nav_google_time_sync">Heure Google</string>
     <string name="nav_https_cert">Cert HTTPS</string>
+    <string name="nav_curl">Curl</string>
     <string name="nav_device_info">Info Appareil</string>
     <string name="nav_bulk_actions">Actions Groupées</string>
     <string name="nav_settings">Paramètres</string>
@@ -456,5 +457,35 @@
     <string name="error_no_device_ipv6">L\'appareil ne dispose pas d\'adresse IPv6 routable</string>
     <string name="error_no_aaaa_record">Aucun enregistrement AAAA trouvé pour « %1$s »</string>
     <string name="common_label_resolved_ip">IP résolue</string>
+
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <!-- Curl screen                                                    -->
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <string name="curl_subtitle">Effectuer des requêtes HTTP/1.1 ou HTTPS avec inspection détaillée et TLS</string>
+    <string name="curl_label_target">URL ou hôte[:port][/chemin]</string>
+    <string name="curl_placeholder_target">example.com/path</string>
+    <string name="curl_opt_https">https</string>
+    <string name="curl_opt_https_desc">(--secure, TLS)</string>
+    <string name="curl_opt_verbose_desc">(verbeux)</string>
+    <string name="curl_opt_head_desc">(HEAD uniquement)</string>
+    <string name="curl_opt_include_desc">(inclure en-têtes réponse)</string>
+    <string name="curl_opt_location_desc">(suivre redirections)</string>
+    <string name="curl_opt_insecure_desc">(ignorer vérif TLS)</string>
+    <string name="curl_opt_timing_desc">(chronométrie)</string>
+    <string name="curl_opt_compressed_desc">(gzip / deflate)</string>
+    <string name="curl_warning_insecure">Vérification du certificat TLS et du nom d\'hôte désactivée (-k)</string>
+    <string name="curl_advanced_title">Avancé</string>
+    <string name="curl_label_headers">En-têtes personnalisés (Nom: valeur, un par ligne)</string>
+    <string name="curl_placeholder_headers">Accept: application/json\nX-Trace: 1</string>
+    <string name="curl_label_user_agent">User-Agent</string>
+    <string name="curl_label_method">Méthode forcée</string>
+    <string name="curl_placeholder_method">GET / HEAD / OPTIONS</string>
+    <string name="curl_label_max_time">Durée max (s)</string>
+    <string name="curl_btn_run">Exécuter Curl</string>
+    <string name="curl_cd_share">Partager la sortie</string>
+    <string name="curl_notice_tls_bypassed">Avertissement : la vérification TLS a échoué et a été contournée avec -k.</string>
+    <string name="curl_notice_truncated">Sortie tronquée à 256 Ko.</string>
+    <string name="curl_empty_output">(corps de réponse vide)</string>
+    <string name="curl_history_title">Exécutions récentes</string>
 
 </resources>

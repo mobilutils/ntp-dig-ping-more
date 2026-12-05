@@ -35,7 +35,7 @@ object SettingsKeys {
     val TIMEOUT_SECONDS = intPreferencesKey("timeout_seconds")
 
     /** Default timeout applied when no value has been persisted yet. */
-    const val DEFAULT_TIMEOUT_SECONDS: Int = 5
+    const val DEFAULT_TIMEOUT_SECONDS: Int = 30
 
     /** Minimum accepted timeout value. */
     const val MIN_TIMEOUT_SECONDS: Int = 1

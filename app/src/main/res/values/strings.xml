@@ -17,6 +17,7 @@
     <string name="nav_lan_scanner">LAN Scan</string>
     <string name="nav_google_time_sync">Google Time Sync</string>
     <string name="nav_https_cert">HTTPS Cert</string>
+    <string name="nav_curl">Curl</string>
     <string name="nav_device_info">Device Info</string>
     <string name="nav_bulk_actions">Bulk Actions</string>
     <string name="nav_settings">Settings</string>
@@ -461,5 +462,35 @@
     <string name="error_no_device_ipv6">Device has no routable IPv6 address</string>
     <string name="error_no_aaaa_record">No AAAA record found for \"%1$s\"</string>
     <string name="common_label_resolved_ip">Resolved IP</string>
+
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <!-- Curl screen                                                    -->
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <string name="curl_subtitle">Perform HTTP/1.1 or HTTPS requests with verbose wire &amp; TLS inspection</string>
+    <string name="curl_label_target">URL or host[:port][/path]</string>
+    <string name="curl_placeholder_target">example.com/path</string>
+    <string name="curl_opt_https">https</string>
+    <string name="curl_opt_https_desc">(--secure, TLS)</string>
+    <string name="curl_opt_verbose_desc">(verbose)</string>
+    <string name="curl_opt_head_desc">(HEAD only)</string>
+    <string name="curl_opt_include_desc">(include response headers)</string>
+    <string name="curl_opt_location_desc">(follow redirects)</string>
+    <string name="curl_opt_insecure_desc">(bypass secure verif)</string>
+    <string name="curl_opt_timing_desc">(timing)</string>
+    <string name="curl_opt_compressed_desc">(gzip / deflate)</string>
+    <string name="curl_warning_insecure">TLS certificate &amp; hostname verification disabled (-k)</string>
+    <string name="curl_advanced_title">Advanced</string>
+    <string name="curl_label_headers">Custom headers (Name: value, one per line)</string>
+    <string name="curl_placeholder_headers">Accept: application/json\nX-Trace: 1</string>
+    <string name="curl_label_user_agent">User-Agent</string>
+    <string name="curl_label_method">Method override</string>
+    <string name="curl_placeholder_method">GET / HEAD / OPTIONS</string>
+    <string name="curl_label_max_time">Max time (s)</string>
+    <string name="curl_btn_run">Run Curl</string>
+    <string name="curl_cd_share">Share output</string>
+    <string name="curl_notice_tls_bypassed">Warning: TLS verification failed and was bypassed with -k.</string>
+    <string name="curl_notice_truncated">Output truncated at 256 KB.</string>
+    <string name="curl_empty_output">(empty response body)</string>
+    <string name="curl_history_title">Recent Runs</string>
 
 </resources>

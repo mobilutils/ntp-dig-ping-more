@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Http
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -113,6 +114,7 @@ sealed class AppScreen(
     object LanScanner     : AppScreen("lan_scanner",      R.string.nav_lan_scanner,      Icons.Filled.WifiFind)
     object GoogleTimeSync : AppScreen("google_time_sync", R.string.nav_google_time_sync, Icons.Filled.AccessTime)
     object HttpsCert      : AppScreen("https_cert",       R.string.nav_https_cert,       Icons.Filled.Lock)
+    object Curl           : AppScreen("curl",             R.string.nav_curl,             Icons.Filled.Http)
     object DeviceInfo     : AppScreen("device_info",      R.string.nav_device_info,      Icons.Filled.Info)
     object BulkActions    : AppScreen("bulk_actions",     R.string.nav_bulk_actions,     Icons.Filled.Dns)
     object ShowMdmConfigurations : AppScreen("show_mdm_configurations", R.string.nav_show_mdm_configs, Icons.Filled.AdminPanelSettings)
@@ -129,6 +131,7 @@ private val allAppScreens = listOf(
     AppScreen.LanScanner,
     AppScreen.GoogleTimeSync,
     AppScreen.HttpsCert,
+    AppScreen.Curl,
     AppScreen.DeviceInfo,
     AppScreen.BulkActions,
     AppScreen.ShowMdmConfigurations,
@@ -243,6 +246,7 @@ fun AppRoot(
                             AppScreen.PortScanner,
                             AppScreen.GoogleTimeSync,
                             AppScreen.HttpsCert,
+                            AppScreen.Curl,
                             AppScreen.Traceroute,
                         )
                     ) {
@@ -253,6 +257,7 @@ fun AppRoot(
                     if (proxyConfig.enabled && currentScreen in listOf(
                             AppScreen.GoogleTimeSync,
                             AppScreen.HttpsCert,
+                            AppScreen.Curl,
                         )
                     ) {
                         Icon(
@@ -280,6 +285,7 @@ fun AppRoot(
                         AppScreen.LanScanner.route,
                         AppScreen.GoogleTimeSync.route,
                         AppScreen.HttpsCert.route,
+                        AppScreen.Curl.route,
                         AppScreen.DeviceInfo.route,
                         AppScreen.BulkActions.route,
                         AppScreen.ShowMdmConfigurations.route,
@@ -344,6 +350,9 @@ fun AppRoot(
             }
             composable(AppScreen.HttpsCert.route) {
                 HttpsCertScreen()
+            }
+            composable(AppScreen.Curl.route) {
+                CurlScreen()
             }
             composable(AppScreen.DeviceInfo.route) {
                 DeviceInfoScreen()

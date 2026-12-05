@@ -412,11 +412,12 @@ class BulkActionsViewModel(
                     progress = index.toFloat() / total,
                 )
 
-                // Per-command `-t N` overrides config-level timeout
+                // Per-command timeout (`-m`/`--max-time` for curl, `-t` for others) overrides config-level timeout
                 val commandTimeoutMs = BulkConfigParser.extractCommandTimeout(cmd) ?: defaultTimeoutMs
+                val outerTimeoutMs = BulkConfigParser.outerTimeoutWithGrace(cmd, commandTimeoutMs)
 
                 val result = try {
-                    withTimeout(commandTimeoutMs) {
+                    withTimeout(outerTimeoutMs) {
                         repository.executeSingleCommand(name, cmd, commandTimeoutMs)
                     }
                 } catch (e: Exception) {
