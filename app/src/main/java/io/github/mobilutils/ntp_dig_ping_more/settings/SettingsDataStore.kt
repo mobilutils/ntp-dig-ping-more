@@ -43,6 +43,9 @@ object SettingsKeys {
     /** Maximum accepted timeout value. */
     const val MAX_TIMEOUT_SECONDS: Int = 60
 
+    /** Whether FQDN resolution across supported tools should force AAAA (IPv6) records. */
+    val IPV6_DNS_RESOLUTION = booleanPreferencesKey("ipv6_dns_resolution")
+
     // ── Proxy / PAC keys ─────────────────────────────────────────────────────
 
     /** Whether proxy routing is enabled. */

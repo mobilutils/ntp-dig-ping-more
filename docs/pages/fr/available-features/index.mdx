@@ -13,14 +13,15 @@ import Img from '../../../components/Img'
 <div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', marginBottom: '32px' }}>
       <div style={{ flex: 1 }}>
          - Saisissez l'adresse et le port de n'importe quel serveur NTP (défaut : pool.ntp.org:123)
-         Affiche :
-         - ✅ / ❌ Statut de joignabilité
-         - Heure du serveur
-         - Décalage d'horloge (ms)
-         - Délai d'aller-retour (ms)
-
+         - Affiche :
+           - ✅ / ❌ Statut de joignabilité
+           - Heure du serveur
+           - Décalage d'horloge (ms)
+           - Délai d'aller-retour (ms)
+           - Adresse IP résolue lors d'une requête par nom d'hôte
+         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA uniquement avec contournement DNS pour les IP littérales)
          - 5 dernières requêtes conservées en historique cliquable (persisté entre les redémarrages)
-         - Gestion gracieuse des erreurs : échec DNS, délai d'attente, aucun réseau
+         - Gestion gracieuse des erreurs : échec DNS, absence d'enregistrement AAAA / aucun IPv6 routable, délai d'attente, aucun réseau
 
       </div>
       <div style={{ width: '50%' }}>
@@ -50,7 +51,8 @@ import Img from '../../../components/Img'
          - Saisissez n'importe quel nom d'hôte ou adresse IP
          - Appuyez sur **Ping** pour démarrer — le bouton devient rouge et indique **Arrêter** pendant l'exécution
          - La sortie s'affiche en direct dans une carte terminal monospace avec défilement
-         - Envoie jusqu'à 100 paquets ICMP (`ping -c 100`) ; peut être arrêté à tout moment
+         - Envoie jusqu'à 100 paquets ICMP (`ping -c 100`, ou `ping6` / `ping -6` quand **IPv6 dns resolution** est activé) ; peut être arrêté à tout moment
+         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA explicite avec contournement des IP littérales et vérification du routage IPv6)
          - L'icône d'historique reflète le résultat :
            - ✅ Tous les paquets sont passés
            - 🤷‍♂️ Au moins un a réussi mais certains ont été perdus
@@ -80,10 +82,14 @@ import Img from '../../../components/Img'
       <div style={{ flex: 1 }}>
          - **Délai d'attente opérationnel** — délai global (1–60 s) appliqué à tous les outils réseau
            - Modifications sauvegardées immédiatement sur entrée valide ; annulation au focus-perdu si invalide
+         - **IPv6 dns resolution** — force la résolution des FQDN via des enregistrements `AAAA` uniquement (sans fallback vers `A`) pour NTP, Ping, Scan de Ports, Google Time Sync, Certificat HTTPS, Traceroute et Proxy PAC
+           - Les adresses IPv4 ou IPv6 littérales contournent complètement la résolution DNS (les littérales IPv4 fonctionnent même sur un réseau IPv4 uniquement)
+           - Les FQDN et littérales IPv6 échouent explicitement avec `"Device has no routable IPv6 address"` si le réseau actif n'a pas d'adresse IPv6 routable, et Paramètres affiche un avertissement en ligne
+           - Affiche un badge `IPv6` en haut à droite sur les écrans des outils concernés lorsqu'activé
          - **Configuration Proxy PAC** — surcharge proxy au niveau application (indépendante du proxy système)
            - Activer/désactiver le routage proxy
-           - Champ URL PAC avec validation de format URL (http/https uniquement)
-           - Scripts PAC évalués avec un moteur JavaScript léger (QuickJS)
+           - Champ URL/Fichier PAC avec validation de format (http/https ou fichier local)
+           - Scripts PAC évalués avec AndroidX JavaScriptEngine (`AndroidXJsEngine`) ; respecte également **IPv6 dns resolution** pour le téléchargement PAC, `dnsResolve()`, la résolution de l'hôte proxy et **Tester Proxy/PAC**
            - Résultats PAC mis en cache avec TTL de 5 minutes pour les performances
            - Supporte les directives `PROXY`, `SOCKS`, et `DIRECT` avec chaînes de fallback
            - Bouton **"Tester Proxy/PAC"** envoie une requête HEAD via le proxy résolu et rapporte la latence
@@ -104,6 +110,7 @@ import Img from '../../../components/Img'
       <div style={{ width: '50%' }}>
          - Charger un fichier de configuration JSON définissant plusieurs commandes diagnostiques à exécuter en séquence
          - Supporte les types de commandes intégrés : `ping`, `dig`, `ntp`, `port-scan`, `checkcert`, `device-info`, `tracert`, `google-timesync`, `lan-scan`
+         - Supporte le paramètre par commande `--ipv6` sur `ping`, `ntp`, `port-scan`, `checkcert`, `tracert` et `google-timesync` (affiche un badge `IPv6` sur les cartes de résultat et `( IPv6 )` dans les rapports texte)
          - Les préfixes de commande inconnus retombent sur l'exécution shell brute
          - Chaque commande s'exécute avec un délai de 30 secondes ; les erreurs et délais d'attente sont capturés par commande sans arrêter le lot
          - Barre de progression en temps réel avec statut par commande (SUCCÈS / ERREUR / DÉLAI D'ATTENTE)
@@ -123,7 +130,8 @@ import Img from '../../../components/Img'
          - Saisissez n'importe quel nom d'hôte ou adresse IP
          - Appuyez sur **Traceroute** pour démarrer — le bouton devient rouge et indique **Arrêter** pendant l'exécution
          - La sortie s'affiche saut par saut dans une carte terminal monospace avec défilement
-         - Implémenté via `ping -c 1 -t <TTL>` pour sonder (aucun binaire `traceroute` requis)
+         - Implémenté via `ping -c 1 -t <TTL>` pour sonder (ou `ping6` / `ping -6` quand **IPv6 dns resolution** est activé ; aucun binaire `traceroute` requis)
+         - Affiche l'IP cible résolue et prend en charge **IPv6 dns resolution** (badge `IPv6` en haut à droite, résolution AAAA uniquement)
          - Chaque saut qui répond avec Time Exceeded révèle son IP et son temps aller-retour
          - Sonde jusqu'à 30 sauts ; s'arrête automatiquement quand la destination répond
          - L'icône d'historique reflète le résultat :
@@ -146,8 +154,9 @@ import Img from '../../../components/Img'
          - Vérifier quels ports TCP ou UDP sont ouverts sur une IP ou un nom d'hôte spécifique
          - Définir des plages de ports personnalisées (début et fin)
          - Sélectionner entre les protocoles de scan TCP ou UDP
-         - Barre de progression en direct et liste mise à jour dynamiquement des ports découverts
+         - Barre de progression en direct et liste mise à jour dynamiquement des ports ouverts découverts (incluant l'IP cible résolue)
          - Scan concurrent de ports pour garantir de hautes performances
+         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA explicite avec contournement des IP littérales)
          - 5 dernières scans conservés en historique cliquable (persisté entre les redémarrages)
       </div>
 </div>
@@ -180,10 +189,11 @@ import Img from '../../../components/Img'
            - ⏱ **Décalage d'horloge** — `correctedServerTime − T4` (positif = horloge locale en retard, négatif = en avance)
            - 🧮 **Heure du serveur corrigée** — `serverTime + RTT / 2`
          - Indicateur de décalage codé par couleur : 🟢 < 100 ms · 🟠 < 500 ms · 🔴 ≥ 500 ms
-         - Champ hôte personnalisé (défaut : `clients2.google.com`)
+         - Champ hôte personnalisé (défaut : `clients2.google.com`), affichant l'adresse IP résolue
          - Bouton **Copier le décalage** en un clic pour les workflows d'ajustement manuel d'horloge
          - États Inactif / Chargement / Succès / Erreur survivant aux rotations et changements de configuration
          - Supporte le routage proxy optionnel quand Proxy PAC est activé dans Paramètres
+         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA explicite avec contournement des IP littérales)
       </div>
 </div>
 
@@ -201,7 +211,8 @@ import Img from '../../../components/Img'
             - Algorithme de clé, taille de clé, algorithme de signature, profondeur de chaîne
          - Pour les certificats **non approuvés** ou **expirés**, affiche la **chaîne complète** — feuille → intermédiaire(s) → racine — avec marqueurs `[Feuille]`, `[Intermédiaire N]`, et `[Racine]` pour inspecter les détails de chaque certificat même quand la validation de confiance échoue
          - 5 derniers hôtes inspectés conservés en historique cliquable (persisté entre les redémarrages)
-         - Supporte le tunneling SSL via HTTP CONNECT quand Proxy PAC est activé
+         - Affiche l'IP résolue et supporte le tunneling SSL via HTTP CONNECT quand Proxy PAC est activé
+         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA explicite avec contournement des IP littérales et préservation du SNI)
       </div>
       <div style={{ width: '50%' }}>
          <Img src="/images/11_screencap_checkcert.png" alt="Vérifier Certificat" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />

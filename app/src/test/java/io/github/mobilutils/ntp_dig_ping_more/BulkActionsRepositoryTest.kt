@@ -327,5 +327,82 @@ class BulkActionsRepositoryTest {
         assertTrue(result is BulkCommandComment)
         assertEquals("spaces in comment", (result as BulkCommandComment).comment)
     }
+
+    // ────────────────────────────────────────────────────────────────
+    // Per-command --ipv6 parameter tests
+    // ────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `ipv6Flag_onIpv4OnlyDevice_failsGracefullyWithExplicitError`() = runTest {
+        val mockContext = mockk<Context>(relaxed = true)
+        val ipv4OnlyResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress =
+                java.net.InetAddress.getLoopbackAddress()
+            override fun hasDeviceIpv6Address(): Boolean = false
+        }
+        val repo = BulkActionsRepository(mockContext, hostResolver = ipv4OnlyResolver)
+
+        val commands = listOf(
+            "ping --ipv6 google.com",
+            "checkcert -p 443 --ipv6 contoso.com",
+            "port-scan --ipv6 -p 80-89 contoso.com",
+            "ntp --ipv6 pool.ntp.org",
+            "tracert --ipv6 contoso.com",
+            "google-timesync --ipv6",
+        )
+
+        commands.forEach { cmd ->
+            val result = repo.executeSingleCommand("IPV6_TEST", cmd)
+            assertTrue("Expected BulkCommandError for '$cmd', got $result", result is BulkCommandError)
+            assertTrue("Expected isIpv6=true for '$cmd'", result.isIpv6)
+            assertTrue(
+                "Expected explicit IPv4-only message for '$cmd', got ${(result as BulkCommandError).errorMessage}",
+                result.errorMessage.contains("only has an IPv4 address")
+            )
+        }
+    }
+
+    @Test
+    fun `ipv6Flag_whenNoAaaaRecord_failsGracefullyWithExplicitError`() = runTest {
+        val mockContext = mockk<Context>(relaxed = true)
+        val noAaaaResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress {
+                if (forceIpv6) throw NoAaaaRecordException(host)
+                return java.net.InetAddress.getLoopbackAddress()
+            }
+            override fun hasDeviceIpv6Address(): Boolean = true
+        }
+        val repo = BulkActionsRepository(mockContext, hostResolver = noAaaaResolver)
+
+        val portScanRes = repo.executeSingleCommand("PS", "port-scan --ipv6 -p 80-89 contoso.com")
+        assertTrue(portScanRes is BulkCommandError)
+        assertTrue(portScanRes.isIpv6)
+        assertTrue((portScanRes as BulkCommandError).errorMessage.contains("No AAAA record"))
+
+        val checkcertRes = repo.executeSingleCommand("CC", "checkcert -p 443 --ipv6 contoso.com")
+        assertTrue(checkcertRes is BulkCommandError)
+        assertTrue(checkcertRes.isIpv6)
+        assertTrue((checkcertRes as BulkCommandError).errorMessage.contains("No AAAA record"))
+
+        val ntpRes = repo.executeSingleCommand("NTP", "ntp --ipv6 contoso.com")
+        assertTrue(ntpRes is BulkCommandError)
+        assertTrue(ntpRes.isIpv6)
+        assertTrue((ntpRes as BulkCommandError).errorMessage.contains("No AAAA record"))
+
+        val tracertRes = repo.executeSingleCommand("TR", "tracert --ipv6 contoso.com")
+        assertTrue(tracertRes is BulkCommandError)
+        assertTrue(tracertRes.isIpv6)
+        assertTrue((tracertRes as BulkCommandError).errorMessage.contains("No AAAA record"))
+
+        val pingRes = repo.executeSingleCommand("PING", "ping --ipv6 contoso.com")
+        assertTrue(pingRes is BulkCommandError)
+        assertTrue(pingRes.isIpv6)
+        assertTrue((pingRes as BulkCommandError).errorMessage.contains("No AAAA record"))
+
+        val gtsRes = repo.executeSingleCommand("GTS", "google-timesync --ipv6")
+        assertTrue(gtsRes is BulkCommandError)
+        assertTrue(gtsRes.isIpv6)
+        assertTrue((gtsRes as BulkCommandError).errorMessage.contains("No AAAA record"))
+    }
 }
 

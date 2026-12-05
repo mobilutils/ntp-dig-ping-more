@@ -126,8 +126,14 @@ class HttpsCertViewModel(
         _uiState.value = HttpsCertUiState.Loading
 
         fetchJob = viewModelScope.launch {
-            val isProxyfied = settingsRepository?.proxyConfigFlow?.first()?.enabled == true
-            val newState = when (val result = repository.fetchCertificate(h, p)) {
+            val isProxyfied = runCatching { settingsRepository?.proxyConfigFlow?.first()?.enabled == true }.getOrDefault(false)
+            val forceIpv6 = runCatching { settingsRepository?.ipv6DnsResolutionFlow?.first() == true }.getOrDefault(false)
+            val result = if (forceIpv6) {
+                repository.fetchCertificate(h, p, true)
+            } else {
+                repository.fetchCertificate(h, p)
+            }
+            val newState = when (result) {
                 is HttpsCertResult.Success ->
                     HttpsCertUiState.Success(result.info, isProxyfied = isProxyfied)
 
@@ -171,6 +177,9 @@ class HttpsCertViewModel(
 
                 is HttpsCertResult.ProxyError ->
                     HttpsCertUiState.Error(UiText.Plain("Proxy error: ${result.reason}"), isProxyfied = isProxyfied)
+
+                is HttpsCertResult.NoIpv6Network ->
+                    HttpsCertUiState.Error(UiText.Plain(result.message), isProxyfied = isProxyfied)
             }
 
             _uiState.value = newState
@@ -261,7 +270,7 @@ class HttpsCertViewModel(
                         appContext = appContext,
                     )
                     return HttpsCertViewModel(
-                        repository   = HttpsCertRepository(proxyResolver),
+                        repository   = HttpsCertRepository(proxyResolver, AndroidHostResolver(appContext)),
                         historyStore = HttpsCertHistoryStore(appContext),
                         managedConfigRepository = ManagedConfigRepository(appContext),
                         settingsRepository = settingsRepo,

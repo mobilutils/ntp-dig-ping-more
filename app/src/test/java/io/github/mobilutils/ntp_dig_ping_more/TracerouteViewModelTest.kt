@@ -324,4 +324,87 @@ class TracerouteViewModelTest {
         viewModel.stopTraceroute()
         advanceUntilIdle()
     }
+
+    @Test
+    fun `startTraceroute with ipv6DnsResolution enabled fails explicitly when no AAAA record`() = runTest {
+        val historyStore = mockk<TracerouteHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(5)
+            coEvery { it.ipv6DnsResolutionFlow } returns flowOf(true)
+        }
+        val fakeResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress {
+                if (forceIpv6) throw NoAaaaRecordException(host)
+                return java.net.InetAddress.getLoopbackAddress()
+            }
+            override fun hasDeviceIpv6Address(): Boolean = true
+        }
+        val viewModel = TracerouteViewModel(historyStore, settingsRepo, testDispatcher, fakeResolver)
+        viewModel.onHostChange("ipv4-only.example.com")
+
+        viewModel.startTraceroute()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isRunning)
+        assertTrue(state.outputLines.any { it.contains("No AAAA record") })
+    }
+
+    @Test
+    fun `startTraceroute with ipv6DnsResolution enabled passes resolved IPv6 address to probeHop`() = runTest {
+        val historyStore = mockk<TracerouteHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(5)
+            coEvery { it.ipv6DnsResolutionFlow } returns flowOf(true)
+        }
+        val ipv6 = DnsResolutionHelper.parseLiteralAddress("2001:4860:4860::8888")!!
+        val fakeResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress = ipv6
+            override fun hasDeviceIpv6Address(): Boolean = true
+        }
+        var probedTarget: String? = null
+        val viewModel = TracerouteViewModel(historyStore, settingsRepo, testDispatcher, fakeResolver).apply {
+            probeHopOverride = { target, ttl ->
+                probedTarget = target
+                TracerouteViewModel.HopResult("$ttl  $target  10 ms", isReachable = true, isDestination = true)
+            }
+        }
+        viewModel.onHostChange("dns.google")
+
+        viewModel.startTraceroute()
+        advanceUntilIdle()
+
+        assertEquals(ipv6.hostAddress, probedTarget)
+        assertFalse(viewModel.uiState.value.isRunning)
+    }
+
+    @Test
+    fun `startTraceroute with ipv6DnsResolution enabled fails explicitly when device has no routable IPv6`() = runTest {
+        val historyStore = mockk<TracerouteHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(5)
+            coEvery { it.ipv6DnsResolutionFlow } returns flowOf(true)
+        }
+        val noIpv6Resolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress {
+                throw NoIpv6NetworkException()
+            }
+            override fun hasDeviceIpv6Address(): Boolean = false
+        }
+        val viewModel = TracerouteViewModel(historyStore, settingsRepo, testDispatcher, noIpv6Resolver)
+        viewModel.onHostChange("google.com")
+
+        viewModel.startTraceroute()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isRunning)
+        assertTrue(state.outputLines.any { it.contains("Device has no routable IPv6 address") })
+    }
 }

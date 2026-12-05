@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -113,5 +114,34 @@ class NtpRepositoryTest {
         } catch (e: CancellationException) {
             assertTrue(true)
         }
+    }
+
+    @Test
+    fun `query with forceIpv6 returns DnsFailure when no AAAA record exists`() = runTest {
+        val fakeResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress {
+                if (forceIpv6) throw NoAaaaRecordException(host)
+                return java.net.InetAddress.getLoopbackAddress()
+            }
+            override fun hasDeviceIpv6Address(): Boolean = true
+        }
+        val repository = NtpRepository(hostResolver = fakeResolver)
+        val result = repository.query("ipv4-only.example.com", 123, true)
+        assertTrue(result is NtpResult.DnsFailure)
+        assertEquals("ipv4-only.example.com", (result as NtpResult.DnsFailure).host)
+    }
+
+    @Test
+    fun `query with forceIpv6 returns Error when device has no routable IPv6`() = runTest {
+        val noIpv6Resolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress {
+                throw NoIpv6NetworkException()
+            }
+            override fun hasDeviceIpv6Address(): Boolean = false
+        }
+        val repository = NtpRepository(hostResolver = noIpv6Resolver)
+        val result = repository.query("time.google.com", 123, true)
+        assertTrue(result is NtpResult.Error)
+        assertEquals("Device has no routable IPv6 address", (result as NtpResult.Error).message)
     }
 }

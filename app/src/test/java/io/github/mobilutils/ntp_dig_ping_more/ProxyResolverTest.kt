@@ -1,5 +1,8 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.DnsResolutionHelper
+import io.github.mobilutils.ntp_dig_ping_more.HostResolver
+import io.github.mobilutils.ntp_dig_ping_more.NoAaaaRecordException
 import io.github.mobilutils.ntp_dig_ping_more.proxy.DefaultFileSystemIO
 import io.github.mobilutils.ntp_dig_ping_more.proxy.FileSystemIO
 import io.github.mobilutils.ntp_dig_ping_more.proxy.JsEngine
@@ -438,5 +441,87 @@ class ProxyResolverTest {
             "Expected PacFetchFailed but got $result",
             result is ProxyResolutionResult.PacFetchFailed
         )
+    }
+
+    // ── IPv6 DNS resolution tests ────────────────────────────────────────────
+
+    @Test
+    fun `parsePacResult parses bracketed IPv6 proxy address`() {
+        val result = resolver.parsePacResult("PROXY [2001:db8::1]:8080")
+        assertNotNull(result)
+        assertEquals(Proxy.Type.HTTP, result!!.type())
+        val addr = result.address() as java.net.InetSocketAddress
+        assertEquals("2001:db8::1", addr.hostString)
+        assertEquals(8080, addr.port)
+    }
+
+    @Test
+    fun `resolveProxyStrict with forceIpv6 resolves proxy hostname via AAAA and invokes 4-arg evaluatePac`() = runTest {
+        val tempPac = java.io.File.createTempFile("test-ipv6-", ".pac").apply {
+            writeText("function FindProxyForURL(url, host) { return 'PROXY proxy.example.com:8080'; }")
+            deleteOnExit()
+        }
+        val mockContext = mockk<android.content.Context>(relaxed = true)
+        val ipv6Addr = DnsResolutionHelper.parseLiteralAddress("2001:db8::50")!!
+        val fakeHostResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress {
+                assertTrue(forceIpv6)
+                return java.net.Inet6Address.getByAddress(host, ipv6Addr.address, null)
+            }
+            override fun hasDeviceIpv6Address(): Boolean = true
+        }
+
+        coEvery { settingsRepository.proxyConfigFlow } returns flowOf(
+            ProxyConfig(enabled = true, pacUrl = tempPac.absolutePath)
+        )
+        coEvery { settingsRepository.ipv6DnsResolutionFlow } returns flowOf(true)
+        coEvery {
+            jsEngine.evaluatePac(any(), "http://target.example.com", "target.example.com", true)
+        } returns "PROXY proxy.example.com:8080"
+
+        val ipv6Resolver = ProxyResolver(
+            settingsRepository = settingsRepository,
+            jsEngine = jsEngine,
+            appContext = mockContext,
+            hostResolver = fakeHostResolver,
+        )
+
+        val result = ipv6Resolver.resolveProxyStrict("http://target.example.com")
+        assertTrue("Expected Resolved but got $result", result is ProxyResolutionResult.Resolved)
+        val proxy = (result as ProxyResolutionResult.Resolved).proxy
+        val addr = proxy.address() as java.net.InetSocketAddress
+        assertTrue(addr.address is java.net.Inet6Address)
+        assertEquals(8080, addr.port)
+    }
+
+    @Test
+    fun `resolveProxyStrict with forceIpv6 returns PacFetchFailed when proxy host has no AAAA`() = runTest {
+        val tempPac = java.io.File.createTempFile("test-ipv6-fail-", ".pac").apply {
+            writeText("function FindProxyForURL(url, host) { return 'PROXY ipv4only.proxy:8080'; }")
+            deleteOnExit()
+        }
+        val mockContext = mockk<android.content.Context>(relaxed = true)
+        val fakeHostResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress {
+                throw NoAaaaRecordException(host)
+            }
+            override fun hasDeviceIpv6Address(): Boolean = true
+        }
+
+        coEvery { settingsRepository.proxyConfigFlow } returns flowOf(
+            ProxyConfig(enabled = true, pacUrl = tempPac.absolutePath)
+        )
+        coEvery { jsEngine.evaluatePac(any(), any(), any(), true) } returns "PROXY ipv4only.proxy:8080"
+
+        val ipv6Resolver = ProxyResolver(
+            settingsRepository = settingsRepository,
+            jsEngine = jsEngine,
+            appContext = mockContext,
+            hostResolver = fakeHostResolver,
+        )
+
+        val result = ipv6Resolver.resolveProxyStrict("http://target.example.com", true)
+        assertTrue(result is ProxyResolutionResult.PacFetchFailed)
+        assertTrue((result as ProxyResolutionResult.PacFetchFailed).reason.contains("No AAAA record"))
     }
 }

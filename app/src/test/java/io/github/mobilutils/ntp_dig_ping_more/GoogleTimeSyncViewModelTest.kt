@@ -421,4 +421,29 @@ class GoogleTimeSyncViewModelTest {
         val saved = capturedEntries.firstOrNull()?.firstOrNull()
         assertTrue(saved?.isProxyfied == true)
     }
+
+    @Test
+    fun `syncTime with ipv6DnsResolution enabled passes forceIpv6 true to repository`() = runTest {
+        val repository = mockk<GoogleTimeSyncRepository>(relaxed = true)
+        val historyStore = mockk<GoogleTimeSyncHistoryStore>(relaxed = true)
+        coEvery { historyStore.historyFlow } returns flowOf(emptyList())
+
+        val settingsRepo = mockk<io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(5)
+            coEvery { it.proxyConfigFlow } returns flowOf(io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig(enabled = false))
+            coEvery { it.ipv6DnsResolutionFlow } returns flowOf(true)
+        }
+
+        coEvery {
+            repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL, true)
+        } returns GoogleTimeSyncResult.Error("No AAAA record found")
+
+        val viewModel = GoogleTimeSyncViewModel(repository, historyStore, settingsRepo)
+        viewModel.syncTime(GoogleTimeSyncRepository.DEFAULT_URL)
+        advanceUntilIdle()
+
+        coVerify { repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL, true) }
+        val syncState = viewModel.uiState.value.syncState
+        assertTrue(syncState is GoogleTimeSyncUiState.Error)
+    }
 }

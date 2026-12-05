@@ -54,17 +54,18 @@ A map of command names (any string key) to command strings:
 
 | Prefix | Example | Description |
 |---|---|---|
-| `ping` | `ping -c 4 google.com` | ICMP ping |
+| `ping` | `ping -c 4 [--ipv6] google.com` | ICMP / ICMPv6 ping |
 | `dig` | `dig @8.8.8.8 google.com` | DNS lookup |
-| `ntp` | `ntp pool.ntp.org` | NTP time query |
-| `port-scan` | `port-scan -p 80,443 google.com` | TCP port scan |
-| `checkcert` | `checkcert -p 443 google.com` | HTTPS certificate check |
+| `ntp` | `ntp [--ipv6] pool.ntp.org` | NTP time query |
+| `port-scan` | `port-scan -p 80,443 [--ipv6] google.com` | TCP port scan (no `portscan` alias) |
+| `checkcert` | `checkcert -p 443 [--ipv6] google.com` | HTTPS certificate check |
 | `device-info` | `device-info` | Device identity info |
-| `tracert` | `tracert -t 20 google.com` | Traceroute |
-| `google-timesync` | `google-timesync` | Google Time Sync |
+| `tracert` | `tracert -t 20 [--ipv6] google.com` | Traceroute |
+| `google-timesync` | `google-timesync [--ipv6]` | Google Time Sync |
 | `lan-scan` | `lan-scan` | LAN device discovery |
 | `sleep` | `sleep 5` | Coroutine delay (1–3600s) |
 
+Commands with `--ipv6` force explicit `AAAA` DNS lookup with literal-IP bypass and fail explicitly if the device has no routable IPv6 address or the hostname has no `AAAA` record.
 Unknown prefixes fall through to raw shell execution.
 
 ### Timeout precedence

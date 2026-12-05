@@ -4,7 +4,7 @@
   <img src="docs/public/images/icon_ntp-dig-ping-more_macgiver.png" alt="App Icon" width="128" height="128">
 </p>
 
-A modern Android app for network diagnostics: **NTP reachability testing**, **DNS lookup (DIG)**, **Ping**, **Traceroute**, **Port Scanner**, **LAN Scanner**, **Google Time Sync**, **HTTPS Certificate Inspector**, and **Bulk Actions** (batch execute commands from a JSON config). Includes a global **Settings** screen with configurable operation timeouts and optional **Proxy PAC** routing.
+A modern Android app for network diagnostics: **NTP reachability testing**, **DNS lookup (DIG)**, **Ping**, **Traceroute**, **Port Scanner**, **LAN Scanner**, **Google Time Sync**, **HTTPS Certificate Inspector**, and **Bulk Actions** (batch execute commands from a JSON config). Includes a global **Settings** screen with configurable operation timeouts, optional **IPv6 dns resolution** (explicit AAAA DNS lookup), and optional **Proxy PAC** routing.
 
 Available on the playstore: https://play.google.com/store/apps/details?id=io.github.mobilutils.ntp_dig_ping_more
 Github pages: [https://mobilutils.github.io/ntp-dig-ping-more/](https://mobilutils.github.io/ntp-dig-ping-more/)
@@ -28,19 +28,27 @@ More to Github pages : [Github Pages](https://mobilutils.github.io/ntp-dig-ping-
 
 | Command | Syntax | Description |
 |---|---|---|
-| `ping` | `ping -c N [-t W] host` | ICMP ping (N packets, -t W = per-packet wait in seconds + coroutine timeout) |
+| `ping` | `ping -c N [-t W] [--ipv6] host` | ICMP / ICMPv6 ping (`ping6` / `ping -6` when `--ipv6`; N packets, -t W = per-packet wait in seconds + coroutine timeout) |
 | `dig` | `dig @server fqdn [-t T]` | DNS lookup to custom server (-t T = coroutine timeout in seconds) |
-| `ntp` | `ntp [pool] [-t T]` | NTP query (-t T = coroutine timeout in seconds) |
-| `port-scan` | `port-scan [-p ports] [-t S] host` | TCP port scan (-t S = connect timeout per port in seconds; ports defaults to 22) |
-| `checkcert` | `checkcert -p port [-t T] host` | HTTPS certificate check (-t T = coroutine timeout in seconds) |
+| `ntp` | `ntp [pool] [-t T] [--ipv6]` | NTP query (-t T = coroutine timeout in seconds) |
+| `port-scan` | `port-scan [-p ports] [-t S] [--ipv6] host` | TCP port scan (-t S = connect timeout per port in seconds; ports defaults to 22) |
+| `checkcert` | `checkcert -p port [-t T] [--ipv6] host` | HTTPS certificate check (-t T = coroutine timeout in seconds) |
 | `device-info` | `device-info` | Device identity, network, battery, storage (no -t) |
-| `tracert` | `tracert host [-t H]` | TTL-probing traceroute (-t H = max hops, also sets coroutine timeout) |
-| `google-timesync` | `google-timesync` | Google time sync (no -t) |
+| `tracert` | `tracert host [-t H] [--ipv6]` | TTL-probing traceroute (-t H = max hops, also sets coroutine timeout) |
+| `google-timesync` | `google-timesync [--ipv6]` | Google time sync (no -t) |
 | `lan-scan` | `lan-scan` | LAN subnet device discovery (no -t) |
 | `sleep` | `sleep N` | Pause execution for N seconds (1–3600s) |
 | `comment` | `comment 'text'` | Report annotation / comment (not counted as an action) |
 
 **Timeout precedence:** per-command `-t` > config-level `"timeout"` > default 30s.
+
+**Per-command IPv6 resolution (`--ipv6`):** Supported on `ping`, `ntp`, `port-scan` (note: no `portscan` alias), `checkcert`, `tracert`, and `google-timesync`. When `--ipv6` is present:
+- Explicit IPv4 or IPv6 literals bypass DNS lookup completely (an explicit IPv4 literal is allowed even on IPv4-only devices).
+- For FQDNs (and IPv6 literals), the device must have a routable IPv6 address on the active network — otherwise the command fails explicitly with `Device has no routable IPv6 address`.
+- FQDNs are resolved explicitly via `AAAA` records only (no fallback to `A` records); missing AAAA fails with `No AAAA record found for "<host>"`.
+- Matching UI result cards show an `IPv6` badge, and text output headers append `( IPv6 )`.
+
+**Settings `"IPv6 dns resolution"` (interactive tools):** Enabling the **IPv6 dns resolution** checkbox under **Settings** applies the same explicit AAAA-only resolution (with literal-IP bypass and active-network routable IPv6 check) across **NTP**, **Ping**, **Port Scan**, **Google Time Sync**, **HTTPS Cert**, **Traceroute**, and **Proxy PAC** (PAC fetch, proxy hostname resolution, `dnsResolve()` inside PAC evaluation, and **Test Proxy/PAC**). When enabled, a top-right `IPv6` badge appears in the app bar on those tool screens, and Settings shows a warning if the active network currently has no routable IPv6 address.
 
 **Proxy PAC override (`url-proxypac`):** An optional global field that specifies a PAC script URL for proxy routing. When set, the HTTP-based pseudo-commands `checkcert` and `google-timesync` route traffic through the proxy resolved by the PAC script. This is independent of the app's Settings proxy configuration and does not modify persisted settings.
 
@@ -175,6 +183,7 @@ enabling IT administrators to remotely pre-configure the application via any MDM
 | `port_scanner_default_host` | string | Port scanner host |
 | `https_cert_default_host` | string | HTTPS cert host |
 | `https_cert_default_port` | string | HTTPS cert port |
+| `ipv6_dns_resolution` | bool | Force IPv6 DNS resolution (`AAAA`) |
 | `proxy_enabled` | bool | Enable Proxy PAC |
 | `proxy_pac_url` | string | PAC script URL |
 | `proxy_logging_enabled` | bool | Enable PAC logging |
@@ -222,6 +231,7 @@ app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/
 ├── DigScreen.kt                 # DIG test screen composable
 ├── DigViewModel.kt              # DIG UI state, delegates to DigRepository
 ├── DigRepository.kt             # DNS resolution via dnsjava SimpleResolver
+├── DnsResolutionHelper.kt       # Centralized HostResolver, literal IP bypass, AAAA-only DNS lookup
 ├── PingScreen.kt                # Ping screen composable
 ├── PingViewModel.kt             # Ping UI state, process lifecycle, three-state status
 ├── PingHistoryStore.kt          # DataStore persistence for Ping history
@@ -242,11 +252,13 @@ app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/
 ├── HttpsCertViewModel.kt        # HTTPS Cert Inspector state, history, fetchCert()
 ├── HttpsCertScreen.kt           # HTTPS Certificate screen composable
 ├── HttpsCertHistoryStore.kt     # DataStore persistence for cert inspection history
-├── SettingsViewModel.kt         # Settings state: timeout, proxy config, PAC URL validation
-├── SettingsScreen.kt            # Settings screen: timeout input, proxy toggle/URL/test
+├── SettingsViewModel.kt         # Settings state: timeout, IPv6 DNS toggle, proxy config, PAC URL validation
+├── SettingsScreen.kt            # Settings screen: timeout input, IPv6 DNS checkbox, proxy toggle/URL/test
 ├── settings/
-│   ├── SettingsDataStore.kt     # DataStore keys: timeout, proxy_enabled, pac_url, etc.
+│   ├── SettingsDataStore.kt     # DataStore keys: timeout, ipv6_dns_resolution, proxy_enabled, pac_url, etc.
 │   ├── SettingsRepository.kt    # Reactive flows + mutations for all persisted settings
+│   ├── ManagedConfig.kt         # Typed MDM managed configuration (15 restriction fields)
+│   ├── ManagedConfigRepository.kt # Reads RestrictionsManager + live restriction change receiver
 │   └── ProxyConfig.kt           # Data class for proxy PAC configuration
 ├── proxy/
 │   ├── JsEngine.kt              # Interface for PAC script evaluation
@@ -287,7 +299,7 @@ adb shell am start -n io.github.mobilutils.ntp_dig_ping_more/.MainActivity
 
 ## Testing
 
-This project includes a unit test suite (365+ tests) covering business logic, ViewModels, proxy resolution, data parsing, and certificate chain display formatting.
+This project includes a unit test suite (507 tests) covering business logic, ViewModels, IPv6/AAAA DNS resolution, proxy resolution, data parsing, and certificate chain display formatting.
 
 ```bash
 # Run all unit tests
@@ -322,6 +334,8 @@ See [TESTING.md](TESTING.md) for details.
 | NXDOMAIN | Queried name does not exist |
 | Timeout | Server did not respond within the timeout window |
 | No Network | Device has no active internet connection |
+| No AAAA Record | Explicit IPv6 DNS resolution found no AAAA record for the hostname |
+| No Device IPv6 | Device has no routable IPv6 address when IPv6 resolution is required |
 | HTTP Error | Non-200 response from the Google Time endpoint |
 | Parse Error | Response body missing XSSI prefix or invalid JSON |
 | Untrusted Chain | TLS certificate chain failed PKIX validation |

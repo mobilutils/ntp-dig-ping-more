@@ -7,7 +7,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.net.Inet6Address
 import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -86,6 +88,7 @@ data class CertificateInfo(
     val signatureAlgorithm: String,  // e.g. "SHA256withRSA"
     val chainDepth:         Int,     // number of certs in chain (1 = leaf only)
     val chainPosition:      Int,      // 0-based index (0 = leaf)
+    val resolvedIp:         String? = null,
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -123,6 +126,9 @@ sealed class HttpsCertResult {
 
     /** Proxy PAC fetch or evaluation failed — connection was not attempted. */
     data class ProxyError(val reason: String) : HttpsCertResult()
+
+    /** Device lacks a routable IPv6 address while forced IPv6 DNS resolution is enabled. */
+    data class NoIpv6Network(val message: String) : HttpsCertResult()
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -171,6 +177,7 @@ private class RecordingTrustManager(private val systemTm: X509TrustManager) : X5
  */
 class HttpsCertRepository(
     private val proxyResolver: ProxyResolver? = null,
+    private val hostResolver: HostResolver = AndroidHostResolver(),
 ) {
 
     companion object {
@@ -202,6 +209,16 @@ class HttpsCertRepository(
     suspend fun fetchCertificate(
         host: String,
         port: Int = 443,
+    ): HttpsCertResult = fetchCertificate(host = host, port = port, forceIpv6 = false)
+
+    /**
+     * Fetches and parses the TLS certificate for [host]:[port] with optional forced
+     * IPv6 (AAAA-only) hostname resolution.
+     */
+    suspend fun fetchCertificate(
+        host: String,
+        port: Int,
+        forceIpv6: Boolean,
     ): HttpsCertResult = withContext(Dispatchers.IO) {
 
         // Check for cancellation before SSL context setup
@@ -221,6 +238,7 @@ class HttpsCertRepository(
         sslContext.init(null, arrayOf(recorder), null)
 
         var socket: SSLSocket? = null
+        var resolvedTargetIp: String? = null
 
         try {
             // Check for cancellation before connection establishment
@@ -228,28 +246,43 @@ class HttpsCertRepository(
 
             // ── Establish connection (direct or proxied) ─────────────────
             val proxy = if (proxyResolver != null) {
-                when (val result = proxyResolver.resolveProxyStrict("https://$host:$port")) {
-                    is ProxyResolutionResult.Resolved -> result.proxy
+                val targetUrl = "https://$host:$port"
+                val resolution = if (forceIpv6) {
+                    proxyResolver.resolveProxyStrict(targetUrl, true)
+                } else {
+                    proxyResolver.resolveProxyStrict(targetUrl)
+                }
+                when (resolution) {
+                    is ProxyResolutionResult.Resolved -> resolution.proxy
                     is ProxyResolutionResult.NoProxyConfigured -> null
                     is ProxyResolutionResult.PacFetchFailed ->
-                        return@withContext HttpsCertResult.ProxyError(result.reason)
+                        return@withContext HttpsCertResult.ProxyError(resolution.reason)
                 }
             } else {
                 null
             }
 
-            socket = if (proxy != null && proxy.type() == java.net.Proxy.Type.HTTP) {
+            socket = if (proxy != null && proxy.type() == Proxy.Type.HTTP) {
                 // HTTP CONNECT tunneling for proxied SSL
                 createProxiedSSLSocket(
                     targetHost  = host,
                     targetPort  = port,
                     proxy       = proxy,
                     sslFactory  = sslContext.socketFactory,
+                    forceIpv6   = forceIpv6,
                 )
             } else {
                 // Direct connection (no proxy, or SOCKS proxy handled by Socket)
+                val targetSocketAddr = if (proxy == null || proxy.type() == Proxy.Type.DIRECT) {
+                    val resolvedAddr = hostResolver.resolve(host, forceIpv6)
+                    resolvedTargetIp = resolvedAddr.hostAddress
+                    InetSocketAddress(resolvedAddr, port)
+                } else {
+                    InetSocketAddress(host, port)
+                }
                 (sslContext.socketFactory.createSocket() as SSLSocket).also { s ->
-                    s.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
+                    DnsResolutionHelper.applySniHostName(s, host)
+                    s.connect(targetSocketAddr, CONNECT_TIMEOUT_MS)
                     s.soTimeout = READ_TIMEOUT_MS
                     s.useClientMode = true
                 }
@@ -267,18 +300,18 @@ class HttpsCertRepository(
                 ?: socket.session.peerCertificates.filterIsInstance<X509Certificate>().toTypedArray()
             if (chain.isEmpty()) return@withContext HttpsCertResult.Error(ERROR_NO_CERT_IN_CHAIN)
 
-            val chainInfo = parseChain(host, port, chain)
+            val chainInfo = parseChain(host, port, chain, resolvedTargetIp)
             HttpsCertResult.Success(chainInfo.first())
 
         } catch (e: CertificateExpiredException) {
             // Chain was recorded before PKIX expiry check — always available.
-            val chainInfo = parseChain(host, port, recorder.chain!!)
+            val chainInfo = parseChain(host, port, recorder.chain!!, resolvedTargetIp)
             HttpsCertResult.CertExpired(chainInfo, "Certificate expired ${chainInfo.first().notAfter}")
 
         } catch (e: SSLHandshakeException) {
             // Could be self-signed, wrong host, or other trust failure.
             // Chain was recorded before PKIX validation — always available.
-            val chainInfo = parseChain(host, port, recorder.chain!!)
+            val chainInfo = parseChain(host, port, recorder.chain!!, resolvedTargetIp)
             val reason = e.localizedMessage ?: ERROR_TLS_HANDSHAKE_FAILED
 
             // Distinguish expired specifically (PKIX embeds it in the handshake ex)
@@ -289,6 +322,9 @@ class HttpsCertRepository(
             } else {
                 HttpsCertResult.UntrustedChain(chainInfo, reason)
             }
+
+        } catch (e: NoIpv6NetworkException) {
+            HttpsCertResult.NoIpv6Network(e.message ?: "Device has no routable IPv6 address")
 
         } catch (e: SocketTimeoutException) {
             HttpsCertResult.Timeout(host)
@@ -340,18 +376,24 @@ class HttpsCertRepository(
      */
     // TODO: Proxy authentication is deferred — CONNECT does not send
     //       Proxy-Authorization headers. Add support when needed.
-    private fun createProxiedSSLSocket(
+    private suspend fun createProxiedSSLSocket(
         targetHost: String,
         targetPort: Int,
         proxy: java.net.Proxy,
         sslFactory: javax.net.ssl.SSLSocketFactory,
+        forceIpv6: Boolean = false,
     ): SSLSocket {
         val proxyAddr = proxy.address() as InetSocketAddress
+        val resolvedProxyAddr = if (proxyAddr.isUnresolved || (forceIpv6 && proxyAddr.address !is Inet6Address)) {
+            hostResolver.resolve(proxyAddr.hostString, forceIpv6)
+        } else {
+            proxyAddr.address
+        }
 
         // 1. Raw TCP connection to the proxy
         val rawSocket = Socket()
         rawSocket.connect(
-            InetSocketAddress(proxyAddr.hostString, proxyAddr.port),
+            InetSocketAddress(resolvedProxyAddr, proxyAddr.port),
             CONNECT_TIMEOUT_MS,
         )
         rawSocket.soTimeout = READ_TIMEOUT_MS
@@ -386,6 +428,7 @@ class HttpsCertRepository(
         val sslSocket = sslFactory.createSocket(
             rawSocket, targetHost, targetPort, /* autoClose = */ true,
         ) as SSLSocket
+        DnsResolutionHelper.applySniHostName(sslSocket, targetHost)
         sslSocket.soTimeout = READ_TIMEOUT_MS
         sslSocket.useClientMode = true
 
@@ -402,6 +445,7 @@ class HttpsCertRepository(
         host: String,
         port: Int,
         chain: Array<out X509Certificate>,
+        resolvedIp: String? = null,
      ): List<CertificateInfo> {
         return chain.mapIndexed { index, cert ->
             val now = Date()
@@ -433,6 +477,7 @@ class HttpsCertRepository(
                 signatureAlgorithm = cert.sigAlgName,
                 chainDepth = chain.size,
                 chainPosition = index,
+                resolvedIp = resolvedIp,
              )
          }
      }

@@ -28,6 +28,7 @@ sealed class NtpResult {
         val serverTime: String,
         val offsetMs: Long,
         val delayMs: Long,
+        val resolvedIp: String? = null,
     ) : NtpResult()
 
     /**
@@ -58,7 +59,9 @@ sealed class NtpResult {
  * [Dispatchers.IO]; they do NOT switch the dispatcher themselves so the
  * caller remains in control.
  */
-class NtpRepository {
+class NtpRepository(
+    private val hostResolver: HostResolver = AndroidHostResolver(),
+) {
 
     companion object {
         /** NTP default port (RFC 5905). */
@@ -77,7 +80,10 @@ class NtpRepository {
      * Must be called from a coroutine context that allows blocking I/O
      * (e.g. [Dispatchers.IO]).
      */
-    suspend fun query(host: String, port: Int = NTP_PORT): NtpResult = withContext(Dispatchers.IO) {
+    suspend fun query(host: String, port: Int = NTP_PORT): NtpResult =
+        query(host = host, port = port, forceIpv6 = false)
+
+    suspend fun query(host: String, port: Int, forceIpv6: Boolean): NtpResult = withContext(Dispatchers.IO) {
         val client = NTPUDPClient()
         client.setDefaultTimeout(TIMEOUT)   // Duration overload – not deprecated
         try {
@@ -87,7 +93,9 @@ class NtpRepository {
             ensureActive()
 
             val address: InetAddress = try {
-                InetAddress.getByName(host)
+                hostResolver.resolve(host, forceIpv6)
+            } catch (e: NoIpv6NetworkException) {
+                return@withContext NtpResult.Error(e.message ?: "Device has no routable IPv6 address")
             } catch (e: UnknownHostException) {
                 return@withContext NtpResult.DnsFailure(host)
             }
@@ -135,6 +143,7 @@ class NtpRepository {
                 serverTime = serverTime,
                 offsetMs   = offset,
                 delayMs    = delay,
+                resolvedIp = address.hostAddress,
             )
         } catch (e: Exception) {
             NtpResult.Error(e.localizedMessage ?: "Unknown error")

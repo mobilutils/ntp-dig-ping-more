@@ -241,4 +241,81 @@ class PortScannerViewModelTest {
         // Or might have grown by 1 if dedup doesn't apply to identical scans
         assertTrue(state.history.size <= historySizeAfterFirst + 1)
     }
+
+    @Test
+    fun `startScan with ipv6DnsResolution enabled fails gracefully when no AAAA record`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(5)
+            coEvery { it.ipv6DnsResolutionFlow } returns flowOf(true)
+        }
+        val historyStore = mockk<PortScannerHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val fakeResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress {
+                if (forceIpv6) throw NoAaaaRecordException(host)
+                return java.net.InetAddress.getLoopbackAddress()
+            }
+            override fun hasDeviceIpv6Address(): Boolean = true
+        }
+
+        val viewModel = PortScannerViewModel(
+            historyStore = historyStore,
+            settingsRepository = settingsRepo,
+            scanDispatcher = testDispatcher,
+            hostResolver = fakeResolver,
+        )
+        viewModel.onHostChange("ipv4-only.example.com")
+        viewModel.onStartPortChange("80")
+        viewModel.onEndPortChange("80")
+
+        viewModel.startScan()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isRunning)
+        assertTrue(state.isScanFinished)
+        assertTrue(state.errorMessage?.contains("No AAAA record") == true)
+    }
+
+    @Test
+    fun `startScan with ipv6DnsResolution enabled fails explicitly when device has no routable IPv6`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(5)
+            coEvery { it.ipv6DnsResolutionFlow } returns flowOf(true)
+        }
+        val historyStore = mockk<PortScannerHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val noIpv6Resolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress {
+                throw NoIpv6NetworkException()
+            }
+            override fun hasDeviceIpv6Address(): Boolean = false
+        }
+
+        val viewModel = PortScannerViewModel(
+            historyStore = historyStore,
+            settingsRepository = settingsRepo,
+            scanDispatcher = testDispatcher,
+            hostResolver = noIpv6Resolver,
+        )
+        viewModel.onHostChange("google.com")
+        viewModel.onStartPortChange("80")
+        viewModel.onEndPortChange("80")
+
+        viewModel.startScan()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isRunning)
+        assertTrue(state.isScanFinished)
+        assertEquals("Device has no routable IPv6 address", state.errorMessage)
+    }
 }

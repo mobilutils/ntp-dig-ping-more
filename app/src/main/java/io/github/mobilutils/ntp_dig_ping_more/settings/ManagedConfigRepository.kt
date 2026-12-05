@@ -39,7 +39,8 @@ data class ManagedConfig(
     val httpsCertHost: String? = null,
     val httpsCertPort: String? = null,
 
-    // ── Settings / Proxy PAC ──────────────────────────────────────────
+    // ── Settings / Network & Proxy PAC ────────────────────────────────
+    val ipv6DnsResolution: Boolean? = null,
     val proxyEnabled: Boolean? = null,
     val proxyPacUrl: String? = null,
     val proxyLoggingEnabled: Boolean? = null,
@@ -55,7 +56,7 @@ data class ManagedConfig(
     val bulkActionsAutoRunSet: Boolean = false,
 ) {
     /**
-     * Returns true if any of the 14 MDM configuration fields has been set.
+     * Returns true if any of the 15 MDM configuration fields has been set.
      */
     fun hasAnyConfig(): Boolean =
         !ntpServer.isNullOrBlank() ||
@@ -66,6 +67,7 @@ data class ManagedConfig(
         !portScannerHost.isNullOrBlank() ||
         !httpsCertHost.isNullOrBlank() ||
         !httpsCertPort.isNullOrBlank() ||
+        ipv6DnsResolution != null ||
         proxyEnabled != null ||
         !proxyPacUrl.isNullOrBlank() ||
         proxyLoggingEnabled != null ||
@@ -178,7 +180,9 @@ class ManagedConfigRepository(private val context: Context) {
             // HTTPS Cert
             httpsCertHost       = bundle.getString("https_cert_default_host")?.takeIfNotBlank(),
             httpsCertPort       = bundle.getString("https_cert_default_port")?.takeIfNotBlank(),
-            // Proxy PAC — nullable Boolean: only non-null when explicitly pushed
+            // Settings — Network & Proxy PAC (nullable Booleans: only non-null when explicitly pushed)
+            ipv6DnsResolution   = if (bundle.containsKey("ipv6_dns_resolution"))
+                                      bundle.getBoolean("ipv6_dns_resolution") else null,
             proxyEnabled        = if (bundle.containsKey("proxy_enabled"))
                                       bundle.getBoolean("proxy_enabled") else null,
             proxyPacUrl         = bundle.getString("proxy_pac_url")?.takeIfNotBlank(),

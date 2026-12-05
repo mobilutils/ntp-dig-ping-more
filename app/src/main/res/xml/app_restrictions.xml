@@ -87,8 +87,14 @@
         android:defaultValue="" />
 
     <!-- ════════════════════════════════════════════════════════════════
-         6. Settings — Proxy PAC
+         6. Settings — Network & Proxy PAC
          ════════════════════════════════════════════════════════════════ -->
+
+    <restriction
+        android:key="ipv6_dns_resolution"
+        android:title="@string/mdm_ipv6_dns_resolution_title"
+        android:restrictionType="bool"
+        android:defaultValue="false" />
 
     <restriction
         android:key="proxy_enabled"

@@ -116,9 +116,14 @@ class SimpleNtpViewModel(
 
         checkJob = viewModelScope.launch {
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
+            val forceIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
             val result = try {
                 withTimeout(timeoutMs) {
-                    repository.query(host, port)
+                    if (forceIpv6) {
+                        repository.query(host, port, true)
+                    } else {
+                        repository.query(host, port)
+                    }
                 }
             } catch (_: TimeoutCancellationException) {
                 NtpResult.Timeout(host)
@@ -167,7 +172,7 @@ class SimpleNtpViewModel(
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
                     SimpleNtpViewModel(
-                        repository = NtpRepository(),
+                        repository = NtpRepository(AndroidHostResolver(context.applicationContext)),
                         historyStore = NtpHistoryStore(context.applicationContext),
                         settingsRepository = SettingsRepository(context.applicationContext),
                         managedConfigRepository = ManagedConfigRepository(context.applicationContext),

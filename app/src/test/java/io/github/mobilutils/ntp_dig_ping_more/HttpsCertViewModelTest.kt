@@ -666,4 +666,48 @@ class HttpsCertViewModelTest {
         val saved = capturedEntries.firstOrNull()?.firstOrNull()
         assertTrue(saved?.isProxyfied == true)
     }
+
+    @Test
+    fun `fetchCert with ipv6DnsResolution enabled passes forceIpv6 true to repository`() = runTest {
+        val mockSettingsRepo = mockk<io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository>(relaxed = true)
+        coEvery { mockSettingsRepo.proxyConfigFlow } returns flowOf(io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig(enabled = false))
+        coEvery { mockSettingsRepo.ipv6DnsResolutionFlow } returns flowOf(true)
+
+        coEvery { repository.fetchCertificate("google.com", 443, true) } returns HttpsCertResult.HostnameUnresolved("google.com")
+
+        val vm = HttpsCertViewModel(
+            repository = repository,
+            historyStore = historyStore,
+            settingsRepository = mockSettingsRepo,
+        )
+
+        vm.fetchCert()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify { repository.fetchCertificate("google.com", 443, true) }
+        assertTrue(vm.uiState.value is HttpsCertUiState.Error)
+    }
+
+    @Test
+    fun `fetchCert surfaces NoIpv6Network message when device has no routable IPv6`() = runTest {
+        val mockSettingsRepo = mockk<io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository>(relaxed = true)
+        coEvery { mockSettingsRepo.proxyConfigFlow } returns flowOf(io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig(enabled = false))
+        coEvery { mockSettingsRepo.ipv6DnsResolutionFlow } returns flowOf(true)
+
+        coEvery { repository.fetchCertificate("google.com", 443, true) } returns
+            HttpsCertResult.NoIpv6Network("Device has no routable IPv6 address")
+
+        val vm = HttpsCertViewModel(
+            repository = repository,
+            historyStore = historyStore,
+            settingsRepository = mockSettingsRepo,
+        )
+
+        vm.fetchCert()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertTrue(state is HttpsCertUiState.Error)
+        assertEquals(UiText.Plain("Device has no routable IPv6 address"), (state as HttpsCertUiState.Error).message)
+    }
 }

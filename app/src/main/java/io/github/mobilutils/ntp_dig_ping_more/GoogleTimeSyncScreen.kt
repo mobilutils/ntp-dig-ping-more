@@ -327,6 +327,10 @@ private fun TimeSyncResultCard(
             SyncMetricRow(icon = Icons.Filled.Schedule,  label = stringResource(R.string.google_time_sync_label_server_time),  value = serverTimeStr)
             Spacer(Modifier.height(10.dp))
             SyncMetricRow(icon = Icons.Filled.SwapHoriz, label = stringResource(R.string.google_time_sync_label_rtt), value = stringResource(R.string.google_time_sync_result_rtt_format, result.rttMillis))
+            result.resolvedIp?.let { ip ->
+                Spacer(Modifier.height(10.dp))
+                SyncMetricRow(icon = Icons.Filled.Language, label = stringResource(R.string.common_label_resolved_ip), value = ip)
+            }
             Spacer(Modifier.height(10.dp))
 
             // Clock offset (colour-coded)

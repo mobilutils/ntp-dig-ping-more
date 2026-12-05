@@ -26,7 +26,7 @@ The app reads the restrictions at launch and reacts to changes in real time.
 | **Ping** | Default target host |
 | **Port Scanner** | Default scan host |
 | **HTTPS Certificate** | Default host and port for TLS inspection |
-| **Proxy PAC** | Enable proxy, PAC script URL, logging toggle |
+| **Settings (IPv6 & Proxy PAC)** | Force IPv6 DNS resolution (`AAAA`), enable proxy, PAC script URL, logging toggle |
 | **Bulk Actions** | Full JSON config payload or a URL to fetch it from, plus auto-run on launch |
 
 All settings are **overridable defaults** — users retain full control and can
@@ -111,10 +111,11 @@ no user interaction required.
 | `https_cert_default_host` | String | Hostname for TLS inspection | `internal.corp.example.com` |
 | `https_cert_default_port` | String | HTTPS port | `443` |
 
-### Proxy PAC
+### Settings — IPv6 DNS Resolution & Proxy PAC
 
 | Key | Type | Description | Example |
 |---|---|---|---|
+| `ipv6_dns_resolution` | Boolean | Force FQDN resolution via AAAA records on supported tools | `true` |
 | `proxy_enabled` | Boolean | Enable proxy PAC routing | `true` |
 | `proxy_pac_url` | String | URL to the PAC script | `http://proxy.corp.com/proxy.pac` |
 | `proxy_logging_enabled` | Boolean | Enable PAC event logging | `false` |

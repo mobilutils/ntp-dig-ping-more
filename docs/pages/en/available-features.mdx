@@ -12,15 +12,16 @@ import Img from '../../components/Img'
 
 <div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', marginBottom: '32px' }}>
      <div style={{ flex: 1 }}>
-        - Enter any NTP server address and port defaults to pool.ntp.org:123
-        Displays:
-        - ✅ / ❌ Reachability status
-        - Server Time
-        - Clock Offset (ms)
-        - Round-Trip Delay (ms)
-
-        - Last 5 queries kept as clickable history (persisted across app restarts)
-        - Graceful error handling: DNS failure, timeout, no network
+         - Enter any NTP server address and port defaults to pool.ntp.org:123
+         - Displays:
+           - ✅ / ❌ Reachability status
+           - Server Time
+           - Clock Offset (ms)
+           - Round-Trip Delay (ms)
+           - Resolved IP address when queried by hostname
+         - Respects **IPv6 dns resolution** in Settings (shows top-right `IPv6` badge, resolves AAAA only with literal-IP bypass)
+         - Last 5 queries kept as clickable history (persisted across app restarts)
+         - Graceful error handling: DNS failure, missing AAAA / no device IPv6, timeout, no network
 
      </div>
      <div style={{ width: '50%' }}>
@@ -50,7 +51,8 @@ import Img from '../../components/Img'
         - Enter any hostname or IP address
         - Tap **Ping** to start — button turns red and becomes **Stop** while running
         - Output streams live in a scrolling monospace terminal card
-        - Sends up to 100 ICMP packets (`ping -c 100`); can be stopped at any time
+        - Sends up to 100 ICMP packets (`ping -c 100`, or `ping6` / `ping -6` when **IPv6 dns resolution** is enabled); can be stopped at any time
+        - Respects **IPv6 dns resolution** in Settings (top-right `IPv6` badge, explicit AAAA resolution with literal-IP bypass and IPv6 routing check)
         - History icon reflects the outcome:
           - ✅ All packets went through
           - 🤷‍♂️ At least one succeeded but some were lost
@@ -80,10 +82,14 @@ import Img from '../../components/Img'
      <div style={{ flex: 1 }}>
         - **Operation Timeout** — global timeout (1–60 s) applied to all network tools
           - Changes saved immediately on valid input; reverts on focus-loss if invalid
+        - **IPv6 dns resolution** — forces FQDN resolution across NTP, Ping, Port Scan, Google Time Sync, HTTPS Cert, Traceroute, and Proxy PAC to query explicit `AAAA` records only (no fallback to `A` records)
+          - Explicit IPv4 or IPv6 literal addresses bypass DNS lookup completely (explicit IPv4 literals work even on IPv4-only devices)
+          - FQDNs and IPv6 literals fail explicitly with `"Device has no routable IPv6 address"` if the active network has no routable IPv6 address, and Settings displays an inline warning when checked on an IPv4-only network
+          - Displays a top-right `IPv6` badge on all concerned tool screens when enabled
         - **Proxy PAC Configuration** — app-level proxy override (independent of system proxy)
           - Toggle proxy routing on/off
-          - PAC URL input with URL format validation (http/https only)
-          - PAC scripts evaluated with a lightweight JavaScript engine (QuickJS)
+          - PAC URL/File input with URL format validation (http/https or local file path)
+          - PAC scripts evaluated with AndroidX JavaScriptEngine (`AndroidXJsEngine`); also respects **IPv6 dns resolution** for PAC fetch, `dnsResolve()`, proxy host lookup, and **Test Proxy/PAC**
           - PAC results cached with 5-minute TTL for performance
           - Supports `PROXY`, `SOCKS`, and `DIRECT` directives with fallback chains
           - **"Test Proxy/PAC"** button sends a HEAD request through the resolved proxy and reports latency
@@ -104,6 +110,7 @@ import Img from '../../components/Img'
      <div style={{ width: '50%' }}>
         - Load a JSON configuration file defining multiple diagnostic commands to execute in sequence
         - Supports built-in command types: `ping`, `dig`, `ntp`, `port-scan`, `checkcert`, `device-info`, `tracert`, `google-timesync`, `lan-scan`
+        - Supports per-command `--ipv6` flag on `ping`, `ntp`, `port-scan`, `checkcert`, `tracert`, and `google-timesync` (displays an `IPv6` badge on result cards and `( IPv6 )` in exported text reports)
         - Unknown command prefixes fall back to raw shell execution
         - Each command runs with a 30-second timeout; failures and timeouts are captured per-command without stopping the batch
         - Real-time progress bar with command-by-command status (SUCCESS / ERROR / TIMEOUT)
@@ -123,7 +130,8 @@ import Img from '../../components/Img'
         - Enter any hostname or IP address
         - Tap **Traceroute** to start — button turns red and becomes **Stop** while running
         - Output streams live hop-by-hop in a scrolling monospace terminal card
-        - Implemented via `ping -c 1 -t <TTL>` probing (no `traceroute` binary required)
+        - Implemented via `ping -c 1 -t <TTL>` probing (or `ping6` / `ping -6` when **IPv6 dns resolution** is enabled; no `traceroute` binary required)
+        - Displays the resolved target IP address and respects **IPv6 dns resolution** (top-right `IPv6` badge, AAAA-only FQDN lookup)
         - Each hop that responds with ICMP Time Exceeded reveals its IP and round-trip time
         - Probes up to 30 hops; stops automatically when the destination replies
         - History icon reflects the outcome:
@@ -146,8 +154,9 @@ import Img from '../../components/Img'
         - Check which TCP or UDP ports are open on a specific IP or hostname
         - Define custom start and end port ranges
         - Select between TCP or UDP scanning protocols
-        - Live progress bar and dynamically updating list of discovered open ports
+        - Live progress bar and dynamically updating list of discovered open ports (including the resolved target IP)
         - Concurrently scans ports to ensure high performance
+        - Respects **IPv6 dns resolution** in Settings (top-right `IPv6` badge, explicit AAAA lookup with literal-IP bypass)
         - Last 5 scans kept as clickable history (persisted across app restarts)
      </div>
 </div>
@@ -180,10 +189,11 @@ import Img from '../../components/Img'
           - ⏱ **Clock Offset** — `correctedServerTime − T4` (positive = local clock behind, negative = ahead)
           - 🧮 **Corrected Server Time** — `serverTime + RTT / 2`
         - Color-coded offset indicator: 🟢 < 100 ms · 🟠 < 500 ms · 🔴 ≥ 500 ms
-        - Custom host field (defaults to `clients2.google.com`)
+        - Custom host field (defaults to `clients2.google.com`), showing the resolved IP address
         - One-tap **Copy Offset** button for manual clock-adjustment workflows
         - Idle / Loading / Success / Error states survive rotation and config changes
         - Supports optional proxy routing when Proxy PAC is enabled in Settings
+        - Respects **IPv6 dns resolution** in Settings (top-right `IPv6` badge, explicit AAAA lookup with literal-IP bypass)
      </div>
 </div>
 
@@ -201,7 +211,8 @@ import Img from '../../components/Img'
            - Key algorithm, key size, signature algorithm, chain depth
         - For **untrusted** or **expired** certificates, displays the **full chain** — leaf → intermediate(s) → root — with `[Leaf]`, `[Intermediate N]`, and `[Root]` markers so you can inspect each cert's details even when trust validation fails
         - Last 5 inspected hosts kept as clickable history (persisted across app restarts)
-        - Supports SSL tunneling through HTTP CONNECT when Proxy PAC is enabled
+        - Displays the resolved IP address and supports SSL tunneling through HTTP CONNECT when Proxy PAC is enabled
+        - Respects **IPv6 dns resolution** in Settings (top-right `IPv6` badge, explicit AAAA lookup with literal-IP bypass and SNI preservation)
      </div>
      <div style={{ width: '50%' }}>
         <Img src="/images/11_screencap_checkcert.png" alt="NTP Check" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />

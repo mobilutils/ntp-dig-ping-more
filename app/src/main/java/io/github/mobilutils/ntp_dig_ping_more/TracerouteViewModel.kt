@@ -17,6 +17,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.io.IOException
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.UnknownHostException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -56,6 +60,7 @@ class TracerouteViewModel(
     private val historyStore: TracerouteHistoryStore,
     private val settingsRepository: SettingsRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val hostResolver: HostResolver = AndroidHostResolver(),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TracerouteUiState())
@@ -65,6 +70,8 @@ class TracerouteViewModel(
 
     // "From 192.168.1.1 icmp_seq=…  Time to live exceeded"
     private val ttlExceededIpRegex = Regex("""From (\S+).*[Tt]ime to live exceeded""")
+    // IPv6: "From 2001:db8::1: icmp_seq=1 Time exceeded: Hop limit"
+    private val hopLimitExceededRegex = Regex("""From (\S+).*[Tt]ime exceeded:\s*[Hh]op limit""", RegexOption.IGNORE_CASE)
     // "64 bytes from 142.251.12.100:"
     private val destinationReplyRegex = Regex("""bytes from (\S+):""")
     // Alternative: some Android pings say "From x.x.x.x: ..."
@@ -99,6 +106,33 @@ class TracerouteViewModel(
             )
 
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
+            val forceIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
+            val literalAddr = DnsResolutionHelper.parseLiteralAddress(host)
+            val resolvedTarget: InetAddress? = if (forceIpv6 || literalAddr != null) {
+                try {
+                    withContext(ioDispatcher) { hostResolver.resolve(host, forceIpv6) }
+                } catch (e: NoIpv6NetworkException) {
+                    appendLine(e.message ?: "Device has no routable IPv6 address")
+                    _uiState.value = _uiState.value.copy(isRunning = false)
+                    saveHistory(host, TracerouteStatus.ALL_FAILED)
+                    return@launch
+                } catch (e: UnknownHostException) {
+                    appendLine(e.message ?: "Cannot resolve \"$host\"")
+                    _uiState.value = _uiState.value.copy(isRunning = false)
+                    saveHistory(host, TracerouteStatus.ALL_FAILED)
+                    return@launch
+                }
+            } else {
+                null
+            }
+            val pingTarget = resolvedTarget?.hostAddress ?: host
+            val isIpv6Target = resolvedTarget is Inet6Address
+            if (resolvedTarget?.hostAddress != null && resolvedTarget.hostAddress != host) {
+                _uiState.value = _uiState.value.copy(
+                    headerLine = UiText.Res(R.string.traceroute_header_line, listOf("$host (${resolvedTarget.hostAddress})")),
+                )
+            }
+
             var reachableHops = 0
             var destinationReached = false
 
@@ -107,7 +141,7 @@ class TracerouteViewModel(
                     for (ttl in 1..30) {
                         if (!isActive) break
 
-                        val hopResult = withContext(ioDispatcher) { probeHop(host, ttl) }
+                        val hopResult = withContext(ioDispatcher) { probeHop(pingTarget, ttl, isIpv6Target) }
                         appendLine(hopResult.displayLine)
 
                         if (hopResult.isReachable) reachableHops++
@@ -173,14 +207,26 @@ class TracerouteViewModel(
      * Probes a single hop at [ttl] by running `ping -c 1 -t <ttl> -W 2 <host>`.
      * Blocks the calling IO thread until the ping finishes (≤ 2 s per hop).
      */
-    private fun probeHop(host: String, ttl: Int): HopResult {
+    private fun probeHop(host: String, ttl: Int, isIpv6: Boolean = false): HopResult {
         probeHopOverride?.let { return it(host, ttl) }
         val paddedTtl = ttl.toString().padStart(2)
         return try {
             val t0 = System.currentTimeMillis()
-            val process = Runtime.getRuntime().exec(
-                arrayOf("ping", "-c", "1", "-t", ttl.toString(), "-W", "2", host)
-            )
+            val process = if (isIpv6) {
+                try {
+                    Runtime.getRuntime().exec(
+                        arrayOf("ping6", "-c", "1", "-t", ttl.toString(), "-W", "2", host)
+                    )
+                } catch (_: IOException) {
+                    Runtime.getRuntime().exec(
+                        arrayOf("ping", "-6", "-c", "1", "-t", ttl.toString(), "-W", "2", host)
+                    )
+                }
+            } else {
+                Runtime.getRuntime().exec(
+                    arrayOf("ping", "-c", "1", "-t", ttl.toString(), "-W", "2", host)
+                )
+            }
             val stdout = process.inputStream.bufferedReader().readText()
             val stderr = process.errorStream.bufferedReader().readText()
             process.waitFor()
@@ -188,9 +234,14 @@ class TracerouteViewModel(
             val combined = stdout + "\n" + stderr
 
             when {
-                // Intermediate hop replied with ICMP Time Exceeded
+                // Intermediate hop replied with ICMP Time Exceeded (IPv4 or IPv6 Hop limit)
                 ttlExceededIpRegex.containsMatchIn(combined) -> {
                     val ip = ttlExceededIpRegex.find(combined)!!.groupValues[1].trimEnd(':')
+                    HopResult("$paddedTtl  $ip  ${elapsed} ms",
+                        isReachable = true, isDestination = false)
+                }
+                hopLimitExceededRegex.containsMatchIn(combined) -> {
+                    val ip = hopLimitExceededRegex.find(combined)!!.groupValues[1].trimEnd(':')
                     HopResult("$paddedTtl  $ip  ${elapsed} ms",
                         isReachable = true, isDestination = false)
                 }
@@ -257,6 +308,7 @@ class TracerouteViewModel(
                     TracerouteViewModel(
                         historyStore = TracerouteHistoryStore(context.applicationContext),
                         settingsRepository = SettingsRepository(context.applicationContext),
+                        hostResolver = AndroidHostResolver(context.applicationContext),
                     ) as T
             }
     }

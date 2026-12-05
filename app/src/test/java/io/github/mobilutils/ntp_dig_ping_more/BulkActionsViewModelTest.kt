@@ -507,6 +507,34 @@ class BulkActionsViewModelTest {
     }
 
     @Test
+    fun `generateOutputContent_withIpv6Result_appendsIpv6Marker`() {
+        val results = listOf(
+            BulkCommandSuccess(
+                commandName = "CHECKCERT",
+                command = "checkcert -p 443 --ipv6 contoso.com",
+                outputLines = listOf("Status: SUCCESS (40ms)"),
+                durationMs = 40L,
+                isProxyfied = true,
+                isIpv6 = true,
+            ),
+            BulkCommandSuccess(
+                commandName = "PORTSCAN",
+                command = "port-scan -p 80 contoso.com",
+                outputLines = listOf("Status: SUCCESS (20ms)"),
+                durationMs = 20L,
+                isProxyfied = false,
+                isIpv6 = false,
+            ),
+        )
+
+        val output = viewModel.generateOutputContent(results)
+
+        assertTrue(output.contains("[1] CHECKCERT: checkcert -p 443 --ipv6 contoso.com ( IPv6 ) ( PROXYFIED )"))
+        assertTrue(output.contains("[2] PORTSCAN: port-scan -p 80 contoso.com"))
+        assertFalse(output.contains("[2] PORTSCAN: port-scan -p 80 contoso.com ( IPv6 )"))
+    }
+
+    @Test
     fun `generateOutputContent_withComments_doesNotAccountCommentsInActionCountsAndFormatsComments`() {
         val resultsWithoutComments = listOf(
             BulkCommandSuccess(
