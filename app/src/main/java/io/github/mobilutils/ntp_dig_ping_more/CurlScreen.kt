@@ -103,8 +103,6 @@ fun CurlScreen(
     val compressed by vm.compressed.collectAsState()
     val headersRaw by vm.headersRaw.collectAsState()
     val userAgent by vm.userAgent.collectAsState()
-    val method by vm.method.collectAsState()
-    val maxTimeSec by vm.maxTimeSec.collectAsState()
     val history by vm.history.collectAsState()
 
     var advancedExpanded by remember { mutableStateOf(false) }
@@ -377,30 +375,6 @@ fun CurlScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled = !isLoading,
                             )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                OutlinedTextField(
-                                    value = method,
-                                    onValueChange = vm::onMethodChange,
-                                    label = { Text(stringResource(R.string.curl_label_method)) },
-                                    placeholder = { Text(stringResource(R.string.curl_placeholder_method)) },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    enabled = !isLoading,
-                                )
-                                OutlinedTextField(
-                                    value = maxTimeSec,
-                                    onValueChange = vm::onMaxTimeSecChange,
-                                    label = { Text(stringResource(R.string.curl_label_max_time)) },
-                                    singleLine = true,
-                                    modifier = Modifier.width(120.dp),
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    enabled = !isLoading,
-                                )
-                            }
                         }
                     }
                 }
@@ -782,7 +756,6 @@ private fun CurlHistoryRow(
         if (entry.insecure) add("-k")
         if (entry.timing) add("-w")
         if (entry.compressed) add("--compressed")
-        if (entry.method.isNotBlank()) add("-X ${entry.method.trim().uppercase()}")
     }.joinToString(" ")
 
     Row(

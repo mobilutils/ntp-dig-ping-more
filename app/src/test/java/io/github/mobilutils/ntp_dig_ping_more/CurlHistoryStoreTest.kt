@@ -22,8 +22,6 @@ class CurlHistoryStoreTest {
             compressed = true,
             headersRaw = "X-Pipe: a|b\nX-Line: c",
             userAgent = "UA|1\n2",
-            method = "GET",
-            maxTimeSec = 30,
             statusLabel = "HTTP 200",
             proxyUsed = false,
         )
@@ -35,12 +33,6 @@ class CurlHistoryStoreTest {
 
         val diffUserAgent = base.copy(userAgent = "OtherUA")
         assertFalse(base.hasSameParameters(diffUserAgent))
-
-        val diffMethod = base.copy(method = "HEAD")
-        assertFalse(base.hasSameParameters(diffMethod))
-
-        val diffMaxTime = base.copy(maxTimeSec = 10)
-        assertFalse(base.hasSameParameters(diffMaxTime))
 
         val diffFlag = base.copy(compressed = false)
         assertFalse(base.hasSameParameters(diffFlag))

@@ -481,9 +481,6 @@
     <string name="curl_label_headers">En-têtes personnalisés (Nom: valeur, un par ligne)</string>
     <string name="curl_placeholder_headers">Accept: application/json\nX-Trace: 1</string>
     <string name="curl_label_user_agent">User-Agent</string>
-    <string name="curl_label_method">Méthode forcée</string>
-    <string name="curl_placeholder_method">GET / HEAD / OPTIONS</string>
-    <string name="curl_label_max_time">Durée max (s)</string>
     <string name="curl_btn_run">Exécuter Curl</string>
     <string name="curl_cd_share">Partager la sortie</string>
     <string name="curl_notice_tls_bypassed">Avertissement : la vérification TLS a échoué et a été contournée avec -k.</string>

@@ -6,7 +6,6 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsKeys
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
@@ -30,8 +29,6 @@ data class CurlHistoryEntry(
     val compressed: Boolean,
     val headersRaw: String,
     val userAgent: String,
-    val method: String,
-    val maxTimeSec: Int,
     val statusLabel: String,
     val proxyUsed: Boolean = false,
 ) {
@@ -47,9 +44,7 @@ data class CurlHistoryEntry(
             timing == other.timing &&
             compressed == other.compressed &&
             headersRaw == other.headersRaw &&
-            userAgent == other.userAgent &&
-            method == other.method &&
-            maxTimeSec == other.maxTimeSec
+            userAgent == other.userAgent
 }
 
 /**
@@ -78,8 +73,6 @@ class CurlHistoryStore(private val context: Context) {
                     put("compressed", e.compressed)
                     put("headersRaw", e.headersRaw)
                     put("userAgent", e.userAgent)
-                    put("method", e.method)
-                    put("maxTimeSec", e.maxTimeSec)
                     put("statusLabel", e.statusLabel)
                     put("proxyUsed", e.proxyUsed)
                 }
@@ -111,8 +104,6 @@ class CurlHistoryStore(private val context: Context) {
                             compressed = obj.optBoolean("compressed", false),
                             headersRaw = obj.optString("headersRaw", ""),
                             userAgent = obj.optString("userAgent", ""),
-                            method = obj.optString("method", ""),
-                            maxTimeSec = obj.optInt("maxTimeSec", SettingsKeys.DEFAULT_TIMEOUT_SECONDS),
                             statusLabel = obj.optString("statusLabel", ""),
                             proxyUsed = obj.optBoolean("proxyUsed", false),
                         )
