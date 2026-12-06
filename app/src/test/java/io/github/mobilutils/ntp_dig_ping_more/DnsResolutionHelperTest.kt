@@ -149,4 +149,32 @@ class DnsResolutionHelperTest {
         assertEquals(1, v6.size)
         assertEquals("2001:db8:0:0:0:0:0:1", v6.first().hostAddress)
     }
+
+    @Test
+    fun `extractHostFromInput handles URLs, host-port, bracketed and bare IPv6`() {
+        assertEquals("clients2.google.com", DnsResolutionHelper.extractHostFromInput("http://clients2.google.com/time/1/current"))
+        assertEquals("2001:db8::1", DnsResolutionHelper.extractHostFromInput("http://[2001:db8::1]:8080/time"))
+        assertEquals("2001:db8::1", DnsResolutionHelper.extractHostFromInput("[2001:db8::1]:443"))
+        assertEquals("2001:4860:4860::8888", DnsResolutionHelper.extractHostFromInput("2001:4860:4860::8888"))
+        assertEquals("192.0.2.1", DnsResolutionHelper.extractHostFromInput("192.0.2.1:8080/api"))
+        assertEquals("pool.ntp.org", DnsResolutionHelper.extractHostFromInput("pool.ntp.org"))
+    }
+
+    @Test
+    fun `isEffectiveIpv6 follows IPv6 literal true, IPv4 literal false, and FQDN forceIpv6`() {
+        assertTrue(DnsResolutionHelper.isEffectiveIpv6("2001:4860:4860::8888", forceIpv6 = false))
+        assertTrue(DnsResolutionHelper.isEffectiveIpv6("https://[::1]:8443/health", forceIpv6 = false))
+        assertFalse(DnsResolutionHelper.isEffectiveIpv6("8.8.8.8", forceIpv6 = true))
+        assertFalse(DnsResolutionHelper.isEffectiveIpv6("http://127.0.0.1:8080/test", forceIpv6 = true))
+        assertTrue(DnsResolutionHelper.isEffectiveIpv6("pool.ntp.org", forceIpv6 = true))
+        assertFalse(DnsResolutionHelper.isEffectiveIpv6("pool.ntp.org", forceIpv6 = false))
+    }
+
+    @Test
+    fun `isLiteralAddress distinguishes literals from FQDNs`() {
+        assertTrue(DnsResolutionHelper.isLiteralAddress("8.8.8.8"))
+        assertTrue(DnsResolutionHelper.isLiteralAddress("[2001:db8::1]:443"))
+        assertFalse(DnsResolutionHelper.isLiteralAddress("http://clients2.google.com/time/1/current"))
+        assertFalse(DnsResolutionHelper.isLiteralAddress("pool.ntp.org"))
+    }
 }

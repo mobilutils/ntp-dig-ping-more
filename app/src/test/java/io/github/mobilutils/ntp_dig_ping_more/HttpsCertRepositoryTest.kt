@@ -168,4 +168,31 @@ class HttpsCertRepositoryTest {
         assertTrue(result is HttpsCertResult.NoIpv6Network)
         org.junit.Assert.assertEquals("Device has no routable IPv6 address", (result as HttpsCertResult.NoIpv6Network).message)
     }
+
+    @Test
+    fun `fetchCertificate sets isProxyfied true on PacFetchFailed and false on DIRECT`() = runTest {
+        val failProxy = io.mockk.mockk<io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver> {
+            io.mockk.coEvery { resolveProxyStrict(any()) } returns
+                io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolutionResult.PacFetchFailed("timeout")
+        }
+        val failRepo = HttpsCertRepository(proxyResolver = failProxy)
+        val failRes = failRepo.fetchCertificate("google.com", 443)
+        assertTrue(failRes is HttpsCertResult.ProxyError)
+        assertTrue(failRes.isProxyfied)
+
+        val directProxy = io.mockk.mockk<io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver> {
+            io.mockk.coEvery { resolveProxyStrict(any()) } returns
+                io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolutionResult.Resolved(java.net.Proxy.NO_PROXY)
+        }
+        val failingHostResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress {
+                throw java.net.UnknownHostException(host)
+            }
+            override fun hasDeviceIpv6Address(): Boolean = false
+        }
+        val directRepo = HttpsCertRepository(proxyResolver = directProxy, hostResolver = failingHostResolver)
+        val directRes = directRepo.fetchCertificate("google.com", 443)
+        assertTrue(directRes is HttpsCertResult.HostnameUnresolved)
+        org.junit.Assert.assertFalse(directRes.isProxyfied)
+    }
 }

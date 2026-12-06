@@ -46,13 +46,39 @@ data class TimeSyncResult(
 // ─────────────────────────────────────────────────────────────────────────────
 
 sealed class GoogleTimeSyncResult {
-    data class Success(val data: TimeSyncResult) : GoogleTimeSyncResult()
+    open val isProxyfied: Boolean = false
+
+    data class Success(
+        val data: TimeSyncResult,
+        override val isProxyfied: Boolean = false,
+    ) : GoogleTimeSyncResult()
+
     data object NoNetwork : GoogleTimeSyncResult()
-    data class Timeout(val host: String) : GoogleTimeSyncResult()
-    data class HttpError(val code: Int, val host: String) : GoogleTimeSyncResult()
-    data class ParseError(val message: String) : GoogleTimeSyncResult()
-    data class Error(val message: String) : GoogleTimeSyncResult()
-    data class ProxyError(val reason: String) : GoogleTimeSyncResult()
+    data class Timeout(
+        val host: String,
+        override val isProxyfied: Boolean = false,
+    ) : GoogleTimeSyncResult()
+
+    data class HttpError(
+        val code: Int,
+        val host: String,
+        override val isProxyfied: Boolean = false,
+    ) : GoogleTimeSyncResult()
+
+    data class ParseError(
+        val message: String,
+        override val isProxyfied: Boolean = false,
+    ) : GoogleTimeSyncResult()
+
+    data class Error(
+        val message: String,
+        override val isProxyfied: Boolean = false,
+    ) : GoogleTimeSyncResult()
+
+    data class ProxyError(
+        val reason: String,
+        override val isProxyfied: Boolean = true,
+    ) : GoogleTimeSyncResult()
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -102,6 +128,7 @@ class GoogleTimeSyncRepository(
         forceIpv6: Boolean,
     ): GoogleTimeSyncResult = withContext(Dispatchers.IO) {
         var connection: HttpURLConnection? = null
+        var usedProxy = false
 
         try {
             // Check for cancellation before making the HTTP request
@@ -126,6 +153,7 @@ class GoogleTimeSyncRepository(
             } else {
                 null
             }
+            usedProxy = proxy != null && proxy.type() != Proxy.Type.DIRECT
 
             // Check for cancellation before opening connection
             ensureActive()
@@ -144,7 +172,7 @@ class GoogleTimeSyncRepository(
 
             val responseCode = connection.responseCode
             if (responseCode != HttpURLConnection.HTTP_OK) {
-                return@withContext GoogleTimeSyncResult.HttpError(responseCode, url)
+                return@withContext GoogleTimeSyncResult.HttpError(responseCode, url, isProxyfied = usedProxy)
             }
 
             val rawBody = connection.inputStream.bufferedReader(Charsets.UTF_8).readText()
@@ -155,7 +183,8 @@ class GoogleTimeSyncRepository(
             // ── Strip XSSI prefix ────────────────────────────────────────
             if (rawBody.length < XSSI_PREFIX_LEN) {
                 return@withContext GoogleTimeSyncResult.ParseError(
-                    "Response body too short to contain XSSI prefix (got ${rawBody.length} chars)"
+                    "Response body too short to contain XSSI prefix (got ${rawBody.length} chars)",
+                    isProxyfied = usedProxy,
                 )
             }
             val jsonStr = rawBody.substring(XSSI_PREFIX_LEN).trim()
@@ -165,13 +194,15 @@ class GoogleTimeSyncRepository(
                 JSONObject(jsonStr)
             } catch (e: Exception) {
                 return@withContext GoogleTimeSyncResult.ParseError(
-                    "Malformed JSON: ${e.localizedMessage}"
+                    "Malformed JSON: ${e.localizedMessage}",
+                    isProxyfied = usedProxy,
                 )
             }
 
             if (!json.has("current_time_millis")) {
                 return@withContext GoogleTimeSyncResult.ParseError(
-                    "Missing field: current_time_millis"
+                    "Missing field: current_time_millis",
+                    isProxyfied = usedProxy,
                 )
             }
             val serverTimeMillis = json.getLong("current_time_millis")
@@ -187,7 +218,7 @@ class GoogleTimeSyncRepository(
             val offset = correctedServerTime - t4
 
             GoogleTimeSyncResult.Success(
-                TimeSyncResult(
+                data = TimeSyncResult(
                     serverTimeMillis          = serverTimeMillis,
                     rttMillis                 = rtt,
                     offsetMillis              = offset,
@@ -195,17 +226,18 @@ class GoogleTimeSyncRepository(
                     requestTimestamp          = t1,
                     responseTimestamp         = t4,
                     resolvedIp                = resolvedIp,
-                )
+                ),
+                isProxyfied = usedProxy,
             )
 
         } catch (e: NoIpv6NetworkException) {
-            GoogleTimeSyncResult.Error(e.message ?: "Device has no routable IPv6 address")
+            GoogleTimeSyncResult.Error(e.message ?: "Device has no routable IPv6 address", isProxyfied = usedProxy)
 
         } catch (e: SocketTimeoutException) {
-            GoogleTimeSyncResult.Timeout(url)
+            GoogleTimeSyncResult.Timeout(url, isProxyfied = usedProxy)
 
         } catch (e: UnknownHostException) {
-            GoogleTimeSyncResult.Error(e.message ?: "Cannot resolve host: $url")
+            GoogleTimeSyncResult.Error(e.message ?: "Cannot resolve host: $url", isProxyfied = usedProxy)
 
         } catch (e: IOException) {
             val msg = e.message.orEmpty()
@@ -215,11 +247,11 @@ class GoogleTimeSyncRepository(
             ) {
                 GoogleTimeSyncResult.NoNetwork
             } else {
-                GoogleTimeSyncResult.Error(e.localizedMessage ?: "Network error")
+                GoogleTimeSyncResult.Error(e.localizedMessage ?: "Network error", isProxyfied = usedProxy)
             }
 
         } catch (e: Exception) {
-            GoogleTimeSyncResult.Error(e.localizedMessage ?: "Unknown error")
+            GoogleTimeSyncResult.Error(e.localizedMessage ?: "Unknown error", isProxyfied = usedProxy)
 
         } finally {
             connection?.disconnect()

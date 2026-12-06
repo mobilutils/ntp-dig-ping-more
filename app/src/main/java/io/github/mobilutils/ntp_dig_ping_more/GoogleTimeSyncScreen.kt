@@ -66,7 +66,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
@@ -91,6 +90,8 @@ fun GoogleTimeSyncScreen() {
     val syncState         = screenState.syncState
     val focusManager      = LocalFocusManager.current
     val clipboardManager  = LocalClipboardManager.current
+
+    ObserveSnackbarEvents(vm.snackbarEvents)
 
     var url    by remember { mutableStateOf(GoogleTimeSyncRepository.DEFAULT_URL) }
     var copied by remember { mutableStateOf(false) }
@@ -199,6 +200,7 @@ fun GoogleTimeSyncScreen() {
                     TimeSyncResultCard(
                         result = syncState.result,
                         isProxyfied = syncState.isProxyfied,
+                        isIpv6 = syncState.isIpv6,
                         copied = copied,
                         onCopy = {
                             val sign = if (syncState.result.offsetMillis >= 0) "+" else ""
@@ -213,6 +215,7 @@ fun GoogleTimeSyncScreen() {
                     ErrorCard(
                         message = syncState.message,
                         isProxyfied = syncState.isProxyfied,
+                        isIpv6 = syncState.isIpv6,
                         onRetry = {
                             if (url.isBlank()) url = GoogleTimeSyncRepository.DEFAULT_URL
                             vm.syncTime(url)
@@ -255,6 +258,7 @@ fun GoogleTimeSyncScreen() {
 private fun TimeSyncResultCard(
     result: TimeSyncResult,
     isProxyfied: Boolean = false,
+    isIpv6: Boolean = false,
     copied: Boolean,
     onCopy: () -> Unit,
 ) {
@@ -310,13 +314,18 @@ private fun TimeSyncResultCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (isProxyfied) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_proxy),
-                        contentDescription = stringResource(R.string.cd_proxy_used),
-                        modifier = Modifier.size(24.dp),
-                        tint = MaterialTheme.colorScheme.secondary,
-                    )
+                if (isIpv6 || isProxyfied) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (isIpv6) {
+                            Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
+                        }
+                        if (isProxyfied) {
+                            ProxyBadge(tint = MaterialTheme.colorScheme.secondary, size = 24.dp)
+                        }
+                    }
                 }
             }
 
@@ -399,6 +408,7 @@ private fun TimeSyncResultCard(
 private fun ErrorCard(
     message: String,
     isProxyfied: Boolean = false,
+    isIpv6: Boolean = false,
     onRetry: () -> Unit,
 ) {
     Card(
@@ -434,13 +444,18 @@ private fun ErrorCard(
                         color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f),
                     )
                 }
-                if (isProxyfied) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_proxy),
-                        contentDescription = stringResource(R.string.cd_proxy_used),
-                        modifier = Modifier.size(24.dp),
-                        tint = MaterialTheme.colorScheme.error,
-                    )
+                if (isIpv6 || isProxyfied) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (isIpv6) {
+                            Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
+                        }
+                        if (isProxyfied) {
+                            ProxyBadge(tint = MaterialTheme.colorScheme.error, size = 24.dp)
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -547,15 +562,7 @@ private fun HistoryRow(
             }
         }
         Spacer(Modifier.width(8.dp))
-        if (entry.isProxyfied) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_proxy),
-                contentDescription = stringResource(R.string.cd_proxy_used),
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(Modifier.width(6.dp))
-        }
+        HistoryContextBadges(isIpv6 = entry.isIpv6, isProxyfied = entry.isProxyfied)
         Icon(
             imageVector        = if (entry.success) Icons.Filled.CheckCircle else Icons.Filled.Error,
             contentDescription = if (entry.success) stringResource(R.string.common_cd_success) else stringResource(R.string.common_cd_failed),

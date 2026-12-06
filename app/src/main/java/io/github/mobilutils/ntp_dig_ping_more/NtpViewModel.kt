@@ -4,12 +4,16 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import io.github.mobilutils.ntp_dig_ping_more.settings.HistorySettingsSync
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -23,6 +27,7 @@ data class NtpHistoryEntry(
     val server: String,
     val port: Int,
     val success: Boolean,
+    val isIpv6: Boolean = false,
 )
 
 /**
@@ -37,7 +42,9 @@ data class NtpUiState(
     val isLoading: Boolean = false,
     /** The result of the last check, or null if no check has been run yet. */
     val result: NtpResult? = null,
-    /** Up to 5 most recent distinct (server, port) queries, newest first. */
+    /** Whether the displayed [result] effectively ran over IPv6. */
+    val resultIsIpv6: Boolean = false,
+    /** Up to 5 most recent distinct (server, port, isIpv6) queries, newest first. */
     val history: List<NtpHistoryEntry> = emptyList(),
 )
 
@@ -59,6 +66,9 @@ class SimpleNtpViewModel(
 
     private val _uiState = MutableStateFlow(NtpUiState())
     val uiState: StateFlow<NtpUiState> = _uiState.asStateFlow()
+
+    private val _snackbarEvents = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
+    val snackbarEvents: SharedFlow<UiText> = _snackbarEvents.asSharedFlow()
 
     /** Reference to the currently running check job so we can cancel it. */
     private var checkJob: Job? = null
@@ -105,6 +115,10 @@ class SimpleNtpViewModel(
      * If a check is already running it is cancelled before the new one starts.
      */
     fun checkReachability() {
+        checkReachability(replayEntry = null)
+    }
+
+    private fun checkReachability(replayEntry: NtpHistoryEntry?) {
         val host = _uiState.value.serverAddress.trim()
         if (host.isEmpty()) return
         val port = _uiState.value.port.toIntOrNull()?.takeIf { it in 1..65535 } ?: 123
@@ -112,11 +126,20 @@ class SimpleNtpViewModel(
         // Cancel any previous in-flight request.
         checkJob?.cancel()
 
-        _uiState.value = _uiState.value.copy(isLoading = true, result = null)
+        _uiState.value = _uiState.value.copy(isLoading = true, result = null, resultIsIpv6 = false)
 
         checkJob = viewModelScope.launch {
+            if (replayEntry != null) {
+                HistorySettingsSync.syncForReplay(
+                    settingsRepository = settingsRepository,
+                    hostOrUrl = replayEntry.server,
+                    wantIpv6 = replayEntry.isIpv6,
+                )?.let { _snackbarEvents.tryEmit(it) }
+            }
+
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
             val forceIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
+            val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(host, forceIpv6)
             val result = try {
                 withTimeout(timeoutMs) {
                     if (forceIpv6) {
@@ -137,14 +160,16 @@ class SimpleNtpViewModel(
                 server = host,
                 port = port,
                 success = result is NtpResult.Success,
+                isIpv6 = effectiveIpv6,
             )
             val updatedHistory = (listOf(newEntry) + _uiState.value.history
-                .filter { it.server != host || it.port != port })
+                .filter { it.server != host || it.port != port || it.isIpv6 != effectiveIpv6 })
                 .take(5)
 
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
                 result = result,
+                resultIsIpv6 = effectiveIpv6,
                 history = updatedHistory,
             )
 
@@ -153,14 +178,14 @@ class SimpleNtpViewModel(
         }
     }
 
-    /** Populates server/port fields from a history entry and immediately runs a check. */
+    /** Populates server/port fields from a history entry, syncs global IPv6 if needed, and runs a check. */
     fun selectHistoryEntry(entry: NtpHistoryEntry) {
         _uiState.value = _uiState.value.copy(
             serverAddress = entry.server,
             port = entry.port.toString(),
             result = null,
         )
-        checkReachability()
+        checkReachability(replayEntry = entry)
     }
 
     // ── Factory ───────────────────────────────────────────────────────────────

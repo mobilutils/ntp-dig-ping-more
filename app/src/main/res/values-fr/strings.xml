@@ -454,6 +454,11 @@
     <string name="badge_ipv6">IPv6</string>
     <string name="cd_ipv6_active">Résolution DNS IPv6 active</string>
     <string name="cd_ipv6_used">Exécuté avec résolution DNS IPv6</string>
+    <string name="history_sync_ipv6_enabled">Résolution DNS IPv6 globale activée</string>
+    <string name="history_sync_ipv6_disabled">Résolution DNS IPv6 globale désactivée</string>
+    <string name="history_sync_proxy_enabled">Proxy global activé</string>
+    <string name="history_sync_proxy_disabled">Proxy global désactivé</string>
+    <string name="history_sync_proxy_no_pac">Proxy non activé : aucun PAC configuré dans Paramètres</string>
     <string name="error_no_device_ipv6">L\'appareil ne dispose pas d\'adresse IPv6 routable</string>
     <string name="error_no_aaaa_record">Aucun enregistrement AAAA trouvé pour « %1$s »</string>
     <string name="common_label_resolved_ip">IP résolue</string>

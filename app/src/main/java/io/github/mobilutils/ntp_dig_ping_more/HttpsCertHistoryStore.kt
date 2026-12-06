@@ -25,6 +25,7 @@ data class HttpsCertHistoryEntry(
     /** Short label: e.g. "valid · 47d", "expired", "RSA 2048". */
     val summary: String,
     val isProxyfied: Boolean = false,
+    val isIpv6: Boolean = false,
 )
 
 /**
@@ -32,7 +33,7 @@ data class HttpsCertHistoryEntry(
  * Preferences DataStore.
  *
  * Serialisation format (single string preference):
- *   timestamp|host|port|status|isProxyfied|summary — one entry per line ('\n' separated)
+ *   timestamp|host|port|status|isProxyfied|isIpv6|summary — one entry per line ('\n' separated)
  */
 class HttpsCertHistoryStore(private val context: Context) {
 
@@ -53,7 +54,7 @@ class HttpsCertHistoryStore(private val context: Context) {
     suspend fun save(history: List<HttpsCertHistoryEntry>) {
         context.httpsCertHistoryDataStore.edit { prefs ->
             prefs[KEY] = history.take(MAX_ENTRIES).joinToString(ENTRY_SEP) { e ->
-                "${e.timestamp}$FIELD_SEP${e.host}$FIELD_SEP${e.port}$FIELD_SEP${e.status.name}$FIELD_SEP${e.isProxyfied}$FIELD_SEP${e.summary}"
+                "${e.timestamp}$FIELD_SEP${e.host}$FIELD_SEP${e.port}$FIELD_SEP${e.status.name}$FIELD_SEP${e.isProxyfied}$FIELD_SEP${e.isIpv6}$FIELD_SEP${e.summary}"
             }
         }
     }
@@ -69,11 +70,15 @@ class HttpsCertHistoryStore(private val context: Context) {
                     val status = runCatching {
                         CertHistoryStatus.valueOf(parts[3])
                     }.getOrDefault(CertHistoryStatus.ERROR)
-                    val isProxyfied = parts.getOrNull(4)?.toBooleanStrictOrNull()
-                    val (proxyfied, summary) = if (isProxyfied != null) {
-                        isProxyfied to parts.drop(5).joinToString(FIELD_SEP)
-                    } else {
-                        false to parts.drop(4).joinToString(FIELD_SEP)
+                    val p4Bool = parts.getOrNull(4)?.toBooleanStrictOrNull()
+                    val p5Bool = parts.getOrNull(5)?.toBooleanStrictOrNull()
+                    val (proxyfied, ipv6, summary) = when {
+                        p4Bool != null && p5Bool != null ->
+                            Triple(p4Bool, p5Bool, parts.drop(6).joinToString(FIELD_SEP))
+                        p4Bool != null ->
+                            Triple(p4Bool, false, parts.drop(5).joinToString(FIELD_SEP))
+                        else ->
+                            Triple(false, false, parts.drop(4).joinToString(FIELD_SEP))
                     }
                     HttpsCertHistoryEntry(
                         timestamp   = parts[0],
@@ -82,6 +87,7 @@ class HttpsCertHistoryStore(private val context: Context) {
                         status      = status,
                         summary     = summary,
                         isProxyfied = proxyfied,
+                        isIpv6      = ipv6,
                     )
                 } else null
             }

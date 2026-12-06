@@ -83,39 +83,67 @@ data class CertificateInfo(
 // ─────────────────────────────────────────────────────────────────────────────
 
 sealed class HttpsCertResult {
+    open val isProxyfied: Boolean = false
+
     /** TLS handshake succeeded and the cert chain is fully trusted. */
-    data class Success(val info: CertificateInfo) : HttpsCertResult()
+    data class Success(
+        val info: CertificateInfo,
+        override val isProxyfied: Boolean = false,
+    ) : HttpsCertResult()
 
     /** No active network connection. */
     data object NoNetwork : HttpsCertResult()
 
     /** The hostname could not be resolved. */
-    data class HostnameUnresolved(val host: String) : HttpsCertResult()
+    data class HostnameUnresolved(
+        val host: String,
+        override val isProxyfied: Boolean = false,
+    ) : HttpsCertResult()
 
     /** Connection or handshake timed out. */
-    data class Timeout(val host: String) : HttpsCertResult()
+    data class Timeout(
+        val host: String,
+        override val isProxyfied: Boolean = false,
+    ) : HttpsCertResult()
 
     /**
      * The leaf certificate is expired. The full chain is still extracted
      * and exposed so the UI can display each cert in the chain with a warning.
      */
-    data class CertExpired(val chain: List<CertificateInfo>, val reason: String) : HttpsCertResult()
+    data class CertExpired(
+        val chain: List<CertificateInfo>,
+        val reason: String,
+        override val isProxyfied: Boolean = false,
+    ) : HttpsCertResult()
 
     /**
       * The certificate chain is not trusted by the system (e.g. untrusted root,
       * unknown CA). The full certificate chain data is always extracted and exposed
       * so the UI can display each cert in the chain with a warning.
       */
-    data class UntrustedChain(val chain: List<CertificateInfo>, val reason: String) : HttpsCertResult()
+    data class UntrustedChain(
+        val chain: List<CertificateInfo>,
+        val reason: String,
+        override val isProxyfied: Boolean = false,
+    ) : HttpsCertResult()
 
      /** Any other error during the handshake or parsing phase. */
-    data class Error(val message: String) : HttpsCertResult()
+    data class Error(
+        val message: String,
+        override val isProxyfied: Boolean = false,
+    ) : HttpsCertResult()
 
     /** Proxy PAC fetch or evaluation failed — connection was not attempted. */
-    data class ProxyError(val reason: String) : HttpsCertResult()
+    data class ProxyError(
+        val reason: String,
+        override val isProxyfied: Boolean = true,
+    ) : HttpsCertResult()
 
     /** Device lacks a routable IPv6 address while forced IPv6 DNS resolution is enabled. */
-    data class NoIpv6Network(val message: String) : HttpsCertResult()
+    data class NoIpv6Network(
+        val message: String,
+        override val isProxyfied: Boolean = false,
+    ) : HttpsCertResult()
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -189,6 +217,7 @@ class HttpsCertRepository(
 
         var socket: SSLSocket? = null
         var resolvedTargetIp: String? = null
+        var usedProxy = false
 
         try {
             // Check for cancellation before connection establishment
@@ -211,6 +240,7 @@ class HttpsCertRepository(
             } else {
                 null
             }
+            usedProxy = proxy != null && proxy.type() != Proxy.Type.DIRECT
 
             socket = if (proxy != null && proxy.type() == Proxy.Type.HTTP) {
                 // HTTP CONNECT tunneling for proxied SSL
@@ -251,15 +281,15 @@ class HttpsCertRepository(
             // ── Parse the trusted chain ───────────────────────────────────
             val chain = recorder.chain
                 ?: socket.session.peerCertificates.filterIsInstance<X509Certificate>().toTypedArray()
-            if (chain.isEmpty()) return@withContext HttpsCertResult.Error(ERROR_NO_CERT_IN_CHAIN)
+            if (chain.isEmpty()) return@withContext HttpsCertResult.Error(ERROR_NO_CERT_IN_CHAIN, isProxyfied = usedProxy)
 
             val chainInfo = TlsSupport.parseChain(host, port, chain, resolvedTargetIp)
-            HttpsCertResult.Success(chainInfo.first())
+            HttpsCertResult.Success(chainInfo.first(), isProxyfied = usedProxy)
 
         } catch (e: CertificateExpiredException) {
             // Chain was recorded before PKIX expiry check — always available.
             val chainInfo = TlsSupport.parseChain(host, port, recorder.chain!!, resolvedTargetIp)
-            HttpsCertResult.CertExpired(chainInfo, "Certificate expired ${chainInfo.first().notAfter}")
+            HttpsCertResult.CertExpired(chainInfo, "Certificate expired ${chainInfo.first().notAfter}", isProxyfied = usedProxy)
 
         } catch (e: SSLHandshakeException) {
             // Could be self-signed, wrong host, or other trust failure.
@@ -271,19 +301,19 @@ class HttpsCertRepository(
             val causeIsExpiry = generateSequence(e.cause) { it.cause }
                 .any { it is CertificateExpiredException }
             if (causeIsExpiry) {
-                HttpsCertResult.CertExpired(chainInfo, "Certificate expired ${chainInfo.first().notAfter}")
+                HttpsCertResult.CertExpired(chainInfo, "Certificate expired ${chainInfo.first().notAfter}", isProxyfied = usedProxy)
             } else {
-                HttpsCertResult.UntrustedChain(chainInfo, reason)
+                HttpsCertResult.UntrustedChain(chainInfo, reason, isProxyfied = usedProxy)
             }
 
         } catch (e: NoIpv6NetworkException) {
-            HttpsCertResult.NoIpv6Network(e.message ?: "Device has no routable IPv6 address")
+            HttpsCertResult.NoIpv6Network(e.message ?: "Device has no routable IPv6 address", isProxyfied = usedProxy)
 
         } catch (e: SocketTimeoutException) {
-            HttpsCertResult.Timeout(host)
+            HttpsCertResult.Timeout(host, isProxyfied = usedProxy)
 
         } catch (e: UnknownHostException) {
-            HttpsCertResult.HostnameUnresolved(host)
+            HttpsCertResult.HostnameUnresolved(host, isProxyfied = usedProxy)
 
         } catch (e: java.net.ConnectException) {
             val msg = e.message.orEmpty()
@@ -292,7 +322,7 @@ class HttpsCertRepository(
             ) {
                 HttpsCertResult.NoNetwork
             } else {
-                HttpsCertResult.Error("Connection refused or unreachable: ${e.localizedMessage}")
+                HttpsCertResult.Error("Connection refused or unreachable: ${e.localizedMessage}", isProxyfied = usedProxy)
             }
 
         } catch (e: java.io.IOException) {
@@ -302,11 +332,11 @@ class HttpsCertRepository(
             ) {
                 HttpsCertResult.NoNetwork
             } else {
-                HttpsCertResult.Error(e.localizedMessage ?: "I/O error")
+                HttpsCertResult.Error(e.localizedMessage ?: "I/O error", isProxyfied = usedProxy)
             }
 
         } catch (e: Exception) {
-            HttpsCertResult.Error(e.localizedMessage ?: ERROR_UNKNOWN)
+            HttpsCertResult.Error(e.localizedMessage ?: ERROR_UNKNOWN, isProxyfied = usedProxy)
 
         } finally {
             runCatching { socket?.close() }

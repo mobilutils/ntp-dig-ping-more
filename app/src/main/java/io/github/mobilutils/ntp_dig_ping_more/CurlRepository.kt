@@ -86,6 +86,7 @@ data class CurlResult(
     val httpStatus: Int? = null,
     val curlExitCode: Int = 0,
     val proxyUsed: Boolean = false,
+    val isIpv6: Boolean = false,
     val tlsBypassedWarning: Boolean = false,
     val durationMs: Long = 0L,
     val truncated: Boolean = false,
@@ -289,6 +290,7 @@ class CurlRepository(
         var currentHeaders = request.headers
         var redirectCount = 0
         var proxyUsed = false
+        val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(currentHost, request.forceIpv6)
         var tlsBypassedWarning = false
         var lastRemoteIp: String? = null
         var lastHttpStatus: Int? = null
@@ -317,8 +319,10 @@ class CurlRepository(
                     when (val resolution = proxyResolver.resolveProxyStrict(hopUrl, forceIpv6Override = request.forceIpv6)) {
                         is ProxyResolutionResult.Resolved -> resolution.proxy
                         is ProxyResolutionResult.NoProxyConfigured -> null
-                        is ProxyResolutionResult.PacFetchFailed ->
+                        is ProxyResolutionResult.PacFetchFailed -> {
+                            proxyUsed = true
                             throw CurlProxyException(resolution.reason)
+                        }
                     }
                 } else {
                     null
@@ -798,6 +802,7 @@ class CurlRepository(
                 httpStatus = lastHttpStatus,
                 curlExitCode = 0,
                 proxyUsed = proxyUsed,
+                isIpv6 = effectiveIpv6,
                 tlsBypassedWarning = tlsBypassedWarning,
                 durationMs = elapsedMs().coerceAtLeast(0L),
                 truncated = lastTruncated,
@@ -813,6 +818,7 @@ class CurlRepository(
                 httpStatus = lastHttpStatus,
                 curlExitCode = exitCode,
                 proxyUsed = proxyUsed,
+                isIpv6 = effectiveIpv6,
                 tlsBypassedWarning = tlsBypassedWarning,
                 durationMs = elapsedMs().coerceAtLeast(0L),
                 truncated = lastTruncated,

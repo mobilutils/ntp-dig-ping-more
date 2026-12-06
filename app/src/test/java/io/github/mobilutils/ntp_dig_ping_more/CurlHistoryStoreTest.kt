@@ -39,6 +39,30 @@ class CurlHistoryStoreTest {
     }
 
     @Test
+    fun `hasSameParameters keeps entries with different isIpv6 or proxyUsed`() {
+        val base = CurlHistoryEntry(
+            timestamp = "2026/12/05 18:00:00",
+            target = "notes.phttp.com/test",
+            https = true,
+            verbose = false,
+            head = false,
+            include = false,
+            followRedirects = false,
+            insecure = false,
+            timing = false,
+            compressed = false,
+            headersRaw = "",
+            userAgent = "UA",
+            statusLabel = "HTTP 200",
+            proxyUsed = false,
+            isIpv6 = false,
+        )
+        assertFalse(base.hasSameParameters(base.copy(isIpv6 = true)))
+        assertFalse(base.hasSameParameters(base.copy(proxyUsed = true)))
+        assertTrue(base.hasSameParameters(base.copy(timestamp = "2026/12/05 19:00:00", statusLabel = "HTTP 500")))
+    }
+
+    @Test
     fun `deserialise handles blank input and MAX_ENTRIES is 5`() {
         assertEquals(5, CurlHistoryStore.MAX_ENTRIES)
         assertTrue(CurlHistoryStore.deserialise("").isEmpty())

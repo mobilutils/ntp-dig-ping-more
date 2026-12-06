@@ -4,14 +4,18 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import io.github.mobilutils.ntp_dig_ping_more.settings.HistorySettingsSync
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -61,6 +65,8 @@ data class PingUiState(
     val history: List<PingHistoryEntry> = emptyList(),
     /** Live statistics updated on every incoming ping line. */
     val stats: PingStats = PingStats(),
+    /** Whether the current/last ping run effectively targeted IPv6. */
+    val isIpv6: Boolean = false,
     /** Set when the run timed out; resolved to a string by the UI layer. */
     val timeoutMessage: UiText? = null,
 )
@@ -91,8 +97,12 @@ class PingViewModel(
     private val _uiState = MutableStateFlow(PingUiState())
     val uiState: StateFlow<PingUiState> = _uiState.asStateFlow()
 
+    private val _snackbarEvents = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
+    val snackbarEvents: SharedFlow<UiText> = _snackbarEvents.asSharedFlow()
+
     private var pingJob: Job? = null
     private var pingProcess: Process? = null
+    private var activeRunIpv6: Boolean = false
 
     // Regex to extract the icmp_seq number from a reply or timeout line
     private val icmpSeqRegex = Regex("""icmp_seq=(\d+)""")
@@ -125,19 +135,36 @@ class PingViewModel(
 
     /** Starts pinging [PingUiState.host]. No-op if already running. */
     fun startPing() {
+        startPing(replayEntry = null)
+    }
+
+    private fun startPing(replayEntry: PingHistoryEntry?) {
         val host = _uiState.value.host.trim()
         if (host.isBlank() || _uiState.value.isRunning) return
 
+        activeRunIpv6 = replayEntry?.isIpv6 ?: DnsResolutionHelper.isEffectiveIpv6(host, false)
         _uiState.value = _uiState.value.copy(
             isRunning = true,
             outputLines = emptyList(),
             stats = PingStats(),
+            isIpv6 = activeRunIpv6,
             timeoutMessage = null,
         )
 
         pingJob = viewModelScope.launch {
+            if (replayEntry != null) {
+                HistorySettingsSync.syncForReplay(
+                    settingsRepository = settingsRepository,
+                    hostOrUrl = replayEntry.host,
+                    wantIpv6 = replayEntry.isIpv6,
+                )?.let { _snackbarEvents.tryEmit(it) }
+            }
+
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
             val forceIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
+            val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(host, forceIpv6)
+            activeRunIpv6 = effectiveIpv6
+            _uiState.value = _uiState.value.copy(isIpv6 = effectiveIpv6)
             try {
                 withTimeout(timeoutMs) {
                     val literalAddr = DnsResolutionHelper.parseLiteralAddress(host)
@@ -211,7 +238,7 @@ class PingViewModel(
                 _uiState.value = _uiState.value.copy(isRunning = false)
 
                 if (wasRunning) {
-                    saveHistory(host, status)
+                    saveHistory(host, status, activeRunIpv6)
                 }
             }
         }
@@ -225,16 +252,17 @@ class PingViewModel(
 
         val host = _uiState.value.host.trim()
         val status = computeStatus(_uiState.value.outputLines)
+        val isIpv6 = activeRunIpv6
 
         _uiState.value = _uiState.value.copy(isRunning = false)
-        viewModelScope.launch { saveHistory(host, status) }
+        viewModelScope.launch { saveHistory(host, status, isIpv6) }
     }
 
-    /** Populates the host field from a history entry and immediately starts a ping. */
+    /** Populates the host field from a history entry, syncs global IPv6 if needed, and starts a ping. */
     fun selectHistoryEntry(entry: PingHistoryEntry) {
         if (_uiState.value.isRunning) stopPing()
         _uiState.value = _uiState.value.copy(host = entry.host)
-        startPing()
+        startPing(replayEntry = entry)
     }
 
     /**
@@ -306,13 +334,13 @@ class PingViewModel(
         )
     }
 
-    private suspend fun saveHistory(host: String, status: PingStatus) {
+    private suspend fun saveHistory(host: String, status: PingStatus, isIpv6: Boolean) {
         if (host.isBlank()) return
         val timestamp = LocalDateTime.now()
             .format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss"))
-        val newEntry = PingHistoryEntry(timestamp = timestamp, host = host, status = status)
+        val newEntry = PingHistoryEntry(timestamp = timestamp, host = host, status = status, isIpv6 = isIpv6)
         val updatedHistory = (listOf(newEntry) + _uiState.value.history
-            .filter { it.host != host })
+            .filter { it.host != host || it.isIpv6 != isIpv6 })
             .take(5)
         _uiState.value = _uiState.value.copy(history = updatedHistory)
         historyStore.save(updatedHistory)

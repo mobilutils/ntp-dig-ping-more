@@ -62,19 +62,26 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -95,6 +102,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import io.github.mobilutils.ntp_dig_ping_more.deviceinfo.DeviceInfoScreen
 import io.github.mobilutils.ntp_dig_ping_more.ui.theme.NtpDigPingMoreTheme
+import kotlinx.coroutines.flow.Flow
 import java.io.File
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -224,8 +232,11 @@ fun AppRoot(
     val ipv6DnsResolution by settingsRepository.ipv6DnsResolutionFlow.collectAsState(
         initial = false
     )
+    val snackbarHostState = remember { SnackbarHostState() }
 
+    CompositionLocalProvider(LocalAppSnackbarHostState provides snackbarHostState) {
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -377,11 +388,28 @@ fun AppRoot(
             }
         }
     }
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Shared IPv6 visual mark
+// Shared Snackbar & badge helpers
 // ─────────────────────────────────────────────────────────────────────────────
+
+val LocalAppSnackbarHostState = staticCompositionLocalOf<SnackbarHostState?> { null }
+
+@Composable
+fun ObserveSnackbarEvents(events: Flow<UiText>) {
+    val snackbarHostState = LocalAppSnackbarHostState.current ?: return
+    val context = LocalContext.current
+    LaunchedEffect(events, snackbarHostState) {
+        events.collect { uiText ->
+            snackbarHostState.showSnackbar(
+                message = uiText.resolve(context),
+                duration = SnackbarDuration.Short,
+            )
+        }
+    }
+}
 
 @Composable
 fun Ipv6Badge(
@@ -404,6 +432,43 @@ fun Ipv6Badge(
     }
 }
 
+@Composable
+fun ProxyBadge(
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    size: Dp = 18.dp,
+    contentDescriptionText: String = stringResource(R.string.cd_proxy_used),
+) {
+    Icon(
+        painter = painterResource(id = R.drawable.ic_proxy),
+        contentDescription = contentDescriptionText,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
+fun HistoryContextBadges(
+    isIpv6: Boolean,
+    isProxyfied: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    if (!isIpv6 && !isProxyfied) return
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (isIpv6) {
+            Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
+        }
+        if (isProxyfied) {
+            ProxyBadge()
+        }
+    }
+    Spacer(Modifier.width(8.dp))
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // NTP Check screen
 // ─────────────────────────────────────────────────────────────────────────────
@@ -414,6 +479,8 @@ fun NtpCheckScreen() {
     val viewModel: SimpleNtpViewModel = viewModel(factory = SimpleNtpViewModel.factory(context))
     val uiState by viewModel.uiState.collectAsState()
     val focusManager = LocalFocusManager.current
+
+    ObserveSnackbarEvents(viewModel.snackbarEvents)
 
     Column(
         modifier = Modifier
@@ -506,7 +573,7 @@ fun NtpCheckScreen() {
             exit  = fadeOut(tween(200)),
         ) {
             uiState.result?.let { result ->
-                ResultCard(result)
+                ResultCard(result = result, isIpv6 = uiState.resultIsIpv6)
             }
         }
 
@@ -532,7 +599,7 @@ fun NtpCheckScreen() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun ResultCard(result: NtpResult) {
+private fun ResultCard(result: NtpResult, isIpv6: Boolean = false) {
     val isSuccess = result is NtpResult.Success
     val cardColor = if (isSuccess)
         MaterialTheme.colorScheme.secondaryContainer
@@ -546,7 +613,7 @@ private fun ResultCard(result: NtpResult) {
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
-            StatusHeader(result)
+            StatusHeader(result = result, isIpv6 = isIpv6)
 
             if (result is NtpResult.Success) {
                 Spacer(Modifier.height(16.dp))
@@ -586,7 +653,7 @@ private fun ResultCard(result: NtpResult) {
 }
 
 @Composable
-private fun StatusHeader(result: NtpResult) {
+private fun StatusHeader(result: NtpResult, isIpv6: Boolean = false) {
     val (icon, labelResId, tint) = when (result) {
         is NtpResult.Success    ->
             Triple(Icons.Filled.CheckCircle, R.string.ntp_status_reachable,           MaterialTheme.colorScheme.secondary)
@@ -601,7 +668,10 @@ private fun StatusHeader(result: NtpResult) {
     }
     val label = stringResource(labelResId)
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
@@ -609,7 +679,7 @@ private fun StatusHeader(result: NtpResult) {
             modifier = Modifier.size(32.dp),
         )
         Spacer(Modifier.width(12.dp))
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.common_label_status),
                 style = MaterialTheme.typography.labelSmall,
@@ -620,6 +690,9 @@ private fun StatusHeader(result: NtpResult) {
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
+        }
+        if (isIpv6) {
+            Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
         }
     }
 }
@@ -720,6 +793,7 @@ private fun HistoryRow(entry: NtpHistoryEntry, onClick: () -> Unit) {
             )
         }
         Spacer(Modifier.width(8.dp))
+        HistoryContextBadges(isIpv6 = entry.isIpv6)
         Icon(
             imageVector = if (entry.success) Icons.Filled.CheckCircle else Icons.Filled.Error,
             contentDescription = if (entry.success) stringResource(R.string.common_cd_success) else stringResource(R.string.common_cd_failed),

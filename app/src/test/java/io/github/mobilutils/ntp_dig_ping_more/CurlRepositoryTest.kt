@@ -518,5 +518,22 @@ class CurlRepositoryTest {
         assertTrue(plain.contains("* Host dual.example:$port was resolved."))
         assertTrue(plain.contains("* IPv6: (none)"))
         assertTrue(plain.contains("* IPv4: 127.0.0.1"))
+        assertFalse(resV4.isIpv6)
+    }
+
+    @Test
+    fun `CurlResult stamps effective isIpv6 and proxyUsed on PacFetchFailed`() = runTest {
+        val failProxy = mockk<ProxyResolver> {
+            coEvery { resolveProxyStrict(any(), forceIpv6Override = any()) } returns
+                ProxyResolutionResult.PacFetchFailed("PAC unreachable")
+        }
+        val repo = CurlRepository(proxyResolver = failProxy, hostResolver = localLoopbackResolver())
+        val res = repo.execute(CurlRequest(host = "example.com", https = true, forceIpv6 = true))
+        assertTrue(res.proxyUsed)
+        assertTrue(res.isIpv6)
+
+        val ipv4LiteralRes = repo.execute(CurlRequest(host = "127.0.0.1", https = false, forceIpv6 = true))
+        assertTrue(ipv4LiteralRes.proxyUsed)
+        assertFalse(ipv4LiteralRes.isIpv6)
     }
 }

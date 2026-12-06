@@ -459,6 +459,11 @@
     <string name="badge_ipv6">IPv6</string>
     <string name="cd_ipv6_active">IPv6 DNS resolution active</string>
     <string name="cd_ipv6_used">Executed with IPv6 DNS resolution</string>
+    <string name="history_sync_ipv6_enabled">Global IPv6 DNS resolution enabled</string>
+    <string name="history_sync_ipv6_disabled">Global IPv6 DNS resolution disabled</string>
+    <string name="history_sync_proxy_enabled">Global Proxy enabled</string>
+    <string name="history_sync_proxy_disabled">Global Proxy disabled</string>
+    <string name="history_sync_proxy_no_pac">Proxy not enabled: no PAC configured in Settings</string>
     <string name="error_no_device_ipv6">Device has no routable IPv6 address</string>
     <string name="error_no_aaaa_record">No AAAA record found for \"%1$s\"</string>
     <string name="common_label_resolved_ip">Resolved IP</string>

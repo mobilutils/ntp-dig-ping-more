@@ -168,4 +168,31 @@ class GoogleTimeSyncRepositoryTest {
         assertTrue(result is GoogleTimeSyncResult.Error)
         org.junit.Assert.assertEquals("Device has no routable IPv6 address", (result as GoogleTimeSyncResult.Error).message)
     }
+
+    @Test
+    fun `fetchGoogleTime sets isProxyfied true on PacFetchFailed and false on DIRECT`() = runTest {
+        val failProxy = io.mockk.mockk<io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver> {
+            io.mockk.coEvery { resolveProxyStrict(any()) } returns
+                io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolutionResult.PacFetchFailed("timeout")
+        }
+        val failRepo = GoogleTimeSyncRepository(proxyResolver = failProxy)
+        val failRes = failRepo.fetchGoogleTime("http://example.com/time/1/current")
+        assertTrue(failRes is GoogleTimeSyncResult.ProxyError)
+        assertTrue(failRes.isProxyfied)
+
+        val directProxy = io.mockk.mockk<io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver> {
+            io.mockk.coEvery { resolveProxyStrict(any(), true) } returns
+                io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolutionResult.Resolved(java.net.Proxy.NO_PROXY)
+        }
+        val failingHostResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress {
+                throw java.net.UnknownHostException(host)
+            }
+            override fun hasDeviceIpv6Address(): Boolean = false
+        }
+        val directRepo = GoogleTimeSyncRepository(proxyResolver = directProxy, hostResolver = failingHostResolver)
+        val directRes = directRepo.fetchGoogleTime("http://example.com/time/1/current", forceIpv6 = true)
+        assertTrue(directRes is GoogleTimeSyncResult.Error)
+        org.junit.Assert.assertFalse(directRes.isProxyfied)
+    }
 }

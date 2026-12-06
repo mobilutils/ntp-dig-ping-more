@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -392,7 +393,7 @@ class GoogleTimeSyncViewModelTest {
     }
 
     @Test
-    fun `syncTime with proxy enabled sets isProxyfied in state and history`() = runTest {
+    fun `syncTime sets isProxyfied only when repository reports proxy used`() = runTest {
         val repository = mockk<GoogleTimeSyncRepository>(relaxed = true)
         val historyStore = mockk<GoogleTimeSyncHistoryStore>(relaxed = true)
         coEvery { historyStore.historyFlow } returns flowOf(emptyList())
@@ -405,21 +406,26 @@ class GoogleTimeSyncViewModelTest {
             requestTimestamp = System.currentTimeMillis(),
             responseTimestamp = System.currentTimeMillis()
         )
-        coEvery { repository.fetchGoogleTime(any()) } returns GoogleTimeSyncResult.Success(timeResult)
+        coEvery { repository.fetchGoogleTime("http://proxied.example.com/time/1/current") } returns
+            GoogleTimeSyncResult.Success(timeResult, isProxyfied = true)
+        coEvery { repository.fetchGoogleTime("http://direct.example.com/time/1/current") } returns
+            GoogleTimeSyncResult.Success(timeResult, isProxyfied = false)
 
         val capturedEntries = mutableListOf<List<GoogleTimeSyncHistoryEntry>>()
         coEvery { historyStore.save(capture(capturedEntries)) } coAnswers { }
 
         val viewModel = GoogleTimeSyncViewModel(repository, historyStore, fakeSettingsRepository(proxyEnabled = true))
-        viewModel.syncTime("http://clients2.google.com/time/1/current")
+
+        viewModel.syncTime("http://proxied.example.com/time/1/current")
         advanceUntilIdle()
+        assertTrue((viewModel.uiState.value.syncState as GoogleTimeSyncUiState.Success).isProxyfied)
+        assertTrue(capturedEntries.last().first().isProxyfied)
 
-        val syncState = viewModel.uiState.value.syncState
-        assertTrue(syncState is GoogleTimeSyncUiState.Success)
-        assertTrue((syncState as GoogleTimeSyncUiState.Success).isProxyfied)
-
-        val saved = capturedEntries.firstOrNull()?.firstOrNull()
-        assertTrue(saved?.isProxyfied == true)
+        // PAC returned DIRECT even though global proxy toggle is enabled
+        viewModel.syncTime("http://direct.example.com/time/1/current")
+        advanceUntilIdle()
+        assertFalse((viewModel.uiState.value.syncState as GoogleTimeSyncUiState.Success).isProxyfied)
+        assertFalse(capturedEntries.last().first().isProxyfied)
     }
 
     @Test
@@ -445,5 +451,7 @@ class GoogleTimeSyncViewModelTest {
         coVerify { repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL, true) }
         val syncState = viewModel.uiState.value.syncState
         assertTrue(syncState is GoogleTimeSyncUiState.Error)
+        assertTrue((syncState as GoogleTimeSyncUiState.Error).isIpv6)
+        assertTrue(viewModel.uiState.value.history.first().isIpv6)
     }
 }
