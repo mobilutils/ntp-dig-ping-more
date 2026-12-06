@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +32,7 @@ class DeviceInfoViewModel(
     /** Whether all required permissions have been granted. */
     private var permissionsGranted = true
 
+    private var loadJob: Job? = null
     private var periodicUpdateJob: Job? = null
 
     init {
@@ -40,18 +42,12 @@ class DeviceInfoViewModel(
 
     /**
      * Called by the UI layer when permission results are known.
-     * Uses [ActivityResultContracts] in the Composable to gather this.
+     * Refuses never block the screen: device info is always loaded, with inline
+     * comments shown in place of telephony values when [granted] is false.
      */
     fun onPermissionsResult(granted: Boolean) {
         permissionsGranted = granted
-        if (granted) {
-            loadDeviceInfo()
-        } else {
-            _uiState.value = DeviceInfoState.PermissionDenied(
-                "Some network and telephony information is unavailable due to denied permissions. " +
-                        "You can grant permissions in Settings for full details."
-            )
-        }
+        loadDeviceInfo()
     }
 
     /**
@@ -59,7 +55,8 @@ class DeviceInfoViewModel(
      * Runs on IO dispatcher to avoid blocking the main thread.
      */
     private fun loadDeviceInfo() {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             try {
                 _uiState.value = DeviceInfoState.Loading
                 // Simulate a brief loading state for UX feel
@@ -72,6 +69,8 @@ class DeviceInfoViewModel(
                     else
                         PermissionState.Denied,
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.value = DeviceInfoState.Error(
                     message = "Failed to gather device information: ${e.localizedMessage}"

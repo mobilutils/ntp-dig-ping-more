@@ -54,7 +54,7 @@ When you run diagnostic tests, the following parameters are **processed locally*
 | Data Type | Description | Where Used |
 |---|---|---|
 | **Target Hostnames / IP Addresses** | The hostnames or IP addresses you enter to ping, scan, resolve, or query (e.g., `google.com`, `192.168.1.1`) | All diagnostic screens (NTP Check, DIG Test, Ping, Traceroute, Port Scan, HTTPS Cert) |
-| **Wi-Fi SSID & BSSID** | The name (SSID) and MAC address (BSSID) of the Wi-Fi network you are connected to | Device Info screen, LAN Scanner |
+| **Wi-Fi SSID** | The name (SSID) of the Wi-Fi network you are connected to (best-effort on Android 9 and below via `ACCESS_WIFI_STATE`; restricted on Android 10+ since no location permissions are requested) | Device Info screen |
 | **Wi-Fi Signal Strength (RSSI)** | Technical details of your current Wi-Fi connection including signal strength, frequency band, and link speed | Device Info screen |
 | **Network Latency / RTT** | Ping times, round-trip delay, NTP clock offset, DNS response payloads, TTL values | All diagnostic screens |
 | **Open Port Numbers** | TCP/UDP port numbers found open on target hosts during port scans | Port Scanner screen |
@@ -78,20 +78,14 @@ Under **Google Play's Developer Program Policies** and **Android's permission mo
 
 #### 3. `android.permission.ACCESS_WIFI_STATE`
 - **Category:** Normal Permission (auto-granted at install)
-- **Purpose:** Allows the App to access technical details of your current Wi-Fi connection, such as Wi-Fi signal strength (RSSI), frequency band (2.4 GHz / 5 GHz), connection speed (Mbps), and SSID/BSSID. Required for the Device Info screen's network diagnostics section.
+- **Purpose:** Allows the App to inspect basic Wi-Fi state and read the connected Wi-Fi SSID on a best-effort basis on Android 9 and below for the Device Info screen. **We do not request any location permissions (`ACCESS_COARSE_LOCATION` / `ACCESS_FINE_LOCATION`) or access GPS coordinates**; on Android 10+ (API 29+), the App displays `"Restricted by Android 10+"` for the Wi-Fi SSID instead of requesting location access.
 
-#### 4. `android.permission.ACCESS_COARSE_LOCATION` & `android.permission.ACCESS_FINE_LOCATION`
-- **Category:** Dangerous Permissions (require runtime request, Android 10+)
-- **Critical Policy Disclosure:** On modern Android operating systems (API 29+), access to a network's name (SSID) and access point identifier (BSSID) is legally classified as data that could reveal your location. Therefore, **Android requires location permissions** to retrieve the Wi-Fi SSID and BSSID for display purposes.
-- **Our Practice:** **We do not track, collect, store, or transmit your geographical coordinates (GPS location).** These permissions are requested **solely** to retrieve the Wi-Fi SSID and BSSID for local network diagnostics and LAN subnet scans. You may refuse or revoke this permission at any time in system settings; doing so will limit the App's ability to display the network SSID/BSSID but will not prevent other diagnostic tools from running.
-- **Data Processed:** Wi-Fi SSID (network name), BSSID (MAC address of access point). No GPS coordinates are accessed.
-
-#### 5. `android.permission.READ_PHONE_STATE`
-- **Category:** Dangerous Permission (requires runtime request)
-- **Purpose:** Used strictly to read cellular carrier and network type details (e.g., SIM operator name, network class — LTE/5G/CDMA) to display detailed mobile network diagnostics on the Device Info screen. On Android 10+ (API 29+), this permission no longer grants access to IMEI or serial numbers for third-party apps.
+#### 4. `android.permission.READ_PHONE_STATE`
+- **Category:** Dangerous Permission (optional runtime request)
+- **Purpose:** Used strictly to read cellular carrier details (e.g., SIM operator name) — and IMEI, serial number, or ICCID on Android 9 and below — for local display on the Device Info screen. On Android 10+ (API 29+), IMEI, serial number, and ICCID are restricted by the OS for standard third-party apps. This permission is **optional and non-blocking**: if you refuse it, the Device Info screen remains fully usable and displays `"Phone permission denied"` in place of the affected telephony fields.
 - **Our Practice:** **We do not collect, store, or transmit your phone number, IMEI, MEID, or hardware serial number.** Any device identifiers that may be accessible are displayed locally on-screen only and are not persisted or transmitted externally.
 
-#### 6. `android.permission.WRITE_EXTERNAL_STORAGE` & `android.permission.READ_EXTERNAL_STORAGE`
+#### 5. `android.permission.WRITE_EXTERNAL_STORAGE` & `android.permission.READ_EXTERNAL_STORAGE`
 - **Category:** Dangerous Permission (up to `maxSdkVersion="32"` / Android 12)
 - **Purpose:** Used exclusively to allow you to export local network scan reports, diagnostic logs, or Bulk Actions results to your device's shared storage at your explicit request. Not used for any other purpose.
 - **Note:** On Android 13+ (API 33+), `READ_EXTERNAL_STORAGE` is no longer grantable; the App uses the Storage Access Framework (SAF) for file operations instead.
@@ -182,7 +176,7 @@ We implement industry-standard security measures to protect data stored on your 
 
 - **Android Sandbox:** The App uses Android's built-in sandboxed storage mechanism, which prevents other apps from accessing NTP DIG PING MORE's internal data files and Preferences DataStore
 - **No Network Transmission of Local Data:** All locally stored data (query history, settings) is never transmitted over the network — it remains in your device's private app directory (`/data/user/0/io.github.mobilutils.ntp_dig_ping_more/`)
-- **Secure Defaults:** Sensitive permissions (location, phone state) are requested at runtime only when needed, and you retain full control to deny or revoke them at any time
+- **Secure Defaults:** Sensitive permissions (phone state) are requested at runtime only when needed, are non-blocking if denied, and you retain full control to deny or revoke them at any time
 - **No Plaintext Storage of Credentials:** The App does not store passwords, API keys, or authentication tokens
 
 > **Please note:** While we implement reasonable security measures, no method of transmission over the internet or method of electronic storage is 100% secure. We cannot guarantee absolute security of data stored on your device, especially if your device is rooted, compromised, or accessed by unauthorized parties.
@@ -213,7 +207,7 @@ Depending on your geographical location, you have certain rights regarding your 
 - **Right to Restrict Processing:** You may restrict the App's network access by revoking permissions in system settings.
 - **Right to Data Portability:** Since we do not collect or store your data on remote servers, all your data resides locally on your device and is accessible via the App's UI.
 - **Right to Object:** You may object to any data processing by revoking permissions or uninstalling the App.
-- **Right to Withdraw Consent:** You may revoke network, location, or storage permissions at any time via your Android device's system settings (`Settings → Apps → NTP DIG PING MORE → Permissions`).
+- **Right to Withdraw Consent:** You may revoke phone state or storage permissions at any time via your Android device's system settings (`Settings → Apps → NTP DIG PING MORE → Permissions`).
 
 ### CCPA / CPRA (California)
 - **Right to Know:** You may review the diagnostic data stored locally within the App.
@@ -250,7 +244,7 @@ In compliance with **Google Play's Data Safety form** requirements, we disclose 
 | Category | Disclosure |
 |---|---|
 | **Data Shared with Third Parties** | **No data** — This App does not share any data with third parties |
-| **Data Collected** | **Device/Network information** — The App may collect device identifiers (IMEI, serial number on older Android versions), network details (IP address, Wi-Fi SSID/BSSID), and diagnostic query inputs (hostnames, IP addresses) strictly for the App's functional purposes. All collected data is stored locally on the device only |
+| **Data Collected** | **Device/Network information** — The App may display device identifiers (IMEI, serial number on older Android versions), network details (IP address, Wi-Fi SSID on older Android versions), and diagnostic query inputs (hostnames, IP addresses) strictly for the App's functional purposes. All collected data is stored locally on the device only |
 | **Security Practices** | Data is stored in the app's private sandbox; no data is transmitted to external servers (except user-initiated queries to third-party hosts); Android sandbox protects against other apps |
 | **Data Retention** | Data is retained on-device until you clear the App's data or uninstall it |
 | **Data Deletion** | You may delete all data at any time by clearing App data in Settings or uninstalling the App |

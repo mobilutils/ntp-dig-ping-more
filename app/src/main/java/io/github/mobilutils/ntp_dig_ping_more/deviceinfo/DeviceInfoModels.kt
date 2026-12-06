@@ -8,6 +8,7 @@ data class DeviceInfo(
     // ── Required data points ──────────────────────────────────────────
     val deviceName: String? = null,
     val imeiList: List<String> = emptyList(),
+    val imeiFallback: String? = null,
     val serialNumber: String? = null,
     val iccid: String? = null,
     val deviceTime: String? = null,
@@ -67,9 +68,6 @@ sealed class DeviceInfoState {
     data class Success(
         val deviceInfo: DeviceInfo,
         val permissionState: PermissionState = PermissionState.Granted,
-    ) : DeviceInfoState()
-    data class PermissionDenied(
-        val message: String = "Some information is unavailable due to denied permissions.",
     ) : DeviceInfoState()
     data class Error(val message: String) : DeviceInfoState()
 }

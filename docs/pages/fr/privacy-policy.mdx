@@ -54,7 +54,7 @@ Lorsque vous effectuez des tests de diagnostic, les paramètres suivants sont **
 | Type de Donnée | Description | Où Utilisé |
 |---|---|---|
 | **Noms d'Hôte / Adresses IP Cibles** | Les noms d'hôte ou adresses IP que vous saisissez pour effectuer un ping, un scan, une résolution ou une requête (ex. `google.com`, `192.168.1.1`) | Tous les écrans de diagnostic (NTP, DIG, Ping, Traceroute, Scan de Ports, Certificat HTTPS) |
-| **SSID et BSSID Wi-Fi** | Le nom (SSID) et l'adresse MAC (BSSID) du réseau Wi-Fi auquel vous êtes connecté | Écran Informations Appareil, Scanner LAN |
+| **SSID Wi-Fi** | Le nom (SSID) du réseau Wi-Fi auquel vous êtes connecté (au mieux sur Android 9 et antérieur via `ACCESS_WIFI_STATE` ; restreint sur Android 10+ car aucune autorisation de localisation n'est demandée) | Écran Informations Appareil |
 | **Force du Signal Wi-Fi (RSSI)** | Détails techniques de votre connexion Wi-Fi actuelle : force du signal, bande de fréquence, vitesse de liaison | Écran Informations Appareil |
 | **Latence Réseau / RTT** | Temps de ping, délai d'aller-retour, décalage horaire NTP, réponses DNS, valeurs TTL | Tous les écrans de diagnostic |
 | **Numéros de Ports Orverts** | Numéros de ports TCP/UDP trouvés ouverts sur les hôtes cibles lors des scans | Écran Scan de Ports |
@@ -78,20 +78,14 @@ Conformément aux **Règles pour les développeurs Google Play** et au **modèle
 
 #### 3. `android.permission.ACCESS_WIFI_STATE`
 - **Catégorie :** Autorisation Normale (auto-acquise à l'installation)
-- **Objectif :** Permet à l'Application d'accéder aux détails techniques de votre connexion Wi-Fi active, tels que la force du signal Wi-Fi (RSSI), la bande de fréquence (2,4 GHz / 5 GHz), la vitesse de connexion (Mbps), le SSID et le BSSID. Requis pour la section de diagnostics réseau de l'écran Informations Appareil.
+- **Objectif :** Permet à l'Application d'inspecter l'état Wi-Fi de base et de lire au mieux le SSID Wi-Fi connecté sur Android 9 et antérieur pour l'écran Informations Appareil. **Nous ne demandons aucune autorisation de localisation (`ACCESS_COARSE_LOCATION` / `ACCESS_FINE_LOCATION`) ni n'accédons aux coordonnées GPS** ; sur Android 10+ (API 29+), l'Application affiche « Restreint par Android 10+ » pour le SSID Wi-Fi au lieu de demander l'accès à la localisation.
 
-#### 4. `android.permission.ACCESS_COARSE_LOCATION` & `android.permission.ACCESS_FINE_LOCATION`
-- **Catégorie :** Autorisations Dangereuses (requièrent une demande runtime, Android 10+)
-- **Divulgation Politique Critique :** Sur les systèmes d'exploitation Android modernes (API 29+), l'accès au nom d'un réseau (SSID) et à l'identifiant du point d'accès (BSSID) est légalement classé comme des données pouvant révéler votre position géographique. Par conséquent, **Android exige les autorisations de localisation** pour récupérer le SSID et le BSSID Wi-Fi aux fins d'affichage.
-- **Notre Pratique :** **Nous ne suivons pas, ne collectons pas, ne stockons pas et ne transmettons pas vos coordonnées géographiques (localisation GPS).** Ces autorisations sont demandées **uniquement** pour récupérer le SSID et le BSSID Wi-Fi aux fins de diagnostics réseau local et de scans LAN. Vous pouvez refuser ou révoquer cette autorisation à tout moment dans les paramètres système ; cela limitera la capacité de l'Application à afficher le SSID/BSSID du réseau, mais n'empêchera pas les autres outils de diagnostic de fonctionner.
-- **Données Traitées :** SSID Wi-Fi (nom du réseau), BSSID (adresse MAC du point d'accès). Aucune coordonnée GPS n'est accédée.
-
-#### 5. `android.permission.READ_PHONE_STATE`
-- **Catégorie :** Autorisation Dangereuse (requiert une demande runtime)
-- **Objectif :** Utilisé strictement pour lire les détails de l'opérateur cellulaire et du type de réseau (ex. nom de l'opérateur SIM, classe de réseau — LTE/5G/CDMA) afin d'afficher des diagnostics de réseau mobile détaillés sur l'écran Informations Appareil. Sur Android 10+ (API 29+), cette autorisation ne permet plus l'accès aux IMEI ou numéros de série pour les applications tierces.
+#### 4. `android.permission.READ_PHONE_STATE`
+- **Catégorie :** Autorisation Dangereuse (demande runtime optionnelle)
+- **Objectif :** Utilisé strictement pour lire les détails de l'opérateur cellulaire (ex. nom de l'opérateur SIM) — ainsi que l'IMEI, le numéro de série ou l'ICCID sur Android 9 et antérieur — afin de les afficher localement sur l'écran Informations Appareil. Sur Android 10+ (API 29+), l'IMEI, le numéro de série et l'ICCID sont restreints par le système pour les applications tierces standard. Cette autorisation est **optionnelle et non bloquante** : si vous la refusez, l'écran Informations Appareil reste entièrement accessible et affiche « Permission Téléphone refusée » à la place des champs de téléphonie concernés.
 - **Notre Pratique :** **Nous ne collectons pas, ne stockons pas et ne transmettons pas votre numéro de téléphone, IMEI, MEID ou numéro de série matériel.** Tout identifiant d'appareil potentiellement accessible est affiché localement à l'écran uniquement et n'est ni persisté ni transmis externement.
 
-#### 6. `android.permission.WRITE_EXTERNAL_STORAGE` & `android.permission.READ_EXTERNAL_STORAGE`
+#### 5. `android.permission.WRITE_EXTERNAL_STORAGE` & `android.permission.READ_EXTERNAL_STORAGE`
 - **Catégorie :** Autorisation Dangereuse (jusqu'à `maxSdkVersion="32"` / Android 12)
 - **Objectif :** Utilisé exclusivement pour vous permettre d'exporter des rapports de scan réseau locaux, des journaux de diagnostic ou des résultats d'Actions en Lote vers le stockage partagé de votre appareil à votre demande explicite. N'est utilisé à aucune autre fin.
 - **Note :** Sur Android 13+ (API 33+), `READ_EXTERNAL_STORAGE` n'est plus accordable ; l'Application utilise le Storage Access Framework (SAF) pour les opérations de fichiers à la place.
@@ -183,7 +177,7 @@ Nous mettons en œuvre des mesures de sécurité conformes aux standards de l'in
 
 - **Sandbox Android :** L'Application utilise le mécanisme de stockage sandboxé natif d'Android, qui empêche les autres applications d'accéder aux fichiers de données internes de NTP DIG PING MORE et au Preferences DataStore
 - **Aucune Transmission Réseau des Données Locales :** Toutes les données stockées localement (historique de requêtes, paramètres) ne sont jamais transmises sur le réseau — elles restent dans le répertoire privé de l'application de votre appareil (`/data/user/0/io.github.mobilutils.ntp_dig_ping_more/`)
-- **Paramètres Sécurisés par Défaut :** Les autorisations sensibles (localisation, état téléphone) sont demandées au runtime uniquement lorsque nécessaire, et vous conservez un contrôle total pour les refuser ou les révoquer à tout moment
+- **Paramètres Sécurisés par Défaut :** L'autorisation sensible (état téléphone) est demandée au runtime uniquement lorsque nécessaire, reste non bloquante en cas de refus, et vous conservez un contrôle total pour la refuser ou la révoquer à tout moment
 - **Pas de Stockage en Clair des Identifiants :** L'Application ne stocke pas de mots de passe, clés API ou jetons d'authentification
 
 > **Veuillez noter :** Bien que nous mettions en œuvre des mesures de sécurité raisonnables, aucune méthode de transmission sur Internet ni méthode de stockage électronique n'est sûre à 100 %. Nous ne pouvons garantir une sécurité absolue des données stockées sur votre appareil, surtout si votre appareil est rooté, compromis ou accédé par des parties non autorisées.
@@ -214,7 +208,7 @@ Selon votre situation géographique, vous disposez de certains droits concernant
 - **Droit de Limiter le Traitement :** Vous pouvez limiter l'accès réseau de l'Application en révoquant les autorisations dans les paramètres système.
 - **Droit à la Portabilité des Données :** Étant donné que nous ne collectons ni ne stockons pas vos données sur des serveurs distants, toutes vos données résident localement sur votre appareil et sont accessibles via l'interface de l'Application.
 - **Droit d'Opposition :** Vous pouvez vous opposer à tout traitement de données en révoquant les autorisations ou en désinstallant l'Application.
-- **Droit de Retirer le Consentement :** Vous pouvez révoquer les autorisations réseau, de localisation ou de stockage à tout moment via les paramètres système de votre appareil Android (`Paramètres → Applications → NTP DIG PING MORE → Autorisations`).
+- **Droit de Retirer le Consentement :** Vous pouvez révoquer les autorisations d'état du téléphone ou de stockage à tout moment via les paramètres système de votre appareil Android (`Paramètres → Applications → NTP DIG PING MORE → Autorisations`).
 
 ### CCPA / CPRA (Californie)
 - **Droit de Savoir :** Vous pouvez consulter les catégories de données stockées localement au sein de l'Application.
@@ -251,7 +245,7 @@ Conformément aux exigences du **formulaire Google Play Data Safety**, nous divu
 | Catégorie | Divulgation |
 |---|---|
 | **Données Partagées avec des Tiers** | **Aucune donnée** — Cette Application ne partage aucune donnée avec des tiers |
-| **Données Collectées** | **Informations Appareil/Réseau** — L'Application peut collecter des identifiants d'appareil (IMEI, numéro de série sur les anciennes versions d'Android), des détails réseau (adresse IP, SSID/BSSID Wi-Fi) et des saisies de diagnostic (noms d'hôte, adresses IP) strictement aux fins fonctionnelles de l'Application. Toutes les données collectées sont stockées localement sur l'appareil uniquement |
+| **Données Collectées** | **Informations Appareil/Réseau** — L'Application peut afficher des identifiants d'appareil (IMEI, numéro de série sur les anciennes versions d'Android), des détails réseau (adresse IP, SSID Wi-Fi sur les anciennes versions d'Android) et des saisies de diagnostic (noms d'hôte, adresses IP) strictement aux fins fonctionnelles de l'Application. Toutes les données collectées sont stockées localement sur l'appareil uniquement |
 | **Pratiques de Sécurité** | Les données sont stockées dans le bac à sable privé de l'application ; aucune donnée n'est transmise à des serveurs externes (sauf requêtes utilisateur-initiées vers des hôtes tiers via HTTP/HTTPS/TCP/UDP/DNS/NTP/ICMP) ; le sandbox Android protège contre les autres applications |
 | **Rétention des Données** | Les données sont conservées sur l'appareil jusqu'à ce que vous vidiez les données de l'Application ou la désinstalliez |
 | **Suppression des Données** | Vous pouvez supprimer toutes les données à tout moment en vidant les données de l'Application dans les Paramètres ou en désinstallant l'Application |

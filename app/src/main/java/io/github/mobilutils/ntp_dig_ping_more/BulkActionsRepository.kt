@@ -1065,14 +1065,14 @@ class BulkActionsRepository(
                     add("  Battery Health: ${di.batteryHealth ?: "N/A"}")
                     add("  Time Since Reboot: ${di.timeSinceReboot}")
                     if (di.imeiList.isEmpty()) {
-                        add("  IMEI: Restricted by Android 10+")
+                        add("  IMEI: ${di.imeiFallback ?: "N/A"}")
                     } else {
                         di.imeiList.forEachIndexed { index, imei ->
                             add("  IMEI Slot ${index + 1}: $imei")
                         }
                     }
-                    add("  Serial: ${di.serialNumber ?: "Restricted by Android 10+"}")
-                    add("  ICCID: ${di.iccid ?: "Restricted by Android 10+"}")
+                    add("  Serial: ${di.serialNumber ?: "N/A"}")
+                    add("  ICCID: ${di.iccid ?: "N/A"}")
                     add("  Total RAM: ${di.totalRam ?: "N/A"}")
                     add("  Available RAM: ${di.availableRam ?: "N/A"}")
                     add("  Total Storage: ${di.totalStorage ?: "N/A"}")

@@ -303,9 +303,9 @@
     <!-- ══════════════════════════════════════════════════════════════ -->
     <string name="device_info_title">Info Appareil</string>
     <string name="device_info_loading">Récupération des informations…</string>
-    <string name="device_info_permissions_title">Permissions requises</string>
-    <string name="device_info_btn_grant_permissions">Accorder les permissions</string>
-    <string name="device_info_snackbar_permissions_denied">Certaines permissions ont été refusées. Certaines informations peuvent être indisponibles. Vous pouvez les accorder dans Paramètres.</string>
+    <string name="device_info_phone_permission_denied">Permission Téléphone refusée</string>
+    <string name="device_info_restricted_android_10">Restreint par Android 10+</string>
+    <string name="device_info_snackbar_permissions_denied">Permission Téléphone refusée. Les champs téléphonie affichent une note ; vous pouvez l\'accorder dans Paramètres.</string>
     <string name="device_info_snackbar_dismiss">Ignorer</string>
     <!-- Device Info card sections -->
     <string name="device_info_section_device">Appareil</string>
@@ -348,6 +348,7 @@
     <string name="device_info_field_available_ram">RAM disponible</string>
     <string name="device_info_field_total_storage">Stockage total</string>
     <string name="device_info_field_available_storage">Stockage disponible</string>
+    <string name="device_info_field_imei_slot">IMEI Emplacement %1$d</string>
     <string name="device_info_mdm_status_label">Statut MDM</string>
     <string name="device_info_mdm_managed_badge">L\'app est gérée</string>
     <string name="device_info_mdm_managed_default">Géré (restrictions actives)</string>

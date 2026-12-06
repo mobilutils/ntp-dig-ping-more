@@ -141,12 +141,11 @@ app/src/test/java/io/github/mobilutils/ntp_dig_ping_more/
 #### 9. DeviceInfoViewModelTest (13 tests)
 
 - Initial Loading state
-- `onPermissionsResult()` state transitions
-- Success state with device info
+- `onPermissionsResult()` state transitions (non-blocking on denial)
+- Success state with device info (granted & denied phone permission)
 - Error handling for repository exceptions
-- PermissionDenied state
 - Periodic updates for time-sensitive fields
-- Device info field validation
+- Device info field validation (including `imeiFallback` and permission-denied comments)
 
 #### 10. HttpsCertViewModelTest (28 tests)
 
