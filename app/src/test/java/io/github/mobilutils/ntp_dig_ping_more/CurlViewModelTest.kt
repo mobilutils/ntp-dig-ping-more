@@ -95,6 +95,7 @@ class CurlViewModelTest {
             httpStatus = 200,
             curlExitCode = 0,
             proxyUsed = true,
+            isIpv6 = true,
             durationMs = 42L,
         )
 
@@ -120,6 +121,7 @@ class CurlViewModelTest {
         assertEquals("example.com/status", saved.target)
         assertEquals("HTTP 200", saved.statusLabel)
         assertTrue(saved.proxyUsed)
+        assertTrue(saved.isIpv6)
         coVerify { historyStore.save(any()) }
     }
 

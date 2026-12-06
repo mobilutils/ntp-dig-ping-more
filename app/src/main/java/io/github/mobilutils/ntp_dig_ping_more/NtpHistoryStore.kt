@@ -17,7 +17,7 @@ private val Context.historyDataStore: DataStore<Preferences>
  * Persists the NTP query history (up to [MAX_ENTRIES] entries) in Preferences DataStore.
  *
  * Serialisation format (single string preference):
- *   timestamp|server|port  — one entry per line ('\n' separated)
+ *   timestamp|server|port|success|isIpv6  — one entry per line ('\n' separated)
  */
 class NtpHistoryStore(private val context: Context) {
 
@@ -37,7 +37,7 @@ class NtpHistoryStore(private val context: Context) {
     suspend fun save(history: List<NtpHistoryEntry>) {
         context.historyDataStore.edit { prefs ->
             prefs[KEY] = history.take(MAX_ENTRIES).joinToString(ENTRY_SEP) { entry ->
-                "${entry.timestamp}$FIELD_SEP${entry.server}$FIELD_SEP${entry.port}$FIELD_SEP${entry.success}"
+                "${entry.timestamp}$FIELD_SEP${entry.server}$FIELD_SEP${entry.port}$FIELD_SEP${entry.success}$FIELD_SEP${entry.isIpv6}"
             }
         }
     }
@@ -51,9 +51,16 @@ class NtpHistoryStore(private val context: Context) {
                 val parts = line.split(FIELD_SEP)
                 if (parts.size >= 3) {
                     val port = parts[2].toIntOrNull() ?: return@mapNotNull null
-                    // parts[3] may be absent in entries saved before the success field was added
+                    // parts[3] and parts[4] may be absent in older entries
                     val success = parts.getOrNull(3)?.toBooleanStrictOrNull() ?: false
-                    NtpHistoryEntry(timestamp = parts[0], server = parts[1], port = port, success = success)
+                    val isIpv6 = parts.getOrNull(4)?.toBooleanStrictOrNull() ?: false
+                    NtpHistoryEntry(
+                        timestamp = parts[0],
+                        server = parts[1],
+                        port = port,
+                        success = success,
+                        isIpv6 = isIpv6,
+                    )
                 } else null
             }
             .take(MAX_ENTRIES)

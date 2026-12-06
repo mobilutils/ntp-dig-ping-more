@@ -339,5 +339,7 @@ class PingViewModelStatsTest {
         val state = vm.uiState.value
         assertFalse(state.isRunning)
         assertTrue(state.outputLines.any { it.contains("No AAAA record") })
+        assertTrue(state.isIpv6)
+        assertTrue(state.history.first().isIpv6)
     }
 }

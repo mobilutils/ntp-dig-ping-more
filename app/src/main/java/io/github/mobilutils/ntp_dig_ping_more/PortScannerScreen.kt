@@ -64,6 +64,8 @@ fun PortScannerScreen() {
     val uiState by vm.uiState.collectAsState()
     val focusManager = LocalFocusManager.current
 
+    ObserveSnackbarEvents(vm.snackbarEvents)
+
     val outputScrollState = rememberScrollState()
 
     // Auto-scroll to bottom only when new ports are discovered (not on every progress update)
@@ -214,13 +216,23 @@ fun PortScannerScreen() {
                         .fillMaxWidth()
                         .padding(14.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.port_scanner_result_open_ports, uiState.discoveredPorts.size),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(bottom = if (uiState.resolvedIp != null) 2.dp else 8.dp)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = if (uiState.resolvedIp != null) 2.dp else 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.port_scanner_result_open_ports, uiState.discoveredPorts.size),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (uiState.isIpv6) {
+                            Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
+                        }
+                    }
                     uiState.resolvedIp?.let { ip ->
                         Text(
                             text = "${stringResource(R.string.common_label_resolved_ip)}: $ip",
@@ -371,6 +383,8 @@ private fun PortScannerHistoryRow(entry: PortScannerHistoryEntry, onClick: () ->
                 color = MaterialTheme.colorScheme.primary,
               )
           }
+        Spacer(Modifier.width(8.dp))
+        HistoryContextBadges(isIpv6 = entry.isIpv6)
         val badgeColor = if (entry.openPortsCount > 0)
             MaterialTheme.colorScheme.primary
         else

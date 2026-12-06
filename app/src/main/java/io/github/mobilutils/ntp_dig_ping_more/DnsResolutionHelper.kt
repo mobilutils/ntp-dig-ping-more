@@ -100,6 +100,74 @@ object DnsResolutionHelper {
     private val DNS_TIMEOUT = Duration.ofSeconds(5)
 
     /**
+     * Extracts the bare host / IP literal from a user-entered host, `host:port`,
+     * `host/path`, or full `http(s)://...` URL (stripping brackets around IPv6 literals).
+     */
+    fun extractHostFromInput(input: String): String {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty()) return ""
+
+        val withoutScheme = when {
+            trimmed.startsWith("https://", ignoreCase = true) -> trimmed.substring(8)
+            trimmed.startsWith("http://", ignoreCase = true) -> trimmed.substring(7)
+            trimmed.contains("://") -> trimmed.substringAfter("://")
+            else -> trimmed
+        }
+
+        val authority = withoutScheme
+            .substringBefore('#')
+            .substringBefore('/')
+            .substringBefore('?')
+            .substringAfterLast('@')
+            .trim()
+        if (authority.isEmpty()) return ""
+
+        if (authority.startsWith("[")) {
+            val closeIdx = authority.indexOf(']')
+            if (closeIdx > 1) return authority.substring(1, closeIdx)
+        }
+
+        // Unbracketed IPv6 literals contain 2+ colons and must not be split on the last ':'.
+        if (authority.count { it == ':' } >= 2 || parseLiteralAddress(authority) is Inet6Address) {
+            return authority
+        }
+
+        val colonIdx = authority.lastIndexOf(':')
+        if (colonIdx > 0 && colonIdx < authority.length - 1) {
+            val potentialPort = authority.substring(colonIdx + 1)
+            if (potentialPort.all { it.isDigit() }) {
+                return authority.substring(0, colonIdx)
+            }
+        }
+        return authority
+    }
+
+    /**
+     * Returns `true` when [hostOrUrl] resolves syntactically to an IPv4 or IPv6 literal
+     * (i.e. DNS lookup will be bypassed regardless of global IPv6 DNS settings).
+     */
+    fun isLiteralAddress(hostOrUrl: String): Boolean {
+        val host = extractHostFromInput(hostOrUrl)
+        return host.isNotEmpty() && parseLiteralAddress(host) != null
+    }
+
+    /**
+     * Computes whether an operation targeting [hostOrUrl] effectively runs as IPv6:
+     *  - IPv6 literal -> `true` (even if global [forceIpv6] is `false`)
+     *  - IPv4 literal -> `false` (even if global [forceIpv6] is `true`)
+     *  - FQDN -> [forceIpv6]
+     */
+    fun isEffectiveIpv6(hostOrUrl: String, forceIpv6: Boolean): Boolean {
+        val host = extractHostFromInput(hostOrUrl)
+        if (host.isEmpty()) return forceIpv6
+        return when (parseLiteralAddress(host)) {
+            is Inet6Address -> true
+            is Inet4Address -> false
+            else -> forceIpv6
+        }
+    }
+
+    /**
      * Parses [host] if it is an IPv4 or IPv6 literal (including bracketed `[::1]`)
      * without invoking any DNS resolution. Returns `null` if [host] is a hostname/FQDN.
      */

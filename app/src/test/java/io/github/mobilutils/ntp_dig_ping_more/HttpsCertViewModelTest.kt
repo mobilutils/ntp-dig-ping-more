@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -642,13 +643,16 @@ class HttpsCertViewModelTest {
     }
 
     @Test
-    fun `fetchCert with proxy enabled sets isProxyfied in state and history`() = runTest {
+    fun `fetchCert sets isProxyfied only when repository reports proxy used`() = runTest {
         val mockSettingsRepo = mockk<io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository>(relaxed = true)
         coEvery { mockSettingsRepo.proxyConfigFlow } returns flowOf(io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig(enabled = true))
 
         val capturedEntries = mutableListOf<List<HttpsCertHistoryEntry>>()
         coEvery { historyStore.save(capture(capturedEntries)) } coAnswers { }
-        coEvery { repository.fetchCertificate(any(), any()) } returns HttpsCertResult.Success(sampleCertificateInfo)
+        coEvery { repository.fetchCertificate("proxied.com", 443) } returns
+            HttpsCertResult.Success(sampleCertificateInfo, isProxyfied = true)
+        coEvery { repository.fetchCertificate("direct.com", 443) } returns
+            HttpsCertResult.Success(sampleCertificateInfo, isProxyfied = false)
 
         val vm = HttpsCertViewModel(
             repository = repository,
@@ -656,15 +660,18 @@ class HttpsCertViewModelTest {
             settingsRepository = mockSettingsRepo,
         )
 
+        vm.onHostChange("proxied.com")
         vm.fetchCert()
         testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue((vm.uiState.value as HttpsCertUiState.Success).isProxyfied)
+        assertTrue(capturedEntries.last().first().isProxyfied)
 
-        val state = vm.uiState.value
-        assertTrue(state is HttpsCertUiState.Success)
-        assertTrue((state as HttpsCertUiState.Success).isProxyfied)
-
-        val saved = capturedEntries.firstOrNull()?.firstOrNull()
-        assertTrue(saved?.isProxyfied == true)
+        // PAC returned DIRECT even though global proxy toggle is enabled
+        vm.onHostChange("direct.com")
+        vm.fetchCert()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse((vm.uiState.value as HttpsCertUiState.Success).isProxyfied)
+        assertFalse(capturedEntries.last().first().isProxyfied)
     }
 
     @Test
@@ -685,7 +692,10 @@ class HttpsCertViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         coVerify { repository.fetchCertificate("google.com", 443, true) }
-        assertTrue(vm.uiState.value is HttpsCertUiState.Error)
+        val state = vm.uiState.value
+        assertTrue(state is HttpsCertUiState.Error)
+        assertTrue((state as HttpsCertUiState.Error).isIpv6)
+        assertTrue(vm.history.value.first().isIpv6)
     }
 
     @Test

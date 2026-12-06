@@ -75,7 +75,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
@@ -95,6 +94,8 @@ fun HttpsCertScreen(
     val port         by vm.port.collectAsState()
     val history      by vm.history.collectAsState()
     val focusManager = LocalFocusManager.current
+
+    ObserveSnackbarEvents(vm.snackbarEvents)
 
     LazyColumn(
         modifier            = Modifier.fillMaxSize(),
@@ -205,9 +206,9 @@ fun HttpsCertScreen(
                 exit    = fadeOut(tween(200)),
             ) {
                 when (val state = uiState) {
-                    is HttpsCertUiState.Success        -> CertResultContent(info = state.info, chain = listOf(state.info), warning = null, isProxyfied = state.isProxyfied, onRetry = { vm.fetchCert() })
-                    is HttpsCertUiState.PartialSuccess -> CertResultContent(info = state.chain.first(), chain = state.chain, warning = state.warningMessage.resolve(), isProxyfied = state.isProxyfied, onRetry = { vm.fetchCert() })
-                    is HttpsCertUiState.Error          -> CertErrorCard(message = state.message.resolve(), isProxyfied = state.isProxyfied, onRetry = { vm.fetchCert() })
+                    is HttpsCertUiState.Success        -> CertResultContent(info = state.info, chain = listOf(state.info), warning = null, isProxyfied = state.isProxyfied, isIpv6 = state.isIpv6, onRetry = { vm.fetchCert() })
+                    is HttpsCertUiState.PartialSuccess -> CertResultContent(info = state.chain.first(), chain = state.chain, warning = state.warningMessage.resolve(), isProxyfied = state.isProxyfied, isIpv6 = state.isIpv6, onRetry = { vm.fetchCert() })
+                    is HttpsCertUiState.Error          -> CertErrorCard(message = state.message.resolve(), isProxyfied = state.isProxyfied, isIpv6 = state.isIpv6, onRetry = { vm.fetchCert() })
                     else                               -> {}
                 }
             }
@@ -242,6 +243,7 @@ private fun CertResultContent(
     chain:   List<CertificateInfo>,
     warning: String?,
     isProxyfied: Boolean = false,
+    isIpv6: Boolean = false,
     onRetry: () -> Unit,
 ) {
     val clipboardManager = LocalClipboardManager.current
@@ -279,14 +281,19 @@ private fun CertResultContent(
         CertSection(
             title = stringResource(R.string.https_cert_section_subject),
             icon = Icons.Filled.Badge,
-            trailing = if (isProxyfied) {
+            trailing = if (isIpv6 || isProxyfied) {
                 {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_proxy),
-                        contentDescription = stringResource(R.string.cd_proxy_used),
-                        modifier = Modifier.size(22.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (isIpv6) {
+                            Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
+                        }
+                        if (isProxyfied) {
+                            ProxyBadge(size = 22.dp)
+                        }
+                    }
                 }
             } else null,
         ) {
@@ -800,6 +807,7 @@ private fun CopyableRow(
 private fun CertErrorCard(
     message: String,
     isProxyfied: Boolean = false,
+    isIpv6: Boolean = false,
     onRetry: () -> Unit,
 ) {
     Card(
@@ -833,13 +841,18 @@ private fun CertErrorCard(
                         color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f),
                     )
                 }
-                if (isProxyfied) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_proxy),
-                        contentDescription = stringResource(R.string.cd_proxy_used),
-                        modifier = Modifier.size(24.dp),
-                        tint = MaterialTheme.colorScheme.error,
-                    )
+                if (isIpv6 || isProxyfied) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (isIpv6) {
+                            Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
+                        }
+                        if (isProxyfied) {
+                            ProxyBadge(tint = MaterialTheme.colorScheme.error, size = 24.dp)
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -943,15 +956,7 @@ private fun HttpsCertHistoryRow(
             }
         }
         Spacer(Modifier.width(8.dp))
-        if (entry.isProxyfied) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_proxy),
-                contentDescription = stringResource(R.string.cd_proxy_used),
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(Modifier.width(6.dp))
-        }
+        HistoryContextBadges(isIpv6 = entry.isIpv6, isProxyfied = entry.isProxyfied)
         Text(
             text  = when (entry.status) {
                 CertHistoryStatus.VALID         -> "🟢"

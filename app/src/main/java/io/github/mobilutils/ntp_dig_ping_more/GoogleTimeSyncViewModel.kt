@@ -7,11 +7,15 @@ import androidx.lifecycle.viewModelScope
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyPacLogger
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
 import io.github.mobilutils.ntp_dig_ping_more.proxy.QuickJsEngine
+import io.github.mobilutils.ntp_dig_ping_more.settings.HistorySettingsSync
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -31,10 +35,18 @@ sealed class GoogleTimeSyncUiState {
     data object Loading : GoogleTimeSyncUiState()
 
     /** The sync completed successfully. */
-    data class Success(val result: TimeSyncResult, val isProxyfied: Boolean = false) : GoogleTimeSyncUiState()
+    data class Success(
+        val result: TimeSyncResult,
+        val isProxyfied: Boolean = false,
+        val isIpv6: Boolean = false,
+    ) : GoogleTimeSyncUiState()
 
     /** The sync failed for any reason. */
-    data class Error(val message: String, val isProxyfied: Boolean = false) : GoogleTimeSyncUiState()
+    data class Error(
+        val message: String,
+        val isProxyfied: Boolean = false,
+        val isIpv6: Boolean = false,
+    ) : GoogleTimeSyncUiState()
 }
 
 /**
@@ -66,10 +78,14 @@ class GoogleTimeSyncViewModel(
     private val repository   : GoogleTimeSyncRepository    = GoogleTimeSyncRepository(),
     private val historyStore : GoogleTimeSyncHistoryStore,
     private val settingsRepository: SettingsRepository,
+    private val proxyResolver: ProxyResolver? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(GoogleTimeSyncScreenState())
     val uiState: StateFlow<GoogleTimeSyncScreenState> = _uiState.asStateFlow()
+
+    private val _snackbarEvents = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
+    val snackbarEvents: SharedFlow<UiText> = _snackbarEvents.asSharedFlow()
 
     private var syncJob: Job? = null
 
@@ -90,15 +106,30 @@ class GoogleTimeSyncViewModel(
      * @param url  Full URL to query (e.g. `http://clients2.google.com/time/1/current`).
      */
     fun syncTime(url: String) {
+        syncTime(url = url, replayEntry = null)
+    }
+
+    private fun syncTime(url: String, replayEntry: GoogleTimeSyncHistoryEntry?) {
         val effectiveUrl = url.trim().ifBlank { GoogleTimeSyncRepository.DEFAULT_URL }
 
         syncJob?.cancel()
         _uiState.value = _uiState.value.copy(syncState = GoogleTimeSyncUiState.Loading)
 
         syncJob = viewModelScope.launch {
+            if (replayEntry != null) {
+                HistorySettingsSync.syncForReplay(
+                    settingsRepository = settingsRepository,
+                    hostOrUrl = replayEntry.url,
+                    wantIpv6 = replayEntry.isIpv6,
+                    wantProxy = replayEntry.isProxyfied,
+                    proxyResolver = proxyResolver,
+                    proxyTargetUrl = replayEntry.url,
+                )?.let { _snackbarEvents.tryEmit(it) }
+            }
+
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
-            val isProxyfied = runCatching { settingsRepository.proxyConfigFlow.first().enabled }.getOrDefault(false)
             val forceIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
+            val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(effectiveUrl, forceIpv6)
             val result = try {
                 withTimeout(timeoutMs) {
                     if (forceIpv6) {
@@ -111,6 +142,7 @@ class GoogleTimeSyncViewModel(
                 GoogleTimeSyncResult.Timeout(effectiveUrl)
             }
 
+            val isProxyfied = result.isProxyfied
             val syncState: GoogleTimeSyncUiState
             val newEntry: GoogleTimeSyncHistoryEntry
 
@@ -119,7 +151,11 @@ class GoogleTimeSyncViewModel(
 
             when (result) {
                 is GoogleTimeSyncResult.Success -> {
-                    syncState = GoogleTimeSyncUiState.Success(result.data, isProxyfied = isProxyfied)
+                    syncState = GoogleTimeSyncUiState.Success(
+                        result = result.data,
+                        isProxyfied = isProxyfied,
+                        isIpv6 = effectiveIpv6,
+                    )
                     newEntry  = GoogleTimeSyncHistoryEntry(
                         timestamp   = timestamp,
                         url         = effectiveUrl,
@@ -127,6 +163,7 @@ class GoogleTimeSyncViewModel(
                         rttMs       = result.data.rttMillis,
                         success     = true,
                         isProxyfied = isProxyfied,
+                        isIpv6      = effectiveIpv6,
                     )
                 }
                 else -> {
@@ -135,10 +172,15 @@ class GoogleTimeSyncViewModel(
                         is GoogleTimeSyncResult.Timeout    -> "Request timed out"
                         is GoogleTimeSyncResult.HttpError  -> "HTTP error ${result.code}"
                         is GoogleTimeSyncResult.ParseError -> "Parse error: ${result.message}"
+                        is GoogleTimeSyncResult.ProxyError -> "Proxy error: ${result.reason}"
                         is GoogleTimeSyncResult.Error      -> result.message
                         else                               -> "Unknown error"
                     }
-                    syncState = GoogleTimeSyncUiState.Error(message, isProxyfied = isProxyfied)
+                    syncState = GoogleTimeSyncUiState.Error(
+                        message = message,
+                        isProxyfied = isProxyfied,
+                        isIpv6 = effectiveIpv6,
+                    )
                     newEntry  = GoogleTimeSyncHistoryEntry(
                         timestamp   = timestamp,
                         url         = effectiveUrl,
@@ -146,13 +188,14 @@ class GoogleTimeSyncViewModel(
                         rttMs       = 0L,
                         success     = false,
                         isProxyfied = isProxyfied,
+                        isIpv6      = effectiveIpv6,
                     )
                 }
             }
 
-            // Prepend new entry; remove duplicates by URL; cap at 5.
+            // Prepend new entry; keep distinct (url, isIpv6, isProxyfied) variants side-by-side; cap at 5.
             val updatedHistory = (listOf(newEntry) + _uiState.value.history
-                .filter { it.url != effectiveUrl })
+                .filter { it.url != effectiveUrl || it.isIpv6 != effectiveIpv6 || it.isProxyfied != isProxyfied })
                 .take(5)
 
             _uiState.value = _uiState.value.copy(
@@ -173,10 +216,10 @@ class GoogleTimeSyncViewModel(
         _uiState.value = _uiState.value.copy(syncState = GoogleTimeSyncUiState.Idle)
     }
 
-    /** Populates the URL field from a history entry and immediately runs a sync. */
+    /** Populates the URL field from a history entry, syncs global settings if needed, and runs a sync. */
     fun selectHistoryEntry(entry: GoogleTimeSyncHistoryEntry, onUrlSelected: (String) -> Unit) {
         onUrlSelected(entry.url)
-        syncTime(entry.url)
+        syncTime(url = entry.url, replayEntry = entry)
     }
 
     // ── Factory ───────────────────────────────────────────────────────────────
@@ -197,6 +240,7 @@ class GoogleTimeSyncViewModel(
                         repository   = GoogleTimeSyncRepository(proxyResolver, AndroidHostResolver(appContext)),
                         historyStore = GoogleTimeSyncHistoryStore(appContext),
                         settingsRepository = settingsRepo,
+                        proxyResolver = proxyResolver,
                     ) as T
                 }
             }

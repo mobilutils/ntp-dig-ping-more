@@ -31,8 +31,9 @@ data class CurlHistoryEntry(
     val userAgent: String,
     val statusLabel: String,
     val proxyUsed: Boolean = false,
+    val isIpv6: Boolean = false,
 ) {
-    /** Returns true when target, option flags, and Advanced fields match [other]. */
+    /** Returns true when target, option flags, Advanced fields, and IPv6/Proxy mode match [other]. */
     fun hasSameParameters(other: CurlHistoryEntry): Boolean =
         target == other.target &&
             https == other.https &&
@@ -44,7 +45,9 @@ data class CurlHistoryEntry(
             timing == other.timing &&
             compressed == other.compressed &&
             headersRaw == other.headersRaw &&
-            userAgent == other.userAgent
+            userAgent == other.userAgent &&
+            proxyUsed == other.proxyUsed &&
+            isIpv6 == other.isIpv6
 }
 
 /**
@@ -75,6 +78,7 @@ class CurlHistoryStore(private val context: Context) {
                     put("userAgent", e.userAgent)
                     put("statusLabel", e.statusLabel)
                     put("proxyUsed", e.proxyUsed)
+                    put("isIpv6", e.isIpv6)
                 }
                 array.put(obj)
             }
@@ -106,6 +110,7 @@ class CurlHistoryStore(private val context: Context) {
                             userAgent = obj.optString("userAgent", ""),
                             statusLabel = obj.optString("statusLabel", ""),
                             proxyUsed = obj.optBoolean("proxyUsed", false),
+                            isIpv6 = obj.optBoolean("isIpv6", false),
                         )
                     )
                 }

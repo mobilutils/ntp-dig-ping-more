@@ -403,5 +403,47 @@ class NtpViewModelTest {
 
         coVerify { repository.query("pool.ntp.org", 123, true) }
         assertTrue(viewModel.uiState.value.result is NtpResult.DnsFailure)
+        assertTrue(viewModel.uiState.value.resultIsIpv6)
+        assertTrue(viewModel.uiState.value.history.first().isIpv6)
+    }
+
+    @Test
+    fun `history keeps IPv4 and IPv6 runs for same server side by side and replays with global sync`() = runTest {
+        val repository = mockk<NtpRepository>(relaxed = true)
+        val historyStore = mockk<NtpHistoryStore>(relaxed = true)
+        coEvery { historyStore.historyFlow } returns flowOf(emptyList())
+
+        var ipv6Enabled = false
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(5)
+            coEvery { it.ipv6DnsResolutionFlow } answers { flowOf(ipv6Enabled) }
+            coEvery { it.updateIpv6DnsResolution(any()) } answers {
+                ipv6Enabled = firstArg()
+            }
+        }
+        coEvery { repository.query("pool.ntp.org", 123) } returns NtpResult.Success("t", 1L, 10L)
+        coEvery { repository.query("pool.ntp.org", 123, true) } returns NtpResult.DnsFailure("pool.ntp.org")
+
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val viewModel = SimpleNtpViewModel(repository, historyStore, settingsRepo)
+        viewModel.onServerAddressChange("pool.ntp.org")
+        viewModel.checkReachability()
+        advanceUntilIdle()
+
+        ipv6Enabled = true
+        viewModel.checkReachability()
+        advanceUntilIdle()
+
+        assertEquals(2, viewModel.uiState.value.history.size)
+        assertTrue(viewModel.uiState.value.history[0].isIpv6)
+        assertFalse(viewModel.uiState.value.history[1].isIpv6)
+
+        // Tap the IPv4 entry -> mutates global IPv6 to false before running
+        viewModel.selectHistoryEntry(viewModel.uiState.value.history[1])
+        advanceUntilIdle()
+        assertFalse(ipv6Enabled)
+        assertFalse(viewModel.uiState.value.resultIsIpv6)
     }
 }

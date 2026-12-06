@@ -19,8 +19,8 @@ import Img from '../../../components/Img'
            - Décalage d'horloge (ms)
            - Délai d'aller-retour (ms)
            - Adresse IP résolue lors d'une requête par nom d'hôte
-         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA uniquement avec contournement DNS pour les IP littérales)
-         - 5 dernières requêtes conservées en historique cliquable (persisté entre les redémarrages)
+         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA uniquement avec contournement DNS pour les IP littérales ; badge `IPv6` affiché sur les cartes de résultat et l'historique en mode IPv6 effectif)
+         - 5 dernières requêtes conservées en historique cliquable (persisté entre les redémarrages, conservant côte à côte les exécutions IPv4 et IPv6 et synchronisant le paramètre IPv6 global lors du rejeu d'un FQDN)
          - Gestion gracieuse des erreurs : échec DNS, absence d'enregistrement AAAA / aucun IPv6 routable, délai d'attente, aucun réseau
 
       </div>
@@ -52,12 +52,12 @@ import Img from '../../../components/Img'
          - Appuyez sur **Ping** pour démarrer — le bouton devient rouge et indique **Arrêter** pendant l'exécution
          - La sortie s'affiche en direct dans une carte terminal monospace avec défilement
          - Envoie jusqu'à 100 paquets ICMP (`ping -c 100`, ou `ping6` / `ping -6` quand **IPv6 dns resolution** est activé) ; peut être arrêté à tout moment
-         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA explicite avec contournement des IP littérales et vérification du routage IPv6)
+         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA explicite avec contournement des IP littérales et vérification du routage IPv6 ; badge `IPv6` sur la carte de statistiques et l'historique)
          - L'icône d'historique reflète le résultat :
            - ✅ Tous les paquets sont passés
            - 🤷‍♂️ Au moins un a réussi mais certains ont été perdus
            - ❌ Aucune réponse reçue
-         - 5 derniers hôtes pingés conservés en historique cliquable (persisté entre les redémarrages)
+         - 5 derniers hôtes pingés conservés en historique cliquable (persisté entre les redémarrages, conservant côte à côte les variantes IPv4/IPv6 et synchronisant le paramètre IPv6 global sur les FQDN)
       </div>
       <div style={{ width: '50%' }}>
          <Img src="/images/3_screencap_ping.png" alt="Ping" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
@@ -85,7 +85,8 @@ import Img from '../../../components/Img'
          - **IPv6 dns resolution** — force la résolution des FQDN via des enregistrements `AAAA` uniquement (sans fallback vers `A`) pour NTP, Ping, Scan de Ports, Google Time Sync, Certificat HTTPS, Traceroute et Proxy PAC
            - Les adresses IPv4 ou IPv6 littérales contournent complètement la résolution DNS (les littérales IPv4 fonctionnent même sur un réseau IPv4 uniquement)
            - Les FQDN et littérales IPv6 échouent explicitement avec `"Device has no routable IPv6 address"` si le réseau actif n'a pas d'adresse IPv6 routable, et Paramètres affiche un avertissement en ligne
-           - Affiche un badge `IPv6` en haut à droite sur les écrans des outils concernés lorsqu'activé
+           - Affiche un badge `IPv6` en haut à droite sur les écrans des outils concernés lorsqu'activé ; les cartes de résultat et l'historique affichent également les badges `IPv6` (IPv6 effectif : littérales IPv6 incluses, littérales IPv4 exclues) et `Proxy` (uniquement lorsqu'un proxy PAC est utilisé ou échoue, pas pour `DIRECT`)
+           - Toucher une entrée d'historique restaure globalement son mode IPv6/Proxy (avec garde-fous pour IP littérales, PAC vide et `DIRECT` PAC) et affiche une notification Snackbar en cas de modification
          - **Configuration Proxy PAC** — surcharge proxy au niveau application (indépendante du proxy système)
            - Activer/désactiver le routage proxy
            - Champ URL/Fichier PAC avec validation de format (http/https ou fichier local)
@@ -94,7 +95,7 @@ import Img from '../../../components/Img'
            - Supporte les directives `PROXY`, `SOCKS`, et `DIRECT` avec chaînes de fallback
            - Bouton **"Tester Proxy/PAC"** envoie une requête HEAD via le proxy résolu et rapporte la latence
            - Dernier résultat et horodatage persistés entre les redémarrages
-           - Appliqué à Google Time Sync (HTTP) et Inspecteur de Certificats HTTPS (tunnel SSL CONNECT)
+           - Appliqué à Google Time Sync (HTTP), Inspecteur de Certificats HTTPS (tunnel SSL CONNECT) et Curl (`HTTP CONNECT`, forme absolue HTTP, SOCKS)
            - Toutes les erreurs retombent silencieusement sur DIRECT — les problèmes proxy ne bloquent jamais l'utilisation normale
       </div>
       <div style={{ width: '50%' }}>
@@ -131,14 +132,14 @@ import Img from '../../../components/Img'
          - Appuyez sur **Traceroute** pour démarrer — le bouton devient rouge et indique **Arrêter** pendant l'exécution
          - La sortie s'affiche saut par saut dans une carte terminal monospace avec défilement
          - Implémenté via `ping -c 1 -t <TTL>` pour sonder (ou `ping6` / `ping -6` quand **IPv6 dns resolution** est activé ; aucun binaire `traceroute` requis)
-         - Affiche l'IP cible résolue et prend en charge **IPv6 dns resolution** (badge `IPv6` en haut à droite, résolution AAAA uniquement)
+         - Affiche l'IP cible résolue et prend en charge **IPv6 dns resolution** (badge `IPv6` en haut à droite, résolution AAAA uniquement ; badge `IPv6` sur la carte de sortie et l'historique)
          - Chaque saut qui répond avec Time Exceeded révèle son IP et son temps aller-retour
          - Sonde jusqu'à 30 sauts ; s'arrête automatiquement quand la destination répond
          - L'icône d'historique reflète le résultat :
            - ✅ Destination atteinte (tous ou la plupart des sauts ont répondu)
            - 🤷‍♂️ Certains sauts ont répondu mais la destination n'a pas été atteinte
            - ❌ Aucun saut n'a répondu
-         - 5 derniers hôtes tracés conservés en historique cliquable (persisté entre les redémarrages)
+         - 5 derniers hôtes tracés conservés en historique cliquable (persisté entre les redémarrages, conservant côte à côte les variantes IPv4/IPv6)
       </div>
       <div style={{ width: '50%' }}>
          <Img src="/images/7_screencap_traceroute.png" alt="Traceroute" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
@@ -156,8 +157,8 @@ import Img from '../../../components/Img'
          - Sélectionner entre les protocoles de scan TCP ou UDP
          - Barre de progression en direct et liste mise à jour dynamiquement des ports ouverts découverts (incluant l'IP cible résolue)
          - Scan concurrent de ports pour garantir de hautes performances
-         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA explicite avec contournement des IP littérales)
-         - 5 dernières scans conservés en historique cliquable (persisté entre les redémarrages)
+         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA explicite avec contournement des IP littérales ; badge `IPv6` sur la carte de résultat et l'historique)
+         - 5 dernières scans conservés en historique cliquable (persisté entre les redémarrages, conservant côte à côte les variantes IPv4/IPv6)
       </div>
 </div>
 
@@ -192,8 +193,8 @@ import Img from '../../../components/Img'
          - Champ hôte personnalisé (défaut : `clients2.google.com`), affichant l'adresse IP résolue
          - Bouton **Copier le décalage** en un clic pour les workflows d'ajustement manuel d'horloge
          - États Inactif / Chargement / Succès / Erreur survivant aux rotations et changements de configuration
-         - Supporte le routage proxy optionnel quand Proxy PAC est activé dans Paramètres
-         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA explicite avec contournement des IP littérales)
+         - Supporte le routage proxy optionnel quand Proxy PAC est activé dans Paramètres (affiche l'icône `Proxy` sur les cartes de résultat et l'historique lorsqu'un proxy a été utilisé)
+         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA explicite avec contournement des IP littérales ; badge `IPv6` sur les cartes de résultat et l'historique avec conservation côte à côte des variantes)
       </div>
 </div>
 
@@ -210,9 +211,9 @@ import Img from '../../../components/Img'
             - Noms Alternatifs de Sujet (SANs)
             - Algorithme de clé, taille de clé, algorithme de signature, profondeur de chaîne
          - Pour les certificats **non approuvés** ou **expirés**, affiche la **chaîne complète** — feuille → intermédiaire(s) → racine — avec marqueurs `[Feuille]`, `[Intermédiaire N]`, et `[Racine]` pour inspecter les détails de chaque certificat même quand la validation de confiance échoue
-         - 5 derniers hôtes inspectés conservés en historique cliquable (persisté entre les redémarrages)
-         - Affiche l'IP résolue et supporte le tunneling SSL via HTTP CONNECT quand Proxy PAC est activé
-         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA explicite avec contournement des IP littérales et préservation du SNI)
+         - 5 derniers hôtes inspectés conservés en historique cliquable (persisté entre les redémarrages, conservant côte à côte les variantes IPv4/IPv6 et Direct/Proxy)
+         - Affiche l'IP résolue et supporte le tunneling SSL via HTTP CONNECT quand Proxy PAC est activé (icône `Proxy` affichée lorsqu'un proxy est réellement utilisé)
+         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA explicite avec contournement des IP littérales et préservation du SNI ; badge `IPv6` sur les cartes de résultat et l'historique)
       </div>
       <div style={{ width: '50%' }}>
          <Img src="/images/11_screencap_checkcert.png" alt="Vérifier Certificat" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
@@ -247,7 +248,7 @@ import Img from '../../../components/Img'
          - Coller ou saisir `http://` / `https://` supprime automatiquement le schéma et met à jour la case `https (--secure)`
          - Ligne de contrôles compacte : interrupteur `https` + menu déroulant **Options** à sélection multiple (`Tout effacer`, `-v`, `-I`, `-i`, `-L`, `-k`, `-w`, `--compressed`) affichant les options actives sur une ligne
          - Section **Avancé** repliable : en-têtes personnalisés (`Nom: valeur`) et `User-Agent` modifiable (le délai d'attente suit les Paramètres globaux)
-         - Prend en charge **IPv6 dns resolution** (badge `IPv6` en haut à droite, résolution AAAA uniquement) et **Proxy PAC** (icône proxy en haut à droite ; `HTTP CONNECT` pour HTTPS, forme absolue pour HTTP, SOCKS)
-         - Sortie monospace sélectionnable avec préfixes colorés (`*`, `>`, `<`, erreurs), boutons Copier & Partager, limite de 256 Ko et historique cliquable des 5 dernières exécutions
+         - Prend en charge **IPv6 dns resolution** (badge `IPv6` en haut à droite, résolution AAAA uniquement ; badge `IPv6` sur la carte de sortie et l'historique) et **Proxy PAC** (icône proxy en haut à droite ainsi que sur les résultats/historique lorsqu'un proxy est utilisé ; `HTTP CONNECT` pour HTTPS, forme absolue pour HTTP, SOCKS)
+         - Sortie monospace sélectionnable avec préfixes colorés (`*`, `>`, `<`, erreurs), boutons Copier & Partager, limite de 256 Ko et historique cliquable des 5 dernières exécutions avec pastille de statut colorée et variantes IPv6/Proxy côte à côte
       </div>
 </div>

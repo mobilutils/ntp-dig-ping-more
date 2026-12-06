@@ -5,10 +5,15 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
+import io.github.mobilutils.ntp_dig_ping_more.settings.HistorySettingsSync
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -27,7 +32,11 @@ sealed class HttpsCertUiState {
     data object Loading : HttpsCertUiState()
 
     /** Handshake succeeded and the chain is fully trusted. */
-    data class Success(val info: CertificateInfo, val isProxyfied: Boolean = false) : HttpsCertUiState()
+    data class Success(
+        val info: CertificateInfo,
+        val isProxyfied: Boolean = false,
+        val isIpv6: Boolean = false,
+    ) : HttpsCertUiState()
 
     /**
      * The certificate was extracted but the chain has a trust issue (expired
@@ -37,10 +46,15 @@ sealed class HttpsCertUiState {
         val chain: List<CertificateInfo>,
         val warningMessage: UiText,
         val isProxyfied: Boolean = false,
+        val isIpv6: Boolean = false,
     ) : HttpsCertUiState()
 
     /** A hard failure — no certificate data to display. */
-    data class Error(val message: UiText, val isProxyfied: Boolean = false) : HttpsCertUiState()
+    data class Error(
+        val message: UiText,
+        val isProxyfied: Boolean = false,
+        val isIpv6: Boolean = false,
+    ) : HttpsCertUiState()
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -58,10 +72,14 @@ class HttpsCertViewModel(
     private val historyStore:  HttpsCertHistoryStore,
     private val managedConfigRepository: ManagedConfigRepository? = null,
     private val settingsRepository: io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository? = null,
+    private val proxyResolver: ProxyResolver? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<HttpsCertUiState>(HttpsCertUiState.Idle)
     val uiState: StateFlow<HttpsCertUiState> = _uiState.asStateFlow()
+
+    private val _snackbarEvents = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
+    val snackbarEvents: SharedFlow<UiText> = _snackbarEvents.asSharedFlow()
 
     private val _history = MutableStateFlow<List<HttpsCertHistoryEntry>>(emptyList())
     val history: StateFlow<List<HttpsCertHistoryEntry>> = _history.asStateFlow()
@@ -111,6 +129,10 @@ class HttpsCertViewModel(
      * Any previously running fetch is cancelled first.
      */
     fun fetchCert() {
+        fetchCert(replayEntry = null)
+    }
+
+    private fun fetchCert(replayEntry: HttpsCertHistoryEntry?) {
         val h = _host.value.trim()
         val p = _port.value.trim().toIntOrNull()
 
@@ -126,16 +148,28 @@ class HttpsCertViewModel(
         _uiState.value = HttpsCertUiState.Loading
 
         fetchJob = viewModelScope.launch {
-            val isProxyfied = runCatching { settingsRepository?.proxyConfigFlow?.first()?.enabled == true }.getOrDefault(false)
+            if (replayEntry != null) {
+                HistorySettingsSync.syncForReplay(
+                    settingsRepository = settingsRepository,
+                    hostOrUrl = replayEntry.host,
+                    wantIpv6 = replayEntry.isIpv6,
+                    wantProxy = replayEntry.isProxyfied,
+                    proxyResolver = proxyResolver,
+                    proxyTargetUrl = "https://${replayEntry.host}:${replayEntry.port}",
+                )?.let { _snackbarEvents.tryEmit(it) }
+            }
+
             val forceIpv6 = runCatching { settingsRepository?.ipv6DnsResolutionFlow?.first() == true }.getOrDefault(false)
+            val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(h, forceIpv6)
             val result = if (forceIpv6) {
                 repository.fetchCertificate(h, p, true)
             } else {
                 repository.fetchCertificate(h, p)
             }
+            val isProxyfied = result.isProxyfied
             val newState = when (result) {
                 is HttpsCertResult.Success ->
-                    HttpsCertUiState.Success(result.info, isProxyfied = isProxyfied)
+                    HttpsCertUiState.Success(result.info, isProxyfied = isProxyfied, isIpv6 = effectiveIpv6)
 
                 is HttpsCertResult.CertExpired ->
                     HttpsCertUiState.PartialSuccess(
@@ -145,6 +179,7 @@ class HttpsCertViewModel(
                             listOf(result.reason),
                         ),
                         isProxyfied = isProxyfied,
+                        isIpv6 = effectiveIpv6,
                     )
 
                 is HttpsCertResult.UntrustedChain ->
@@ -155,43 +190,62 @@ class HttpsCertViewModel(
                             listOf(result.reason),
                         ),
                         isProxyfied = isProxyfied,
+                        isIpv6 = effectiveIpv6,
                     )
 
                 is HttpsCertResult.NoNetwork ->
-                    HttpsCertUiState.Error(UiText.Res(R.string.https_cert_error_no_network), isProxyfied = isProxyfied)
+                    HttpsCertUiState.Error(
+                        UiText.Res(R.string.https_cert_error_no_network),
+                        isProxyfied = isProxyfied,
+                        isIpv6 = effectiveIpv6,
+                    )
 
                 is HttpsCertResult.HostnameUnresolved ->
                     HttpsCertUiState.Error(
                         UiText.Res(R.string.https_cert_error_hostname_unresolved, listOf(result.host)),
                         isProxyfied = isProxyfied,
+                        isIpv6 = effectiveIpv6,
                     )
 
                 is HttpsCertResult.Timeout ->
                     HttpsCertUiState.Error(
                         UiText.Res(R.string.https_cert_error_timeout, listOf(result.host)),
                         isProxyfied = isProxyfied,
+                        isIpv6 = effectiveIpv6,
                     )
 
                 is HttpsCertResult.Error ->
-                    HttpsCertUiState.Error(UiText.Res(R.string.common_label_error), isProxyfied = isProxyfied)
+                    HttpsCertUiState.Error(
+                        UiText.Res(R.string.common_label_error),
+                        isProxyfied = isProxyfied,
+                        isIpv6 = effectiveIpv6,
+                    )
 
                 is HttpsCertResult.ProxyError ->
-                    HttpsCertUiState.Error(UiText.Plain("Proxy error: ${result.reason}"), isProxyfied = isProxyfied)
+                    HttpsCertUiState.Error(
+                        UiText.Plain("Proxy error: ${result.reason}"),
+                        isProxyfied = isProxyfied,
+                        isIpv6 = effectiveIpv6,
+                    )
 
                 is HttpsCertResult.NoIpv6Network ->
-                    HttpsCertUiState.Error(UiText.Plain(result.message), isProxyfied = isProxyfied)
+                    HttpsCertUiState.Error(
+                        UiText.Plain(result.message),
+                        isProxyfied = isProxyfied,
+                        isIpv6 = effectiveIpv6,
+                    )
             }
 
             _uiState.value = newState
-            saveHistory(h, p, newState, isProxyfied)
+            saveHistory(h, p, newState, isProxyfied = isProxyfied, isIpv6 = effectiveIpv6)
         }
     }
 
-    /** Populates the host/port fields from a history entry and immediately re-fetches. */
+    /** Populates the host/port fields from a history entry, syncs global settings if needed, and re-fetches. */
     fun selectHistoryEntry(entry: HttpsCertHistoryEntry) {
         _host.value = entry.host
         _port.value = entry.port.toString()
-        fetchCert()
+        fetchCert(replayEntry = entry)
     }
 
     /** Cancels any in-flight request and returns the UI to [HttpsCertUiState.Idle]. */
@@ -202,7 +256,13 @@ class HttpsCertViewModel(
 
     // ── History persistence ────────────────────────────────────────────────────
 
-    private suspend fun saveHistory(host: String, port: Int, state: HttpsCertUiState, isProxyfied: Boolean = false) {
+    private suspend fun saveHistory(
+        host: String,
+        port: Int,
+        state: HttpsCertUiState,
+        isProxyfied: Boolean = false,
+        isIpv6: Boolean = false,
+    ) {
         if (host.isBlank()) return
 
         val (status, summary) = when (state) {
@@ -240,11 +300,14 @@ class HttpsCertViewModel(
             status      = status,
             summary     = summary,
             isProxyfied = isProxyfied,
+            isIpv6      = isIpv6,
         )
 
-        // Deduplicate by host+port — keep newer entry on top
+        // Deduplicate by (host, port, isIpv6, isProxyfied) — keep newer entry on top
         val updatedHistory = (listOf(newEntry) +
-                _history.value.filter { it.host != host || it.port != port })
+                _history.value.filter {
+                    it.host != host || it.port != port || it.isIpv6 != isIpv6 || it.isProxyfied != isProxyfied
+                })
             .take(5)
 
         _history.value = updatedHistory
@@ -274,6 +337,7 @@ class HttpsCertViewModel(
                         historyStore = HttpsCertHistoryStore(appContext),
                         managedConfigRepository = ManagedConfigRepository(appContext),
                         settingsRepository = settingsRepo,
+                        proxyResolver = proxyResolver,
                     ) as T
                 }
             }

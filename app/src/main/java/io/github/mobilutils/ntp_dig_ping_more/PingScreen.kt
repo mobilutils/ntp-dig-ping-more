@@ -109,7 +109,11 @@ private fun Modifier.verticalScrollbar(
  *   - 100 %        → error   (red)
  */
 @Composable
-private fun PingStatsBar(stats: PingStats, modifier: Modifier = Modifier) {
+private fun PingStatsBar(
+    stats: PingStats,
+    isIpv6: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
     val lossColor = when {
         stats.sent == 0          -> MaterialTheme.colorScheme.onSurfaceVariant
         stats.lossPercent == 0f  -> MaterialTheme.colorScheme.primary
@@ -137,11 +141,19 @@ private fun PingStatsBar(stats: PingStats, modifier: Modifier = Modifier) {
         ) {
             // Left half – packet counts + loss
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = stringResource(R.string.ping_stats_label_packets),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.ping_stats_label_packets),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    )
+                    if (isIpv6) {
+                        Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = "Sent: ${stats.sent}",
@@ -221,6 +233,8 @@ fun PingScreen() {
     val vm: PingViewModel = viewModel(factory = PingViewModel.factory(context))
     val uiState by vm.uiState.collectAsState()
     val focusManager = LocalFocusManager.current
+
+    ObserveSnackbarEvents(vm.snackbarEvents)
 
     // Separate scroll state just for the output area
     val outputScrollState = rememberScrollState()
@@ -303,7 +317,7 @@ fun PingScreen() {
             enter = fadeIn(tween(300)),
             exit = fadeOut(tween(200)),
         ) {
-            PingStatsBar(stats = uiState.stats)
+            PingStatsBar(stats = uiState.stats, isIpv6 = uiState.isIpv6)
         }
 
         // ── Output terminal card (weight(1f) = fills all remaining space)
@@ -457,6 +471,7 @@ private fun PingHistoryRow(entry: PingHistoryEntry, onClick: () -> Unit) {
             )
         }
         Spacer(Modifier.width(8.dp))
+        HistoryContextBadges(isIpv6 = entry.isIpv6)
         Text(
             text = when (entry.status) {
                 PingStatus.ALL_SUCCESS -> "✅"

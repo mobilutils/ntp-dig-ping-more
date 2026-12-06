@@ -406,5 +406,7 @@ class TracerouteViewModelTest {
         val state = viewModel.uiState.value
         assertFalse(state.isRunning)
         assertTrue(state.outputLines.any { it.contains("Device has no routable IPv6 address") })
+        assertTrue(state.isIpv6)
+        assertTrue(state.history.first().isIpv6)
     }
 }

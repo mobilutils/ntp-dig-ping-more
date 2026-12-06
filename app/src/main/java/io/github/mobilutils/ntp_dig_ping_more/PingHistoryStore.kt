@@ -21,13 +21,14 @@ data class PingHistoryEntry(
     val timestamp: String,   // "yyyy/MM/dd HH:mm:ss"
     val host: String,
     val status: PingStatus,
+    val isIpv6: Boolean = false,
 )
 
 /**
  * Persists the ping query history (up to [MAX_ENTRIES] entries) in Preferences DataStore.
  *
  * Serialisation format (single string preference):
- *   timestamp|host|status  — one entry per line ('\n' separated)
+ *   timestamp|host|status|isIpv6  — one entry per line ('\n' separated)
  */
 class PingHistoryStore(private val context: Context) {
 
@@ -47,7 +48,7 @@ class PingHistoryStore(private val context: Context) {
     suspend fun save(history: List<PingHistoryEntry>) {
         context.pingHistoryDataStore.edit { prefs ->
             prefs[KEY] = history.take(MAX_ENTRIES).joinToString(ENTRY_SEP) { entry ->
-                "${entry.timestamp}$FIELD_SEP${entry.host}$FIELD_SEP${entry.status.name}"
+                "${entry.timestamp}$FIELD_SEP${entry.host}$FIELD_SEP${entry.status.name}$FIELD_SEP${entry.isIpv6}"
             }
         }
     }
@@ -66,7 +67,8 @@ class PingHistoryStore(private val context: Context) {
                         "PARTIAL"              -> PingStatus.PARTIAL
                         else                   -> PingStatus.ALL_FAILED
                     }
-                    PingHistoryEntry(timestamp = parts[0], host = parts[1], status = status)
+                    val isIpv6 = parts.getOrNull(3)?.toBooleanStrictOrNull() ?: false
+                    PingHistoryEntry(timestamp = parts[0], host = parts[1], status = status, isIpv6 = isIpv6)
                 } else null
             }
             .take(MAX_ENTRIES)

@@ -19,8 +19,8 @@ import Img from '../../components/Img'
            - Clock Offset (ms)
            - Round-Trip Delay (ms)
            - Resolved IP address when queried by hostname
-         - Respects **IPv6 dns resolution** in Settings (shows top-right `IPv6` badge, resolves AAAA only with literal-IP bypass)
-         - Last 5 queries kept as clickable history (persisted across app restarts)
+         - Respects **IPv6 dns resolution** in Settings (shows top-right `IPv6` badge, resolves AAAA only with literal-IP bypass; stamps an `IPv6` badge on result cards and history entries when effectively using IPv6)
+         - Last 5 queries kept as clickable history (persisted across app restarts, keeping IPv4 vs IPv6 runs side-by-side and syncing global IPv6 when replaying an FQDN entry)
          - Graceful error handling: DNS failure, missing AAAA / no device IPv6, timeout, no network
 
      </div>
@@ -52,12 +52,12 @@ import Img from '../../components/Img'
         - Tap **Ping** to start — button turns red and becomes **Stop** while running
         - Output streams live in a scrolling monospace terminal card
         - Sends up to 100 ICMP packets (`ping -c 100`, or `ping6` / `ping -6` when **IPv6 dns resolution** is enabled); can be stopped at any time
-        - Respects **IPv6 dns resolution** in Settings (top-right `IPv6` badge, explicit AAAA resolution with literal-IP bypass and IPv6 routing check)
+        - Respects **IPv6 dns resolution** in Settings (top-right `IPv6` badge, explicit AAAA resolution with literal-IP bypass and IPv6 routing check; stamps an `IPv6` badge on the stats card and history entries)
         - History icon reflects the outcome:
           - ✅ All packets went through
           - 🤷‍♂️ At least one succeeded but some were lost
           - ❌ No reply received
-        - Last 5 pinged hosts kept as clickable history (persisted across app restarts)
+        - Last 5 pinged hosts kept as clickable history (persisted across app restarts, keeping IPv4 vs IPv6 runs side-by-side and syncing global IPv6 when replaying an FQDN entry)
      </div>
      <div style={{ width: '50%' }}>
         <Img src="/images/3_screencap_ping.png" alt="NTP Check" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
@@ -85,7 +85,8 @@ import Img from '../../components/Img'
         - **IPv6 dns resolution** — forces FQDN resolution across NTP, Ping, Port Scan, Google Time Sync, HTTPS Cert, Traceroute, and Proxy PAC to query explicit `AAAA` records only (no fallback to `A` records)
           - Explicit IPv4 or IPv6 literal addresses bypass DNS lookup completely (explicit IPv4 literals work even on IPv4-only devices)
           - FQDNs and IPv6 literals fail explicitly with `"Device has no routable IPv6 address"` if the active network has no routable IPv6 address, and Settings displays an inline warning when checked on an IPv4-only network
-          - Displays a top-right `IPv6` badge on all concerned tool screens when enabled
+          - Displays a top-right `IPv6` badge on all concerned tool screens when enabled; active result cards and persisted history entries also stamp `IPv6` (effective IPv6, including IPv6 literals and excluding IPv4 literals) and `Proxy` (only when PAC routes via a proxy or fails PAC resolution, not `DIRECT`)
+          - Tapping a history entry restores the target's IPv6/Proxy mode globally (skipping literal-IP IPv6 changes, blank-PAC proxy activation, and PAC `DIRECT` overrides) with a Snackbar notice when Settings change
         - **Proxy PAC Configuration** — app-level proxy override (independent of system proxy)
           - Toggle proxy routing on/off
           - PAC URL/File input with URL format validation (http/https or local file path)
@@ -94,7 +95,7 @@ import Img from '../../components/Img'
           - Supports `PROXY`, `SOCKS`, and `DIRECT` directives with fallback chains
           - **"Test Proxy/PAC"** button sends a HEAD request through the resolved proxy and reports latency
           - Last test result and timestamp persisted across app restarts
-          - Applied to Google Time Sync (HTTP) and HTTPS Certificate Inspector (SSL CONNECT tunnel)
+          - Applied to Google Time Sync (HTTP), HTTPS Certificate Inspector (SSL CONNECT tunnel), and Curl (`HTTP CONNECT`, absolute-form HTTP, SOCKS)
           - All failures fall back silently to DIRECT — proxy issues never block normal usage
      </div>
      <div style={{ width: '50%' }}>
@@ -131,14 +132,14 @@ import Img from '../../components/Img'
         - Tap **Traceroute** to start — button turns red and becomes **Stop** while running
         - Output streams live hop-by-hop in a scrolling monospace terminal card
         - Implemented via `ping -c 1 -t <TTL>` probing (or `ping6` / `ping -6` when **IPv6 dns resolution** is enabled; no `traceroute` binary required)
-        - Displays the resolved target IP address and respects **IPv6 dns resolution** (top-right `IPv6` badge, AAAA-only FQDN lookup)
+        - Displays the resolved target IP address and respects **IPv6 dns resolution** (top-right `IPv6` badge, AAAA-only FQDN lookup; `IPv6` badge on output card and history entries)
         - Each hop that responds with ICMP Time Exceeded reveals its IP and round-trip time
         - Probes up to 30 hops; stops automatically when the destination replies
         - History icon reflects the outcome:
           - ✅ Destination reached (all or most hops replied)
           - 🤷‍♂️ Some hops replied but destination not reached
           - ❌ No hop replied at all
-        - Last 5 traced hosts kept as clickable history (persisted across app restarts)
+        - Last 5 traced hosts kept as clickable history (persisted across app restarts, keeping IPv4 vs IPv6 runs side-by-side)
      </div>
      <div style={{ width: '50%' }}>
         <Img src="/images/7_screencap_traceroute.png" alt="NTP Check" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
@@ -156,8 +157,8 @@ import Img from '../../components/Img'
         - Select between TCP or UDP scanning protocols
         - Live progress bar and dynamically updating list of discovered open ports (including the resolved target IP)
         - Concurrently scans ports to ensure high performance
-        - Respects **IPv6 dns resolution** in Settings (top-right `IPv6` badge, explicit AAAA lookup with literal-IP bypass)
-        - Last 5 scans kept as clickable history (persisted across app restarts)
+        - Respects **IPv6 dns resolution** in Settings (top-right `IPv6` badge, explicit AAAA lookup with literal-IP bypass; `IPv6` badge on result card and history entries)
+        - Last 5 scans kept as clickable history (persisted across app restarts, keeping IPv4 vs IPv6 runs side-by-side)
      </div>
 </div>
 
@@ -192,8 +193,8 @@ import Img from '../../components/Img'
         - Custom host field (defaults to `clients2.google.com`), showing the resolved IP address
         - One-tap **Copy Offset** button for manual clock-adjustment workflows
         - Idle / Loading / Success / Error states survive rotation and config changes
-        - Supports optional proxy routing when Proxy PAC is enabled in Settings
-        - Respects **IPv6 dns resolution** in Settings (top-right `IPv6` badge, explicit AAAA lookup with literal-IP bypass)
+        - Supports optional proxy routing when Proxy PAC is enabled in Settings (shows `Proxy` icon on result cards and history entries when routed via a proxy)
+        - Respects **IPv6 dns resolution** in Settings (top-right `IPv6` badge, explicit AAAA lookup with literal-IP bypass; stamps `IPv6` on result cards and history entries, keeping variants side-by-side)
      </div>
 </div>
 
@@ -210,9 +211,9 @@ import Img from '../../components/Img'
            - Subject Alternative Names (SANs)
            - Key algorithm, key size, signature algorithm, chain depth
         - For **untrusted** or **expired** certificates, displays the **full chain** — leaf → intermediate(s) → root — with `[Leaf]`, `[Intermediate N]`, and `[Root]` markers so you can inspect each cert's details even when trust validation fails
-        - Last 5 inspected hosts kept as clickable history (persisted across app restarts)
-        - Displays the resolved IP address and supports SSL tunneling through HTTP CONNECT when Proxy PAC is enabled
-        - Respects **IPv6 dns resolution** in Settings (top-right `IPv6` badge, explicit AAAA lookup with literal-IP bypass and SNI preservation)
+        - Last 5 inspected hosts kept as clickable history (persisted across app restarts, keeping IPv4/IPv6 and Direct/Proxy variants side-by-side)
+        - Displays the resolved IP address and supports SSL tunneling through HTTP CONNECT when Proxy PAC is enabled (`Proxy` icon shown when actually routed through a proxy)
+        - Respects **IPv6 dns resolution** in Settings (top-right `IPv6` badge, explicit AAAA lookup with literal-IP bypass and SNI preservation; `IPv6` badge on result cards and history entries)
      </div>
      <div style={{ width: '50%' }}>
         <Img src="/images/11_screencap_checkcert.png" alt="NTP Check" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
@@ -247,8 +248,8 @@ import Img from '../../components/Img'
         - Paste or type `http://` / `https://` to automatically strip the scheme and sync the `https (--secure)` checkbox
         - Compact controls row: `https` switch + multi-select **Options** dropdown (`Clear all`, `-v`, `-I`, `-i`, `-L`, `-k`, `-w`, `--compressed`) showing active flags inline
         - Collapsible **Advanced** section: custom headers (`Name: value`) and editable `User-Agent` (timeout uses global Settings)
-        - Respects **IPv6 dns resolution** (top-right `IPv6` badge, AAAA-only lookup) and **Proxy PAC** routing (top-right proxy icon; `HTTP CONNECT` for HTTPS, absolute-form for plain HTTP, SOCKS)
-        - Selectable monospace output with color-coded prefixes (`*`, `>`, `<`, errors), Copy & Share buttons, 256 KB body cap, and clickable 5-entry persisted history
+        - Respects **IPv6 dns resolution** (top-right `IPv6` badge, AAAA-only lookup; `IPv6` badge on output card and history) and **Proxy PAC** routing (top-right and result/history proxy icon when routed via proxy; `HTTP CONNECT` for HTTPS, absolute-form for plain HTTP, SOCKS)
+        - Selectable monospace output with color-coded prefixes (`*`, `>`, `<`, errors), Copy & Share buttons, 256 KB body cap, and clickable 5-entry persisted history with colored status chips and side-by-side IPv6/Proxy variants
      </div>
 </div>
 

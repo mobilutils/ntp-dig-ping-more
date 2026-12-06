@@ -96,6 +96,8 @@ fun TracerouteScreen() {
     val uiState by vm.uiState.collectAsState()
     val focusManager = LocalFocusManager.current
 
+    ObserveSnackbarEvents(vm.snackbarEvents)
+
     // Scroll state for the output area – auto-scroll to the bottom on new lines
     val outputScrollState = rememberScrollState()
     LaunchedEffect(uiState.outputLines.size) {
@@ -201,17 +203,30 @@ fun TracerouteScreen() {
                             .verticalScroll(outputScrollState)
                             .verticalScrollbar(outputScrollState),
                     ) {
-                        // Render the localised header line first
-                        uiState.headerLine?.let { header ->
-                            Text(
-                                text = header.resolve(),
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 12.sp,
-                                    lineHeight = 18.sp,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        // Render the localised header line first (with optional IPv6 badge)
+                        if (uiState.headerLine != null || uiState.isIpv6) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                uiState.headerLine?.let { header ->
+                                    Text(
+                                        text = header.resolve(),
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 12.sp,
+                                            lineHeight = 18.sp,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                } ?: Spacer(Modifier.weight(1f))
+                                if (uiState.isIpv6) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
+                                }
+                            }
                         }
                         uiState.outputLines.forEach { line ->
                             Text(
@@ -332,6 +347,7 @@ private fun TracerouteHistoryRow(entry: TracerouteHistoryEntry, onClick: () -> U
             )
         }
         Spacer(Modifier.width(8.dp))
+        HistoryContextBadges(isIpv6 = entry.isIpv6)
         Text(
             text = when (entry.status) {
                 TracerouteStatus.ALL_SUCCESS -> "✅"

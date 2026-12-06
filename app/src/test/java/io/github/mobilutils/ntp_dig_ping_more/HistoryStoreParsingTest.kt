@@ -25,6 +25,17 @@ class HistoryStoreParsingTest {
         assertEquals("pool.ntp.org", entries[0].server)
         assertEquals(123, entries[0].port)
         assertTrue(entries[0].success)
+        assertFalse(entries[0].isIpv6)
+    }
+
+    @Test
+    fun `NtpHistoryStore parsing - with isIpv6 true`() {
+        val raw = "2024/01/15 10:30:00|pool.ntp.org|123|true|true"
+        val entries = parseNtpHistory(raw)
+
+        assertEquals(1, entries.size)
+        assertTrue(entries[0].success)
+        assertTrue(entries[0].isIpv6)
     }
 
     @Test
@@ -71,6 +82,16 @@ class HistoryStoreParsingTest {
         val entries = parsePingHistory(raw)
 
         assertEquals(PingStatus.PARTIAL, entries[0].status)
+        assertFalse(entries[0].isIpv6)
+    }
+
+    @Test
+    fun `PingHistoryStore parsing - with isIpv6 true`() {
+        val raw = "2024/01/15 10:30:00|google.com|ALL_SUCCESS|true"
+        val entries = parsePingHistory(raw)
+
+        assertEquals(PingStatus.ALL_SUCCESS, entries[0].status)
+        assertTrue(entries[0].isIpv6)
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -91,6 +112,16 @@ class HistoryStoreParsingTest {
         val entries = parseTracerouteHistory(raw)
 
         assertEquals(TracerouteStatus.ALL_FAILED, entries[0].status)
+        assertFalse(entries[0].isIpv6)
+    }
+
+    @Test
+    fun `TracerouteHistoryStore parsing - with isIpv6 true`() {
+        val raw = "2024/01/15 10:30:00|example.com|PARTIAL|true"
+        val entries = parseTracerouteHistory(raw)
+
+        assertEquals(TracerouteStatus.PARTIAL, entries[0].status)
+        assertTrue(entries[0].isIpv6)
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -121,6 +152,17 @@ class HistoryStoreParsingTest {
         assertEquals(1, entries.size)
         assertEquals(3, entries[0].openPortsCount)
         assertEquals(PortScannerProtocol.TCP, entries[0].protocol)
+        assertFalse(entries[0].isIpv6)
+    }
+
+    @Test
+    fun `PortScannerHistoryStore parsing - with ipv6=true`() {
+        val raw = "2024/01/15 10:30:00|example.com|80|443|TCP|2|ipv6=true"
+        val entries = parsePortScannerHistory(raw)
+
+        assertEquals(1, entries.size)
+        assertEquals(2, entries[0].openPortsCount)
+        assertTrue(entries[0].isIpv6)
     }
 
     @Test
@@ -201,6 +243,18 @@ class HistoryStoreParsingTest {
         assertEquals(1, entries.size)
         assertTrue(entries[0].success)
         assertFalse(entries[0].isProxyfied)
+        assertFalse(entries[0].isIpv6)
+    }
+
+    @Test
+    fun `GoogleTimeSyncHistoryStore parsing - with proxyfied and ipv6`() {
+        val raw = "2024/01/15 10:30:00|http://google.com|45|120|true|false|true"
+        val entries = parseGoogleTimeSyncHistory(raw)
+
+        assertEquals(1, entries.size)
+        assertTrue(entries[0].success)
+        assertFalse(entries[0].isProxyfied)
+        assertTrue(entries[0].isIpv6)
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -261,6 +315,18 @@ class HistoryStoreParsingTest {
 
         assertEquals(1, entries.size)
         assertTrue(entries[0].isProxyfied)
+        assertFalse(entries[0].isIpv6)
+        assertEquals("summary|with|pipes", entries[0].summary)
+    }
+
+    @Test
+    fun `HttpsCertHistoryStore parsing - proxyfied, ipv6, and summary with pipes`() {
+        val raw = "2024/01/15 10:30:00|example.com|443|VALID|false|true|summary|with|pipes"
+        val entries = parseHttpsCertHistory(raw)
+
+        assertEquals(1, entries.size)
+        assertFalse(entries[0].isProxyfied)
+        assertTrue(entries[0].isIpv6)
         assertEquals("summary|with|pipes", entries[0].summary)
     }
 
@@ -341,7 +407,8 @@ class HistoryStoreParsingTest {
                 if (parts.size >= 3) {
                     val port = parts[2].toIntOrNull() ?: return@mapNotNull null
                     val success = parts.getOrNull(3)?.toBooleanStrictOrNull() ?: false
-                    NtpHistoryEntry(timestamp = parts[0], server = parts[1], port = port, success = success)
+                    val isIpv6 = parts.getOrNull(4)?.toBooleanStrictOrNull() ?: false
+                    NtpHistoryEntry(timestamp = parts[0], server = parts[1], port = port, success = success, isIpv6 = isIpv6)
                 } else null
             }
             .take(5)
@@ -357,7 +424,8 @@ class HistoryStoreParsingTest {
                         "PARTIAL" -> PingStatus.PARTIAL
                         else -> PingStatus.ALL_FAILED
                     }
-                    PingHistoryEntry(timestamp = parts[0], host = parts[1], status = status)
+                    val isIpv6 = parts.getOrNull(3)?.toBooleanStrictOrNull() ?: false
+                    PingHistoryEntry(timestamp = parts[0], host = parts[1], status = status, isIpv6 = isIpv6)
                 } else null
             }
             .take(5)
@@ -373,7 +441,8 @@ class HistoryStoreParsingTest {
                         "PARTIAL" -> TracerouteStatus.PARTIAL
                         else -> TracerouteStatus.ALL_FAILED
                     }
-                    TracerouteHistoryEntry(timestamp = parts[0], host = parts[1], status = status)
+                    val isIpv6 = parts.getOrNull(3)?.toBooleanStrictOrNull() ?: false
+                    TracerouteHistoryEntry(timestamp = parts[0], host = parts[1], status = status, isIpv6 = isIpv6)
                 } else null
             }
             .take(5)
@@ -389,10 +458,17 @@ class HistoryStoreParsingTest {
                         else -> PortScannerProtocol.TCP
                     }
                     val openPortsCount = if (parts.size >= 6) parts[5].toIntOrNull() ?: 0 else 0
+                    val isIpv6Field = parts.getOrNull(6)
+                    val isIpv6 = if (isIpv6Field != null && isIpv6Field.startsWith("ipv6=")) {
+                        isIpv6Field.removePrefix("ipv6=").toBooleanStrictOrNull() ?: false
+                    } else {
+                        false
+                    }
                     PortScannerHistoryEntry(
                         timestamp = parts[0], host = parts[1],
                         startPort = parts[2], endPort = parts[3], protocol = protocol,
                         openPortsCount = openPortsCount,
+                        isIpv6 = isIpv6,
                     )
                 } else null
             }
@@ -423,10 +499,12 @@ class HistoryStoreParsingTest {
                     val rttMs = parts.getOrNull(3)?.toLongOrNull() ?: return@mapNotNull null
                     val success = parts.getOrNull(4)?.toBooleanStrictOrNull() ?: false
                     val isProxyfied = parts.getOrNull(5)?.toBooleanStrictOrNull() ?: false
+                    val isIpv6 = parts.getOrNull(6)?.toBooleanStrictOrNull() ?: false
                     GoogleTimeSyncHistoryEntry(
                         timestamp = parts[0], url = parts[1],
                         offsetMs = offsetMs, rttMs = rttMs, success = success,
                         isProxyfied = isProxyfied,
+                        isIpv6 = isIpv6,
                     )
                 } else null
             }
@@ -441,17 +519,22 @@ class HistoryStoreParsingTest {
                     val status = runCatching {
                         CertHistoryStatus.valueOf(parts[3])
                     }.getOrDefault(CertHistoryStatus.ERROR)
-                    val isProxyfied = parts.getOrNull(4)?.toBooleanStrictOrNull()
-                    val (proxyfied, summary) = if (isProxyfied != null) {
-                        isProxyfied to parts.drop(5).joinToString("|")
-                    } else {
-                        false to parts.drop(4).joinToString("|")
+                    val p4Bool = parts.getOrNull(4)?.toBooleanStrictOrNull()
+                    val p5Bool = parts.getOrNull(5)?.toBooleanStrictOrNull()
+                    val (proxyfied, ipv6, summary) = when {
+                        p4Bool != null && p5Bool != null ->
+                            Triple(p4Bool, p5Bool, parts.drop(6).joinToString("|"))
+                        p4Bool != null ->
+                            Triple(p4Bool, false, parts.drop(5).joinToString("|"))
+                        else ->
+                            Triple(false, false, parts.drop(4).joinToString("|"))
                     }
                     HttpsCertHistoryEntry(
                         timestamp = parts[0], host = parts[1],
                         port = parts[2].toIntOrNull() ?: 443,
                         status = status, summary = summary,
                         isProxyfied = proxyfied,
+                        isIpv6 = ipv6,
                     )
                 } else null
             }

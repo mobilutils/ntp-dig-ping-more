@@ -7,12 +7,16 @@ import androidx.lifecycle.viewModelScope
 import io.github.mobilutils.ntp_dig_ping_more.proxy.AndroidXJsEngine
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyPacLogger
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
+import io.github.mobilutils.ntp_dig_ping_more.settings.HistorySettingsSync
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsKeys
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -36,6 +40,7 @@ class CurlViewModel(
     private val historyStore: CurlHistoryStore,
     private val settingsRepository: SettingsRepository? = null,
     private val defaultUserAgent: String = "ntp_dig_ping_more/1.0",
+    private val proxyResolver: ProxyResolver? = null,
 ) : ViewModel() {
 
     companion object {
@@ -88,6 +93,7 @@ class CurlViewModel(
                     historyStore = CurlHistoryStore(appContext),
                     settingsRepository = settingsRepo,
                     defaultUserAgent = ua,
+                    proxyResolver = proxyResolver,
                 ) as T
             }
         }
@@ -95,6 +101,9 @@ class CurlViewModel(
 
     private val _uiState = MutableStateFlow<CurlUiState>(CurlUiState.Idle)
     val uiState: StateFlow<CurlUiState> = _uiState.asStateFlow()
+
+    private val _snackbarEvents = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
+    val snackbarEvents: SharedFlow<UiText> = _snackbarEvents.asSharedFlow()
 
     private val _history = MutableStateFlow<List<CurlHistoryEntry>>(emptyList())
     val history: StateFlow<List<CurlHistoryEntry>> = _history.asStateFlow()
@@ -183,6 +192,10 @@ class CurlViewModel(
     fun onUserAgentChange(value: String) { _userAgent.value = value }
 
     fun run() {
+        run(replayEntry = null)
+    }
+
+    private fun run(replayEntry: CurlHistoryEntry?) {
         val rawTarget = _target.value.trim()
         if (rawTarget.isEmpty()) return
 
@@ -219,6 +232,18 @@ class CurlViewModel(
         _uiState.value = CurlUiState.Loading
 
         runJob = viewModelScope.launch {
+            if (replayEntry != null) {
+                val scheme = if (replayEntry.https) "https://" else "http://"
+                HistorySettingsSync.syncForReplay(
+                    settingsRepository = settingsRepository,
+                    hostOrUrl = replayEntry.target,
+                    wantIpv6 = replayEntry.isIpv6,
+                    wantProxy = replayEntry.proxyUsed,
+                    proxyResolver = proxyResolver,
+                    proxyTargetUrl = "$scheme${replayEntry.target}",
+                )?.let { _snackbarEvents.tryEmit(it) }
+            }
+
             val forceIpv6 = runCatching {
                 settingsRepository?.ipv6DnsResolutionFlow?.first() == true
             }.getOrDefault(false)
@@ -286,7 +311,7 @@ class CurlViewModel(
         _compressed.value = entry.compressed
         _headersRaw.value = entry.headersRaw
         _userAgent.value = entry.userAgent
-        run()
+        run(replayEntry = entry)
     }
 
     private suspend fun saveHistory(
@@ -323,6 +348,7 @@ class CurlViewModel(
             userAgent = userAgent,
             statusLabel = statusLabel,
             proxyUsed = result.proxyUsed,
+            isIpv6 = result.isIpv6,
         )
         val updated = (listOf(entry) + _history.value.filterNot { it.hasSameParameters(entry) })
             .take(CurlHistoryStore.MAX_ENTRIES)

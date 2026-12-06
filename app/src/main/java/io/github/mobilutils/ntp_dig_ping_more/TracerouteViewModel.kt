@@ -4,13 +4,17 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import io.github.mobilutils.ntp_dig_ping_more.settings.HistorySettingsSync
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -32,6 +36,8 @@ data class TracerouteUiState(
     val isRunning: Boolean = false,
     val outputLines: List<String> = emptyList(),
     val history: List<TracerouteHistoryEntry> = emptyList(),
+    /** Whether the current/last traceroute effectively targeted IPv6. */
+    val isIpv6: Boolean = false,
     /** Header line resolved by the UI so it can be localised. */
     val headerLine: UiText? = null,
     /** Set when the run timed out; resolved to a string by the UI layer. */
@@ -66,7 +72,11 @@ class TracerouteViewModel(
     private val _uiState = MutableStateFlow(TracerouteUiState())
     val uiState: StateFlow<TracerouteUiState> = _uiState.asStateFlow()
 
+    private val _snackbarEvents = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
+    val snackbarEvents: SharedFlow<UiText> = _snackbarEvents.asSharedFlow()
+
     private var traceJob: Job? = null
+    private var activeRunIpv6: Boolean = false
 
     // "From 192.168.1.1 icmp_seq=…  Time to live exceeded"
     private val ttlExceededIpRegex = Regex("""From (\S+).*[Tt]ime to live exceeded""")
@@ -89,17 +99,31 @@ class TracerouteViewModel(
     }
 
     fun startTraceroute() {
+        startTraceroute(replayEntry = null)
+    }
+
+    private fun startTraceroute(replayEntry: TracerouteHistoryEntry?) {
         val host = _uiState.value.host.trim()
         if (host.isBlank() || _uiState.value.isRunning) return
 
+        activeRunIpv6 = replayEntry?.isIpv6 ?: DnsResolutionHelper.isEffectiveIpv6(host, false)
         _uiState.value = _uiState.value.copy(
             isRunning   = true,
             outputLines = emptyList(),
+            isIpv6      = activeRunIpv6,
             headerLine  = null,
             timeoutMessage = null,
         )
 
         traceJob = viewModelScope.launch {
+            if (replayEntry != null) {
+                HistorySettingsSync.syncForReplay(
+                    settingsRepository = settingsRepository,
+                    hostOrUrl = replayEntry.host,
+                    wantIpv6 = replayEntry.isIpv6,
+                )?.let { _snackbarEvents.tryEmit(it) }
+            }
+
             // Signal the header line via UiText so the UI can localise it.
             _uiState.value = _uiState.value.copy(
                 headerLine = UiText.Res(R.string.traceroute_header_line, listOf(host)),
@@ -107,6 +131,10 @@ class TracerouteViewModel(
 
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
             val forceIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
+            val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(host, forceIpv6)
+            activeRunIpv6 = effectiveIpv6
+            _uiState.value = _uiState.value.copy(isIpv6 = effectiveIpv6)
+
             val literalAddr = DnsResolutionHelper.parseLiteralAddress(host)
             val resolvedTarget: InetAddress? = if (forceIpv6 || literalAddr != null) {
                 try {
@@ -114,12 +142,12 @@ class TracerouteViewModel(
                 } catch (e: NoIpv6NetworkException) {
                     appendLine(e.message ?: "Device has no routable IPv6 address")
                     _uiState.value = _uiState.value.copy(isRunning = false)
-                    saveHistory(host, TracerouteStatus.ALL_FAILED)
+                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6)
                     return@launch
                 } catch (e: UnknownHostException) {
                     appendLine(e.message ?: "Cannot resolve \"$host\"")
                     _uiState.value = _uiState.value.copy(isRunning = false)
-                    saveHistory(host, TracerouteStatus.ALL_FAILED)
+                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6)
                     return@launch
                 }
             } else {
@@ -168,7 +196,7 @@ class TracerouteViewModel(
 
             val wasRunning = _uiState.value.isRunning
             _uiState.value = _uiState.value.copy(isRunning = false)
-            if (wasRunning) saveHistory(host, status)
+            if (wasRunning) saveHistory(host, status, effectiveIpv6)
         }
     }
 
@@ -183,14 +211,15 @@ class TracerouteViewModel(
             timeouts == 0 -> TracerouteStatus.ALL_SUCCESS
             else          -> TracerouteStatus.PARTIAL
         }
+        val isIpv6 = activeRunIpv6
         _uiState.value = _uiState.value.copy(isRunning = false)
-        viewModelScope.launch { saveHistory(_uiState.value.host.trim(), status) }
+        viewModelScope.launch { saveHistory(_uiState.value.host.trim(), status, isIpv6) }
     }
 
     fun selectHistoryEntry(entry: TracerouteHistoryEntry) {
         if (_uiState.value.isRunning) stopTraceroute()
         _uiState.value = _uiState.value.copy(host = entry.host)
-        startTraceroute()
+        startTraceroute(replayEntry = entry)
     }
 
     // ── Hop probing ───────────────────────────────────────────────────────────
@@ -277,7 +306,7 @@ class TracerouteViewModel(
         )
     }
 
-    private suspend fun saveHistory(host: String, status: TracerouteStatus) {
+    private suspend fun saveHistory(host: String, status: TracerouteStatus, isIpv6: Boolean) {
         if (host.isBlank()) return
         val timestamp = LocalDateTime.now()
             .format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss"))
@@ -285,9 +314,10 @@ class TracerouteViewModel(
             timestamp = timestamp,
             host      = host,
             status    = status,
+            isIpv6    = isIpv6,
         )
         val updatedHistory = (listOf(newEntry) + _uiState.value.history
-            .filter { it.host != host })
+            .filter { it.host != host || it.isIpv6 != isIpv6 })
             .take(5)
         _uiState.value = _uiState.value.copy(history = updatedHistory)
         historyStore.save(updatedHistory)

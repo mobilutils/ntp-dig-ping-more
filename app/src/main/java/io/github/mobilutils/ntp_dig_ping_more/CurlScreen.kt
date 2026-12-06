@@ -70,7 +70,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -109,6 +108,8 @@ fun CurlScreen(
     var optionsExpanded by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val isLoading = uiState is CurlUiState.Loading
+
+    ObserveSnackbarEvents(vm.snackbarEvents)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -575,13 +576,11 @@ private fun CurlOutputCard(result: CurlResult) {
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (result.isIpv6) {
+                        Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
+                    }
                     if (result.proxyUsed) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_proxy),
-                            contentDescription = stringResource(R.string.cd_proxy_used),
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
+                        ProxyBadge(size = 20.dp)
                     }
                 }
 
@@ -779,26 +778,41 @@ private fun CurlHistoryRow(
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.primary,
             )
-            val detail = listOfNotNull(
-                flagsSummary.takeIf { it.isNotEmpty() },
-                entry.statusLabel.takeIf { it.isNotEmpty() },
-            ).joinToString(" · ")
-            if (detail.isNotEmpty()) {
+            if (flagsSummary.isNotEmpty()) {
                 Text(
-                    text = detail,
+                    text = flagsSummary,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                 )
             }
         }
-        if (entry.proxyUsed) {
-            Spacer(Modifier.width(8.dp))
-            Icon(
-                painter = painterResource(id = R.drawable.ic_proxy),
-                contentDescription = stringResource(R.string.cd_proxy_used),
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
+        Spacer(Modifier.width(8.dp))
+        HistoryContextBadges(isIpv6 = entry.isIpv6, isProxyfied = entry.proxyUsed)
+        if (entry.statusLabel.isNotBlank()) {
+            val isFailure = entry.statusLabel.startsWith("curl (") || entry.statusLabel == "Error"
+            val httpCode = entry.statusLabel.removePrefix("HTTP ").toIntOrNull()
+            val chipContainer = when {
+                isFailure -> MaterialTheme.colorScheme.errorContainer
+                (httpCode ?: 0) >= 400 -> MaterialTheme.colorScheme.tertiaryContainer
+                else -> MaterialTheme.colorScheme.primaryContainer
+            }
+            val chipContent = when {
+                isFailure -> MaterialTheme.colorScheme.onErrorContainer
+                (httpCode ?: 0) >= 400 -> MaterialTheme.colorScheme.onTertiaryContainer
+                else -> MaterialTheme.colorScheme.onPrimaryContainer
+            }
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = chipContainer,
+            ) {
+                Text(
+                    text = entry.statusLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = chipContent,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
         }
     }
 }

@@ -21,13 +21,14 @@ data class TracerouteHistoryEntry(
     val timestamp: String,   // "yyyy/MM/dd HH:mm:ss"
     val host: String,
     val status: TracerouteStatus,
+    val isIpv6: Boolean = false,
 )
 
 /**
  * Persists the traceroute query history (up to [MAX_ENTRIES] entries) in Preferences DataStore.
  *
  * Serialisation format (single string preference):
- *   timestamp|host|status  — one entry per line ('\n' separated)
+ *   timestamp|host|status|isIpv6  — one entry per line ('\n' separated)
  */
 class TracerouteHistoryStore(private val context: Context) {
 
@@ -48,7 +49,7 @@ class TracerouteHistoryStore(private val context: Context) {
     suspend fun save(history: List<TracerouteHistoryEntry>) {
         context.tracerouteHistoryDataStore.edit { prefs ->
             prefs[KEY] = history.take(MAX_ENTRIES).joinToString(ENTRY_SEP) { entry ->
-                "${entry.timestamp}$FIELD_SEP${entry.host}$FIELD_SEP${entry.status.name}"
+                "${entry.timestamp}$FIELD_SEP${entry.host}$FIELD_SEP${entry.status.name}$FIELD_SEP${entry.isIpv6}"
             }
         }
     }
@@ -66,10 +67,12 @@ class TracerouteHistoryStore(private val context: Context) {
                         "PARTIAL"     -> TracerouteStatus.PARTIAL
                         else          -> TracerouteStatus.ALL_FAILED
                     }
+                    val isIpv6 = parts.getOrNull(3)?.toBooleanStrictOrNull() ?: false
                     TracerouteHistoryEntry(
                         timestamp = parts[0],
                         host      = parts[1],
                         status    = status,
+                        isIpv6    = isIpv6,
                     )
                 } else null
             }

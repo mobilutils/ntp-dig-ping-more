@@ -317,5 +317,7 @@ class PortScannerViewModelTest {
         assertFalse(state.isRunning)
         assertTrue(state.isScanFinished)
         assertEquals("Device has no routable IPv6 address", state.errorMessage)
+        assertTrue(state.isIpv6)
+        assertTrue(state.history.first().isIpv6)
     }
 }
