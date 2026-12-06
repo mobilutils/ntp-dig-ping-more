@@ -132,27 +132,11 @@ class CurlViewModel(
     private val _userAgent = MutableStateFlow(defaultUserAgent)
     val userAgent: StateFlow<String> = _userAgent.asStateFlow()
 
-    private val _method = MutableStateFlow("")
-    val method: StateFlow<String> = _method.asStateFlow()
-
-    private val _maxTimeSec = MutableStateFlow(SettingsKeys.DEFAULT_TIMEOUT_SECONDS.toString())
-    val maxTimeSec: StateFlow<String> = _maxTimeSec.asStateFlow()
-
-    private var maxTimeEditedByUser = false
     private var runJob: Job? = null
 
     init {
         viewModelScope.launch {
             _history.value = historyStore.historyFlow.first()
-        }
-        settingsRepository?.let { repo ->
-            viewModelScope.launch {
-                repo.timeoutSecondsFlow.collect { timeoutSec ->
-                    if (!maxTimeEditedByUser) {
-                        _maxTimeSec.value = timeoutSec.toString()
-                    }
-                }
-            }
         }
     }
 
@@ -177,12 +161,7 @@ class CurlViewModel(
 
     fun onHttpsChange(checked: Boolean) { _https.value = checked }
     fun onVerboseChange(checked: Boolean) { _verbose.value = checked }
-    fun onHeadChange(checked: Boolean) {
-        _head.value = checked
-        if (checked && _method.value.isNotBlank() && !_method.value.trim().equals("HEAD", ignoreCase = true)) {
-            _method.value = ""
-        }
-    }
+    fun onHeadChange(checked: Boolean) { _head.value = checked }
     fun onIncludeChange(checked: Boolean) { _include.value = checked }
     fun onFollowRedirectsChange(checked: Boolean) { _followRedirects.value = checked }
     fun onInsecureChange(checked: Boolean) { _insecure.value = checked }
@@ -202,20 +181,6 @@ class CurlViewModel(
 
     fun onHeadersRawChange(value: String) { _headersRaw.value = value }
     fun onUserAgentChange(value: String) { _userAgent.value = value }
-    fun onMethodChange(value: String) {
-        _method.value = value
-        val trimmed = value.trim()
-        if (trimmed.isNotEmpty() && !trimmed.equals("HEAD", ignoreCase = true) && _head.value) {
-            _head.value = false
-        }
-    }
-
-    fun onMaxTimeSecChange(value: String) {
-        if (value.all { it.isDigit() } && value.length <= 3) {
-            maxTimeEditedByUser = true
-            _maxTimeSec.value = value
-        }
-    }
 
     fun run() {
         val rawTarget = _target.value.trim()
@@ -249,7 +214,6 @@ class CurlViewModel(
         val snapshotCompressed = _compressed.value
         val snapshotHeadersRaw = _headersRaw.value
         val snapshotUserAgent = _userAgent.value
-        val snapshotMethod = _method.value
 
         runJob?.cancel()
         _uiState.value = CurlUiState.Loading
@@ -258,11 +222,9 @@ class CurlViewModel(
             val forceIpv6 = runCatching {
                 settingsRepository?.ipv6DnsResolutionFlow?.first() == true
             }.getOrDefault(false)
-            val fallbackTimeout = runCatching {
+            val globalTimeoutSec = runCatching {
                 settingsRepository?.timeoutSecondsFlow?.first()
             }.getOrNull() ?: SettingsKeys.DEFAULT_TIMEOUT_SECONDS
-            val effectiveMaxTime = _maxTimeSec.value.trim().toIntOrNull()?.coerceIn(1, 300)
-                ?: fallbackTimeout
 
             val request = CurlRequest(
                 host = parsed.host,
@@ -277,10 +239,10 @@ class CurlViewModel(
                 timing = snapshotTiming,
                 compressed = snapshotCompressed,
                 forceIpv6 = forceIpv6,
-                method = snapshotMethod.trim().ifEmpty { null },
+                method = null,
                 headers = parseCustomHeaders(snapshotHeadersRaw),
                 userAgent = snapshotUserAgent.trim().ifEmpty { defaultUserAgent },
-                maxTimeSec = effectiveMaxTime,
+                maxTimeSec = globalTimeoutSec,
             )
 
             try {
@@ -298,8 +260,6 @@ class CurlViewModel(
                     compressed = snapshotCompressed,
                     headersRaw = snapshotHeadersRaw,
                     userAgent = snapshotUserAgent,
-                    method = snapshotMethod,
-                    maxTimeSec = effectiveMaxTime,
                     result = result,
                 )
             } catch (e: CancellationException) {
@@ -315,7 +275,6 @@ class CurlViewModel(
     }
 
     fun selectHistoryEntry(entry: CurlHistoryEntry) {
-        maxTimeEditedByUser = true
         _target.value = entry.target
         _https.value = entry.https
         _verbose.value = entry.verbose
@@ -327,8 +286,6 @@ class CurlViewModel(
         _compressed.value = entry.compressed
         _headersRaw.value = entry.headersRaw
         _userAgent.value = entry.userAgent
-        _method.value = entry.method
-        _maxTimeSec.value = entry.maxTimeSec.toString()
         run()
     }
 
@@ -344,8 +301,6 @@ class CurlViewModel(
         compressed: Boolean,
         headersRaw: String,
         userAgent: String,
-        method: String,
-        maxTimeSec: Int,
         result: CurlResult,
     ) {
         val statusLabel = when {
@@ -366,8 +321,6 @@ class CurlViewModel(
             compressed = compressed,
             headersRaw = headersRaw,
             userAgent = userAgent,
-            method = method,
-            maxTimeSec = maxTimeSec,
             statusLabel = statusLabel,
             proxyUsed = result.proxyUsed,
         )

@@ -486,9 +486,6 @@
     <string name="curl_label_headers">Custom headers (Name: value, one per line)</string>
     <string name="curl_placeholder_headers">Accept: application/json\nX-Trace: 1</string>
     <string name="curl_label_user_agent">User-Agent</string>
-    <string name="curl_label_method">Method override</string>
-    <string name="curl_placeholder_method">GET / HEAD / OPTIONS</string>
-    <string name="curl_label_max_time">Max time (s)</string>
     <string name="curl_btn_run">Run Curl</string>
     <string name="curl_cd_share">Share output</string>
     <string name="curl_notice_tls_bypassed">Warning: TLS verification failed and was bypassed with -k.</string>

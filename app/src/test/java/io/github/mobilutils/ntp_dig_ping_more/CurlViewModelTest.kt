@@ -68,7 +68,6 @@ class CurlViewModelTest {
         assertFalse(vm.timing.value)
         assertFalse(vm.compressed.value)
         assertEquals("ntp_dig_ping_more/3.63", vm.userAgent.value)
-        assertEquals("30", vm.maxTimeSec.value)
         assertTrue(vm.uiState.value is CurlUiState.Idle)
     }
 
@@ -87,27 +86,9 @@ class CurlViewModelTest {
     }
 
     @Test
-    fun `maxTimeSec syncs from settings until user edits it`() = runTest {
-        val timeoutFlow = MutableStateFlow(15)
-        coEvery { settingsRepository.timeoutSecondsFlow } returns timeoutFlow
-        val vm = CurlViewModel(repository, historyStore, settingsRepository)
-        advanceUntilIdle()
-
-        assertEquals("15", vm.maxTimeSec.value)
-
-        timeoutFlow.value = 25
-        advanceUntilIdle()
-        assertEquals("25", vm.maxTimeSec.value)
-
-        vm.onMaxTimeSecChange("12")
-        timeoutFlow.value = 40
-        advanceUntilIdle()
-        assertEquals("12", vm.maxTimeSec.value)
-    }
-
-    @Test
-    fun `run reads global ipv6 setting and saves deduplicated history with Advanced fields`() = runTest {
+    fun `run reads global ipv6 and global timeout settings and saves deduplicated history`() = runTest {
         coEvery { settingsRepository.ipv6DnsResolutionFlow } returns flowOf(true)
+        coEvery { settingsRepository.timeoutSecondsFlow } returns flowOf(18)
         val reqSlot = slot<CurlRequest>()
         coEvery { repository.execute(capture(reqSlot)) } returns CurlResult(
             lines = listOf(CurlLine(CurlLineKind.BODY, "ok")),
@@ -124,14 +105,12 @@ class CurlViewModelTest {
         vm.onVerboseChange(true)
         vm.onHeadersRawChange("X-Token: abc\nAccept: application/json")
         vm.onUserAgentChange("CustomUA/2.0")
-        vm.onMethodChange("OPTIONS")
-        vm.onMaxTimeSecChange("18")
         vm.run()
         advanceUntilIdle()
 
         assertTrue(reqSlot.captured.forceIpv6)
         assertTrue(reqSlot.captured.verbose)
-        assertEquals("OPTIONS", reqSlot.captured.method)
+        assertEquals(null, reqSlot.captured.method)
         assertEquals("CustomUA/2.0", reqSlot.captured.userAgent)
         assertEquals(18, reqSlot.captured.maxTimeSec)
         assertEquals(listOf("X-Token" to "abc", "Accept" to "application/json"), reqSlot.captured.headers)
@@ -146,6 +125,7 @@ class CurlViewModelTest {
 
     @Test
     fun `selectHistoryEntry restores all fields including Advanced and re-runs`() = runTest {
+        coEvery { settingsRepository.timeoutSecondsFlow } returns flowOf(22)
         coEvery { repository.execute(any()) } returns CurlResult(
             lines = listOf(CurlLine(CurlLineKind.BODY, "replayed")),
             httpStatus = 200,
@@ -159,7 +139,7 @@ class CurlViewModelTest {
             target = "api.example.com/v2",
             https = false,
             verbose = true,
-            head = false,
+            head = true,
             include = true,
             followRedirects = true,
             insecure = false,
@@ -167,8 +147,6 @@ class CurlViewModelTest {
             compressed = true,
             headersRaw = "Authorization: Bearer 123\nX-Env: prod",
             userAgent = "ReplayUA/1.0",
-            method = "HEAD",
-            maxTimeSec = 22,
             statusLabel = "HTTP 200",
             proxyUsed = false,
         )
@@ -179,37 +157,14 @@ class CurlViewModelTest {
         assertEquals("api.example.com/v2", vm.target.value)
         assertFalse(vm.https.value)
         assertTrue(vm.verbose.value)
+        assertTrue(vm.head.value)
         assertTrue(vm.include.value)
         assertTrue(vm.followRedirects.value)
         assertTrue(vm.timing.value)
         assertTrue(vm.compressed.value)
         assertEquals("Authorization: Bearer 123\nX-Env: prod", vm.headersRaw.value)
         assertEquals("ReplayUA/1.0", vm.userAgent.value)
-        assertEquals("HEAD", vm.method.value)
-        assertEquals("22", vm.maxTimeSec.value)
-        coVerify(exactly = 1) { repository.execute(match { it.host == "api.example.com" && it.maxTimeSec == 22 && it.method == "HEAD" }) }
-    }
-
-    @Test
-    fun `head flag and non-HEAD method override auto-clear each other`() = runTest {
-        val vm = CurlViewModel(repository, historyStore, settingsRepository)
-        advanceUntilIdle()
-
-        vm.onHeadChange(true)
-        assertTrue(vm.head.value)
-
-        // Setting HEAD keeps -I checked
-        vm.onMethodChange("HEAD")
-        assertTrue(vm.head.value)
-
-        // Setting GET clears -I
-        vm.onMethodChange("GET")
-        assertFalse(vm.head.value)
-
-        // Re-enabling -I clears non-HEAD method override
-        vm.onHeadChange(true)
-        assertTrue(vm.head.value)
-        assertEquals("", vm.method.value)
+        coVerify(exactly = 1) { repository.execute(match { it.host == "api.example.com" && it.maxTimeSec == 22 && it.head }) }
     }
 
     @Test
