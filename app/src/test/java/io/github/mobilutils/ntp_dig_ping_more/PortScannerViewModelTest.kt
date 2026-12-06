@@ -279,6 +279,8 @@ class PortScannerViewModelTest {
         assertFalse(state.isRunning)
         assertTrue(state.isScanFinished)
         assertTrue(state.errorMessage?.contains("No AAAA record") == true)
+        assertTrue(state.errorUiText is UiText.Res)
+        assertEquals(R.string.error_no_aaaa_record, (state.errorUiText as UiText.Res).resId)
     }
 
     @Test

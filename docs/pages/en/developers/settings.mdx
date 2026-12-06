@@ -10,31 +10,27 @@ How the Settings screen works: timeout, Proxy/PAC configuration, PAC file mode, 
 
 The Settings screen is the **global configuration hub** for the app. It provides:
 
-1. **Operation Timeout** — a numeric field (1–60 s, default 5 s) applied to all network-based tools
-2. **IPv6 dns resolution** — a checkbox under Network Configuration (`ipv6_dns_resolution`) that forces FQDN resolution via explicit `AAAA` DNS records (no fallback to `A` records) across NTP, Ping, Port Scan, Google Time Sync, HTTPS Cert, Traceroute, and Proxy PAC, with an inline warning when the active network has no routable IPv6 address
-3. **Proxy / PAC Configuration** — enable/disable proxy routing, choose PAC source (URL or local file), validate PAC syntax, and test connectivity
-4. **Proxy PAC Logging** — toggle high-level PAC event logging, view the in-memory log buffer, and clear persisted logs
+1. **Operation Timeout** — a numeric field (1–60 s, default 30 s) applied to all network-based tools
+2. **IPv6 dns resolution** — a checkbox under Network Configuration (`ipv6_dns_resolution`) that forces FQDN resolution via explicit `AAAA` DNS records (no fallback to `A` records) across NTP, Ping, Port Scan, Google Time Sync, HTTPS Cert, Curl, Traceroute, and Proxy PAC, with an inline warning when the active network has no routable IPv6 address
+3. **Proxy / PAC Configuration** — enable/disable proxy routing, choose PAC source (URL or local file), validate PAC syntax, toggle high-level PAC event logging (`proxy_logging_enabled`), jump to **App Logs** pre-filtered to `PROXY`, and test connectivity
+4. **Diagnostics & Logging** — toggle persistent in-app logging (`app_logging_enabled`, default `true`), `DEBUG` verbosity (`app_verbose_logging_enabled`, default `false`), **Quick Log Peek** TopAppBar sheet mode (`Smart` / `Always` / `Off`), and same-PID `logcat` inclusion on export (`export_include_logcat`, default `true`), plus an **Open App Logs** button
 
-The feature spans **six source files** across the app module plus **three proxy module files**:
+Supporting files across Settings, Logging, and Proxy:
 
 | File | Role |
 |---|---|
-| `SettingsViewModel.kt` | State management — `StateFlow<SettingsUiState>`, input validation, PAC actions |
-| `SettingsScreen.kt` | UI — two `SettingsSectionCard` groups (Network, Proxy) |
-| `SettingsRepository.kt` | DataStore wrapper — timeout flow + proxy config persistence |
+| `SettingsViewModel.kt` | State management — timeout, IPv6 DNS check, Proxy/PAC, and Diagnostics & Logging preferences |
+| `SettingsScreen.kt` | UI — three `SettingsSectionCard` groups (**Network**, **Proxy**, **Diagnostics & Logging**) |
+| `SettingsRepository.kt` | DataStore wrapper — timeout, IPv6, proxy config, and logging preference flows |
 | `SettingsDataStore.kt` | Key definitions (`SettingsKeys`) + `DataStore<Preferences>` singleton |
 | `ProxyConfig.kt` | Data class carrying proxy configuration state |
-| `ProxyPacLogger.kt` | Thread-safe, dual-store logger (in-memory buffer + file) |
-
-Supporting proxy files (used by Settings and other screens):
-
-| File | Role |
-|---|---|
+| `proxy/ProxyPacLogger.kt` | Thread-safe adapter bridging Proxy PAC events into `AppLogger` (`LogCategory.PROXY`) |
 | `proxy/ProxyResolver.kt` | PAC fetch/evaluate/cache, proxy resolution, connectivity test |
 | `proxy/JsEngine.kt` | Interface for PAC JS evaluation |
-| `proxy/QuickJsEngine.kt` | QuickJS-based PAC evaluator with native DNS bridges |
+| `proxy/AndroidXJsEngine.kt` | AndroidX `JavaScriptSandbox` (`androidx.javascriptengine`) PAC evaluator |
+| `logging/AppLogger.kt` | Singleton persistent logger (`filesDir/app-logs.log`, 2,000 entries, secret redaction, crash hook) |
 
-> **Note:** The Settings screen has its own dedicated `SettingsScreen.kt` file (unlike NTP Check, which lives inside `MainActivity.kt`). The ProxyResolver, JsEngine, and ProxyPacLogger are shared across multiple screens (Settings, HttpsCert, GoogleTimeSync, BulkActions).
+> **Note:** The Settings screen now routes both **Proxy Logs** (in the Proxy card) and **Open App Logs** (in the Diagnostics & Logging card) to the unified `AppLogsScreen` (see [App Logs & Diagnostics](/developers/app-logs)).
 
 ---
 
@@ -64,6 +60,12 @@ object SettingsKeys {
     val PROXY_LAST_TESTED        = longPreferencesKey("proxy_last_tested")
     val PROXY_LAST_TEST_RESULT   = stringPreferencesKey("proxy_last_test_result")
     val PROXY_LOGGING_ENABLED    = booleanPreferencesKey("proxy_logging_enabled")
+
+    // Diagnostics & App Logging
+    val APP_LOGGING_ENABLED         = booleanPreferencesKey("app_logging_enabled")
+    val APP_VERBOSE_LOGGING_ENABLED = booleanPreferencesKey("app_verbose_logging_enabled")
+    val QUICK_LOG_PEEK_MODE         = stringPreferencesKey("quick_log_peek_mode")
+    val EXPORT_INCLUDE_LOGCAT       = booleanPreferencesKey("export_include_logcat")
 }
 ```
 
@@ -194,8 +196,12 @@ data class SettingsUiState(
     val proxyTestResult: String? = null,
     val proxyLastTested: Long = 0L,
     val proxyLoggingEnabled: Boolean = false,
-    val showLogDialog: Boolean = false,
-    val proxyLogs: List<String> = emptyList(),
+    val appLoggingEnabled: Boolean = true,
+    val appVerboseLoggingEnabled: Boolean = false,
+    val quickLogPeekMode: QuickLogPeekMode = QuickLogPeekMode.SMART,
+    val exportIncludeLogcat: Boolean = true,
+    val logEntryCount: Int = 0,
+    val logFileSizeBytes: Long = 0L,
 )
 ```
 
@@ -203,8 +209,8 @@ data class SettingsUiState(
 |---|---|---|
 | **Timeout** | `timeoutInput`, `isError`, `savedTimeout` | Raw text, validation flag, revert anchor |
 | **IPv6 DNS** | `ipv6DnsResolution`, `hasDeviceIpv6` | Explicit AAAA toggle and active-network routable IPv6 check (drives inline warning) |
-| **Proxy / PAC** | `proxyEnabled`, `pacSourceMode`, `proxyPacUrl`, `proxyPacUrlError`, `isTestingProxy`, `proxyTestResult`, `proxyLastTested` | Proxy toggle, source mode, PAC input, validation, test state |
-| **Logging** | `proxyLoggingEnabled`, `showLogDialog`, `proxyLogs` | Logger toggle, dialog visibility, log snapshot |
+| **Proxy / PAC** | `proxyEnabled`, `pacSourceMode`, `proxyPacUrl`, `proxyPacUrlError`, `isTestingProxy`, `proxyTestResult`, `proxyLastTested`, `proxyLoggingEnabled` | Proxy toggle, source mode, PAC input, validation, test state, PAC log flag |
+| **Diagnostics & Logging** | `appLoggingEnabled`, `appVerboseLoggingEnabled`, `quickLogPeekMode`, `exportIncludeLogcat`, `logEntryCount`, `logFileSizeBytes` | Persistent app logging, `DEBUG` verbosity, TopAppBar sheet mode, logcat export, live buffer stats |
 
 ### PacSourceMode
 
@@ -522,12 +528,13 @@ companion object {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 val appContext = context.applicationContext
                 val settingsRepo = SettingsRepository(appContext)
-                val logger = ProxyPacLogger.getInstance(
-                    logFile = File(appContext.filesDir, "proxypac-logs.txt"),
+                val appLogger = AppLogger.getInstance(
+                    logFile = File(appContext.filesDir, "app-logs.log"),
                 )
+                val logger = ProxyPacLogger.getInstance(appLogger = appLogger)
                 val proxyResolver = ProxyResolver(
                     settingsRepository = settingsRepo,
-                    jsEngine = QuickJsEngine(),
+                    jsEngine = AndroidXJsEngine(appContext),
                     logger = logger,
                     appContext = appContext,
                 )
@@ -535,6 +542,7 @@ companion object {
                     settingsRepository = settingsRepo,
                     proxyResolver = proxyResolver,
                     proxyPacLogger = logger,
+                    appLogger = appLogger,
                     appContext = appContext,
                 ) as T
             }
@@ -544,9 +552,9 @@ companion object {
 
 The factory creates all dependencies inline:
 - `SettingsRepository` with application context (ensures DataStore singleton is shared)
-- `ProxyPacLogger` via `getInstance()` (singleton pattern — shared across all screens)
-- `ProxyResolver` with `QuickJsEngine`, the logger, and the app context (for file-based PAC)
-- `SettingsViewModel` with all three dependencies
+- `ProxyPacLogger` via `getInstance(appLogger)` (bridged into the unified `AppLogger` singleton)
+- `ProxyResolver` with `AndroidXJsEngine`, the logger, and the app context (for file-based PAC)
+- `SettingsViewModel` with `SettingsRepository`, `ProxyResolver`, `ProxyPacLogger`, `AppLogger`, and `appContext`
 
 > **Why application context?** The DataStore is a process-wide singleton. Using an activity context could create multiple DataStore instances if the activity is recreated. `applicationContext` guarantees a single DataStore per process.
 
@@ -606,10 +614,18 @@ Contains multiple controls grouped vertically:
    - Dynamic supporting text: context-aware help or validation error
    - Dynamic trailing icon: "Browse" `TextButton` (FILE mode only, when proxy enabled)
    - Dynamic keyboard: `KeyboardType.Uri` (URL mode) vs `KeyboardType.Text` (FILE mode)
-4. **Enable Proxy Logging toggle** — `Switch` (disabled when proxy is disabled)
-5. **Log action buttons** — "View Logs" and "Clear Logs" `TextButton`s (disabled when proxy is disabled)
-6. **Test Proxy/PAC button** — full-width `Button` with loading state
-7. **Last test result** — monospaced text with timestamp (if ever tested)
+4. **Enable Proxy Logging toggle** — `Switch` (disabled when proxy is disabled) + **Proxy Logs** shortcut opening `AppLogs` filtered to `LogCategory.PROXY`
+5. **Test Proxy/PAC button** — full-width `Button` with loading state
+6. **Last test result** — monospaced text with timestamp (if ever tested)
+
+### Section 3: Diagnostics & Logging
+
+Contains controls for unified in-app diagnostics (backed by `AppLogger` & `SettingsRepository`):
+1. **App logging** `Switch` — toggles `INFO`/`WARN`/`ERROR` file persistence
+2. **Verbose debug logging** `Switch` — enables `DEBUG` capture (disabled when App logging is off)
+3. **Quick Log Peek** `FilterChip`s — selects TopAppBar sheet visibility (`Smart` / `Always` / `Off`)
+4. **Include system logcat in export** `Switch` — toggles appending same-PID `logcat` lines on export
+5. **Live status + Open App Logs** — displays entry count & file size, plus direct navigation to `AppLogsScreen`
 
 #### PAC File Picker
 
@@ -688,65 +704,15 @@ A reusable card composable that wraps each section (Network Configuration, Proxy
 
 ---
 
-## ProxyPacLogger — Dual-Store Logging
+## ProxyPacLogger — Unified Logging Bridge
 
 **File:** `app/src/main/java/.../proxy/ProxyPacLogger.kt`
 
-A thread-safe logger that writes to **two stores simultaneously**:
-1. **In-memory buffer** — `ArrayDeque<String>` capped at 500 lines, accessible via `getLogs()`
-2. **Persistent file** — `proxypac-logs.txt` in `filesDir`, also capped at 500 lines
+`ProxyPacLogger` is a lightweight singleton adapter that routes all Proxy PAC diagnostic events into `AppLogger` (`LogCategory.PROXY`):
 
-### Singleton Pattern
-
-```kotlin
-@Volatile
-private var instance: ProxyPacLogger? = null
-
-fun getInstance(logFile: File): ProxyPacLogger {
-    return instance ?: synchronized(this) {
-        instance ?: ProxyPacLogger(logFile).also { instance = it }
-    }
-}
-```
-
-All screens (Settings, HttpsCert, GoogleTimeSync, BulkActions) must use `getInstance()` to share the same in-memory buffer and file handle. Creating separate instances would cause events logged by one screen to be invisible to the "View Logs" dialog on the Settings screen.
-
-### Logging Mechanics
-
-```kotlin
-fun log(event: String, force: Boolean = false) {
-    if (!enabled && !force) return
-
-    val timestamp = SimpleDateFormat(TIMESTAMP_FMT, Locale.US).format(Date())
-    val line = "[$timestamp] $event"
-
-    synchronized(buffer) {
-        if (buffer.size >= MAX_LINES) buffer.removeFirst()
-        buffer.addLast(line)
-    }
-
-    writeScope.launch {
-        try {
-            mutex.withLock { appendAndRoll(line) }
-        } catch (_: Exception) { /* swallow */ }
-    }
-}
-```
-
-**Design notes:**
-- Gated on `enabled` — when `false`, `log()` is a no-op with zero overhead
-- `force = true` bypasses the `enabled` check — used by `ProxyResolver` when `forceLogging` is set via BulkActions `"log-proxy": true`
-- In-memory buffer is `synchronized` for thread safety
-- File writes are **async, fire-and-forget** on a dedicated `CoroutineScope(Dispatchers.IO + SupervisorJob())`, serialized by a `Mutex` to prevent concurrent writes from corrupting the file
-- Logging **never blocks, never suspends, and never throws** — it's strictly observational
-
-### Rolling Limit
-
-Both stores enforce a **500-line rolling limit**:
-- In-memory: `buffer.removeFirst()` when `size >= MAX_LINES`
-- File: read all lines, `takeLast(MAX_LINES)`, rewrite on each append
-
-This prevents unbounded memory growth and disk usage, even in long-running batch operations.
+- Infers `LogLevel` (`ERROR` for fetch/parse/eval failures, `INFO` for resolved proxies / events, `DEBUG` for noisy trace lines)
+- Honors `enabled` or `force = true` (used by Bulk Actions `"log-proxy": true`) so forced Proxy diagnostics appear even if `proxy_logging_enabled` is off
+- Eliminates duplicate `proxypac-logs.txt` persistence and Settings modal dialogs — every PAC log entry appears immediately in **App Logs** and the TopAppBar Quick-Peek sheet
 
 ---
 
@@ -876,64 +842,17 @@ The `FileSystemIO` interface abstracts file system operations for PAC script loa
 
 ---
 
-## QuickJsEngine — PAC Script Evaluation
+## AndroidXJsEngine — PAC Script Evaluation
 
-**File:** `app/src/main/java/.../proxy/QuickJsEngine.kt`
+**File:** `app/src/main/java/.../proxy/AndroidXJsEngine.kt`
 
-The `JsEngine` implementation backed by [QuickJS](https://github.com/cashapp/quickjs-android-wrapper) (`app.cash.quickjs:quickjs-android-wrapper:0.9.2`).
+The `JsEngine` implementation backed by AndroidX `JavaScriptSandbox` (`androidx.javascriptengine:javascriptengine:1.1.0`), running PAC scripts inside an isolated out-of-process WebView V8 sandbox.
 
-### Evaluation Flow
+### Key Characteristics
 
-```kotlin
-override fun evaluatePac(pacScript: String, targetUrl: String, targetHost: String): String {
-    val engine = QuickJs.create()
-    try {
-        // 1. Load JS-only PAC utilities (isPlainHostName, dnsDomainIs, etc.)
-        engine.evaluate(PAC_UTILS_JS_ONLY)
-
-        // 2. Register native Kotlin bridges (dnsResolve, isInNet)
-        registerNativeDnsResolve(engine)
-        registerNativeIsInNet(engine)
-
-        // 3. Load the PAC script
-        engine.evaluate(pacScript)
-
-        // 4. Invoke FindProxyForURL and return result
-        val result = engine.evaluate("FindProxyForURL('${escapeJs(targetUrl)}', '${escapeJs(targetHost)}');")
-        return result?.toString() ?: "DIRECT"
-    } finally {
-        engine.close()
-    }
-}
-```
-
-Each `evaluatePac()` call creates a **fresh QuickJS runtime**, loads the PAC script, invokes `FindProxyForURL(url, host)`, and tears down the runtime. This is safe for concurrent use because no shared mutable state exists between invocations.
-
-### Native Bridges
-
-Two PAC functions are provided as **native Kotlin bridges** (not JavaScript implementations):
-
-| JS Function | Native Implementation | Purpose |
-|---|---|---|
-| `dnsResolve(host)` | `InetAddress.getByName(host)` | Real DNS resolution via device's default resolver |
-| `isInNet(host, pattern, mask)` | Bitwise subnet comparison: `(hostIp & mask) == (pattern & mask)` | Subnet membership check for `DIRECT`/`PROXY` routing |
-
-**Why native bridges?** Standard PAC scripts use `dnsResolve()` to resolve hostnames to IPs and `isInNet()` to check if a hostname matches a subnet pattern (e.g., `isInNet(host, "10.0.0.0", "255.0.0.0")`). These require DNS resolution and bitwise IP arithmetic that a pure JS engine can't perform without a full network stack.
-
-**Known limitation:** `isInNet()` always returns `false` because the PAC utility stubs in the JS-only utilities don't include a working `dnsResolve()` — the native bridge fixes this by performing real DNS resolution via `InetAddress.getByName()`. See the `PAC_IsInNetStubIssue.md` memory file for details.
-
-### JS-Only Utilities
-
-The following PAC functions are implemented purely in JavaScript and loaded before the PAC script:
-
-- `isPlainHostName(host)` — true if hostname has no dots
-- `dnsDomainIs(host, domain)` — true if host ends with domain
-- `localHostOrDomainIs(host, hostdom)` — true if host matches hostdom or hostdom is a prefix
-- `isResolvable(host)` — always returns true (stub)
-- `myIpAddress()` — returns `'127.0.0.1'` (stub — device's actual IP is not accessible from JS)
-- `dnsDomainLevels(host)` — number of dots in hostname
-- `shExpMatch(str, shexp)` — shell expression match (regex-based)
-- `weekdayRange()`, `dateRange()`, `timeRange()` — always return true (time-based rules are not used)
+- **Shared Process Sandbox:** Reuses a single process-wide `JavaScriptSandbox` instance (complying with Android's 1-sandbox-per-process limit), checking `JavaScriptSandbox.isSupported()`.
+- **Bounded & Resilient Execution:** Configures a 16 MB isolate heap cap via `IsolateStartupParameters`, enforces a 5-second `evalTimeoutMs`, escapes injected strings with `JSONObject.quote`, and recovers from `SandboxDeadException` by resetting and retrying once.
+- **DNS & IPv6 Support:** Pre-resolves `targetHost` via `HostResolver` (honoring `forceIpv6` / `Settings.ipv6DnsResolution` when enabled) so PAC helper functions work cleanly alongside `isPlainHostName`, `dnsDomainIs`, `shExpMatch`, and `FindProxyForURL(url, host)`.
 
 ---
 
@@ -998,7 +917,7 @@ User taps "Test Proxy/PAC"
 
 ## Testing
 
-**File:** `app/src/test/java/.../SettingsViewModelTest.kt` (36 tests)
+**File:** `app/src/test/java/.../SettingsViewModelTest.kt` (42 tests)
 
 ### Test Structure
 
@@ -1077,12 +996,11 @@ When the user selects a PAC file via SAF, it's copied to app private storage (`f
 - Access doesn't depend on the document provider staying alive
 - The path is a simple absolute path that `ProxyResolver` can read without URI permission grants
 
-### 4. Shared ProxyPacLogger Singleton
+### 4. Shared AppLogger & ProxyPacLogger Bridge
 
-All screens share the same `ProxyPacLogger` instance via `getInstance()`. This means:
-- The "View Logs" dialog on the Settings screen shows logs from **all** screens (Settings, HttpsCert, GoogleTimeSync, BulkActions)
-- A single "Clear Logs" button clears logs from all sources
-- The in-memory buffer provides real-time visibility into PAC operations across the entire app
+All screens share the same `AppLogger` singleton (and `ProxyPacLogger` adapter) via `getInstance()`:
+- Proxy PAC logs automatically appear inside **App Logs** under category `PROXY` alongside logs from every diagnostic screen
+- Clearing logs from **App Logs** supports an Undo snackbar so accidental clears are recoverable
 
 ### 5. Mode-Aware PAC Source
 
@@ -1108,9 +1026,9 @@ Bulk Actions can configure proxy settings at the config level:
 
 Both settings are created via `ProxyResolver.forStaticPacUrl(pacUrl, context, jsEngine, logger, forceLogging)` which constructs a `ProxyResolver` with a static PAC URL override and force logging.
 
-### HttpsCert & GoogleTimeSync
+### HttpsCert, Curl & GoogleTimeSync
 
-Both screens use `ProxyResolver.resolveProxy()` to route their network requests through the user's configured proxy. They share the same `ProxyPacLogger` singleton and `QuickJsEngine` instance (created per-resolution).
+All three screens use `ProxyResolver.resolveProxy()` to route their network requests through the user's configured proxy, sharing the same `ProxyPacLogger -> AppLogger` pipeline and `AndroidXJsEngine` evaluator.
 
 ### ProxyResolver.forStaticPacUrl()
 
@@ -1120,9 +1038,9 @@ A companion factory method that creates a `ProxyResolver` with a static PAC URL,
 
 ## Known Limitations
 
-### isInNet() Native Bridge Limitation
+### System WebView Support Requirement
 
-The `isInNet()` native bridge in `QuickJsEngine` performs real DNS resolution via `InetAddress.getByName()` and bitwise subnet comparison. However, the PAC utility stubs in `PAC_UTILS_JS_ONLY` don't include a working `dnsResolve()` — the native bridge `dnsResolve` fixes this by delegating to `InetAddress.getByName()`. See the `PAC_IsInNetStubIssue.md` memory file for the full history of this issue.
+`AndroidXJsEngine` requires an installed WebView / `JavaScriptSandbox`-capable provider (Android System WebView 102+). Hostnames passed to `dnsResolve()` are resolved using `HostResolver` (honoring explicit IPv6 AAAA lookup when enabled in Settings).
 
 ### No PAC Script Caching Across Processes
 

@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -104,8 +106,10 @@ class DigRepository {
                     val response6: Message = resolver.send(query6)
                     val aaaa = response6.getSection(Section.ANSWER)
                     if (aaaa.isNullOrEmpty()) {
+                        AppLogger.w(LogCategory.DNS, "DIG $fqdn @$server -> NXDOMAIN")
                         return@withContext DigResult.NxDomain(fqdn)
                     }
+                    AppLogger.i(LogCategory.DNS, "DIG $fqdn @$server -> ${aaaa.size} AAAA record(s)")
                     return@withContext DigResult.Success(
                         questionSection = ";${name}    IN    AAAA",
                         records = formatRecords(aaaa),
@@ -123,6 +127,7 @@ class DigRepository {
                 val allRecords = (answerRecords + aaaaRecords)
                     .distinctBy { it.toString() }
 
+                AppLogger.i(LogCategory.DNS, "DIG $fqdn @$server -> ${allRecords.size} record(s)")
                 DigResult.Success(
                     questionSection = questionSection,
                     records = formatRecords(allRecords),
@@ -131,10 +136,12 @@ class DigRepository {
 
             } catch (e: UnknownHostException) {
                 // The DNS *server* host itself can't be resolved
+                AppLogger.e(LogCategory.DNS, "DIG $fqdn @$server unknown DNS server", throwable = e)
                 DigResult.DnsServerError(
                     "Cannot reach DNS server \"$dnsServerHost\": ${e.localizedMessage}"
                 )
             } catch (e: java.net.SocketTimeoutException) {
+                AppLogger.w(LogCategory.DNS, "DIG $fqdn @$server timed out after ${TIMEOUT.seconds}s")
                 DigResult.DnsServerError(
                     "DNS server \"$dnsServerHost\" did not respond within ${TIMEOUT.seconds}s"
                 )
@@ -143,11 +150,14 @@ class DigRepository {
                 if (msg.contains("unreachable", ignoreCase = true) ||
                     msg.contains("connect failed", ignoreCase = true)
                 ) {
+                    AppLogger.w(LogCategory.DNS, "DIG $fqdn @$server no network: $msg")
                     DigResult.NoNetwork
                 } else {
+                    AppLogger.e(LogCategory.DNS, "DIG $fqdn @$server socket error: $msg", throwable = e)
                     DigResult.DnsServerError("Socket error: $msg")
                 }
             } catch (e: Exception) {
+                AppLogger.e(LogCategory.DNS, "DIG $fqdn @$server failed", throwable = e)
                 DigResult.Error(e.localizedMessage ?: e.toString())
             }
         }

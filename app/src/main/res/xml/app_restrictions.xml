@@ -136,4 +136,20 @@
         android:restrictionType="bool"
         android:defaultValue="false" />
 
+    <!-- ════════════════════════════════════════════════════════════════
+         8. Diagnostics & App Logging
+         ════════════════════════════════════════════════════════════════ -->
+
+    <restriction
+        android:key="app_logging_enabled"
+        android:title="@string/mdm_app_logging_enabled_title"
+        android:restrictionType="bool"
+        android:defaultValue="true" />
+
+    <restriction
+        android:key="app_verbose_logging_enabled"
+        android:title="@string/mdm_app_verbose_logging_title"
+        android:restrictionType="bool"
+        android:defaultValue="false" />
+
 </restrictions>

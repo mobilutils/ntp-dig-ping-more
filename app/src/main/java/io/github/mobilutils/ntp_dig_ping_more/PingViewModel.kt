@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import io.github.mobilutils.ntp_dig_ping_more.settings.HistorySettingsSync
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
@@ -69,6 +71,8 @@ data class PingUiState(
     val isIpv6: Boolean = false,
     /** Set when the run timed out; resolved to a string by the UI layer. */
     val timeoutMessage: UiText? = null,
+    /** Set when DNS / IPv6 pre-resolution fails before spawning ping; rendered in error red. */
+    val errorMessage: UiText? = null,
 )
 
 /**
@@ -149,9 +153,11 @@ class PingViewModel(
             stats = PingStats(),
             isIpv6 = activeRunIpv6,
             timeoutMessage = null,
+            errorMessage = null,
         )
 
         pingJob = viewModelScope.launch {
+            var preResolutionFailed = false
             if (replayEntry != null) {
                 HistorySettingsSync.syncForReplay(
                     settingsRepository = settingsRepository,
@@ -212,14 +218,30 @@ class PingViewModel(
                     process.waitFor()
                 }
             } catch (e: NoIpv6NetworkException) {
+                preResolutionFailed = true
+                val msg = e.message ?: "Device has no routable IPv6 address"
+                AppLogger.e(LogCategory.PING, "Ping $host failed: $msg")
                 _uiState.value = _uiState.value.copy(
-                    outputLines = listOf(e.message ?: "Device has no routable IPv6 address"),
+                    outputLines = listOf(msg),
+                    errorMessage = UiText.Res(R.string.error_no_device_ipv6),
+                )
+            } catch (e: NoAaaaRecordException) {
+                preResolutionFailed = true
+                val msg = e.message ?: "No AAAA record found for \"${e.host}\""
+                AppLogger.e(LogCategory.PING, "Ping $host failed: $msg")
+                _uiState.value = _uiState.value.copy(
+                    outputLines = listOf(msg),
+                    errorMessage = UiText.Res(R.string.error_no_aaaa_record, listOf(e.host)),
                 )
             } catch (e: UnknownHostException) {
+                preResolutionFailed = true
+                AppLogger.e(LogCategory.PING, "Ping $host failed: Cannot resolve \"$host\"")
                 _uiState.value = _uiState.value.copy(
                     outputLines = listOf(e.message ?: "Cannot resolve \"$host\""),
+                    errorMessage = UiText.Res(R.string.ntp_error_dns_failure, listOf(host)),
                 )
             } catch (_: TimeoutCancellationException) {
+                AppLogger.w(LogCategory.PING, "Ping $host timed out after ${timeoutMs / 1000}s")
                 // Signal timeout via UiText so the UI layer can localise the marker.
                 _uiState.value = _uiState.value.copy(
                     timeoutMessage = UiText.Res(
@@ -238,6 +260,13 @@ class PingViewModel(
                 _uiState.value = _uiState.value.copy(isRunning = false)
 
                 if (wasRunning) {
+                    if (!preResolutionFailed) {
+                        val s = _uiState.value.stats
+                        AppLogger.i(
+                            LogCategory.PING,
+                            "Ping $host finished ($status, sent=${s.sent}, recv=${s.received}, loss=${s.lossPercent.toInt()}%)",
+                        )
+                    }
                     saveHistory(host, status, activeRunIpv6)
                 }
             }

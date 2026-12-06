@@ -19,10 +19,12 @@ MainActivity.kt                  ← Entry point, NavHost, bottom nav bar, inten
               │       ├── *Repository.kt        ← Network I/O (NTPUDPClient, dnsjava, HttpURLConnection, Runtime.exec)
               │       └── *HistoryStore.kt ← DataStore persistence (last 5–10 entries per tool)
               │
-              ├── settings/                 ← Global Settings + Proxy PAC configuration
+              ├── settings/                 ← Global Settings, Proxy PAC, & MDM ManagedConfigRepository
               │       ├── SettingsDataStore.kt
               │       └── SettingsRepository.kt
-              └── deviceinfo/               ← Device identity, network, battery, storage
+              ├── logging/                  ← Centralized AppLogger, LogExporter, AppLogsScreen, QuickLogsBottomSheet
+              ├── proxy/                    ← AndroidXJsEngine, ProxyResolver, ProxyPacLogger → AppLogger
+              └── deviceinfo/               ← Device identity, network, battery, storage, MDM status
 ```
 
 Every screen follows the same **4-file pattern**:
@@ -94,7 +96,7 @@ companion object {
 }
 ```
 
-This avoids Hilt/Dagger — all dependencies are constructed inline. The pattern is consistent across all 12 screens.
+This avoids Hilt/Dagger — all dependencies are constructed inline. The pattern is consistent across the tool and settings screens.
 
 ### UI State: Data Class vs Sealed Class
 
@@ -210,6 +212,10 @@ All global settings live in a single DataStore file named `"app_settings"`:
 | `proxy_last_tested` | `Long` | `0L` | Last proxy test epoch millis |
 | `proxy_last_test_result` | `String` | `null` | Last proxy test result string |
 | `proxy_logging_enabled` | `Boolean` | false | PAC logging toggle |
+| `app_logging_enabled` | `Boolean` | true | Persist `INFO`/`WARN`/`ERROR` app logs to `filesDir/app-logs.log` |
+| `app_verbose_logging_enabled` | `Boolean` | false | Capture `DEBUG` diagnostic logs |
+| `quick_log_peek_mode` | `String` | `"smart"` | TopAppBar Quick-Peek visibility (`"smart"`, `"always"`, `"off"`) |
+| `export_include_logcat` | `Boolean` | true | Append same-PID `logcat` tail when exporting logs |
 
 ```kotlin
 // SettingsRepository provides reactive Flow reads + suspend writes

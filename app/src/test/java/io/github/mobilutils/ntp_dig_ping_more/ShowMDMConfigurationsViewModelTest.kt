@@ -26,7 +26,7 @@ class ShowMDMConfigurationsViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
 
-    private val expected15Keys = listOf(
+    private val expected17Keys = listOf(
         "ntp_default_server",
         "ntp_default_port",
         "dig_default_server",
@@ -42,6 +42,8 @@ class ShowMDMConfigurationsViewModelTest {
         "bulk_actions_json",
         "bulk_actions_url",
         "bulk_actions_auto_run",
+        "app_logging_enabled",
+        "app_verbose_logging_enabled",
     )
 
     @Before
@@ -55,15 +57,15 @@ class ShowMDMConfigurationsViewModelTest {
     }
 
     @Test
-    fun `initialState_containsExactly15FieldsFromAppRestrictions`() = runTest {
+    fun `initialState_containsExactly17FieldsFromAppRestrictions`() = runTest {
         val viewModel = ShowMDMConfigurationsViewModel(managedConfigRepository = null)
         val state = viewModel.uiState.value
 
-        assertEquals(15, state.totalCount)
-        assertEquals(15, state.allFields.size)
+        assertEquals(17, state.totalCount)
+        assertEquals(17, state.allFields.size)
 
         val actualKeys = state.allFields.map { it.key }
-        assertEquals(expected15Keys, actualKeys)
+        assertEquals(expected17Keys, actualKeys)
     }
 
     @Test
@@ -81,7 +83,7 @@ class ShowMDMConfigurationsViewModelTest {
         val state = viewModel.uiState.value
         assertFalse(state.isManaged)
         assertEquals(0, state.configuredCount)
-        assertEquals(15, state.displayedFields.size)
+        assertEquals(17, state.displayedFields.size)
         assertTrue(state.allFields.all { !it.isSet })
     }
 
@@ -148,7 +150,7 @@ class ShowMDMConfigurationsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         // Filter ALL
-        assertEquals(15, viewModel.uiState.value.displayedFields.size)
+        assertEquals(17, viewModel.uiState.value.displayedFields.size)
 
         // Filter CONFIGURED
         viewModel.setFilter(ShowMdmConfigFilter.CONFIGURED)
@@ -161,7 +163,7 @@ class ShowMDMConfigurationsViewModelTest {
         // Filter NOT_SET
         viewModel.setFilter(ShowMdmConfigFilter.NOT_SET)
         val notSetFields = viewModel.uiState.value.displayedFields
-        assertEquals(13, notSetFields.size)
+        assertEquals(15, notSetFields.size)
         assertTrue(notSetFields.all { !it.isSet })
     }
 

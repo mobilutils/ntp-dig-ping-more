@@ -128,7 +128,9 @@ class NtpRepositoryTest {
         val repository = NtpRepository(hostResolver = fakeResolver)
         val result = repository.query("ipv4-only.example.com", 123, true)
         assertTrue(result is NtpResult.DnsFailure)
-        assertEquals("ipv4-only.example.com", (result as NtpResult.DnsFailure).host)
+        val dnsFailure = result as NtpResult.DnsFailure
+        assertEquals("ipv4-only.example.com", dnsFailure.host)
+        assertTrue(dnsFailure.noAaaaRecord)
     }
 
     @Test

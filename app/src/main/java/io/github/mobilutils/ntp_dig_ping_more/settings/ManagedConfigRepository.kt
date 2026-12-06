@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.RestrictionsManager
 import android.os.Build
+import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,9 +56,13 @@ data class ManagedConfig(
     val bulkActionsAutoRun: Boolean = false,
     /** Tracks whether [bulkActionsAutoRun] was explicitly provided in the restrictions bundle. */
     val bulkActionsAutoRunSet: Boolean = false,
+
+    // ── Diagnostics & App Logging ─────────────────────────────────────
+    val appLoggingEnabled: Boolean? = null,
+    val appVerboseLoggingEnabled: Boolean? = null,
 ) {
     /**
-     * Returns true if any of the 15 MDM configuration fields has been set.
+     * Returns true if any of the 17 MDM configuration fields has been set.
      */
     fun hasAnyConfig(): Boolean =
         !ntpServer.isNullOrBlank() ||
@@ -74,7 +80,9 @@ data class ManagedConfig(
         !bulkActionsJson.isNullOrBlank() ||
         !bulkActionsUrl.isNullOrBlank() ||
         bulkActionsAutoRunSet ||
-        bulkActionsAutoRun
+        bulkActionsAutoRun ||
+        appLoggingEnabled != null ||
+        appVerboseLoggingEnabled != null
 }
 
 /**
@@ -131,8 +139,13 @@ class ManagedConfigRepository(private val context: Context) {
     private val restrictionsChangedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_APPLICATION_RESTRICTIONS_CHANGED) {
-                _configFlow.value = readConfig()
+                val updated = readConfig()
+                _configFlow.value = updated
                 _isAppManagedFlow.value = hasMdmConfig
+                AppLogger.i(
+                    LogCategory.MDM,
+                    "Managed configuration updated (active=${hasMdmConfig})",
+                )
             }
         }
     }
@@ -193,6 +206,11 @@ class ManagedConfigRepository(private val context: Context) {
             bulkActionsUrl      = bundle.getString("bulk_actions_url")?.takeIfNotBlank(),
             bulkActionsAutoRun  = bundle.getBoolean("bulk_actions_auto_run", false),
             bulkActionsAutoRunSet = bundle.containsKey("bulk_actions_auto_run"),
+            // Diagnostics & App Logging
+            appLoggingEnabled   = if (bundle.containsKey("app_logging_enabled"))
+                                      bundle.getBoolean("app_logging_enabled") else null,
+            appVerboseLoggingEnabled = if (bundle.containsKey("app_verbose_logging_enabled"))
+                                      bundle.getBoolean("app_verbose_logging_enabled") else null,
         )
     }
 

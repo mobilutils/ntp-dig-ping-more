@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolutionResult
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
 import kotlinx.coroutines.Dispatchers
@@ -147,8 +149,10 @@ class GoogleTimeSyncRepository(
                 when (resolution) {
                     is ProxyResolutionResult.Resolved -> resolution.proxy
                     is ProxyResolutionResult.NoProxyConfigured -> null
-                    is ProxyResolutionResult.PacFetchFailed ->
+                    is ProxyResolutionResult.PacFetchFailed -> {
+                        AppLogger.e(LogCategory.TIME_SYNC, "TimeSync PAC fetch failed: ${resolution.reason}")
                         return@withContext GoogleTimeSyncResult.ProxyError(resolution.reason)
+                    }
                 }
             } else {
                 null
@@ -172,6 +176,7 @@ class GoogleTimeSyncRepository(
 
             val responseCode = connection.responseCode
             if (responseCode != HttpURLConnection.HTTP_OK) {
+                AppLogger.w(LogCategory.TIME_SYNC, "TimeSync $url -> HTTP $responseCode (proxy=$usedProxy)")
                 return@withContext GoogleTimeSyncResult.HttpError(responseCode, url, isProxyfied = usedProxy)
             }
 
@@ -217,6 +222,10 @@ class GoogleTimeSyncRepository(
             // Negative  → local clock is ahead
             val offset = correctedServerTime - t4
 
+            AppLogger.i(
+                LogCategory.TIME_SYNC,
+                "TimeSync $url rtt=${rtt}ms offset=${offset}ms proxy=$usedProxy",
+            )
             GoogleTimeSyncResult.Success(
                 data = TimeSyncResult(
                     serverTimeMillis          = serverTimeMillis,
@@ -231,12 +240,20 @@ class GoogleTimeSyncRepository(
             )
 
         } catch (e: NoIpv6NetworkException) {
+            AppLogger.e(LogCategory.TIME_SYNC, "TimeSync $url failed: ${e.message ?: "Device has no routable IPv6 address"}")
             GoogleTimeSyncResult.Error(e.message ?: "Device has no routable IPv6 address", isProxyfied = usedProxy)
 
         } catch (e: SocketTimeoutException) {
+            AppLogger.w(LogCategory.TIME_SYNC, "TimeSync $url timed out")
             GoogleTimeSyncResult.Timeout(url, isProxyfied = usedProxy)
 
+        } catch (e: NoAaaaRecordException) {
+            val msg = e.message ?: "No AAAA record found for \"${e.host}\""
+            AppLogger.e(LogCategory.TIME_SYNC, "TimeSync $url failed: $msg")
+            GoogleTimeSyncResult.Error(msg, isProxyfied = usedProxy)
+
         } catch (e: UnknownHostException) {
+            AppLogger.e(LogCategory.TIME_SYNC, "TimeSync $url failed: Cannot resolve host \"$url\"")
             GoogleTimeSyncResult.Error(e.message ?: "Cannot resolve host: $url", isProxyfied = usedProxy)
 
         } catch (e: IOException) {
@@ -245,12 +262,15 @@ class GoogleTimeSyncRepository(
                 msg.contains("connect failed", ignoreCase = true) ||
                 msg.contains("network", ignoreCase = true)
             ) {
+                AppLogger.w(LogCategory.TIME_SYNC, "TimeSync $url no network: $msg")
                 GoogleTimeSyncResult.NoNetwork
             } else {
+                AppLogger.e(LogCategory.TIME_SYNC, "TimeSync $url I/O error", throwable = e)
                 GoogleTimeSyncResult.Error(e.localizedMessage ?: "Network error", isProxyfied = usedProxy)
             }
 
         } catch (e: Exception) {
+            AppLogger.e(LogCategory.TIME_SYNC, "TimeSync $url failed", throwable = e)
             GoogleTimeSyncResult.Error(e.localizedMessage ?: "Unknown error", isProxyfied = usedProxy)
 
         } finally {

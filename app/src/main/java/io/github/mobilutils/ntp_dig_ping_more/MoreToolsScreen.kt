@@ -42,6 +42,7 @@ fun MoreToolsScreen(
 
     MoreToolsContent(
         isMdmConfigured = uiState.isMdmConfigured,
+        logEntryCount = uiState.logEntryCount,
         onNavigate = onNavigate,
     )
 }
@@ -49,6 +50,7 @@ fun MoreToolsScreen(
 @Composable
 fun MoreToolsContent(
     isMdmConfigured: Boolean,
+    logEntryCount: Int = 0,
     onNavigate: (String) -> Unit,
 ) {
     LazyColumn(
@@ -65,7 +67,21 @@ fun MoreToolsContent(
             )
         }
 
-        // 2. Bulk Actions
+        // 2. App Logs (placed directly below Settings)
+        item(key = AppScreen.AppLogs.route) {
+            ToolCard(
+                title = stringResource(AppScreen.AppLogs.labelResId),
+                icon = AppScreen.AppLogs.icon,
+                subtitle = if (logEntryCount > 0) {
+                    stringResource(R.string.more_tools_app_logs_subtitle_count, logEntryCount)
+                } else {
+                    stringResource(R.string.more_tools_app_logs_subtitle_empty)
+                },
+                onClick = { onNavigate(AppScreen.AppLogs.route) },
+            )
+        }
+
+        // 3. Bulk Actions
         item(key = AppScreen.BulkActions.route) {
             ToolCard(
                 title = stringResource(AppScreen.BulkActions.labelResId),

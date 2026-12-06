@@ -1,6 +1,8 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
 import android.os.Build
+import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolutionResult
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
 import kotlinx.coroutines.CancellationException
@@ -797,6 +799,11 @@ class CurlRepository(
                 )
             }
 
+            val totalDurationMs = elapsedMs().coerceAtLeast(0L)
+            AppLogger.i(
+                LogCategory.CURL,
+                "Curl $currentMethod ${if (currentHttps) "https" else "http"}://$currentHost:$currentPort$currentPath -> HTTP ${lastHttpStatus ?: "-"} (${totalDurationMs}ms, proxy=$proxyUsed, ipv6=$effectiveIpv6)",
+            )
             CurlResult(
                 lines = outputLines,
                 httpStatus = lastHttpStatus,
@@ -804,7 +811,7 @@ class CurlRepository(
                 proxyUsed = proxyUsed,
                 isIpv6 = effectiveIpv6,
                 tlsBypassedWarning = tlsBypassedWarning,
-                durationMs = elapsedMs().coerceAtLeast(0L),
+                durationMs = totalDurationMs,
                 truncated = lastTruncated,
             )
         } catch (e: CancellationException) {
@@ -812,6 +819,11 @@ class CurlRepository(
         } catch (e: Throwable) {
             ensureActive()
             val (exitCode, errorText) = mapError(e, currentHost, currentPort, elapsedMs())
+            AppLogger.e(
+                LogCategory.CURL,
+                "Curl $currentMethod $currentHost:$currentPort failed (exit=$exitCode): $errorText",
+                throwable = e,
+            )
             outputLines.add(CurlLine(CurlLineKind.ERROR, errorText))
             CurlResult(
                 lines = outputLines,

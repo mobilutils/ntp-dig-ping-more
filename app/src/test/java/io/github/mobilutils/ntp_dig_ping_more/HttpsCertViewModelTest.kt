@@ -408,6 +408,25 @@ class HttpsCertViewModelTest {
     }
 
     @Test
+    fun `fetchCert handles HostnameUnresolved with noAaaaRecord using error_no_aaaa_record`() = runTest {
+        viewModel.onHostChange("ipv4-only.example.com")
+        coEvery { repository.fetchCertificate("ipv4-only.example.com", 443) } returns
+            HttpsCertResult.HostnameUnresolved("ipv4-only.example.com", noAaaaRecord = true)
+
+        viewModel.fetchCert()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertTrue(state is HttpsCertUiState.Error)
+
+        val errorState = state as HttpsCertUiState.Error
+        assertTrue(errorState.message is UiText.Res)
+        val resMsg = errorState.message as UiText.Res
+        assertEquals(R.string.error_no_aaaa_record, resMsg.resId)
+        assertEquals(listOf("ipv4-only.example.com"), resMsg.formatArgs)
+    }
+
+    @Test
     fun `fetchCert handles Timeout result`() = runTest {
         viewModel.onHostChange("slow.com")
         coEvery { repository.fetchCertificate("slow.com", 443) } returns

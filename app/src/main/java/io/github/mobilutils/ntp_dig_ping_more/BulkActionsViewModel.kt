@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
+import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -398,6 +400,7 @@ class BulkActionsViewModel(
         // Set up proxy resolver from config-level PAC URL (if any)
         val pacSource = config.fileProxyPac ?: config.urlProxyPac
         repository.setupProxyResolver(pacSource, forceLogging = config.logProxy == true)
+        AppLogger.i(LogCategory.BULK, "Bulk execution started ($total command(s))")
 
         try {
             commands.forEachIndexed { index, (name, cmd) ->
@@ -436,6 +439,13 @@ class BulkActionsViewModel(
                 if (saved) {
                     autoSavedPath = outputPath
                 }
+            }
+
+            val failures = allResults.count { it is BulkCommandError || it is BulkCommandTimeout }
+            if (failures > 0) {
+                AppLogger.w(LogCategory.BULK, "Bulk execution finished: ${total - failures}/$total succeeded, $failures failed/timed out")
+            } else {
+                AppLogger.i(LogCategory.BULK, "Bulk execution finished: $total/$total succeeded")
             }
 
             _uiState.value = _uiState.value.copy(

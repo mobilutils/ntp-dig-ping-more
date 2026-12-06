@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import io.github.mobilutils.ntp_dig_ping_more.settings.HistorySettingsSync
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineDispatcher
@@ -42,6 +44,8 @@ data class TracerouteUiState(
     val headerLine: UiText? = null,
     /** Set when the run timed out; resolved to a string by the UI layer. */
     val timeoutMessage: UiText? = null,
+    /** Set when DNS / IPv6 pre-resolution fails before probing hops; rendered in error red. */
+    val errorMessage: UiText? = null,
 )
 
 /**
@@ -113,6 +117,7 @@ class TracerouteViewModel(
             isIpv6      = activeRunIpv6,
             headerLine  = null,
             timeoutMessage = null,
+            errorMessage = null,
         )
 
         traceJob = viewModelScope.launch {
@@ -140,13 +145,32 @@ class TracerouteViewModel(
                 try {
                     withContext(ioDispatcher) { hostResolver.resolve(host, forceIpv6) }
                 } catch (e: NoIpv6NetworkException) {
-                    appendLine(e.message ?: "Device has no routable IPv6 address")
-                    _uiState.value = _uiState.value.copy(isRunning = false)
+                    val msg = e.message ?: "Device has no routable IPv6 address"
+                    AppLogger.e(LogCategory.TRACEROUTE, "Traceroute $host failed: $msg")
+                    appendLine(msg)
+                    _uiState.value = _uiState.value.copy(
+                        isRunning = false,
+                        errorMessage = UiText.Res(R.string.error_no_device_ipv6),
+                    )
+                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6)
+                    return@launch
+                } catch (e: NoAaaaRecordException) {
+                    val msg = e.message ?: "No AAAA record found for \"${e.host}\""
+                    AppLogger.e(LogCategory.TRACEROUTE, "Traceroute $host failed: $msg")
+                    appendLine(msg)
+                    _uiState.value = _uiState.value.copy(
+                        isRunning = false,
+                        errorMessage = UiText.Res(R.string.error_no_aaaa_record, listOf(e.host)),
+                    )
                     saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6)
                     return@launch
                 } catch (e: UnknownHostException) {
+                    AppLogger.e(LogCategory.TRACEROUTE, "Traceroute $host failed: Cannot resolve \"$host\"")
                     appendLine(e.message ?: "Cannot resolve \"$host\"")
-                    _uiState.value = _uiState.value.copy(isRunning = false)
+                    _uiState.value = _uiState.value.copy(
+                        isRunning = false,
+                        errorMessage = UiText.Res(R.string.ntp_error_dns_failure, listOf(host)),
+                    )
                     saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6)
                     return@launch
                 }
@@ -180,6 +204,7 @@ class TracerouteViewModel(
                     }
                 }
             } catch (_: TimeoutCancellationException) {
+                AppLogger.w(LogCategory.TRACEROUTE, "Traceroute $host timed out after ${timeoutMs / 1000}s")
                 _uiState.value = _uiState.value.copy(
                     timeoutMessage = UiText.Res(
                         R.string.traceroute_timeout_marker,
@@ -196,7 +221,10 @@ class TracerouteViewModel(
 
             val wasRunning = _uiState.value.isRunning
             _uiState.value = _uiState.value.copy(isRunning = false)
-            if (wasRunning) saveHistory(host, status, effectiveIpv6)
+            if (wasRunning) {
+                AppLogger.i(LogCategory.TRACEROUTE, "Traceroute $host finished ($status, reachableHops=$reachableHops)")
+                saveHistory(host, status, effectiveIpv6)
+            }
         }
     }
 

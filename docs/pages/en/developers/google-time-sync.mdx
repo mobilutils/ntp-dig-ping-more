@@ -382,10 +382,8 @@ companion object {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 val appContext = context.applicationContext
                 val settingsRepo = SettingsRepository(appContext)
-                val logger = ProxyPacLogger.getInstance(
-                    logFile = java.io.File(appContext.filesDir, "proxypac-logs.txt"),
-                 )
-                val proxyResolver = ProxyResolver(settingsRepo, QuickJsEngine(), logger = logger)
+                val logger = ProxyPacLogger.getInstance()
+                val proxyResolver = ProxyResolver(settingsRepo, AndroidXJsEngine(appContext), logger = logger)
                 return GoogleTimeSyncViewModel(
                     repository    = GoogleTimeSyncRepository(proxyResolver),
                     historyStore = GoogleTimeSyncHistoryStore(appContext),

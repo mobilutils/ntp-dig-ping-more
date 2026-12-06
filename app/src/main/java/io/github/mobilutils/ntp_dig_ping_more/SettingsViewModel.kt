@@ -6,6 +6,9 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.logging.LoggingConfig
+import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogPeekMode
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyPacLogger
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
 import io.github.mobilutils.ntp_dig_ping_more.proxy.QuickJsEngine
@@ -59,8 +62,12 @@ enum class PacSourceMode {
  * @param proxyTestResult  Human-readable result of the last test, or null if never tested.
  * @param proxyLastTested  Epoch millis of the last test, or 0 if never tested.
  * @param proxyLoggingEnabled Whether proxy PAC logging is active.
- * @param showLogDialog    True when the log viewer dialog is visible.
- * @param proxyLogs        Snapshot of log lines displayed in the dialog.
+ * @param appLoggingEnabled Whether application diagnostic logging (INFO/WARN/ERROR) is active.
+ * @param appVerboseLoggingEnabled Whether verbose DEBUG diagnostic logging is active.
+ * @param quickLogPeekMode Controls TopAppBar Quick-Peek icon visibility.
+ * @param includeLogcatOnExport Whether process logcat is appended to exported log bundles.
+ * @param logEntryCount Live count of recorded entries in [AppLogger].
+ * @param logFileSizeBytes Current on-disk size of `app-logs.log`.
  */
 data class SettingsUiState(
     val timeoutInput: String = SettingsKeys.DEFAULT_TIMEOUT_SECONDS.toString(),
@@ -76,10 +83,15 @@ data class SettingsUiState(
     val isTestingProxy: Boolean = false,
     val proxyTestResult: String? = null,
     val proxyLastTested: Long = 0L,
-     // Proxy logging fields
+     // Proxy logging field
     val proxyLoggingEnabled: Boolean = false,
-    val showLogDialog: Boolean = false,
-    val proxyLogs: List<String> = emptyList(),
+     // Diagnostics & App logging fields
+    val appLoggingEnabled: Boolean = true,
+    val appVerboseLoggingEnabled: Boolean = false,
+    val quickLogPeekMode: QuickLogPeekMode = QuickLogPeekMode.Default,
+    val includeLogcatOnExport: Boolean = true,
+    val logEntryCount: Int = 0,
+    val logFileSizeBytes: Long = 0L,
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -107,6 +119,7 @@ class SettingsViewModel(
     private val deviceIpv6Checker: () -> Boolean = {
         appContext?.let { DnsResolutionHelper.hasDeviceIpv6Address(it) } ?: true
     },
+    private val appLogger: AppLogger? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -142,6 +155,31 @@ class SettingsViewModel(
                     ipv6DnsResolution = persisted,
                     hasDeviceIpv6 = deviceIpv6Checker(),
                 )
+            }
+        }
+
+        viewModelScope.launch {
+            settingsRepository.loggingConfigFlow.collect { loggingConfig ->
+                appLogger?.applyConfig(loggingConfig)
+                _uiState.value = _uiState.value.copy(
+                    appLoggingEnabled = loggingConfig.enabled,
+                    appVerboseLoggingEnabled = loggingConfig.verboseEnabled,
+                    quickLogPeekMode = loggingConfig.quickPeekMode,
+                    includeLogcatOnExport = loggingConfig.includeLogcatOnExport,
+                )
+            }
+        }
+
+        appLogger?.let { logger ->
+            viewModelScope.launch {
+                logger.entriesFlow.collect { entries ->
+                    _uiState.value = _uiState.value.copy(logEntryCount = entries.size)
+                }
+            }
+            viewModelScope.launch {
+                logger.logFileSizeBytesFlow.collect { sizeBytes ->
+                    _uiState.value = _uiState.value.copy(logFileSizeBytes = sizeBytes)
+                }
             }
         }
 
@@ -200,6 +238,22 @@ class SettingsViewModel(
                                 hasDeviceIpv6 = deviceIpv6Checker(),
                             )
                             settingsRepository.updateIpv6DnsResolution(mdmIpv6)
+                        }
+                    }
+
+                    config.appLoggingEnabled?.let { mdmAppLogging ->
+                        if (mdmAppLogging != _uiState.value.appLoggingEnabled) {
+                            appLogger?.enabled = mdmAppLogging
+                            _uiState.value = _uiState.value.copy(appLoggingEnabled = mdmAppLogging)
+                            settingsRepository.updateAppLoggingEnabled(mdmAppLogging)
+                        }
+                    }
+
+                    config.appVerboseLoggingEnabled?.let { mdmVerbose ->
+                        if (mdmVerbose != _uiState.value.appVerboseLoggingEnabled) {
+                            appLogger?.verboseEnabled = mdmVerbose
+                            _uiState.value = _uiState.value.copy(appVerboseLoggingEnabled = mdmVerbose)
+                            settingsRepository.updateVerboseLoggingEnabled(mdmVerbose)
                         }
                     }
                 }
@@ -380,7 +434,7 @@ class SettingsViewModel(
          }
      }
 
-     // ── Proxy logging actions ────────────────────────────────────────────────
+     // ── Proxy & App logging actions ──────────────────────────────────────────
 
      /**
       * Toggles proxy PAC logging on/off, updates the logger flag, and persists.
@@ -393,33 +447,46 @@ class SettingsViewModel(
          }
      }
 
-     /**
-      * Opens the log viewer dialog with a snapshot of the current log buffer.
-      */
-    fun onViewLogs() {
-        val logs = proxyPacLogger.getLogs()
-         _uiState.value = _uiState.value.copy(
-            showLogDialog = true,
-            proxyLogs = logs,
-         )
-     }
+    fun onAppLoggingEnabledChange(enabled: Boolean) {
+        appLogger?.enabled = enabled
+        _uiState.value = _uiState.value.copy(appLoggingEnabled = enabled)
+        viewModelScope.launch {
+            settingsRepository.updateAppLoggingEnabled(enabled)
+        }
+    }
+
+    fun onVerboseLoggingEnabledChange(enabled: Boolean) {
+        appLogger?.verboseEnabled = enabled
+        _uiState.value = _uiState.value.copy(appVerboseLoggingEnabled = enabled)
+        viewModelScope.launch {
+            settingsRepository.updateVerboseLoggingEnabled(enabled)
+        }
+    }
+
+    fun onQuickLogPeekModeChange(mode: QuickLogPeekMode) {
+        _uiState.value = _uiState.value.copy(quickLogPeekMode = mode)
+        viewModelScope.launch {
+            settingsRepository.updateQuickPeekMode(mode)
+        }
+    }
+
+    fun onIncludeLogcatOnExportChange(include: Boolean) {
+        _uiState.value = _uiState.value.copy(includeLogcatOnExport = include)
+        viewModelScope.launch {
+            settingsRepository.updateIncludeLogcatOnExport(include)
+        }
+    }
 
      /**
-      * Clears both the in-memory and persistent logs, and closes the dialog.
+      * Clears both the unified application logs and proxy PAC logs.
       */
     fun onClearLogs() {
         proxyPacLogger.clear()
-         _uiState.value = _uiState.value.copy(
-            proxyLogs = emptyList(),
-            showLogDialog = false,
-         )
-     }
-
-     /**
-      * Dismisses the log viewer dialog.
-      */
-    fun onDismissLogDialog() {
-         _uiState.value = _uiState.value.copy(showLogDialog = false)
+        appLogger?.clear()
+        _uiState.value = _uiState.value.copy(
+            logEntryCount = 0,
+            logFileSizeBytes = 0L,
+        )
      }
 
      // ── Private helpers ──────────────────────────────────────────────────────
@@ -512,12 +579,16 @@ class SettingsViewModel(
                         logger = logger,
                         appContext = appContext,
                      )
+                    val appLogger = AppLogger.getInstance(
+                        logFile = File(appContext.filesDir, "app-logs.log"),
+                    )
                     return SettingsViewModel(
                         settingsRepository = settingsRepo,
                         proxyResolver       = proxyResolver,
                         proxyPacLogger      = logger,
                         appContext          = appContext,
                         managedConfigRepository = ManagedConfigRepository(appContext),
+                        appLogger           = appLogger,
                      ) as T
                  }
              }

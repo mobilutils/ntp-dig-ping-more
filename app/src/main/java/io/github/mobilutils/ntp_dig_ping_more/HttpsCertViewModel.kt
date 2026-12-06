@@ -202,7 +202,10 @@ class HttpsCertViewModel(
 
                 is HttpsCertResult.HostnameUnresolved ->
                     HttpsCertUiState.Error(
-                        UiText.Res(R.string.https_cert_error_hostname_unresolved, listOf(result.host)),
+                        UiText.Res(
+                            if (result.noAaaaRecord) R.string.error_no_aaaa_record else R.string.https_cert_error_hostname_unresolved,
+                            listOf(result.host),
+                        ),
                         isProxyfied = isProxyfied,
                         isIpv6 = effectiveIpv6,
                     )

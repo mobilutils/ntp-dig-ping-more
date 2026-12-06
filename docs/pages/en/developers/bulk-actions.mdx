@@ -8,7 +8,7 @@ How the Bulk Actions feature works: JSON config parsing, sequential command disp
 
 ## Overview
 
-Bulk Actions is the app's **batch execution engine**. It loads a JSON configuration file that describes a sequence of commands, each mapped to one of the app's 9 built-in tools (ping, dig, ntp, port-scan, checkcert, device-info, tracert, google-timesync, lan-scan) plus generic `sleep` and `comment` commands and a catch-all `raw` executor. Commands run **sequentially**, each with its own timeout, and results are streamed live to the UI.
+Bulk Actions is the app's **batch execution engine**. It loads a JSON configuration file that describes a sequence of commands, each mapped to one of the app's 10 built-in tools (ping, dig, ntp, port-scan, checkcert, curl, device-info, tracert, google-timesync, lan-scan) plus generic `sleep` and `comment` commands and a catch-all `raw` executor. Commands run **sequentially**, each with its own timeout, and results are streamed live to the UI.
 
 You can go to the dedicated screen ...More/Bulk Actions and load a JSON configuration of you choice.
 
@@ -16,8 +16,8 @@ The feature is also designed for **headless automation** via ADB intents — a c
 
 The feature supports:
 
-- **11 command types** — `ping`, `dig`, `ntp`, `port-scan`, `checkcert`, `device-info`, `tracert`, `google-timesync`, `lan-scan`, `sleep`, `comment` (plus raw shell execution as a catch-all)
-- **Per-command IPv6 resolution (`--ipv6`)** — `ping`, `ntp`, `port-scan` (no `portscan` alias), `checkcert`, `tracert`, and `google-timesync` accept `--ipv6` to force explicit AAAA lookup via `HostResolver` (bypassing DNS for literal IPs, failing explicitly on IPv4-only networks or missing AAAA records), rendered with an `IPv6` badge in UI and `( IPv6 )` in text output reports
+- **12 command types** — `ping`, `dig`, `ntp`, `port-scan`, `checkcert`, `curl`, `device-info`, `tracert`, `google-timesync`, `lan-scan`, `sleep`, `comment` (plus raw shell execution as a catch-all)
+- **Per-command IPv6 resolution (`--ipv6`)** — `ping`, `ntp`, `port-scan` (no `portscan` alias), `checkcert`, `curl`, `tracert`, and `google-timesync` accept `--ipv6` to force explicit AAAA lookup via `HostResolver` (bypassing DNS for literal IPs, failing explicitly on IPv4-only networks or missing AAAA records), rendered with an `IPv6` badge in UI and `( IPv6 )` in text output reports
 - **Per-command timeouts** — `-t N` in the command string overrides the config-level timeout
 - **Config-level timeout** — `timeout` in the JSON root (seconds)
 - **Proxy routing** — optional PAC URL or file path for `checkcert` and `google-timesync` commands

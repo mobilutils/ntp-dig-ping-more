@@ -1,0 +1,103 @@
+---
+title: App Logs & Diagnostics
+description: Centralized persistent logging (AppLogger), TopAppBar Quick-Peek sheet, full log viewer, secret redaction, crash capture, and sanitized Share/SAF export
+---
+
+# App Logs & Diagnostics — Implementation Deep Dive
+
+Centralized diagnostic logging, in-app filtering, crash capture, and sanitized log/logcat export (`logging/` package).
+
+## Overview
+
+The App Logs system gives users and IT/network engineers immediate visibility into operations across every diagnostic tool and Proxy PAC evaluation without requiring ADB or leaving an active test. It is exposed through **three integrated surfaces**:
+
+| Surface | Entry Point | Purpose |
+|---|---|---|
+| **Quick-Peek Sheet** (`QuickLogsBottomSheet`) | TopAppBar log icon (conditional via `QuickLogPeekMode`: `Smart` / `Always` / `Off`) | Non-disruptive `ModalBottomSheet` peeking `All`, `Errors`, or `Current Tool` entries, with 1-tap Share and **Open Full View** |
+| **Full App Logs Screen** (`AppLogsScreen`) | `...More → App Logs` (placed directly below **Settings**) or `Open App Logs` | Full history search, severity & category filters, line-wrap toggle, expandable details + copy, Share / Save / Copy, Clear + Undo, and `Latest` FAB |
+| **Diagnostics & Logging Card** (`SettingsScreen`) | `...More → Settings` | Controls `App logging`, `Verbose debug logging`, `Quick Log Peek Mode`, `Include system logcat in export`, live log size, and `Open App Logs` |
+
+---
+
+## Key Files
+
+| File | Role |
+|---|---|
+| `logging/LogModels.kt` | `LogLevel`, `LogLevelFilter`, `LogCategory`, `QuickLogPeekMode`, `LoggingConfig`, `LogEntry` |
+| `logging/AppLogger.kt` | Thread-safe singleton (`filesDir/app-logs.log`), 2,000-entry rolling cap, secret redaction, Android Logcat mirroring (`ntp_dig/<CAT>`), uncaught crash hook |
+| `logging/LogExporter.kt` | Non-PII `DiagnosticMetadata` builder, optional same-PID `logcat` collector, FileProvider Share Intent & SAF writer |
+| `logging/AppLogsViewModel.kt` | Reactive filtering (search + severity + category), Share/Save/Copy formatting (`Filtered` vs `All`), Clear + Undo snapshot |
+| `logging/AppLogsScreen.kt` | Compose UI for `AppLogsScreen` and `QuickLogsBottomSheet` |
+| `proxy/ProxyPacLogger.kt` | Thin adapter forwarding Proxy PAC logs directly into `AppLogger` under `LogCategory.PROXY` |
+| `res/xml/file_paths.xml` | `FileProvider` `<cache-path name="log_exports" path="exports/" />` configuration |
+
+---
+
+## Data Models (`LogModels.kt`)
+
+- **`LogLevel`:** `DEBUG`, `INFO`, `WARN`, `ERROR` (each carries severity weight, short label, and Logcat mapping)
+- **`LogLevelFilter`:** `ALL` (includes `DEBUG`), `INFO_PLUS`, `WARN_PLUS`, `ERROR_ONLY`
+- **`LogCategory`:** `APP`, `NTP`, `DNS`, `PING`, `TRACEROUTE`, `PORT_SCAN`, `LAN_SCAN`, `TIME_SYNC`, `HTTPS_CERT`, `CURL`, `PROXY`, `BULK`, `MDM` (with human-readable labels and optional route mapping for pre-filtered navigation `app_logs?category=...`)
+- **`QuickLogPeekMode`:** `SMART` (`"smart"`, default), `ALWAYS` (`"always"`), `OFF` (`"off"`)
+  - In `SMART` mode, the TopAppBar log icon appears when `App logging` is enabled and either an unread `ERROR` has occurred (`hasUnreadErrorFlow`) or entries exist in memory.
+  - Opening the `QuickLogsBottomSheet` marks unread errors as read (`AppLogger.markErrorsRead()`).
+
+---
+
+## `AppLogger` Architecture
+
+**File:** `app/src/main/java/.../logging/AppLogger.kt`
+
+- **Singleton & Storage:** `AppLogger.getInstance(logFile = File(filesDir, "app-logs.log"))` loads persisted entries on initialization and writes updates back asynchronously on a dedicated single-thread executor (`app-logger-io`), preserving insertion order.
+- **Rolling Cap & Detail Truncation:** Keeps at most `MAX_ENTRIES = 2000` entries (oldest trimmed cleanly) and truncates detail blocks at `MAX_DETAILS_CHARS = 8192`.
+- **Runtime Gating:**
+  - `enabled` (`true` by default): controls `INFO` / `WARN` / `ERROR` logging.
+  - `verboseEnabled` (`false` by default): gates `DEBUG` entries.
+- **Automatic Secret Redaction (`sanitizeSensitiveText`):** Masks values for `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, `X-Auth-Token`, and inline `Bearer` / `Basic` / `Digest` credentials in both `message` and `details`.
+- **Logcat Mirroring:** Emits Android `Log.*` calls with tag prefix `ntp_dig/` (capped at Android's 23-char tag guideline) while persisting to the internal file.
+- **Crash Capture (`installCrashHandler`):** Registers an `UncaughtExceptionHandler` wrapper in `MainActivity` that calls `logFatalCrashSync(thread, throwable)` synchronously before delegating to the default handler so fatal crashes remain inspectable on next launch.
+- **Clear + Undo:** `clear()` returns the previous snapshot list so `AppLogsViewModel` can offer an Undo Snackbar (`restoreSnapshot()`).
+
+---
+
+## `LogExporter` & Privacy Boundaries
+
+**File:** `app/src/main/java/.../logging/LogExporter.kt`
+
+When exporting via **Share** (`FileProvider` URI at `cacheDir/exports/ntp-dig-ping-more-logs-YYYYMMDD-HHmmss.log`), **Save** (SAF `CreateDocument`), or **Copy**:
+
+1. **Scope Choice:** If filters (search text, non-`ALL` severity, or category chips) are active, `AppLogsScreen` prompts the user to export either **Filtered** or **All** entries.
+2. **Diagnostic Header (`DiagnosticMetadata`):** Includes non-PII context only — app version & versionCode, Android release & SDK level, device model, active network transport, IPv6 DNS resolution flag, Proxy enabled flag, MDM managed state, and export timestamp. Sensitive identifiers (`IMEI`, `serial`, `ICCID`) are never collected.
+3. **Optional Same-PID Logcat Tail:** When `export_include_logcat` is enabled, `collectProcessLogcatLines()` executes `logcat -d -v threadtime --pid=<pid> -t 500` with a 2-second timeout, excluding `ntp_dig/` lines already present in the structured app log section to prevent duplication.
+
+---
+
+## Unified Proxy Logs & Cross-Tool Instrumentation
+
+- **Unified Proxy PAC Logs:** `ProxyPacLogger` no longer maintains a separate `AlertDialog` or `proxypac-logs.txt` file. It forwards proxy lifecycle events directly into `AppLogger` (`LogCategory.PROXY`), and tapping **Proxy Logs** in Settings routes directly to `AppLogs` pre-filtered to `PROXY`.
+- **Explicit IPv6 / `NoAaaaRecordException` Consistency:** Tools supporting explicit IPv6 DNS resolution (NTP, Traceroute, HTTPS Cert, Ping, Port Scan, Google Time Sync, Curl) catch `NoAaaaRecordException`, surface the localized `"No AAAA record found for ..."` message (`R.string.error_no_aaaa_record`), and log the failure at `LogLevel.ERROR` (never `LogLevel.WARN`).
+
+---
+
+## MDM & Persistence
+
+- **DataStore Keys (`SettingsDataStore.kt`):**
+  - `app_logging_enabled` (Boolean, default `true`)
+  - `app_verbose_logging_enabled` (Boolean, default `false`)
+  - `quick_log_peek_mode` (String, default `"smart"`)
+  - `export_include_logcat` (Boolean, default `true`)
+- **MDM Managed Configuration Keys (`app_restrictions.xml`):**
+  - `app_logging_enabled` (`bool`, default `true`)
+  - `app_verbose_logging_enabled` (`bool`, default `false`)
+
+---
+
+## Testing
+
+Unit tests in `app/src/test/java/io/github/mobilutils/ntp_dig_ping_more/logging/` and `SettingsViewModelTest` / `MoreToolsViewModelTest`:
+
+| Test Suite | Coverage |
+|---|---|
+| `AppLoggerTest` (11 tests) | Rolling 2,000 cap, `enabled`/`verboseEnabled` gating, secret redaction, unread error flow, persistence reload, Clear + Undo snapshot restore |
+| `LogExporterTest` (4 tests) | Diagnostic header formatting (non-PII), entry section formatting, same-PID `logcat` filtering/deduplication |
+| `AppLogsViewModelTest` (6 tests) | Initial category filter, search query, severity/category chips, Clear + Undo flow, export scope formatting |

@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -32,9 +34,12 @@ sealed class NtpResult {
     ) : NtpResult()
 
     /**
-     * The host name could not be resolved.
+     * The host name could not be resolved (or had no AAAA record when IPv6 is forced).
      */
-    data class DnsFailure(val host: String) : NtpResult()
+    data class DnsFailure(
+        val host: String,
+        val noAaaaRecord: Boolean = false,
+    ) : NtpResult()
 
     /**
      * The connection attempt timed out.
@@ -95,9 +100,14 @@ class NtpRepository(
             val address: InetAddress = try {
                 hostResolver.resolve(host, forceIpv6)
             } catch (e: NoIpv6NetworkException) {
+                AppLogger.e(LogCategory.NTP, "NTP $host:$port failed: ${e.message ?: "Device has no routable IPv6 address"}")
                 return@withContext NtpResult.Error(e.message ?: "Device has no routable IPv6 address")
+            } catch (e: NoAaaaRecordException) {
+                AppLogger.e(LogCategory.NTP, "NTP $host:$port failed: No AAAA record found for \"${e.host}\"")
+                return@withContext NtpResult.DnsFailure(host, noAaaaRecord = true)
             } catch (e: UnknownHostException) {
-                return@withContext NtpResult.DnsFailure(host)
+                AppLogger.e(LogCategory.NTP, "NTP $host:$port failed: Cannot resolve \"$host\"")
+                return@withContext NtpResult.DnsFailure(host, noAaaaRecord = false)
             }
 
             // Check for cancellation before the blocking getTime() call
@@ -120,11 +130,14 @@ class NtpRepository(
                 return@withContext if (msg.contains("unreachable", ignoreCase = true) ||
                     msg.contains("connect failed", ignoreCase = true)
                 ) {
+                    AppLogger.w(LogCategory.NTP, "NTP $host:$port no network: $msg")
                     NtpResult.NoNetwork
                 } else {
+                    AppLogger.w(LogCategory.NTP, "NTP $host:$port socket timeout/error: $msg")
                     NtpResult.Timeout(host)   // Most other socket errors are effectively timeouts.
                 }
             } catch (e: java.net.SocketTimeoutException) {
+                AppLogger.w(LogCategory.NTP, "NTP $host:$port timed out")
                 return@withContext NtpResult.Timeout(host)
             }
 
@@ -139,6 +152,10 @@ class NtpRepository(
             val serverTime = SimpleDateFormat(DATE_PATTERN, Locale.getDefault())
                 .format(Date(transmitTime))
 
+            AppLogger.i(
+                LogCategory.NTP,
+                "NTP $host:$port (${address.hostAddress}) offset=${offset}ms delay=${delay}ms",
+            )
             NtpResult.Success(
                 serverTime = serverTime,
                 offsetMs   = offset,
@@ -146,6 +163,7 @@ class NtpRepository(
                 resolvedIp = address.hostAddress,
             )
         } catch (e: Exception) {
+            AppLogger.e(LogCategory.NTP, "NTP $host:$port failed", throwable = e)
             NtpResult.Error(e.localizedMessage ?: "Unknown error")
         } finally {
             client.close()

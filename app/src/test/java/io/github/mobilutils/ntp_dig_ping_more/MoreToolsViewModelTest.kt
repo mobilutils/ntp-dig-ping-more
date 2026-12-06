@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.mockk.every
 import io.mockk.mockk
@@ -13,10 +15,12 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MoreToolsViewModelTest {
@@ -97,5 +101,26 @@ class MoreToolsViewModelTest {
     fun `nullRepository_defaultsToFalse`() = runTest {
         val viewModel = MoreToolsViewModel(managedConfigRepository = null)
         assertFalse(viewModel.uiState.value.isMdmConfigured)
+    }
+
+    @Test
+    fun `appLogger_updatesLogEntryCountLive`() = runTest {
+        val tempDir = File(System.getProperty("java.io.tmpdir"), "moretools-vm-${System.nanoTime()}")
+        tempDir.mkdirs()
+        try {
+            val appLogger = AppLogger(
+                logFile = File(tempDir, "app-logs.log"),
+                ioDispatcher = testDispatcher,
+                loadExistingOnInit = false,
+            )
+            val viewModel = MoreToolsViewModel(managedConfigRepository = null, appLogger = appLogger)
+            assertEquals(0, viewModel.uiState.value.logEntryCount)
+
+            appLogger.i(LogCategory.APP, "started")
+            testDispatcher.scheduler.advanceUntilIdle()
+            assertEquals(1, viewModel.uiState.value.logEntryCount)
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 }

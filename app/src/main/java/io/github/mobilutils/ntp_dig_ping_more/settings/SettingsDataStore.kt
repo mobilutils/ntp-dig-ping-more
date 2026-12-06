@@ -62,4 +62,18 @@ object SettingsKeys {
 
     /** Whether proxy PAC logging is enabled. */
     val PROXY_LOGGING_ENABLED = booleanPreferencesKey("proxy_logging_enabled")
+
+    // ── Diagnostics & App Logging keys ───────────────────────────────────────
+
+    /** Master toggle for application diagnostic logging (INFO/WARN/ERROR). Defaults to `true`. */
+    val APP_LOGGING_ENABLED = booleanPreferencesKey("app_logging_enabled")
+
+    /** Whether verbose DEBUG diagnostic logging is enabled. Defaults to `false`. */
+    val APP_VERBOSE_LOGGING_ENABLED = booleanPreferencesKey("app_verbose_logging_enabled")
+
+    /** TopAppBar Quick-Peek visibility mode (`smart`, `always`, `off`). Defaults to `smart`. */
+    val QUICK_LOG_PEEK_MODE = stringPreferencesKey("quick_log_peek_mode")
+
+    /** Whether process system logcat is appended when exporting logs. Defaults to `true`. */
+    val EXPORT_INCLUDE_LOGCAT = booleanPreferencesKey("export_include_logcat")
 }

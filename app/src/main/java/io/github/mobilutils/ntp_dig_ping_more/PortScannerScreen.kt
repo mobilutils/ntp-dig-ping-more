@@ -254,9 +254,9 @@ fun PortScannerScreen() {
                                 .fillMaxWidth()
                                 .padding(8.dp),
                         ) {
-                            if (uiState.errorMessage != null && uiState.isScanFinished) {
+                            if ((uiState.errorUiText != null || uiState.errorMessage != null) && uiState.isScanFinished) {
                                 Text(
-                                    text = uiState.errorMessage!!,
+                                    text = uiState.errorUiText?.resolve() ?: uiState.errorMessage!!,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.padding(4.dp)
