@@ -97,12 +97,14 @@ The App stores a limited amount of data **locally on your device** using Android
 | Data Type | Storage Mechanism | Retention | Examples |
 |---|---|---|---|
 | **Diagnostic Query History** | Preferences DataStore (per-screen) | Up to 5–10 most recent entries per tool; persists until manually cleared or app is uninstalled | Last NTP servers queried, last DNS FQDNs, last ping targets, last port scan ranges |
-| **Settings & Configuration** | Preferences DataStore (global) | Persists until manually reset or app is uninstalled | Operation timeout value, Proxy PAC enable/disable state, PAC URL or file path, Proxy logging toggle |
+| **Settings & Configuration** | Preferences DataStore (global) | Persists until manually reset or app is uninstalled | Operation timeout value, IPv6 DNS toggle, Proxy PAC state/URL, App logging toggles, Quick-Peek mode, logcat-in-export toggle |
+| **In-App Diagnostic Logs** | App private file (`filesDir/app-logs.log`) | Rolling cap of 2,000 most recent entries (~8 KB/entry detail cap); deleted on **Clear** or app uninstall | Structured diagnostic events (`NTP`, `DNS`, `HTTPS_CERT`, `CURL`, `PROXY`, `MDM`, uncaught crash stacktraces); sensitive headers/tokens automatically redacted |
 | **Bulk Actions Configs** | Device shared storage (user-saved location) | Until you manually delete the JSON config files | JSON files containing diagnostic command batches for Bulk Actions feature |
 
 **Storage Format Details:**
 - Query history entries are stored as pipe-delimited strings (e.g., `timestamp|server|port|success`) or JSON objects (for LAN Scanner) within DataStore preference keys.
-- No personal identifiers, device serial numbers, or network scan results beyond the last 5–10 queries are retained.
+- In-app diagnostic logs are stored purely on-device (`filesDir/app-logs.log`) with automatic redaction of `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, `X-Auth-Token`, and inline credentials. Optional export (Share via `FileProvider` temporary cache file or Save via Android SAF) happens **only when explicitly triggered by the user**, and optional process `logcat` inclusion captures only the app's own PID.
+- No personal identifiers (IMEI/serial/ICCID are excluded from exported diagnostic headers), and network scan results beyond the last 5–10 queries are not retained outside the rolling log buffer.
 
 ---
 
@@ -153,7 +155,7 @@ When you enter a hostname or IP address to ping, resolve, or scan, the App sends
 
 The App includes an optional **Proxy PAC (Proxy Auto-Configuration)** feature. If you enable a PAC script URL in Settings:
 - The PAC script URL is fetched from the server you specify (e.g., `http://proxy.corp.com/proxy.pac`)
-- The PAC script is evaluated locally on your device using the QuickJS JavaScript engine
+- The PAC script is evaluated locally on your device using AndroidX JavaScriptEngine (system sandboxed WebView V8 engine)
 - Network traffic for specified tools may be routed through the proxy determined by the PAC script
 - **We do not collect, log, or access any data passing through your configured proxy**
 

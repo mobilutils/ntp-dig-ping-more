@@ -13,11 +13,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -28,7 +29,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -36,6 +39,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -46,6 +52,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
+import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogPeekMode
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsKeys
 import java.io.File
 import java.text.SimpleDateFormat
@@ -72,10 +80,13 @@ import java.util.Locale
  * [Scaffold] — this composable only fills the inner content area.
  */
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(
+    onNavigateToLogs: (LogCategory?) -> Unit = {},
+) {
     val context = LocalContext.current
     val viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(context))
     val uiState by viewModel.uiState.collectAsState()
+    var showClearLogsConfirm by remember { mutableStateOf(false) }
 
       // SAF launcher for PAC file selection
     val pacFilePickerLauncher = rememberLauncherForActivityResult(
@@ -324,7 +335,7 @@ fun SettingsScreen() {
                  )
              }
 
-              // Log action buttons
+              // Log action buttons (always enabled so prior PAC runs remain inspectable)
             Row(
                 modifier = Modifier
                      .fillMaxWidth()
@@ -332,14 +343,12 @@ fun SettingsScreen() {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
              ) {
                 TextButton(
-                    onClick = viewModel::onViewLogs,
-                    enabled = uiState.proxyEnabled,
+                    onClick = { onNavigateToLogs(LogCategory.PROXY) },
                   ) {
                     Text(stringResource(R.string.settings_proxy_btn_view_logs))
                   }
                 TextButton(
-                    onClick = viewModel::onClearLogs,
-                    enabled = uiState.proxyEnabled,
+                    onClick = { showClearLogsConfirm = true },
                   ) {
                     Text(stringResource(R.string.settings_proxy_btn_clear_logs))
                   }
@@ -395,43 +404,186 @@ fun SettingsScreen() {
                   }
               }
          }
+
+          // ── Diagnostics & Logging section ─────────────────────────────────────
+        SettingsSectionCard(title = stringResource(R.string.settings_section_logging)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_logging_enable_label),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_logging_enable_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = uiState.appLoggingEnabled,
+                    onCheckedChange = viewModel::onAppLoggingEnabledChange,
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_logging_verbose_label),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_logging_verbose_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = uiState.appVerboseLoggingEnabled,
+                    onCheckedChange = viewModel::onVerboseLoggingEnabledChange,
+                    enabled = uiState.appLoggingEnabled,
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            Text(
+                text = stringResource(R.string.settings_logging_quick_peek_label),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = stringResource(R.string.settings_logging_quick_peek_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    QuickLogPeekMode.SMART to R.string.settings_logging_quick_peek_smart,
+                    QuickLogPeekMode.ALWAYS to R.string.settings_logging_quick_peek_always,
+                    QuickLogPeekMode.OFF to R.string.settings_logging_quick_peek_off,
+                ).forEach { (mode, labelRes) ->
+                    FilterChip(
+                        selected = uiState.quickLogPeekMode == mode,
+                        onClick = { viewModel.onQuickLogPeekModeChange(mode) },
+                        label = { Text(stringResource(labelRes)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_logging_include_logcat_label),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_logging_include_logcat_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = uiState.includeLogcatOnExport,
+                    onCheckedChange = viewModel::onIncludeLogcatOnExportChange,
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f),
+            )
+            Spacer(Modifier.height(12.dp))
+
+            val sizeKb = (uiState.logFileSizeBytes / 1024L).coerceAtLeast(
+                if (uiState.logFileSizeBytes > 0L) 1L else 0L
+            )
+            Text(
+                text = stringResource(R.string.settings_logging_storage_summary, uiState.logEntryCount, sizeKb),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = { onNavigateToLogs(null) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Description,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.settings_logging_btn_view_export))
+                }
+                OutlinedButton(
+                    onClick = { showClearLogsConfirm = true },
+                    enabled = uiState.logEntryCount > 0,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.DeleteOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.settings_proxy_btn_clear_logs))
+                }
+            }
+        }
      }
 
-      // ── Log viewer dialog ─────────────────────────────────────────────────────
-    if (uiState.showLogDialog) {
+      // ── Clear logs confirmation dialog ────────────────────────────────────────
+    if (showClearLogsConfirm) {
         AlertDialog(
-            onDismissRequest = viewModel::onDismissLogDialog,
-            title = { Text(stringResource(R.string.settings_log_dialog_title)) },
-            text = {
-                if (uiState.proxyLogs.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.settings_log_dialog_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                     )
-                  } else {
-                    LazyColumn(
-                        modifier = Modifier.height(400.dp),
-                      ) {
-                        items(uiState.proxyLogs) { line ->
-                            Text(
-                                text = line,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                  ),
-                                modifier = Modifier.padding(vertical = 1.dp),
-                              )
-                          }
-                      }
-                  }
-              },
+            onDismissRequest = { showClearLogsConfirm = false },
+            title = { Text(stringResource(R.string.logs_clear_confirm_title)) },
+            text = { Text(stringResource(R.string.logs_clear_confirm_message)) },
             confirmButton = {
-                TextButton(onClick = viewModel::onDismissLogDialog) {
-                    Text(stringResource(R.string.common_btn_close))
-                  }
-              },
-          )
-      }
+                TextButton(
+                    onClick = {
+                        viewModel.onClearLogs()
+                        showClearLogsConfirm = false
+                    }
+                ) {
+                    Text(stringResource(R.string.logs_btn_clear))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearLogsConfirm = false }) {
+                    Text(stringResource(R.string.common_btn_cancel))
+                }
+            },
+        )
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

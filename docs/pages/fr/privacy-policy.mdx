@@ -97,12 +97,14 @@ L'Application stocke une quantité limitée d'informations **localement sur votr
 | Type de Donnée | Mécanisme de Stockage | Rétention | Exemples |
 |---|---|---|---|
 | **Historique des Requêtes de Diagnostic** | Preferences DataStore (par écran) | Jusqu'à 5–10 entrées les plus récentes par outil ; persiste jusqu'à suppression manuelle ou désinstallation de l'Application | Derniers serveurs NTP interrogés, derniers noms de domaine DNS, dernières cibles ping, dernières plages de scan de ports |
-| **Paramètres et Configuration** | Preferences DataStore (global) | Persiste jusqu'à réinitialisation manuelle ou désinstallation de l'Application | Valeur de délai d'attente opérationnel, état activé/désactivé du Proxy PAC, URL ou chemin du fichier PAC, toggle de journalisation Proxy |
+| **Paramètres et Configuration** | Preferences DataStore (global) | Persiste jusqu'à réinitialisation manuelle ou désinstallation de l'Application | Valeur de délai d'attente, option IPv6 DNS, état/URL du Proxy PAC, options de journalisation App Logs, mode Aperçu rapide, inclusion logcat |
+| **Journaux de Diagnostic Internes** | Fichier privé de l'application (`filesDir/app-logs.log`) | Plafond glissant des 2 000 dernières entrées (~8 Ko max/entrée) ; supprimés via **Effacer** ou désinstallation | Événements de diagnostic structurés (`NTP`, `DNS`, `HTTPS_CERT`, `CURL`, `PROXY`, `MDM`, traces de crashs) ; en-têtes/jetons sensibles automatiquement masqués |
 | **Configurations Actions en Lote** | Stockage partagé de l'appareil (emplacement défini par l'utilisateur) | Jusqu'à suppression manuelle des fichiers JSON de configuration | Fichiers JSON contenant des lots de commandes de diagnostic pour la fonctionnalité Actions en Lote |
 
 **Détails du Format de Stockage :**
 - Les entrées d'historique de requêtes sont stockées sous forme de chaînes délimitées par des pipes (ex. `horodatage\|serveur\|port\|succès`) ou d'objets JSON (pour le Scanner LAN) dans les clés de préférence DataStore.
-- Aucun identifiant personnel, numéro de série matériel ou résultat de scan réseau au-delà des 5–10 dernières requêtes n'est conservé.
+- Les journaux de diagnostic restent strictement sur l'appareil (`filesDir/app-logs.log`) avec masquage automatique des champs `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, `X-Auth-Token` et jetons en ligne. L'export (Partager via fichier temporaire `FileProvider` ou Enregistrer via Android SAF) n'a lieu **qu'à la demande explicite de l'utilisateur**, et l'inclusion `logcat` optionnelle est filtrée sur le PID de l'application uniquement.
+- Aucun identifiant personnel (IMEI/numéro de série/ICCID exclus de l'en-tête d'export) n'est inclus ni conservé au-delà des 5–10 dernières requêtes et du tampon glissant.
 
 ---
 
@@ -154,7 +156,7 @@ Lorsque vous saisissez un nom d'hôte ou une adresse IP pour effectuer un ping, 
 
 L'Application inclut une fonctionnalité optionnelle **Proxy PAC (Proxy Auto-Configuration)**. Si vous activez une URL de script PAC dans les Paramètres :
 - L'URL du script PAC est récupérée depuis le serveur que vous spécifiez (ex. `http://proxy.corp.com/proxy.pac`)
-- Le script PAC est évalué localement sur votre appareil en utilisant le moteur JavaScript QuickJS
+- Le script PAC est évalué localement sur votre appareil en utilisant AndroidX JavaScriptEngine (moteur V8 WebView sandboxé du système)
 - Le trafic réseau pour certains outils peut être acheminé via le proxy déterminé par le script PAC
 - **Nous ne collectons, ne consignons ni n'accédons à aucune donnée transitant par votre proxy configuré**
 

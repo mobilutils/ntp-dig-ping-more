@@ -1,5 +1,8 @@
 package io.github.mobilutils.ntp_dig_ping_more.proxy
 
+import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogLevel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -108,6 +111,14 @@ class ProxyPacLogger(
         val timestamp = SimpleDateFormat(TIMESTAMP_FMT, Locale.US).format(Date())
         val line = "[$timestamp] $event"
 
+        // Forward to unified AppLogger (no-op if AppLogger is not initialized)
+        AppLogger.getInstanceOrNull()?.log(
+            level = classifyEventLevel(event),
+            category = LogCategory.PROXY,
+            message = event,
+            force = force,
+        )
+
         // Buffer — synchronised for thread safety
         synchronized(buffer) {
             if (buffer.size >= MAX_LINES) {
@@ -178,6 +189,15 @@ class ProxyPacLogger(
         if (allLines.size > MAX_LINES) {
             val trimmed = allLines.takeLast(MAX_LINES)
             logFile.writeText(trimmed.joinToString("\n") + "\n", Charsets.US_ASCII)
+        }
+    }
+
+    private fun classifyEventLevel(event: String): LogLevel {
+        return when {
+            event.startsWith("PROXY_ERROR") ||
+                event.startsWith("PAC_FETCH_FAIL") ||
+                event.contains("result=FAIL") -> LogLevel.ERROR
+            else -> LogLevel.INFO
         }
     }
 }

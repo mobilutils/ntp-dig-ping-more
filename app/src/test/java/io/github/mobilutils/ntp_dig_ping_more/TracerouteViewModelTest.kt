@@ -350,6 +350,8 @@ class TracerouteViewModelTest {
         val state = viewModel.uiState.value
         assertFalse(state.isRunning)
         assertTrue(state.outputLines.any { it.contains("No AAAA record") })
+        assertTrue(state.errorMessage is UiText.Res)
+        assertEquals(R.string.error_no_aaaa_record, (state.errorMessage as UiText.Res).resId)
     }
 
     @Test

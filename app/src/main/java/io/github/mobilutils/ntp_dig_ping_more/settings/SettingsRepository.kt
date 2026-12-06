@@ -2,6 +2,8 @@ package io.github.mobilutils.ntp_dig_ping_more.settings
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import io.github.mobilutils.ntp_dig_ping_more.logging.LoggingConfig
+import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogPeekMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -102,6 +104,44 @@ class SettingsRepository(private val context: Context) {
             } else {
                 prefs.remove(SettingsKeys.PROXY_LAST_TEST_RESULT)
             }
+        }
+    }
+
+    // ── Diagnostics & App Logging ────────────────────────────────────────────
+
+    /**
+     * Emits the current [LoggingConfig] whenever any logging preference changes.
+     */
+    val loggingConfigFlow: Flow<LoggingConfig> = context.settingsDataStore.data.map { prefs ->
+        LoggingConfig(
+            enabled = prefs[SettingsKeys.APP_LOGGING_ENABLED] ?: true,
+            verboseEnabled = prefs[SettingsKeys.APP_VERBOSE_LOGGING_ENABLED] ?: false,
+            quickPeekMode = QuickLogPeekMode.fromStorageValue(prefs[SettingsKeys.QUICK_LOG_PEEK_MODE]),
+            includeLogcatOnExport = prefs[SettingsKeys.EXPORT_INCLUDE_LOGCAT] ?: true,
+        )
+    }
+
+    suspend fun updateAppLoggingEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[SettingsKeys.APP_LOGGING_ENABLED] = enabled
+        }
+    }
+
+    suspend fun updateVerboseLoggingEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[SettingsKeys.APP_VERBOSE_LOGGING_ENABLED] = enabled
+        }
+    }
+
+    suspend fun updateQuickPeekMode(mode: QuickLogPeekMode) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[SettingsKeys.QUICK_LOG_PEEK_MODE] = mode.storageValue
+        }
+    }
+
+    suspend fun updateIncludeLogcatOnExport(include: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[SettingsKeys.EXPORT_INCLUDE_LOGCAT] = include
         }
     }
 }

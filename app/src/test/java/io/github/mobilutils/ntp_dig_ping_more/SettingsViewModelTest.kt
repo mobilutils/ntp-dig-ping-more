@@ -2,6 +2,9 @@ package io.github.mobilutils.ntp_dig_ping_more
 
 import android.content.Context
 import android.net.Uri
+import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.logging.LoggingConfig
+import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogPeekMode
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyPacLogger
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyTestResult
@@ -45,6 +48,7 @@ class SettingsViewModelTest {
     private lateinit var settingsRepository: SettingsRepository
     private lateinit var proxyResolver: ProxyResolver
     private lateinit var proxyPacLogger: ProxyPacLogger
+    private lateinit var appLogger: AppLogger
     private lateinit var viewModel: SettingsViewModel
 
     @Before
@@ -53,13 +57,24 @@ class SettingsViewModelTest {
         settingsRepository = mockk(relaxed = true)
         proxyResolver = mockk(relaxed = true)
         proxyPacLogger = mockk(relaxed = true)
+        appLogger = mockk(relaxed = true) {
+            every { entriesFlow } returns MutableStateFlow(emptyList())
+            every { logFileSizeBytesFlow } returns MutableStateFlow(0L)
+        }
 
         coEvery { settingsRepository.timeoutSecondsFlow } returns flowOf(30)
         coEvery { settingsRepository.ipv6DnsResolutionFlow } returns flowOf(false)
         coEvery { settingsRepository.proxyConfigFlow } returns flowOf(ProxyConfig())
+        coEvery { settingsRepository.loggingConfigFlow } returns flowOf(LoggingConfig())
         every { proxyPacLogger.getLogs() } returns emptyList()
 
-        viewModel = SettingsViewModel(settingsRepository, proxyResolver, proxyPacLogger, appContext = null)
+        viewModel = SettingsViewModel(
+            settingsRepository = settingsRepository,
+            proxyResolver = proxyResolver,
+            proxyPacLogger = proxyPacLogger,
+            appContext = null,
+            appLogger = appLogger,
+        )
     }
 
     @After
@@ -336,36 +351,60 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `onViewLogs opens dialog with log snapshot`() = runTest {
-        val fakeLogs = listOf("[2026-05-03] EVENT_1", "[2026-05-03] EVENT_2")
-        every { proxyPacLogger.getLogs() } returns fakeLogs
-
-        viewModel.onViewLogs()
-
-        assertTrue(viewModel.uiState.value.showLogDialog)
-        assertEquals(fakeLogs, viewModel.uiState.value.proxyLogs)
-    }
-
-    @Test
-    fun `onClearLogs clears logger and closes dialog`() = runTest {
-        viewModel.onViewLogs()
-        assertTrue(viewModel.uiState.value.showLogDialog)
-
+    fun `onClearLogs clears proxy and app loggers`() = runTest {
         viewModel.onClearLogs()
 
         verify { proxyPacLogger.clear() }
-        assertTrue(viewModel.uiState.value.proxyLogs.isEmpty())
-        assertFalse(viewModel.uiState.value.showLogDialog)
+        verify { appLogger.clear() }
+        assertEquals(0, viewModel.uiState.value.logEntryCount)
     }
 
     @Test
-    fun `onDismissLogDialog closes dialog`() = runTest {
-        viewModel.onViewLogs()
-        assertTrue(viewModel.uiState.value.showLogDialog)
+    fun `app logging controls update state, logger, and persist`() = runTest {
+        viewModel.onAppLoggingEnabledChange(false)
+        viewModel.onVerboseLoggingEnabledChange(true)
+        viewModel.onQuickLogPeekModeChange(QuickLogPeekMode.ALWAYS)
+        viewModel.onIncludeLogcatOnExportChange(false)
+        testDispatcher.scheduler.advanceUntilIdle()
 
-        viewModel.onDismissLogDialog()
+        assertFalse(viewModel.uiState.value.appLoggingEnabled)
+        assertTrue(viewModel.uiState.value.appVerboseLoggingEnabled)
+        assertEquals(QuickLogPeekMode.ALWAYS, viewModel.uiState.value.quickLogPeekMode)
+        assertFalse(viewModel.uiState.value.includeLogcatOnExport)
 
-        assertFalse(viewModel.uiState.value.showLogDialog)
+        verify { appLogger.enabled = false }
+        verify { appLogger.verboseEnabled = true }
+        coVerify { settingsRepository.updateAppLoggingEnabled(false) }
+        coVerify { settingsRepository.updateVerboseLoggingEnabled(true) }
+        coVerify { settingsRepository.updateQuickPeekMode(QuickLogPeekMode.ALWAYS) }
+        coVerify { settingsRepository.updateIncludeLogcatOnExport(false) }
+    }
+
+    @Test
+    fun `MDM appLoggingEnabled and verbose overrides persist`() = runTest {
+        val mdmFlow = MutableStateFlow(
+            ManagedConfig(appLoggingEnabled = false, appVerboseLoggingEnabled = true)
+        )
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns mdmFlow
+        }
+        val vm = SettingsViewModel(
+            settingsRepository = settingsRepository,
+            proxyResolver = proxyResolver,
+            proxyPacLogger = proxyPacLogger,
+            appContext = null,
+            managedConfigRepository = mdmRepo,
+            deviceIpv6Checker = { true },
+            appLogger = appLogger,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.appLoggingEnabled)
+        assertTrue(vm.uiState.value.appVerboseLoggingEnabled)
+        verify { appLogger.enabled = false }
+        verify { appLogger.verboseEnabled = true }
+        coVerify { settingsRepository.updateAppLoggingEnabled(false) }
+        coVerify { settingsRepository.updateVerboseLoggingEnabled(true) }
     }
 
     // ── PAC source mode ──────────────────────────────────────────────────────

@@ -8,6 +8,8 @@ import androidx.javascriptengine.JavaScriptSandbox
 import androidx.javascriptengine.SandboxDeadException
 import io.github.mobilutils.ntp_dig_ping_more.AndroidHostResolver
 import io.github.mobilutils.ntp_dig_ping_more.HostResolver
+import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.sync.Mutex
@@ -127,9 +129,18 @@ class AndroidXJsEngine(
     companion object {
         private const val TAG = "AndroidXJsEngine"
 
-        private fun logD(msg: String) { runCatching { Log.d(TAG, msg) } }
-        private fun logW(msg: String, tr: Throwable? = null) { runCatching { Log.w(TAG, msg, tr) } }
-        private fun logE(msg: String, tr: Throwable? = null) { runCatching { Log.e(TAG, msg, tr) } }
+        private fun logD(msg: String) {
+            runCatching { Log.d(TAG, msg) }
+            AppLogger.d(LogCategory.PROXY, msg)
+        }
+        private fun logW(msg: String, tr: Throwable? = null) {
+            runCatching { Log.w(TAG, msg, tr) }
+            AppLogger.w(LogCategory.PROXY, msg, throwable = tr)
+        }
+        private fun logE(msg: String, tr: Throwable? = null) {
+            runCatching { Log.e(TAG, msg, tr) }
+            AppLogger.e(LogCategory.PROXY, msg, throwable = tr)
+        }
 
         private val sandboxMutex = Mutex()
 

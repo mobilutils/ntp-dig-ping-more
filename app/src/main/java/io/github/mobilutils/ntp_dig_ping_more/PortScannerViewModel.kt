@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import io.github.mobilutils.ntp_dig_ping_more.settings.HistorySettingsSync
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
@@ -48,6 +50,7 @@ data class PortScannerUiState(
     val discoveredPorts: List<Int> = emptyList(),
     val history: List<PortScannerHistoryEntry> = emptyList(),
     val errorMessage: String? = null,
+    val errorUiText: UiText? = null,
     val resolvedIp: String? = null,
     val isIpv6: Boolean = false,
 )
@@ -125,6 +128,7 @@ class PortScannerViewModel(
             progress = 0f,
             discoveredPorts = emptyList(),
             errorMessage = null,
+            errorUiText = null,
             resolvedIp = null,
             isIpv6 = activeRunIpv6,
         )
@@ -153,21 +157,39 @@ class PortScannerViewModel(
                     val resolvedAddress: InetAddress = try {
                         hostResolver.resolve(host, forceIpv6)
                     } catch (e: NoIpv6NetworkException) {
+                        val msg = e.message ?: "Device has no routable IPv6 address"
+                        AppLogger.e(LogCategory.PORT_SCAN, "PortScan $host ($startPort-$endPort/$protocol) failed: $msg")
                         withContext(Dispatchers.Main) {
                             _uiState.value = _uiState.value.copy(
                                 isRunning = false,
                                 isScanFinished = true,
-                                errorMessage = e.message ?: "Device has no routable IPv6 address",
+                                errorMessage = msg,
+                                errorUiText = UiText.Res(R.string.error_no_device_ipv6),
+                            )
+                            saveHistory(host, startPort.toString(), endPort.toString(), protocol, effectiveIpv6)
+                        }
+                        return@withTimeout
+                    } catch (e: NoAaaaRecordException) {
+                        val msg = e.message ?: "No AAAA record found for \"${e.host}\""
+                        AppLogger.e(LogCategory.PORT_SCAN, "PortScan $host ($startPort-$endPort/$protocol) failed: $msg")
+                        withContext(Dispatchers.Main) {
+                            _uiState.value = _uiState.value.copy(
+                                isRunning = false,
+                                isScanFinished = true,
+                                errorMessage = msg,
+                                errorUiText = UiText.Res(R.string.error_no_aaaa_record, listOf(e.host)),
                             )
                             saveHistory(host, startPort.toString(), endPort.toString(), protocol, effectiveIpv6)
                         }
                         return@withTimeout
                     } catch (e: UnknownHostException) {
+                        AppLogger.e(LogCategory.PORT_SCAN, "PortScan $host ($startPort-$endPort/$protocol) failed: Cannot resolve \"$host\"")
                         withContext(Dispatchers.Main) {
                             _uiState.value = _uiState.value.copy(
                                 isRunning = false,
                                 isScanFinished = true,
                                 errorMessage = e.message ?: "Cannot resolve \"$host\"",
+                                errorUiText = UiText.Res(R.string.ntp_error_dns_failure, listOf(host)),
                             )
                             saveHistory(host, startPort.toString(), endPort.toString(), protocol, effectiveIpv6)
                         }
@@ -231,6 +253,10 @@ class PortScannerViewModel(
                     }
 
                     // Once scan completes
+                    AppLogger.i(
+                        LogCategory.PORT_SCAN,
+                        "PortScan $host $startPort-$endPort/$protocol finished: ${discovered.size} open port(s)",
+                    )
                     withContext(Dispatchers.Main) {
                         _uiState.value = _uiState.value.copy(
                             isRunning = false,
@@ -242,6 +268,7 @@ class PortScannerViewModel(
                     }
                 }
             } catch (_: TimeoutCancellationException) {
+                AppLogger.w(LogCategory.PORT_SCAN, "PortScan $host $startPort-$endPort/$protocol timed out")
                 withContext(Dispatchers.Main) {
                     _uiState.value = _uiState.value.copy(isRunning = false, isScanFinished = true)
                     saveHistory(host, startPort.toString(), endPort.toString(), protocol, effectiveIpv6)
@@ -285,7 +312,7 @@ class PortScannerViewModel(
             text.contains("No route to host", ignoreCase = true)
     }
 
-    private suspend fun checkTcpPort(address: InetAddress, port: Int): PortProbeResult = withContext(Dispatchers.IO) {
+    private suspend fun checkTcpPort(address: InetAddress, port: Int): PortProbeResult = withContext(scanDispatcher) {
         val socket = Socket()
         try {
             suspendCancellableCoroutine { continuation ->
@@ -310,7 +337,7 @@ class PortScannerViewModel(
         }
     }
 
-    private suspend fun checkUdpPort(address: InetAddress, port: Int): PortProbeResult = withContext(Dispatchers.IO) {
+    private suspend fun checkUdpPort(address: InetAddress, port: Int): PortProbeResult = withContext(scanDispatcher) {
         var socket: DatagramSocket? = null
         try {
             suspendCancellableCoroutine { continuation ->

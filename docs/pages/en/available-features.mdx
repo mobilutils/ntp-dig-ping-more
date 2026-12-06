@@ -21,7 +21,7 @@ import Img from '../../components/Img'
            - Resolved IP address when queried by hostname
          - Respects **IPv6 dns resolution** in Settings (shows top-right `IPv6` badge, resolves AAAA only with literal-IP bypass; stamps an `IPv6` badge on result cards and history entries when effectively using IPv6)
          - Last 5 queries kept as clickable history (persisted across app restarts, keeping IPv4 vs IPv6 runs side-by-side and syncing global IPv6 when replaying an FQDN entry)
-         - Graceful error handling: DNS failure, missing AAAA / no device IPv6, timeout, no network
+         - Graceful error handling: DNS failure, missing AAAA (`No AAAA record found for ...`, logged as `ERROR`) / no device IPv6, timeout, no network
 
      </div>
      <div style={{ width: '50%' }}>
@@ -97,6 +97,12 @@ import Img from '../../components/Img'
           - Last test result and timestamp persisted across app restarts
           - Applied to Google Time Sync (HTTP), HTTPS Certificate Inspector (SSL CONNECT tunnel), and Curl (`HTTP CONNECT`, absolute-form HTTP, SOCKS)
           - All failures fall back silently to DIRECT — proxy issues never block normal usage
+        - **Diagnostics & Logging** — centralized on-device app logging and sanitized export
+          - **App logging** toggle (default ON): persists `INFO`/`WARN`/`ERROR` events from all tools and Proxy PAC into a rolling 2,000-entry log (`filesDir/app-logs.log`) with automatic secret redaction and uncaught crash capture
+          - **Verbose debug logging** toggle (default OFF): adds `DEBUG` diagnostic traces (e.g., raw payloads/steps)
+          - **Quick Log Peek** selector (`Smart`, `Always`, `Off`; default `Smart`): controls the conditional TopAppBar log sheet icon across tools
+          - **Include system logcat in export** toggle (default ON): appends same-PID `logcat` tail (`-t 500`, excluding redundant `ntp_dig/` lines) on Share/Save export
+          - **Open App Logs** button opens the full viewer directly (and `Proxy Logs` are unified inside **App Logs** under category `PROXY`)
      </div>
      <div style={{ width: '50%' }}>
         <Img src="/images/5_screencap_settings.png" alt="NTP Check" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
@@ -110,8 +116,8 @@ import Img from '../../components/Img'
      </div>
      <div style={{ width: '50%' }}>
         - Load a JSON configuration file defining multiple diagnostic commands to execute in sequence
-        - Supports built-in command types: `ping`, `dig`, `ntp`, `port-scan`, `checkcert`, `device-info`, `tracert`, `google-timesync`, `lan-scan`
-        - Supports per-command `--ipv6` flag on `ping`, `ntp`, `port-scan`, `checkcert`, `tracert`, and `google-timesync` (displays an `IPv6` badge on result cards and `( IPv6 )` in exported text reports)
+        - Supports built-in command types: `ping`, `dig`, `ntp`, `port-scan`, `checkcert`, `curl`, `device-info`, `tracert`, `google-timesync`, `lan-scan`
+        - Supports per-command `--ipv6` flag on `ping`, `ntp`, `port-scan`, `checkcert`, `curl`, `tracert`, and `google-timesync` (displays an `IPv6` badge on result cards and `( IPv6 )` in exported text reports)
         - Unknown command prefixes fall back to raw shell execution
         - Each command runs with a 30-second timeout; failures and timeouts are captured per-command without stopping the batch
         - Real-time progress bar with command-by-command status (SUCCESS / ERROR / TIMEOUT)
@@ -132,7 +138,7 @@ import Img from '../../components/Img'
         - Tap **Traceroute** to start — button turns red and becomes **Stop** while running
         - Output streams live hop-by-hop in a scrolling monospace terminal card
         - Implemented via `ping -c 1 -t <TTL>` probing (or `ping6` / `ping -6` when **IPv6 dns resolution** is enabled; no `traceroute` binary required)
-        - Displays the resolved target IP address and respects **IPv6 dns resolution** (top-right `IPv6` badge, AAAA-only FQDN lookup; `IPv6` badge on output card and history entries)
+        - Displays the resolved target IP address and respects **IPv6 dns resolution** (top-right `IPv6` badge, AAAA-only FQDN lookup — failing with `No AAAA record found` logged as `ERROR` when missing; `IPv6` badge on output card and history entries)
         - Each hop that responds with ICMP Time Exceeded reveals its IP and round-trip time
         - Probes up to 30 hops; stops automatically when the destination replies
         - History icon reflects the outcome:
@@ -213,7 +219,7 @@ import Img from '../../components/Img'
         - For **untrusted** or **expired** certificates, displays the **full chain** — leaf → intermediate(s) → root — with `[Leaf]`, `[Intermediate N]`, and `[Root]` markers so you can inspect each cert's details even when trust validation fails
         - Last 5 inspected hosts kept as clickable history (persisted across app restarts, keeping IPv4/IPv6 and Direct/Proxy variants side-by-side)
         - Displays the resolved IP address and supports SSL tunneling through HTTP CONNECT when Proxy PAC is enabled (`Proxy` icon shown when actually routed through a proxy)
-        - Respects **IPv6 dns resolution** in Settings (top-right `IPv6` badge, explicit AAAA lookup with literal-IP bypass and SNI preservation; `IPv6` badge on result cards and history entries)
+        - Respects **IPv6 dns resolution** in Settings (top-right `IPv6` badge, explicit AAAA lookup with literal-IP bypass and SNI preservation — missing AAAA fails with `No AAAA record found` logged as `ERROR`; `IPv6` badge on result cards and history entries)
      </div>
      <div style={{ width: '50%' }}>
         <Img src="/images/11_screencap_checkcert.png" alt="NTP Check" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
@@ -250,6 +256,18 @@ import Img from '../../components/Img'
         - Collapsible **Advanced** section: custom headers (`Name: value`) and editable `User-Agent` (timeout uses global Settings)
         - Respects **IPv6 dns resolution** (top-right `IPv6` badge, AAAA-only lookup; `IPv6` badge on output card and history) and **Proxy PAC** routing (top-right and result/history proxy icon when routed via proxy; `HTTP CONNECT` for HTTPS, absolute-form for plain HTTP, SOCKS)
         - Selectable monospace output with color-coded prefixes (`*`, `>`, `<`, errors), Copy & Share buttons, 256 KB body cap, and clickable 5-entry persisted history with colored status chips and side-by-side IPv6/Proxy variants
+     </div>
+</div>
+
+## App Logs
+<div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', marginBottom: '32px' }}>
+     <div style={{ flex: 1 }}>
+        - **Three integrated surfaces** for rapid troubleshooting without interrupting tests:
+          - **TopAppBar Quick-Peek Sheet** — tap the top-bar log icon (`Smart` / `Always` / `Off` in Settings) from any tool to peek `All`, `Errors`, or `Current Tool` entries in a `ModalBottomSheet`, Share in one tap, or jump to **Open Full View**
+          - **Full App Logs Screen** (`...More → App Logs`, right below Settings) — search bar, severity chips (`All`, `Info+`, `Warn+`, `Errors`), category chips (`APP`, `NTP`, `DNS`, `PING`, `TRACEROUTE`, `PORT_SCAN`, `LAN_SCAN`, `TIME_SYNC`, `HTTPS_CERT`, `CURL`, `PROXY`, `BULK`, `MDM`), line-wrap toggle, expandable details + single-entry copy, and `Latest` scroll-to-bottom FAB
+          - **Settings → Diagnostics & Logging** — toggle persistent logging, verbose `DEBUG` capture, Quick-Peek visibility mode, and logcat inclusion, or open App Logs directly
+        - **Safe export (Share / Save / Copy):** prompts for `Filtered` or `All` entries when filters are active, includes non-PII diagnostic metadata (app version/code, Android release, active transport, IPv6/Proxy/MDM flags) and optional same-PID `logcat` lines, and shares via `FileProvider` or saves via Android SAF (`CreateDocument`)
+        - **Privacy & resilience:** automatically redacts `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, `X-Auth-Token`, and inline credentials; caps storage at 2,000 entries; captures uncaught crashes (`logFatalCrashSync`); Clear includes an Undo snackbar
      </div>
 </div>
 

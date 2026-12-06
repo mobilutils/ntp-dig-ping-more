@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * 7 logical categories mirroring the sections in app_restrictions.xml.
+ * 9 logical categories mirroring the sections in app_restrictions.xml.
  */
 enum class MdmFieldCategory(@get:StringRes val titleResId: Int) {
     NTP(R.string.mdm_section_ntp),
@@ -25,6 +25,7 @@ enum class MdmFieldCategory(@get:StringRes val titleResId: Int) {
     NETWORK(R.string.mdm_section_network),
     PROXY(R.string.mdm_section_proxy),
     BULK_ACTIONS(R.string.mdm_section_bulk_actions),
+    LOGGING(R.string.mdm_section_logging),
 }
 
 /**
@@ -58,7 +59,7 @@ data class ShowMdmConfigUiState(
     val displayedFields: List<MdmRestrictionField> = emptyList(),
     val groupedFields: Map<MdmFieldCategory, List<MdmRestrictionField>> = emptyMap(),
     val configuredCount: Int = 0,
-    val totalCount: Int = 15,
+    val totalCount: Int = 17,
     val selectedFilter: ShowMdmConfigFilter = ShowMdmConfigFilter.ALL,
     val searchQuery: String = "",
 )
@@ -193,7 +194,7 @@ class ShowMDMConfigurationsViewModel(
 
     companion object {
         /**
-         * Builds the canonical list of all 15 restriction fields from app_restrictions.xml.
+         * Builds the canonical list of all 17 restriction fields from app_restrictions.xml.
          */
         fun mapConfigToFields(config: ManagedConfig): List<MdmRestrictionField> {
             return listOf(
@@ -348,6 +349,26 @@ class ShowMDMConfigurationsViewModel(
                         null
                     },
                     isSet = config.bulkActionsAutoRunSet || config.bulkActionsAutoRun,
+                ),
+
+                // 8. Diagnostics & App Logging
+                MdmRestrictionField(
+                    key = "app_logging_enabled",
+                    titleResId = R.string.mdm_app_logging_enabled_title,
+                    type = "bool",
+                    category = MdmFieldCategory.LOGGING,
+                    defaultValue = "true",
+                    value = config.appLoggingEnabled?.toString(),
+                    isSet = config.appLoggingEnabled != null,
+                ),
+                MdmRestrictionField(
+                    key = "app_verbose_logging_enabled",
+                    titleResId = R.string.mdm_app_verbose_logging_title,
+                    type = "bool",
+                    category = MdmFieldCategory.LOGGING,
+                    defaultValue = "false",
+                    value = config.appVerboseLoggingEnabled?.toString(),
+                    isSet = config.appVerboseLoggingEnabled != null,
                 ),
             )
         }

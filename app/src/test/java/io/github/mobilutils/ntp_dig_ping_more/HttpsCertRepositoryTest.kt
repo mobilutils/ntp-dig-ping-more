@@ -152,7 +152,9 @@ class HttpsCertRepositoryTest {
         val repository = HttpsCertRepository(hostResolver = fakeResolver)
         val result = repository.fetchCertificate("ipv4-only.example.com", 443, true)
         assertTrue(result is HttpsCertResult.HostnameUnresolved)
-        org.junit.Assert.assertEquals("ipv4-only.example.com", (result as HttpsCertResult.HostnameUnresolved).host)
+        val unresolved = result as HttpsCertResult.HostnameUnresolved
+        org.junit.Assert.assertEquals("ipv4-only.example.com", unresolved.host)
+        assertTrue(unresolved.noAaaaRecord)
     }
 
     @Test

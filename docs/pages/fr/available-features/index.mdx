@@ -21,7 +21,7 @@ import Img from '../../../components/Img'
            - Adresse IP résolue lors d'une requête par nom d'hôte
          - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA uniquement avec contournement DNS pour les IP littérales ; badge `IPv6` affiché sur les cartes de résultat et l'historique en mode IPv6 effectif)
          - 5 dernières requêtes conservées en historique cliquable (persisté entre les redémarrages, conservant côte à côte les exécutions IPv4 et IPv6 et synchronisant le paramètre IPv6 global lors du rejeu d'un FQDN)
-         - Gestion gracieuse des erreurs : échec DNS, absence d'enregistrement AAAA / aucun IPv6 routable, délai d'attente, aucun réseau
+         - Gestion gracieuse des erreurs : échec DNS, absence d'enregistrement AAAA (`No AAAA record found`, journalisé en `ERROR`) / aucun IPv6 routable, délai d'attente, aucun réseau
 
       </div>
       <div style={{ width: '50%' }}>
@@ -97,6 +97,12 @@ import Img from '../../../components/Img'
            - Dernier résultat et horodatage persistés entre les redémarrages
            - Appliqué à Google Time Sync (HTTP), Inspecteur de Certificats HTTPS (tunnel SSL CONNECT) et Curl (`HTTP CONNECT`, forme absolue HTTP, SOCKS)
            - Toutes les erreurs retombent silencieusement sur DIRECT — les problèmes proxy ne bloquent jamais l'utilisation normale
+         - **Diagnostics & Journalisation (`Diagnostics & Logging`)** — journalisation applicative locale centralisée et export assaini
+           - **Journalisation de l'app** (activée par défaut) : persiste les événements `INFO`/`WARN`/`ERROR` de tous les outils et du Proxy PAC dans un fichier glissant de 2 000 entrées (`filesDir/app-logs.log`) avec masquage automatique des secrets et capture des crashs non interceptés
+           - **Journalisation détaillée (`Verbose debug logging`)** (désactivée par défaut) : ajoute les traces `DEBUG`
+           - **Aperçu rapide des journaux (`Quick Log Peek`)** (`Smart`, `Always`, `Off` ; par défaut `Smart`) : contrôle l'icône conditionnelle dans la barre supérieure pour ouvrir la feuille modale d'aperçu
+           - **Inclure le logcat système à l'export** (activé par défaut) : joint les dernières lignes `logcat` du même PID (`-t 500`, hors lignes `ntp_dig/` redondantes) lors d'un partage ou d'une sauvegarde
+           - **Ouvrir les journaux (`Open App Logs`)** : accès direct à la vue complète (les journaux Proxy sont unifiés dans **App Logs** sous la catégorie `PROXY`)
       </div>
       <div style={{ width: '50%' }}>
          <Img src="/images/5_screencap_settings.png" alt="Paramètres" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
@@ -110,8 +116,8 @@ import Img from '../../../components/Img'
       </div>
       <div style={{ width: '50%' }}>
          - Charger un fichier de configuration JSON définissant plusieurs commandes diagnostiques à exécuter en séquence
-         - Supporte les types de commandes intégrés : `ping`, `dig`, `ntp`, `port-scan`, `checkcert`, `device-info`, `tracert`, `google-timesync`, `lan-scan`
-         - Supporte le paramètre par commande `--ipv6` sur `ping`, `ntp`, `port-scan`, `checkcert`, `tracert` et `google-timesync` (affiche un badge `IPv6` sur les cartes de résultat et `( IPv6 )` dans les rapports texte)
+         - Supporte les types de commandes intégrés : `ping`, `dig`, `ntp`, `port-scan`, `checkcert`, `curl`, `device-info`, `tracert`, `google-timesync`, `lan-scan`
+         - Supporte le paramètre par commande `--ipv6` sur `ping`, `ntp`, `port-scan`, `checkcert`, `curl`, `tracert` et `google-timesync` (affiche un badge `IPv6` sur les cartes de résultat et `( IPv6 )` dans les rapports texte)
          - Les préfixes de commande inconnus retombent sur l'exécution shell brute
          - Chaque commande s'exécute avec un délai de 30 secondes ; les erreurs et délais d'attente sont capturés par commande sans arrêter le lot
          - Barre de progression en temps réel avec statut par commande (SUCCÈS / ERREUR / DÉLAI D'ATTENTE)
@@ -213,7 +219,7 @@ import Img from '../../../components/Img'
          - Pour les certificats **non approuvés** ou **expirés**, affiche la **chaîne complète** — feuille → intermédiaire(s) → racine — avec marqueurs `[Feuille]`, `[Intermédiaire N]`, et `[Racine]` pour inspecter les détails de chaque certificat même quand la validation de confiance échoue
          - 5 derniers hôtes inspectés conservés en historique cliquable (persisté entre les redémarrages, conservant côte à côte les variantes IPv4/IPv6 et Direct/Proxy)
          - Affiche l'IP résolue et supporte le tunneling SSL via HTTP CONNECT quand Proxy PAC est activé (icône `Proxy` affichée lorsqu'un proxy est réellement utilisé)
-         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA explicite avec contournement des IP littérales et préservation du SNI ; badge `IPv6` sur les cartes de résultat et l'historique)
+         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA explicite avec contournement des IP littérales et préservation du SNI — l'absence d'enregistrement AAAA échoue avec `No AAAA record found` journalisé en `ERROR` ; badge `IPv6` sur les cartes de résultat et l'historique)
       </div>
       <div style={{ width: '50%' }}>
          <Img src="/images/11_screencap_checkcert.png" alt="Vérifier Certificat" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
@@ -252,3 +258,16 @@ import Img from '../../../components/Img'
          - Sortie monospace sélectionnable avec préfixes colorés (`*`, `>`, `<`, erreurs), boutons Copier & Partager, limite de 256 Ko et historique cliquable des 5 dernières exécutions avec pastille de statut colorée et variantes IPv6/Proxy côte à côte
       </div>
 </div>
+
+## App Logs (Journaux d'Application)
+<div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', marginBottom: '32px' }}>
+      <div style={{ flex: 1 }}>
+         - **Trois points d'accès intégrés** pour diagnostiquer sans interrompre vos tests :
+           - **Aperçu rapide dans la TopAppBar** — appuyez sur l'icône journal (`Smart` / `Always` / `Off` dans Paramètres) depuis n'importe quel outil pour consulter `All`, `Errors` ou `Current Tool` dans une `ModalBottomSheet`, partager en un geste ou ouvrir la vue complète
+           - **Écran complet App Logs** (`...Plus → App Logs`, juste sous Paramètres) — recherche textuelle, filtres par gravité (`All`, `Info+`, `Warn+`, `Errors`) et par catégorie (`APP`, `NTP`, `DNS`, `PING`, `TRACEROUTE`, `PORT_SCAN`, `LAN_SCAN`, `TIME_SYNC`, `HTTPS_CERT`, `CURL`, `PROXY`, `BULK`, `MDM`), retour à la ligne activable, détails dépliables + copie unitaire, et bouton flottant `Latest`
+           - **Paramètres → Diagnostics & Logging** — gestion de la journalisation persistante, du mode verbeux `DEBUG`, du mode d'aperçu rapide et de l'inclusion `logcat`
+         - **Export sécurisé (Partager / Enregistrer / Copier) :** propose `Filtered` ou `All` lorsque des filtres sont actifs, inclut les métadonnées techniques sans PII (version/code app, version Android, transport actif, indicateurs IPv6/Proxy/MDM) et le `logcat` du même PID en option, via `FileProvider` ou Android SAF
+         - **Confidentialité & robustesse :** masque automatiquement `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, `X-Auth-Token` et jetons en ligne ; fichier limité à 2 000 entrées ; capture des crashs non gérés (`logFatalCrashSync`) ; effacement avec annulation (`Undo`)
+      </div>
+</div>
+

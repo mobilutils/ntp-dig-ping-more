@@ -111,7 +111,7 @@ no user interaction required.
 | `https_cert_default_host` | String | Hostname for TLS inspection | `internal.corp.example.com` |
 | `https_cert_default_port` | String | HTTPS port | `443` |
 
-### Settings — IPv6 DNS Resolution & Proxy PAC
+### Settings — IPv6 DNS Resolution, Proxy PAC & Diagnostics Logging
 
 | Key | Type | Description | Example |
 |---|---|---|---|
@@ -119,6 +119,8 @@ no user interaction required.
 | `proxy_enabled` | Boolean | Enable proxy PAC routing | `true` |
 | `proxy_pac_url` | String | URL to the PAC script | `http://proxy.corp.com/proxy.pac` |
 | `proxy_logging_enabled` | Boolean | Enable PAC event logging | `false` |
+| `app_logging_enabled` | Boolean | Enable persistent in-app diagnostic logging (`INFO`/`WARN`/`ERROR`) | `true` |
+| `app_verbose_logging_enabled` | Boolean | Enable `DEBUG` verbosity for diagnostics & raw payload capture | `false` |
 
 ### Bulk Actions (zero-touch provisioning)
 

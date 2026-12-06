@@ -5,6 +5,8 @@ import android.net.ConnectivityManager
 import android.net.DnsResolver
 import android.os.Build
 import android.os.CancellationSignal
+import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -229,9 +231,13 @@ object DnsResolutionHelper {
 
         return withContext(Dispatchers.IO) {
             if (!forceIpv6) {
-                InetAddress.getByName(trimmed)
+                InetAddress.getByName(trimmed).also { resolved ->
+                    AppLogger.d(LogCategory.DNS, "Resolved $trimmed -> ${resolved.hostAddress}")
+                }
             } else {
-                resolveAaaa(trimmed, context)
+                resolveAaaa(trimmed, context).also { resolved ->
+                    AppLogger.d(LogCategory.DNS, "Resolved AAAA $trimmed -> ${resolved.hostAddress}")
+                }
             }
         }
     }

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.History
@@ -49,6 +50,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.WifiFind
 import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -57,6 +60,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -74,7 +78,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Alignment
@@ -91,16 +97,26 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import io.github.mobilutils.ntp_dig_ping_more.deviceinfo.DeviceInfoScreen
+import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogsScreen
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
+import io.github.mobilutils.ntp_dig_ping_more.logging.LoggingConfig
+import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogPeekMode
+import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogsBottomSheet
+import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.ui.theme.NtpDigPingMoreTheme
 import kotlinx.coroutines.flow.Flow
 import java.io.File
@@ -127,7 +143,27 @@ sealed class AppScreen(
     object BulkActions    : AppScreen("bulk_actions",     R.string.nav_bulk_actions,     Icons.Filled.Dns)
     object ShowMdmConfigurations : AppScreen("show_mdm_configurations", R.string.nav_show_mdm_configs, Icons.Filled.AdminPanelSettings)
     object Settings       : AppScreen("settings",         R.string.nav_settings,         Icons.Filled.Settings)
+    object AppLogs        : AppScreen("app_logs",         R.string.nav_app_logs,         Icons.Filled.Description)
     object MoreTools      : AppScreen("more_tools",       R.string.nav_more,             Icons.Filled.MoreHoriz)
+}
+
+private fun appLogsRoute(category: LogCategory? = null): String =
+    if (category == null) AppScreen.AppLogs.route else "${AppScreen.AppLogs.route}?category=${category.name}"
+
+private fun contextualCategoriesFor(screen: AppScreen): Set<LogCategory> = when (screen) {
+    AppScreen.NtpCheck -> setOf(LogCategory.NTP, LogCategory.DNS)
+    AppScreen.DigTest -> setOf(LogCategory.DNS)
+    AppScreen.Ping -> setOf(LogCategory.PING, LogCategory.DNS)
+    AppScreen.Traceroute -> setOf(LogCategory.TRACEROUTE, LogCategory.DNS)
+    AppScreen.PortScanner -> setOf(LogCategory.PORT_SCAN, LogCategory.DNS)
+    AppScreen.LanScanner -> setOf(LogCategory.LAN_SCAN)
+    AppScreen.GoogleTimeSync -> setOf(LogCategory.TIME_SYNC, LogCategory.PROXY, LogCategory.DNS)
+    AppScreen.HttpsCert -> setOf(LogCategory.HTTPS_CERT, LogCategory.PROXY, LogCategory.DNS)
+    AppScreen.Curl -> setOf(LogCategory.CURL, LogCategory.PROXY, LogCategory.DNS)
+    AppScreen.BulkActions -> setOf(LogCategory.BULK, LogCategory.PROXY, LogCategory.DNS, LogCategory.MDM)
+    AppScreen.ShowMdmConfigurations -> setOf(LogCategory.MDM)
+    AppScreen.Settings -> setOf(LogCategory.PROXY, LogCategory.MDM, LogCategory.APP)
+    else -> emptySet()
 }
 
 private val allAppScreens = listOf(
@@ -144,6 +180,7 @@ private val allAppScreens = listOf(
     AppScreen.BulkActions,
     AppScreen.ShowMdmConfigurations,
     AppScreen.Settings,
+    AppScreen.AppLogs,
     AppScreen.MoreTools,
 )
 
@@ -172,16 +209,49 @@ class MainActivity : ComponentActivity() {
             // Silently ignore - just ensure stale marker is cleared
         }
 
-        // Bootstrap ProxyPacLogger.enabled from the persisted setting so proxy
-        // log events are captured on every screen, not just after Settings is opened.
+        // Bootstrap AppLogger + crash handler and ProxyPacLogger from persisted/MDM settings
+        // so diagnostic events are captured on every screen before Settings is ever opened.
+        val appLogger = AppLogger.getInstance(
+            logFile = File(applicationContext.filesDir, "app-logs.log"),
+        )
+        appLogger.installCrashHandler()
+
         lifecycleScope.launch {
-            val loggingEnabled = SettingsRepository(applicationContext)
+            val settingsRepo = SettingsRepository(applicationContext)
+            val loggingEnabled = settingsRepo
                 .proxyConfigFlow
                 .first()
                 .loggingEnabled
             ProxyPacLogger.getInstance(
-                logFile = java.io.File(applicationContext.filesDir, "proxypac-logs.txt"),
+                logFile = File(applicationContext.filesDir, "proxypac-logs.txt"),
             ).enabled = loggingEnabled
+
+            val loggingConfig = settingsRepo.loggingConfigFlow.first()
+            val mdmRepo = ManagedConfigRepository(applicationContext)
+            val mdmConfig = try {
+                mdmRepo.configFlow.value
+            } finally {
+                mdmRepo.unregister()
+            }
+            val effectiveEnabled = mdmConfig.appLoggingEnabled ?: loggingConfig.enabled
+            val effectiveVerbose = mdmConfig.appVerboseLoggingEnabled ?: loggingConfig.verboseEnabled
+            if (mdmConfig.appLoggingEnabled != null && mdmConfig.appLoggingEnabled != loggingConfig.enabled) {
+                settingsRepo.updateAppLoggingEnabled(mdmConfig.appLoggingEnabled)
+            }
+            if (mdmConfig.appVerboseLoggingEnabled != null && mdmConfig.appVerboseLoggingEnabled != loggingConfig.verboseEnabled) {
+                settingsRepo.updateVerboseLoggingEnabled(mdmConfig.appVerboseLoggingEnabled)
+            }
+            appLogger.applyConfig(
+                loggingConfig.copy(
+                    enabled = effectiveEnabled,
+                    verboseEnabled = effectiveVerbose,
+                )
+            )
+
+            val versionName = runCatching {
+                packageManager.getPackageInfo(packageName, 0).versionName
+            }.getOrNull() ?: "unknown"
+            appLogger.i(LogCategory.APP, "Application started (v$versionName)")
         }
 
         val configUri = intent?.data?.toString()
@@ -221,17 +291,34 @@ fun AppRoot(
 
     // Derive the current screen for the top bar title
     val currentScreen = allAppScreens.firstOrNull { screen ->
-        currentDest?.hierarchy?.any { it.route == screen.route } == true
+        currentDest?.hierarchy?.any {
+            it.route == screen.route ||
+                (screen == AppScreen.AppLogs && it.route?.startsWith(AppScreen.AppLogs.route) == true)
+        } == true
     } ?: AppScreen.NtpCheck
 
     val context = LocalContext.current
     val settingsRepository = remember { SettingsRepository(context) }
+    val appLogger = remember {
+        AppLogger.getInstance(File(context.applicationContext.filesDir, "app-logs.log"))
+    }
     val proxyConfig by settingsRepository.proxyConfigFlow.collectAsState(
         initial = io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig()
     )
     val ipv6DnsResolution by settingsRepository.ipv6DnsResolutionFlow.collectAsState(
         initial = false
     )
+    val loggingConfig by settingsRepository.loggingConfigFlow.collectAsState(
+        initial = LoggingConfig()
+    )
+    val hasUnreadErrors by appLogger.hasUnreadErrorFlow.collectAsState()
+    var showQuickLogsSheet by remember { mutableStateOf(false) }
+
+    val showQuickPeekIcon = currentScreen != AppScreen.AppLogs && when (loggingConfig.quickPeekMode) {
+        QuickLogPeekMode.OFF -> false
+        QuickLogPeekMode.ALWAYS -> true
+        QuickLogPeekMode.SMART -> hasUnreadErrors || loggingConfig.verboseEnabled
+    }
     val snackbarHostState = remember { SnackbarHostState() }
 
     CompositionLocalProvider(LocalAppSnackbarHostState provides snackbarHostState) {
@@ -247,7 +334,12 @@ fun AppRoot(
                             modifier = Modifier.size(24.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(currentScreen.labelResId), fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = stringResource(currentScreen.labelResId),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 },
                 actions = {
@@ -280,6 +372,23 @@ fun AppRoot(
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                     }
+                    if (showQuickPeekIcon) {
+                        IconButton(onClick = { showQuickLogsSheet = true }) {
+                            BadgedBox(
+                                badge = {
+                                    if (hasUnreadErrors) {
+                                        Badge(containerColor = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Description,
+                                    contentDescription = stringResource(R.string.cd_quick_logs_peek),
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -290,18 +399,21 @@ fun AppRoot(
         bottomBar = {
             NavigationBar {
                 bottomNavItems.forEach { screen ->
-                    val isMoreToolsSelected = screen == AppScreen.MoreTools && currentDest?.route in listOf(
-                        AppScreen.Traceroute.route,
-                        AppScreen.PortScanner.route,
-                        AppScreen.LanScanner.route,
-                        AppScreen.GoogleTimeSync.route,
-                        AppScreen.HttpsCert.route,
-                        AppScreen.Curl.route,
-                        AppScreen.DeviceInfo.route,
-                        AppScreen.BulkActions.route,
-                        AppScreen.ShowMdmConfigurations.route,
-                        AppScreen.Settings.route,
-                        AppScreen.MoreTools.route
+                    val currentRoute = currentDest?.route
+                    val isMoreToolsSelected = screen == AppScreen.MoreTools && (
+                        currentRoute in listOf(
+                            AppScreen.Traceroute.route,
+                            AppScreen.PortScanner.route,
+                            AppScreen.LanScanner.route,
+                            AppScreen.GoogleTimeSync.route,
+                            AppScreen.HttpsCert.route,
+                            AppScreen.Curl.route,
+                            AppScreen.DeviceInfo.route,
+                            AppScreen.BulkActions.route,
+                            AppScreen.ShowMdmConfigurations.route,
+                            AppScreen.Settings.route,
+                            AppScreen.MoreTools.route,
+                        ) || currentRoute?.startsWith(AppScreen.AppLogs.route) == true
                     )
                     val selected = currentDest?.hierarchy?.any { it.route == screen.route } == true || isMoreToolsSelected
                     NavigationBarItem(
@@ -369,7 +481,25 @@ fun AppRoot(
                 DeviceInfoScreen()
             }
             composable(AppScreen.Settings.route) {
-                SettingsScreen()
+                SettingsScreen(
+                    onNavigateToLogs = { category ->
+                        navController.navigate(appLogsRoute(category))
+                    }
+                )
+            }
+            composable(
+                route = "${AppScreen.AppLogs.route}?category={category}",
+                arguments = listOf(
+                    navArgument("category") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                ),
+            ) { backStackEntry ->
+                val catArg = backStackEntry.arguments?.getString("category")
+                val initialCategory = catArg?.let { LogCategory.fromTag(it) }
+                AppLogsScreen(initialCategory = initialCategory)
             }
             composable(AppScreen.MoreTools.route) {
                 MoreToolsScreen(
@@ -387,6 +517,18 @@ fun AppRoot(
                 ShowMDMConfigurationsScreen()
             }
         }
+    }
+
+    if (showQuickLogsSheet) {
+        QuickLogsBottomSheet(
+            contextualCategories = contextualCategoriesFor(currentScreen),
+            onDismiss = { showQuickLogsSheet = false },
+            onOpenFullView = { category ->
+                navController.navigate(appLogsRoute(category)) {
+                    launchSingleTop = true
+                }
+            },
+        )
     }
     }
 }
@@ -511,7 +653,13 @@ fun NtpCheckScreen() {
                 supportingText = {
                     when (val r = uiState.result) {
                         is NtpResult.DnsFailure ->
-                            Text(stringResource(R.string.ntp_error_dns_failure, r.host), color = MaterialTheme.colorScheme.error)
+                            Text(
+                                text = stringResource(
+                                    if (r.noAaaaRecord) R.string.error_no_aaaa_record else R.string.ntp_error_dns_failure,
+                                    r.host,
+                                ),
+                                color = MaterialTheme.colorScheme.error,
+                            )
                         is NtpResult.Error ->
                             Text(r.message, color = MaterialTheme.colorScheme.error)
                         else -> {}
@@ -644,6 +792,27 @@ private fun ResultCard(result: NtpResult, isIpv6: Boolean = false) {
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = stringResource(R.string.ntp_msg_timeout),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+
+            if (result is NtpResult.DnsFailure) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(
+                        if (result.noAaaaRecord) R.string.error_no_aaaa_record else R.string.ntp_error_dns_failure,
+                        result.host,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+
+            if (result is NtpResult.Error) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = result.message,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                 )

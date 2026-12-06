@@ -8,7 +8,7 @@ How the "More" bottom navigation tab works: hidden screens, selection state, and
 
 ## Overview
 
-The "More" tab is the **fourth item** on the app's bottom navigation bar. It acts as a gateway to **eight "hidden" screens** — tools that are not directly accessible from the primary bottom bar. The app has 12 screens total, but only 4 are primary bottom-bar items:
+The "More" tab is the **fourth item** on the app's bottom navigation bar. It acts as a gateway to **eleven overflow screens** — tools and diagnostic utilities that are not placed directly on the primary bottom bar. The app has 15 routes total (`AppScreen`), with 4 primary bottom-bar items:
 
 | Tab | Screen | Position |
 |---|---|---|
@@ -17,25 +17,29 @@ The "More" tab is the **fourth item** on the app's bottom navigation bar. It act
 | 3 | Ping | Primary |
 | 4 | **More** | Primary (gateway) |
 
-The remaining **8 screens** are hidden behind the "More" tab:
+The remaining **11 screens** are accessible from the "More" tab (`MoreToolsScreen` — ordered Settings, App Logs, Bulk Actions, Show MDM Configurations, followed by Remaining Tools):
 
 | Screen | Route | Icon |
 |---|---|---|
 | Settings | `settings` | `Icons.Filled.Settings` |
+| App Logs | `app_logs` (`?category=...`) | `Icons.Filled.Article` |
 | Bulk Actions | `bulk_actions` | `Icons.Filled.Dns` |
+| Show MDM Configurations | `show_mdm_configurations` | `Icons.Filled.Shield` |
 | Traceroute | `traceroute` | `Icons.Filled.Route` |
 | Port Scanner | `port_scanner` | `Icons.Filled.Search` |
 | LAN Scanner | `lan_scanner` | `Icons.Filled.WifiFind` |
 | Google Time Sync | `google_time_sync` | `Icons.Filled.AccessTime` |
 | HTTPS Cert | `https_cert` | `Icons.Filled.Lock` |
+| Curl | `curl` | `Icons.Filled.Http` |
 | Device Info | `device_info` | `Icons.Filled.Info` |
 
-The feature spans **two files**:
+The feature spans **three files**:
 
 | File | Role |
 |---|---|
-| `MainActivity.kt` | `AppRoot()` composable — bottom bar, NavHost, More tab selection logic |
-| `MoreToolsScreen.kt` | Tool list UI — `MoreToolsScreen()` + `ToolCard()` composables |
+| `MainActivity.kt` | `AppRoot()` composable — bottom bar, NavHost, TopAppBar Quick-Peek log trigger (`QuickLogsBottomSheet`), More tab selection logic |
+| `MoreToolsScreen.kt` | Categorized tool hub — Primary cards (**Settings**, **App Logs** with live entry count, **Bulk Actions**, **Show MDM Configurations**), and **Remaining Tools** |
+| `MoreToolsViewModel.kt` | Observes `ManagedConfigRepository.isAppManaged` and `AppLogger.entriesFlow` count for live badges/subtitles |
 
 ---
 
@@ -57,9 +61,12 @@ sealed class AppScreen(
     object Traceroute   : AppScreen("traceroute",   "Traceroute", Icons.Filled.Route)
     object PortScanner : AppScreen("port_scanner", "Port Scan", Icons.Filled.Search)
     object LanScanner      : AppScreen("lan_scanner",       "LAN Scan",         Icons.Filled.WifiFind)
-    object GoogleTimeSync : AppScreen("google_time_sync", "Google Time Sync", Icons.Filled.AccessTime)
+    object GoogleTimeSync  : AppScreen("google_time_sync",  "Google Time Sync", Icons.Filled.AccessTime)
     object HttpsCert       : AppScreen("https_cert",        "HTTPS Cert",       Icons.Filled.Lock)
+    object Curl            : AppScreen("curl",              "Curl",             Icons.Filled.Http)
     object DeviceInfo      : AppScreen("device_info",       "Device Info",      Icons.Filled.Info)
+    object ShowMdmConfigs  : AppScreen("show_mdm_configurations", "MDM Configurations", Icons.Filled.Shield)
+    object AppLogs         : AppScreen("app_logs",          "App Logs",         Icons.Filled.Article)
     object BulkActions     : AppScreen("bulk_actions",      "Bulk Actions",     Icons.Filled.Dns)
     object Settings        : AppScreen("settings",          "Settings",         Icons.Filled.Settings)
     object MoreTools       : AppScreen("more_tools",        "More",             Icons.Filled.MoreHoriz)
@@ -84,14 +91,17 @@ private val allAppScreens = listOf(
     AppScreen.LanScanner,
     AppScreen.GoogleTimeSync,
     AppScreen.HttpsCert,
+    AppScreen.Curl,
     AppScreen.DeviceInfo,
+    AppScreen.ShowMdmConfigs,
+    AppScreen.AppLogs,
     AppScreen.BulkActions,
     AppScreen.Settings,
     AppScreen.MoreTools,
 )
 ```
 
-A flat list of **all 12 screens**, in the order they are declared. This is used by `AppRoot()` to derive the top app bar title from the current navigation destination.
+A flat list of **all 15 screens** (`allAppScreens`). This is used by `AppRoot()` to derive the top app bar title and current tool `LogCategory` from the navigation destination.
 
 ### bottomNavItems
 
@@ -147,9 +157,9 @@ NavHost(
 
 **Key observations:**
 - `startDestination` is `AppScreen.NtpCheck.route` ("ntp_check") — the app always starts on NTP Check
-- All 12 screens are registered as `composable { }` entries in the NavHost
-- `BulkActionsScreen` is the **only screen with arguments** — it receives `configUri` and `autoRun` from the intent
-- The `MoreToolsScreen`'s `onNavigate` callback uses `popUpTo(MoreTools.route)` to prevent back-stack buildup when navigating to a hidden screen
+- All 15 screens are registered in the NavHost (`AppLogs` accepts optional `?category={category}` query argument so Settings can open `PROXY`-filtered logs or Quick-Peek can jump straight to **Open Full View**)
+- `BulkActionsScreen` is registered with intent arguments (`configUri` and `autoRun`)
+- The `MoreToolsScreen`'s `onNavigate` callback uses `popUpTo(MoreTools.route)` to prevent back-stack buildup when navigating to an overflow screen
 
 ### More Tab Selection Logic
 
@@ -180,7 +190,7 @@ bottomNavItems.forEach { screen ->
 
 1. `isMoreToolsSelected` is `true` when:
    - The screen being rendered is `MoreTools`, **AND**
-   - The current destination route is one of the 9 "More-related" routes (8 hidden screens + MoreTools itself)
+   - The current destination route starts with one of the overflow routes (`settings`, `app_logs`, `bulk_actions`, `show_mdm_configurations`, `traceroute`, `port_scanner`, `lan_scanner`, `google_time_sync`, `https_cert`, `curl`, `device_info`, or `more_tools` — matched with prefix check for `app_logs?category=...`)
 
 2. `selected` is `true` when:
    - The screen's route is in the current navigation **hierarchy** (standard selection), **OR**
@@ -565,11 +575,11 @@ Bulk Actions is registered as a **separate NavHost entry** (after the MoreTools 
 
 ### No Search or Filtering
 
-The More Tools list shows all 8 hidden tools in a single scrollable list. There is no search, filtering, or categorization. On very small screens, the user must scroll to see all options. On larger screens (tablets), all 8 cards are visible at once.
+The More Tools menu now groups **Settings**, **App Logs** (with live entry count subtitle), **Bulk Actions**, and **Show MDM Configurations** above **Remaining Tools**, rather than a flat list without context. There is still no search bar inside the More menu itself.
 
-### No Tool Descriptions
+### No Tool Descriptions on Secondary Cards
 
-Each `ToolCard` shows only the tool's name and icon — there is no description, subtitle, or hint about what the tool does. Users unfamiliar with the app may not know what "Port Scan" or "HTTPS Cert" means.
+While **App Logs** and **Show MDM Configurations** surface live status subtitles (entry count / MDM active state), individual diagnostic tool cards remain concise icon + title rows.
 
 ### Manual Sync Risk
 

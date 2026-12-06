@@ -322,7 +322,7 @@ fun PingScreen() {
 
         // ── Output terminal card (weight(1f) = fills all remaining space)
         AnimatedVisibility(
-            visible = uiState.outputLines.isNotEmpty(),
+            visible = uiState.outputLines.isNotEmpty() || uiState.errorMessage != null,
             modifier = Modifier.weight(1f),
             enter = fadeIn(tween(300)),
             exit = fadeOut(tween(200)),
@@ -352,16 +352,29 @@ fun PingScreen() {
                             .verticalScroll(outputScrollState)
                             .verticalScrollbar(outputScrollState),
                     ) {
-                        uiState.outputLines.forEach { line ->
+                        if (uiState.errorMessage != null) {
                             Text(
-                                text = line,
+                                text = uiState.errorMessage!!.resolve(),
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 12.sp,
                                     lineHeight = 18.sp,
                                 ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.error,
                             )
+                        } else {
+                            uiState.outputLines.forEach { line ->
+                                Text(
+                                    text = line,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 12.sp,
+                                        lineHeight = 18.sp,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                         // Render the localised timeout marker (if a timeout occurred)
                         uiState.timeoutMessage?.let { uiText ->

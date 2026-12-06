@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -191,10 +193,15 @@ class LanScannerViewModel(
                     // Cleanup when fully complete or canceled
                     withContext(Dispatchers.Main) {
                         _uiState.value = _uiState.value.copy(isScanning = false)
+                        AppLogger.i(
+                            LogCategory.LAN_SCAN,
+                            "LAN scan $startStr-$endStr finished: ${_uiState.value.activeDevices.size} host(s) found",
+                        )
                         saveHistory(isFullScan)
                     }
                 }
             } catch (_: TimeoutCancellationException) {
+                AppLogger.w(LogCategory.LAN_SCAN, "LAN scan $startStr-$endStr timed out")
                 withContext(Dispatchers.Main) {
                     _uiState.value = _uiState.value.copy(isScanning = false)
                     saveHistory(isFullScan)

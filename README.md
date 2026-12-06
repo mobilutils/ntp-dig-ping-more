@@ -4,7 +4,7 @@
   <img src="docs/public/images/icon_ntp-dig-ping-more_macgiver.png" alt="App Icon" width="128" height="128">
 </p>
 
-A modern Android app for network diagnostics: **NTP reachability testing**, **DNS lookup (DIG)**, **Ping**, **Traceroute**, **Port Scanner**, **LAN Scanner**, **Google Time Sync**, **HTTPS Certificate Inspector**, and **Bulk Actions** (batch execute commands from a JSON config). Includes a global **Settings** screen with configurable operation timeouts, optional **IPv6 dns resolution** (explicit AAAA DNS lookup), and optional **Proxy PAC** routing.
+A modern Android app for network diagnostics (**v3.69**, `versionCode 56`): **NTP reachability testing**, **DNS lookup (DIG)**, **Ping**, **Traceroute**, **Port Scanner**, **LAN Scanner**, **Google Time Sync**, **HTTPS Certificate Inspector**, **Curl (HTTP/1.1 & HTTPS)**, **Device Info**, **App Logs**, and **Bulk Actions** (batch execute commands from a JSON config). Includes a global **Settings** screen with configurable operation timeouts, optional **IPv6 dns resolution** (explicit AAAA DNS lookup), optional **Proxy PAC** routing, and **Diagnostics & Logging** (live log viewer, Quick-Peek TopAppBar sheet, and sanitized log/logcat export).
 
 Available on the playstore: https://play.google.com/store/apps/details?id=io.github.mobilutils.ntp_dig_ping_more
 Github pages: [https://mobilutils.github.io/ntp-dig-ping-more/](https://mobilutils.github.io/ntp-dig-ping-more/)
@@ -33,6 +33,7 @@ More to Github pages : [Github Pages](https://mobilutils.github.io/ntp-dig-ping-
 | `ntp` | `ntp [pool] [-t T] [--ipv6]` | NTP query (-t T = coroutine timeout in seconds) |
 | `port-scan` | `port-scan [-p ports] [-t S] [--ipv6] host` | TCP port scan (-t S = connect timeout per port in seconds; ports defaults to 22) |
 | `checkcert` | `checkcert -p port [-t T] [--ipv6] host` | HTTPS certificate check (-t T = coroutine timeout in seconds) |
+| `curl` | `curl [flags] [--ipv6] [--secure] host_or_url` | HTTP/1.1 & HTTPS diagnostic request (supports Proxy PAC & `--ipv6`) |
 | `device-info` | `device-info` | Device identity, network, battery, storage (no -t) |
 | `tracert` | `tracert host [-t H] [--ipv6]` | TTL-probing traceroute (-t H = max hops, also sets coroutine timeout) |
 | `google-timesync` | `google-timesync [--ipv6]` | Google time sync (no -t) |
@@ -42,13 +43,13 @@ More to Github pages : [Github Pages](https://mobilutils.github.io/ntp-dig-ping-
 
 **Timeout precedence:** per-command `-t` > config-level `"timeout"` > default 30s.
 
-**Per-command IPv6 resolution (`--ipv6`):** Supported on `ping`, `ntp`, `port-scan` (note: no `portscan` alias), `checkcert`, `tracert`, and `google-timesync`. When `--ipv6` is present:
+**Per-command IPv6 resolution (`--ipv6`):** Supported on `ping`, `ntp`, `port-scan` (note: no `portscan` alias), `checkcert`, `curl`, `tracert`, and `google-timesync`. When `--ipv6` is present:
 - Explicit IPv4 or IPv6 literals bypass DNS lookup completely (an explicit IPv4 literal is allowed even on IPv4-only devices).
 - For FQDNs (and IPv6 literals), the device must have a routable IPv6 address on the active network — otherwise the command fails explicitly with `Device has no routable IPv6 address`.
 - FQDNs are resolved explicitly via `AAAA` records only (no fallback to `A` records); missing AAAA fails with `No AAAA record found for "<host>"`.
 - Matching UI result cards show an `IPv6` badge, and text output headers append `( IPv6 )`.
 
-**Settings `"IPv6 dns resolution"` (interactive tools):** Enabling the **IPv6 dns resolution** checkbox under **Settings** applies the same explicit AAAA-only resolution (with literal-IP bypass and active-network routable IPv6 check) across **NTP**, **Ping**, **Port Scan**, **Google Time Sync**, **HTTPS Cert**, **Traceroute**, and **Proxy PAC** (PAC fetch, proxy hostname resolution, `dnsResolve()` inside PAC evaluation, and **Test Proxy/PAC**). When enabled, a top-right `IPv6` badge appears in the app bar on those tool screens, and Settings shows a warning if the active network currently has no routable IPv6 address.
+**Settings `"IPv6 dns resolution"` (interactive tools):** Enabling the **IPv6 dns resolution** checkbox under **Settings** applies the same explicit AAAA-only resolution (with literal-IP bypass and active-network routable IPv6 check) across **NTP**, **Ping**, **Port Scan**, **Google Time Sync**, **HTTPS Cert**, **Curl**, **Traceroute**, and **Proxy PAC** (PAC fetch, proxy hostname resolution, `dnsResolve()` inside PAC evaluation, and **Test Proxy/PAC**). When enabled, a top-right `IPv6` badge appears in the app bar on those tool screens, and Settings shows a warning if the active network currently has no routable IPv6 address.
 
 **Proxy PAC override (`url-proxypac`):** An optional global field that specifies a PAC script URL for proxy routing. When set, the HTTP-based pseudo-commands `checkcert` and `google-timesync` route traffic through the proxy resolved by the PAC script. This is independent of the app's Settings proxy configuration and does not modify persisted settings.
 
@@ -190,6 +191,8 @@ enabling IT administrators to remotely pre-configure the application via any MDM
 | `bulk_actions_json` | string | Inline Bulk Actions JSON (zero file transfer) |
 | `bulk_actions_url` | string | URL to fetch Bulk Actions JSON from |
 | `bulk_actions_auto_run` | bool | Auto-execute Bulk Actions on launch |
+| `app_logging_enabled` | bool | Enable persistent in-app diagnostic logging (`INFO`/`WARN`/`ERROR`) |
+| `app_verbose_logging_enabled` | bool | Enable `DEBUG` verbosity for diagnostics & raw payload capture |
 
 All values are **overridable defaults** — users retain full control.
 
@@ -213,8 +216,9 @@ All values are **overridable defaults** — users retain full control.
 | Concurrency | Kotlin Coroutines (`Dispatchers.IO`) |
 | NTP | Apache Commons Net 3.11.1 (`NTPUDPClient`) |
 | DNS | dnsjava 3.6.2 (`SimpleResolver`) |
-| JS Engine | QuickJS 0.9.2 (`app.cash.quickjs`) — PAC script evaluation |
-| Persistence | AndroidX DataStore (history + global settings) |
+| JS Engine | AndroidX JavaScriptEngine 1.1.0 (`androidx.javascriptengine`) — PAC script evaluation |
+| Logging & Export | Custom rolling logger (`AppLogger`, 2,000-entry cap, secret redaction, crash hook), `FileProvider`, SAF export |
+| Persistence | AndroidX DataStore (history + global settings) + internal log file (`app-logs.log`) |
 | Testing | JUnit 4, MockK 1.13, Coroutines Test |
 | Min SDK | 26 (Android 8.0) |
 | Target SDK | 37 (Android 15) |
@@ -223,8 +227,9 @@ All values are **overridable defaults** — users retain full control.
 
 ```
 app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/
-├── MainActivity.kt              # NavHost, bottom navigation bar, NTP screen UI
-├── MoreToolsScreen.kt           # Overflow screen: Settings, Traceroute, Port Scanner, etc.
+├── MainActivity.kt              # NavHost, bottom navigation bar, QuickLogsBottomSheet, AppLogger init
+├── MoreToolsScreen.kt           # Overflow hub: Settings, App Logs, Bulk Actions, MDM viewer, tools
+├── MoreToolsViewModel.kt        # Live MDM badge & AppLogger entry count for the More hub
 ├── NtpRepository.kt             # NTP network I/O (NTPUDPClient, sealed NtpResult)
 ├── NtpViewModel.kt              # NTP UI state (StateFlow<NtpUiState>), coroutine lifecycle
 ├── NtpHistoryStore.kt           # DataStore persistence for NTP query history
@@ -252,17 +257,30 @@ app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/
 ├── HttpsCertViewModel.kt        # HTTPS Cert Inspector state, history, fetchCert()
 ├── HttpsCertScreen.kt           # HTTPS Certificate screen composable
 ├── HttpsCertHistoryStore.kt     # DataStore persistence for cert inspection history
-├── SettingsViewModel.kt         # Settings state: timeout, IPv6 DNS toggle, proxy config, PAC URL validation
-├── SettingsScreen.kt            # Settings screen: timeout input, IPv6 DNS checkbox, proxy toggle/URL/test
+├── CurlModels.kt                # Curl request options & response models
+├── CurlRepository.kt            # HTTP/1.1 & HTTPS raw client with Proxy PAC, TLS inspection, and --ipv6
+├── CurlViewModel.kt             # Curl UI state, flag toggles, history integration
+├── CurlScreen.kt                # Curl diagnostic screen composable
+├── CurlHistoryStore.kt          # DataStore persistence for Curl history
+├── ShowMDMConfigurationsViewModel.kt # Reads live MDM ManagedConfig & system restrictions
+├── ShowMDMConfigurationsScreen.kt    # Active MDM Managed Configuration inspector UI
+├── SettingsViewModel.kt         # Settings state: timeout, IPv6 DNS toggle, proxy config, diagnostics & logging
+├── SettingsScreen.kt            # Settings screen: timeout, IPv6 DNS, Proxy PAC, Diagnostics & Logging card
 ├── settings/
-│   ├── SettingsDataStore.kt     # DataStore keys: timeout, ipv6_dns_resolution, proxy_enabled, pac_url, etc.
+│   ├── SettingsDataStore.kt     # DataStore keys: timeout, ipv6_dns_resolution, proxy_*, app_logging_*, quick_log_peek_mode, export_include_logcat
 │   ├── SettingsRepository.kt    # Reactive flows + mutations for all persisted settings
-│   ├── ManagedConfig.kt         # Typed MDM managed configuration (15 restriction fields)
-│   ├── ManagedConfigRepository.kt # Reads RestrictionsManager + live restriction change receiver
+│   ├── ManagedConfigRepository.kt # Reads RestrictionsManager, ManagedConfig (17 fields), live receiver
 │   └── ProxyConfig.kt           # Data class for proxy PAC configuration
+├── logging/
+│   ├── LogModels.kt             # LogLevel, LogCategory, LogLevelFilter, QuickLogPeekMode, LogEntry, LoggingConfig
+│   ├── AppLogger.kt             # Thread-safe singleton logger, rolling 2,000-entry file, secret redaction, crash hook
+│   ├── LogExporter.kt           # Diagnostic metadata, optional same-PID logcat capture, Share/SAF export
+│   ├── AppLogsViewModel.kt      # Log search, level/category filtering, export preparation, Clear + Undo
+│   └── AppLogsScreen.kt         # Full App Logs viewer + QuickLogsBottomSheet (TopAppBar modal peek)
 ├── proxy/
 │   ├── JsEngine.kt              # Interface for PAC script evaluation
-│   ├── QuickJsEngine.kt         # QuickJS-based FindProxyForURL evaluator
+│   ├── AndroidXJsEngine.kt      # AndroidX JavaScriptEngine FindProxyForURL evaluator + DNS/subnet bridges
+│   ├── ProxyPacLogger.kt        # Bridges Proxy PAC diagnostics into AppLogger (LogCategory.PROXY)
 │   └── ProxyResolver.kt         # PAC fetch, eval, parse, cache, proxy test
 ├── deviceinfo/
 │   ├── DeviceInfoModels.kt      # Data models: DeviceInfo, CertificateInfo, DeviceInfoState
@@ -271,6 +289,8 @@ app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/
 │   └── DeviceInfoScreen.kt      # Compose UI: Scaffold, LazyColumn, Cards, permission handling
 └── ui/theme/                    # Material 3 colors, typography, theme
 ```
+
+Notice `app/src/main/res/xml/file_paths.xml` configures the `FileProvider` (`exports/` cache subdirectory) for one-tap log sharing, and `app/src/main/res/xml/app_restrictions.xml` defines all **17** MDM restriction keys across **8** categories.
 
 ## Requirements
 
@@ -299,7 +319,7 @@ adb shell am start -n io.github.mobilutils.ntp_dig_ping_more/.MainActivity
 
 ## Testing
 
-This project includes a unit test suite (507 tests) covering business logic, ViewModels, IPv6/AAAA DNS resolution, proxy resolution, data parsing, and certificate chain display formatting.
+This project includes a unit test suite (577 tests) covering business logic, ViewModels, IPv6/AAAA DNS resolution, proxy resolution, structured logging & export, MDM schema checks, data parsing, and certificate chain display formatting.
 
 ```bash
 # Run all unit tests
@@ -332,7 +352,7 @@ See [TESTING.md](TESTING.md) for details.
 | NXDOMAIN | Queried name does not exist |
 | Timeout | Server did not respond within the timeout window |
 | No Network | Device has no active internet connection |
-| No AAAA Record | Explicit IPv6 DNS resolution found no AAAA record for the hostname |
+| No AAAA Record | Explicit IPv6 DNS resolution found no AAAA record for the hostname (`NoAaaaRecordException`; displayed across NTP, Ping, Port Scan, Traceroute, Google Time Sync, HTTPS Cert, and Curl, and logged as `ERROR`) |
 | No Device IPv6 | Device has no routable IPv6 address when IPv6 resolution is required |
 | HTTP Error | Non-200 response from the Google Time endpoint |
 | Parse Error | Response body missing XSSI prefix or invalid JSON |
