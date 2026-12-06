@@ -231,13 +231,13 @@ import Img from '../../../components/Img'
          - Affiche : Nom de l'Appareil, IMEI, Numéro de Série, ICCID, Version Android, Niveau API, Architecture CPU
          - Heure Actuelle de l'Appareil (mise à jour auto), Temps depuis Démarrage, Temps depuis Extinction de l'Écran
          - Réseau : IPv4/IPv6, Masque de Sous-Réseau, Passerelle par Défaut, Serveurs DNS, Serveur NTP, Type de Réseau Actif
-         - SSID Wi-Fi, Nom de l'Opérateur Mobile
+         - SSID Wi-Fi (au mieux sur Android 8–9 sans autorisation de localisation ; affiche une note de restriction Android 10+ sinon), Nom de l'Opérateur Mobile
          - Niveau de Batterie, Statut de Charge, Santé
          - RAM Totale/Disponible & Stockage Interne
          - Statut MDM/Politique d'Appareil (Propriétaire du Périphérique, Propriétaire du Profil, Profil Géré, ou Aucun)
          - Certificats CA Système et Utilisateur Installés (sujet, dates de validité, type)
          - Gère les restrictions API d'Android 10+ avec des messages de fallback clairs (ex. "Restreint par Android 10+")
-         - Demandes d'autorisation runtime via `ActivityResultContracts` ; explication affichée si refusé
+         - Autorisation Téléphone optionnelle (`READ_PHONE_STATE`) via `ActivityResultContracts` — un refus ne bloque jamais l'écran et affiche une note en ligne (« Permission Téléphone refusée ») à la place des champs de téléphonie concernés
       </div>
 </div>
 

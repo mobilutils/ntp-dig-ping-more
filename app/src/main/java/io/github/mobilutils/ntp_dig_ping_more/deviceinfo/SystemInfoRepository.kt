@@ -1,5 +1,6 @@
 package io.github.mobilutils.ntp_dig_ping_more.deviceinfo
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.admin.DevicePolicyManager
@@ -8,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.RestrictionsManager
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
@@ -25,6 +27,8 @@ import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import androidx.annotation.RequiresApi
 import androidx.annotation.RequiresPermission
+import androidx.core.content.ContextCompat
+import io.github.mobilutils.ntp_dig_ping_more.R
 import io.github.mobilutils.ntp_dig_ping_more.deviceinfo.CertificateInfo
 import io.github.mobilutils.ntp_dig_ping_more.deviceinfo.DeviceInfo
 import java.io.File
@@ -67,14 +71,41 @@ class SystemInfoRepository(
         context.getSystemService(Context.RESTRICTIONS_SERVICE) as RestrictionsManager
 
     /**
+     * Returns whether [Manifest.permission.READ_PHONE_STATE] is currently granted.
+     */
+    fun hasPhoneStatePermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_PHONE_STATE,
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun isDeviceOrProfileOwner(): Boolean {
+        return try {
+            devicePolicyManager.isDeviceOwnerApp(context.packageName) ||
+                devicePolicyManager.isProfileOwnerApp(context.packageName)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun phonePermissionDeniedComment(): String =
+        context.getString(R.string.device_info_phone_permission_denied)
+
+    private fun restrictedAndroid10Comment(): String =
+        context.getString(R.string.device_info_restricted_android_10)
+
+    /**
      * Gathers all device information in one call.
      * This should be called from a background thread (IO dispatcher).
      */
     fun getDeviceInfo(): DeviceInfo {
+        val imeiList = getImeiList()
         return DeviceInfo(
             // Required data points
             deviceName = getDeviceName(),
-            imeiList = getImeiList(),
+            imeiList = imeiList,
+            imeiFallback = getImeiFallback(imeiList),
             serialNumber = getSerialNumber(),
             iccid = getIccid(),
             deviceTime = getCurrentDeviceTime(),
@@ -90,8 +121,7 @@ class SystemInfoRepository(
             timeSinceScreenOff = getTimeSinceScreenOff(),
             mdmStatus = getMdmStatus(),
             isAppManaged = restrictionsManager.applicationRestrictions.size() > 0
-                    || devicePolicyManager.isDeviceOwnerApp(context.packageName)
-                    || devicePolicyManager.isProfileOwnerApp(context.packageName),
+                    || isDeviceOrProfileOwner(),
 
             // Additional suggested fields
             androidVersion = getAndroidVersion(),
@@ -155,23 +185,20 @@ class SystemInfoRepository(
     /**
      * Gets the device IMEIs for all SIM slots.
      *
-     * Android 10+ (API 29+) behavior:
-     *   - Requires READ_PHONE_STATE permission.
-     *   - On many devices, normal apps can read IMEI even without device owner status.
-     *   - Returns empty list only if the call throws an exception (permission denied, no SIM).
-     *
-     * Uses SubscriptionManager to get active subscriptions and TelephonyManager.getImei(slotId)
-     * for multi-SIM support.
+     * Requires READ_PHONE_STATE permission on Android 8-9 and Device/Profile Owner
+     * (or READ_PRIVILEGED_PHONE_STATE) on Android 10+.
+     * Returns an empty list if permission is denied or IMEI access is restricted.
      */
     @SuppressLint("MissingPermission", "HardwareIds")
     fun getImeiList(): List<String> {
+        if (!hasPhoneStatePermission()) return emptyList()
         return try {
             // Use SubscriptionManager to get all active SIM subscriptions
             val subscriptionManager = SubscriptionManager.from(context)
             val subscriptionInfoList = subscriptionManager.activeSubscriptionInfoList
 
             if (subscriptionInfoList == null || subscriptionInfoList.isEmpty()) {
-                // No active subscriptions - no SIMs or permission denied
+                // No active subscriptions - no SIMs or access restricted
                 emptyList()
             } else {
                 // For each subscription, get the IMEI
@@ -196,31 +223,51 @@ class SystemInfoRepository(
     }
 
     /**
+     * Returns the inline fallback comment when [imeiList] is empty, distinguishing
+     * Android 10+ OS restrictions for standard apps from denied READ_PHONE_STATE.
+     */
+    fun getImeiFallback(imeiList: List<String> = emptyList()): String? {
+        if (imeiList.isNotEmpty()) return null
+        val isAndroid10Plus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        val isOwner = isDeviceOrProfileOwner()
+        return when {
+            isAndroid10Plus && !isOwner -> restrictedAndroid10Comment()
+            !hasPhoneStatePermission() -> phonePermissionDeniedComment()
+            else -> null
+        }
+    }
+
+    /**
      * Gets the device hardware serial number.
      *
      * Android 10+ (API 29+) restriction:
      *   - Build.getSerial() requires READ_PHONE_STATE permission AND
      *     the app to be a device/profile owner, or have special privileges.
-     *   - Throws SecurityException for normal third-party apps.
+     *   - Standard third-party apps receive a localized Android 10+ restriction note.
      *
-     * Android 9 and below:
-     *   - Build.SERIAL is deprecated in favor of Build.getSerial().
-     *   - Returns the hardware serial number if available.
-     *
-     * Note: On many modern devices, this returns "unknown" or null for privacy reasons.
+     * Android 8.0-9 (API 26-28):
+     *   - Build.getSerial() requires READ_PHONE_STATE; returns a localized permission-denied
+     *     note when the permission is refused.
      */
     @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")
     fun getSerialNumber(): String? {
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                // Android 10+: requires elevated privileges
-                "Restricted by Android 10+"
+                if (!isDeviceOrProfileOwner()) {
+                    restrictedAndroid10Comment()
+                } else if (!hasPhoneStatePermission()) {
+                    phonePermissionDeniedComment()
+                } else {
+                    Build.getSerial().takeIf { it.isNotBlank() && it != "unknown" }
+                }
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                // Android 8.0-9: Build.getSerial() requires READ_PHONE_STATE
-                Build.getSerial()
+                if (!hasPhoneStatePermission()) {
+                    phonePermissionDeniedComment()
+                } else {
+                    Build.getSerial().takeIf { it.isNotBlank() && it != "unknown" }
+                }
             } else {
-                // Android 7.x and below: use deprecated constant
                 @Suppress("DEPRECATION")
                 Build.SERIAL.takeIf { it.isNotBlank() && it != "unknown" }
             }
@@ -237,20 +284,29 @@ class SystemInfoRepository(
      *   - Requires READ_PHONE_STATE permission AND the app to be a device/profile owner,
      *     or have READ_PRIVILEGED_PHONE_STATE (system apps only).
      *
-     * Android 9 and below:
-     *   - Requires READ_PHONE_STATE permission.
-     *   - Returns the ICCID if a SIM is present, null otherwise.
+     * Android 8.0-9 (API 26-28):
+     *   - Requires READ_PHONE_STATE permission; returns a localized permission-denied
+     *     note when the permission is refused.
      */
     @SuppressLint("MissingPermission", "HardwareIds")
     fun getIccid(): String? {
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                // Android 10+: ICCID is restricted to system/privileged apps
-                "Restricted by Android 10+"
+                if (!isDeviceOrProfileOwner()) {
+                    restrictedAndroid10Comment()
+                } else if (!hasPhoneStatePermission()) {
+                    phonePermissionDeniedComment()
+                } else {
+                    @Suppress("DEPRECATION")
+                    telephonyManager.simSerialNumber?.takeIf { it.isNotBlank() }
+                }
             } else {
-                // Android 9 and below: use TelephonyManager.simSerialNumber
-                @Suppress("DEPRECATION")
-                telephonyManager.simSerialNumber.takeIf { it.isNotBlank() }
+                if (!hasPhoneStatePermission()) {
+                    phonePermissionDeniedComment()
+                } else {
+                    @Suppress("DEPRECATION")
+                    telephonyManager.simSerialNumber?.takeIf { it.isNotBlank() }
+                }
             }
         } catch (e: Exception) {
             null
@@ -487,14 +543,16 @@ class SystemInfoRepository(
 
     /**
      * Gets the mobile carrier/operator name.
-     * Requires READ_PHONE_STATE permission on Android 10+.
-     * Returns null if permission denied or no SIM.
+     * Requires READ_PHONE_STATE permission; returns a localized permission-denied
+     * note when refused, or null if no SIM / operator is unavailable.
      */
     @SuppressLint("MissingPermission")
     fun getCarrierName(): String? {
+        if (!hasPhoneStatePermission()) {
+            return phonePermissionDeniedComment()
+        }
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                // Android 10+: requires READ_PHONE_STATE; may return null without it
                 telephonyManager.simOperatorName.takeIf { it.isNotBlank() }
                     ?: telephonyManager.networkOperatorName.takeIf { it.isNotBlank() }
             } else {
@@ -506,11 +564,11 @@ class SystemInfoRepository(
     }
 
     /**
-     * Gets the connected Wi-Fi SSID.
-     * On Android 10+, requires either:
-     *   - ACCESS_FINE_LOCATION permission AND location services enabled, OR
-     *   - ACCESS_WIFI_STATE with special carrier privileges (rare for third-party apps)
-     * Returns null or "Restricted by Android 10+" if unavailable.
+     * Gets the connected Wi-Fi SSID on a best-effort basis using ACCESS_WIFI_STATE.
+     * No location/GPS permissions are requested by this app:
+     *   - On Android 8.0-9 (API 26-28), returns the SSID when connected to Wi-Fi.
+     *   - On Android 10+ (API 29+), Android restricts SSID access without location
+     *     permissions, so a localized restriction note is returned.
      *
      * Note: WifiManager.connectionInfo is deprecated on Android 14+ but there is
      * no direct replacement for third-party apps. We suppress the deprecation warning.
@@ -522,9 +580,8 @@ class SystemInfoRepository(
             val wifiInfo: WifiInfo? = wifiManager.connectionInfo
             val ssid = wifiInfo?.ssid
             if (ssid == null || ssid == "<unknown ssid>" || ssid == "0x") {
-                // Android 10+ restriction
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    "Restricted by Android 10+"
+                    restrictedAndroid10Comment()
                 } else {
                     null
                 }

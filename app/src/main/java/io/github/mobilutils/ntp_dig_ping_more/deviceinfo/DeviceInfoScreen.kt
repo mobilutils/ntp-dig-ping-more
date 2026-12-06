@@ -40,8 +40,6 @@ import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -69,39 +68,34 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.mobilutils.ntp_dig_ping_more.R
 import io.github.mobilutils.ntp_dig_ping_more.ui.theme.NtpDigPingMoreTheme
 
 /**
- * Required runtime permissions for the Device Info screen.
+ * Optional runtime permission for the Device Info screen.
  *
  * ACCESS_NETWORK_STATE: Normal permission, auto-granted at install.
- * ACCESS_WIFI_STATE: Normal permission, auto-granted at install.
- * ACCESS_COARSE_LOCATION: Dangerous permission, requires runtime request (Android 10+ for Wi-Fi SSID).
- * ACCESS_FINE_LOCATION: Dangerous permission, required for Wi-Fi SSID on Android 10+.
- * READ_PHONE_STATE: Dangerous permission, required for carrier name on Android 10+.
- *
- * Note: ACCESS_COARSE_LOCATION and ACCESS_FINE_LOCATION are grouped together for the runtime request.
- * READ_PHONE_STATE is requested separately.
+ * ACCESS_WIFI_STATE: Normal permission, auto-granted at install (best-effort Wi-Fi SSID on Android 8-9).
+ * READ_PHONE_STATE: Optional runtime permission for telephony fields; refusing never blocks the screen.
  */
-private val locationPermissions = listOf(
-    Manifest.permission.ACCESS_COARSE_LOCATION,
-    Manifest.permission.ACCESS_FINE_LOCATION,
-).toTypedArray()
-
 private val phonePermission = Manifest.permission.READ_PHONE_STATE
 
 /**
  * Composable entry point for the Device Info screen.
  *
  * Uses [rememberLauncherForActivityResult] with [ActivityResultContracts] to request
- * the necessary runtime permissions. The ViewModel handles data loading and periodic updates.
+ * the optional [Manifest.permission.READ_PHONE_STATE] permission. The ViewModel always
+ * loads device info even when denied, showing inline notes for affected telephony fields.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -112,49 +106,46 @@ fun DeviceInfoScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // Track whether we have shown the rationale already
+    // Track whether we should show the non-blocking denied rationale snackbar
     var shouldShowRationale by remember { mutableStateOf(false) }
 
-    // ── Permission launcher for location permissions (Wi-Fi SSID) ─────
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions(),
-        onResult = { grants ->
-            val allGranted = grants.values.all { it }
-            viewModel.onPermissionsResult(allGranted)
-            if (!allGranted) {
-                shouldShowRationale = true
-            }
-        }
-    )
+    fun isPhonePermissionGranted(): Boolean = ContextCompat.checkSelfPermission(
+        context, phonePermission
+    ) == PackageManager.PERMISSION_GRANTED
 
-    // ── Permission launcher for phone permission (carrier name) ───────
+    // ── Permission launcher for phone permission (optional telephony details) ──
     val phonePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
         onResult = { granted ->
+            viewModel.onPermissionsResult(granted)
             if (!granted) {
                 shouldShowRationale = true
             }
         }
     )
 
-    // ── Request permissions on first launch ───────────────────────────
+    // ── Request phone permission on first launch if needed ────────────
     LaunchedEffect(Unit) {
-        val locationGranted = locationPermissions.all {
-            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-        }
-        val phoneGranted = ContextCompat.checkSelfPermission(
-            context, phonePermission
-        ) == PackageManager.PERMISSION_GRANTED
-
-        viewModel.onPermissionsResult(locationGranted && phoneGranted)
-
-        if (!locationGranted) {
-            locationPermissionLauncher.launch(locationPermissions)
-        }
+        val phoneGranted = isPhonePermissionGranted()
+        viewModel.onPermissionsResult(phoneGranted)
         if (!phoneGranted) {
             phonePermissionLauncher.launch(phonePermission)
+        }
+    }
+
+    // ── Re-check permission if changed in system Settings ─────────────
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.onPermissionsResult(isPhonePermissionGranted())
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
@@ -167,7 +158,7 @@ fun DeviceInfoScreen(
                     titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 ),
                 actions = {
-                    IconButton(onClick = { viewModel.onPermissionsResult(true) }) {
+                    IconButton(onClick = { viewModel.onPermissionsResult(isPhonePermissionGranted()) }) {
                         Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.common_cd_refresh))
                     }
                 }
@@ -183,16 +174,6 @@ fun DeviceInfoScreen(
                 DeviceInfoContent(
                     deviceInfo = state.deviceInfo,
                     modifier = Modifier.padding(innerPadding),
-                )
-            }
-            is DeviceInfoState.PermissionDenied -> {
-                PermissionDeniedContent(
-                    message = state.message,
-                    modifier = Modifier.padding(innerPadding),
-                    onGrantPermissions = {
-                        locationPermissionLauncher.launch(locationPermissions)
-                        phonePermissionLauncher.launch(phonePermission)
-                    }
                 )
             }
             is DeviceInfoState.Error -> {
@@ -239,52 +220,6 @@ private fun LoadingContent(modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Permission denied state
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun PermissionDeniedContent(
-    message: String,
-    modifier: Modifier = Modifier,
-    onGrantPermissions: () -> Unit = {},
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Warning,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.error,
-            modifier = Modifier.size(64.dp),
-        )
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = stringResource(R.string.device_info_permissions_title),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(24.dp))
-        Button(
-            onClick = onGrantPermissions,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-        ) {
-            Text(stringResource(R.string.device_info_btn_grant_permissions))
-        }
     }
 }
 
@@ -345,17 +280,21 @@ private fun DeviceInfoContent(
             InfoCard(
                 title = stringResource(R.string.device_info_section_device),
                 icon = Icons.Filled.Smartphone,
-                items = listOfNotNull(
-                    InfoItem(stringResource(R.string.device_info_field_device), deviceInfo.deviceName),
-                    *deviceInfo.imeiList.mapIndexed { index, imei ->
-                        InfoItem(stringResource(R.string.device_info_field_imei_slot, index + 1), imei)
-                    }.toTypedArray(),
-                    InfoItem(stringResource(R.string.device_info_field_serial), deviceInfo.serialNumber),
-                    InfoItem(stringResource(R.string.device_info_field_iccid), deviceInfo.iccid),
-                    InfoItem(stringResource(R.string.device_info_field_android_version), deviceInfo.androidVersion),
-                    InfoItem(stringResource(R.string.device_info_field_api_level), deviceInfo.apiLevel?.toString()),
-                    InfoItem(stringResource(R.string.device_info_field_cpu_arch), deviceInfo.cpuAbi.joinToString(", ")),
-                )
+                items = buildList {
+                    add(InfoItem(stringResource(R.string.device_info_field_device), deviceInfo.deviceName))
+                    if (deviceInfo.imeiList.isNotEmpty()) {
+                        deviceInfo.imeiList.forEachIndexed { index, imei ->
+                            add(InfoItem(stringResource(R.string.device_info_field_imei_slot, index + 1), imei))
+                        }
+                    } else {
+                        add(InfoItem(stringResource(R.string.device_info_field_imei), deviceInfo.imeiFallback))
+                    }
+                    add(InfoItem(stringResource(R.string.device_info_field_serial), deviceInfo.serialNumber))
+                    add(InfoItem(stringResource(R.string.device_info_field_iccid), deviceInfo.iccid))
+                    add(InfoItem(stringResource(R.string.device_info_field_android_version), deviceInfo.androidVersion))
+                    add(InfoItem(stringResource(R.string.device_info_field_api_level), deviceInfo.apiLevel?.toString()))
+                    add(InfoItem(stringResource(R.string.device_info_field_cpu_arch), deviceInfo.cpuAbi.joinToString(", ")))
+                }
             )
         }
 
@@ -658,21 +597,28 @@ private fun InfoRow(item: InfoItem) {
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(12.dp))
+        val phoneDeniedComment = stringResource(R.string.device_info_phone_permission_denied)
+        val restrictedAndroid10Comment = stringResource(R.string.device_info_restricted_android_10)
+        val isCommentValue = item.value == null ||
+            item.value == phoneDeniedComment ||
+            item.value == restrictedAndroid10Comment ||
+            item.value == "Not exposed by OS"
         val displayValue = item.value ?: stringResource(R.string.common_label_unavailable)
-        val valueColor = if (item.value == null)
-            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+        val valueColor = if (isCommentValue)
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
         else
             MaterialTheme.colorScheme.onSurface
 
         Text(
             text = displayValue,
             style = MaterialTheme.typography.bodyMedium.copy(
-                fontFamily = if (item.label.contains("IP") || item.label.contains("DNS") || item.label.contains("NTP") || item.label.contains("Mask") || item.label.contains("Gateway"))
+                fontFamily = if (!isCommentValue && (item.label.contains("IP") || item.label.contains("DNS") || item.label.contains("NTP") || item.label.contains("Mask") || item.label.contains("Gateway")))
                     FontFamily.Monospace
                 else
                     FontFamily.Default,
+                fontStyle = if (isCommentValue) FontStyle.Italic else FontStyle.Normal,
             ),
-            fontWeight = FontWeight.Medium,
+            fontWeight = if (isCommentValue) FontWeight.Normal else FontWeight.Medium,
             color = valueColor,
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,

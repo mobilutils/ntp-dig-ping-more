@@ -28,6 +28,7 @@ class DeviceInfoViewModelTest {
     private val sampleDeviceInfo = DeviceInfo(
         deviceName = "Samsung Galaxy S21",
         imeiList = emptyList(),
+        imeiFallback = "Restricted by Android 10+",
         serialNumber = "Restricted by Android 10+",
         iccid = "Restricted by Android 10+",
         deviceTime = "2024-01-15 10:30:00",
@@ -129,18 +130,30 @@ class DeviceInfoViewModelTest {
     }
 
     @Test
-    fun `onPermissionsResult with denied sets PermissionDenied state`() = runTest {
-        // Init's loadDeviceInfo runs delay(300) which completes via advanceUntilIdle
-        // and sets Success state. Calling onPermissionsResult(false) overrides it.
+    fun `onPermissionsResult with denied still loads Success state with Denied permission`() = runTest {
+        val deniedInfo = sampleDeviceInfo.copy(
+            imeiList = emptyList(),
+            imeiFallback = "Phone permission denied",
+            carrierName = "Phone permission denied",
+            serialNumber = "Phone permission denied",
+            iccid = "Phone permission denied",
+        )
+        every { repository.getDeviceInfo() } returns deniedInfo
+
         testDispatcher.scheduler.advanceUntilIdle()
         viewModel.onPermissionsResult(false)
         testDispatcher.scheduler.advanceUntilIdle()
 
         val state = viewModel.uiState.value
-        assertTrue(state is DeviceInfoState.PermissionDenied)
+        assertTrue(state is DeviceInfoState.Success)
 
-        val deniedState = state as DeviceInfoState.PermissionDenied
-        assertTrue(deniedState.message.contains("denied permissions"))
+        val successState = state as DeviceInfoState.Success
+        assertTrue(successState.permissionState is PermissionState.Denied)
+        assertEquals("Phone permission denied", successState.deviceInfo.carrierName)
+        assertEquals("Phone permission denied", successState.deviceInfo.imeiFallback)
+        assertEquals("Phone permission denied", successState.deviceInfo.serialNumber)
+        assertEquals("Phone permission denied", successState.deviceInfo.iccid)
+        assertEquals("Samsung Galaxy S21", successState.deviceInfo.deviceName)
     }
 
     @Test
@@ -158,15 +171,14 @@ class DeviceInfoViewModelTest {
     }
 
     @Test
-    fun `periodic updates only run when in Success state`() = runTest {
+    fun `periodic updates remain eligible when phone permission is denied`() = runTest {
         testDispatcher.scheduler.advanceUntilIdle()
         viewModel.onPermissionsResult(false)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertTrue(viewModel.uiState.value is DeviceInfoState.PermissionDenied)
-
-        // State should remain PermissionDenied
-        assertTrue(viewModel.uiState.value is DeviceInfoState.PermissionDenied)
+        val state = viewModel.uiState.value
+        assertTrue(state is DeviceInfoState.Success)
+        assertTrue((state as DeviceInfoState.Success).permissionState is PermissionState.Denied)
     }
 
     @Test
@@ -186,39 +198,39 @@ class DeviceInfoViewModelTest {
     }
 
     @Test
-    fun `loadDeviceInfo includes permission state when denied`() = runTest {
-        // First deny permissions, then grant and load
+    fun `loadDeviceInfo reflects permission state transition from denied to granted`() = runTest {
         viewModel.onPermissionsResult(false)
         testDispatcher.scheduler.advanceUntilIdle()
+        val deniedState = viewModel.uiState.value as DeviceInfoState.Success
+        assertTrue(deniedState.permissionState is PermissionState.Denied)
 
         // Now grant and reload
         viewModel.onPermissionsResult(true)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        val state = viewModel.uiState.value
-        if (state is DeviceInfoState.Success) {
-            assertTrue(state.permissionState is PermissionState.Granted)
-        }
+        val grantedState = viewModel.uiState.value as DeviceInfoState.Success
+        assertTrue(grantedState.permissionState is PermissionState.Granted)
     }
 
     @Test
-    fun `onPermissionsResult triggers full device info reload`() = runTest {
-        // Start with denied
+    fun `onPermissionsResult triggers full device info reload when permission changes`() = runTest {
+        val deniedInfo = sampleDeviceInfo.copy(carrierName = "Phone permission denied")
+        every { repository.getDeviceInfo() } returns deniedInfo
+
         testDispatcher.scheduler.advanceUntilIdle()
         viewModel.onPermissionsResult(false)
         testDispatcher.scheduler.advanceUntilIdle()
-        assertTrue(viewModel.uiState.value is DeviceInfoState.PermissionDenied)
+        val deniedState = viewModel.uiState.value as DeviceInfoState.Success
+        assertEquals("Phone permission denied", deniedState.deviceInfo.carrierName)
 
-        // Grant permissions
+        // Grant permissions and return updated carrier
+        every { repository.getDeviceInfo() } returns sampleDeviceInfo
         viewModel.onPermissionsResult(true)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        // Should now be in Success state with full device info
-        val state = viewModel.uiState.value
-        assertTrue(state is DeviceInfoState.Success)
-
-        val successState = state as DeviceInfoState.Success
-        assertEquals("Samsung Galaxy S21", successState.deviceInfo.deviceName)
+        val successState = viewModel.uiState.value as DeviceInfoState.Success
+        assertTrue(successState.permissionState is PermissionState.Granted)
+        assertEquals("T-Mobile", successState.deviceInfo.carrierName)
     }
 
     @Test
@@ -230,6 +242,7 @@ class DeviceInfoViewModelTest {
         val info = state.deviceInfo
 
         assertEquals("Samsung Galaxy S21", info.deviceName)
+        assertEquals("Restricted by Android 10+", info.imeiFallback)
         assertEquals("192.168.1.100", info.ipv4Address)
         assertEquals("2001:db8::1", info.ipv6Address)
         assertEquals("255.255.255.0", info.subnetMask)

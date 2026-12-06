@@ -303,9 +303,9 @@
     <!-- ══════════════════════════════════════════════════════════════ -->
     <string name="device_info_title">Device Info</string>
     <string name="device_info_loading">Gathering device information…</string>
-    <string name="device_info_permissions_title">Permissions Required</string>
-    <string name="device_info_btn_grant_permissions">Grant Permissions</string>
-    <string name="device_info_snackbar_permissions_denied">Some permissions were denied. Certain information may be unavailable. You can grant them in Settings.</string>
+    <string name="device_info_phone_permission_denied">Phone permission denied</string>
+    <string name="device_info_restricted_android_10">Restricted by Android 10+</string>
+    <string name="device_info_snackbar_permissions_denied">Phone permission denied. Telephony fields show a note; you can grant access in Settings.</string>
     <string name="device_info_snackbar_dismiss">Dismiss</string>
     <!-- Device Info card sections -->
     <string name="device_info_section_device">Device</string>

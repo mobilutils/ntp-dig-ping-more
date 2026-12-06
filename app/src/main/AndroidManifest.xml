@@ -7,11 +7,9 @@
      <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
      <!-- Device Info screen permissions -->
-     <!-- Normal permissions (auto-granted at install time) -->
+     <!-- Normal permissions (auto-granted at install time; best-effort Wi-Fi SSID on Android 9 and below) -->
      <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-     <!-- Dangerous permissions (require runtime request on Android 10+) -->
-     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+     <!-- Optional runtime permission (telephony details; refusing never blocks Device Info) -->
      <uses-permission android:name="android.permission.READ_PHONE_STATE" />
      <!-- https://developer.android.com/about/versions/10/privacy/changes#non-resettable-device-ids -->
      <!-- Bulk Actions: write output file (scoped storage on Android 10+ handles this, but needed for older) -->

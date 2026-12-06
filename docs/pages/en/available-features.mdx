@@ -231,13 +231,13 @@ import Img from '../../components/Img'
         - Displays: Device Name, IMEI, Serial Number, ICCID, Android Version, API Level, CPU Architecture
         - Current Device Time (auto-updating), Time Since Boot, Time Since Screen-Off
         - Network: IPv4/IPv6, Subnet Mask, Default Gateway, DNS Servers, NTP Server, Active Network Type
-        - Wi-Fi SSID, Mobile Carrier/Operator name
+        - Wi-Fi SSID (best-effort on Android 8–9 without Location permissions; shows Android 10+ restriction note otherwise), Mobile Carrier/Operator name
         - Battery Level, Charging Status, Health
         - Total/Available RAM & Internal Storage
         - MDM/Device Policy Status (Device Owner, Profile Owner, Managed Profile, or None)
         - Installed System & User CA Certificates (subject, validity dates, type)
         - Handles Android 10+ API restrictions with clear fallback messages (e.g., "Restricted by Android 10+")
-        - Runtime permission requests via `ActivityResultContracts`; rationale shown if denied
+        - Optional Phone permission (`READ_PHONE_STATE`) via `ActivityResultContracts` — refusing never blocks the screen and shows an inline note (`"Phone permission denied"`) in place of affected telephony fields
      </div>
 </div>
 
