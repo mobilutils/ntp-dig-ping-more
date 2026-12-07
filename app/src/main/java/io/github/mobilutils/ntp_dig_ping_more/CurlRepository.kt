@@ -64,6 +64,101 @@ data class CurlLine(
     val text: String,
 )
 
+data class CurlResolveRule(
+    val host: String,
+    val port: Int,
+    val addresses: List<String>,
+) {
+    /** Formats this rule as a curl `--resolve` CLI spec (`host:port:addr[,addr]...`). */
+    fun toCliSpec(): String = "$host:$port:${addresses.joinToString(",")}"
+
+    /** Returns `true` if this rule applies to [targetHost] and [targetPort]. */
+    fun matches(targetHost: String, targetPort: Int): Boolean {
+        if (port != targetPort) return false
+        if (host == "*") return true
+        return normalizeHostForMatch(host).equals(normalizeHostForMatch(targetHost), ignoreCase = true)
+    }
+
+    companion object {
+        internal fun normalizeHostForMatch(raw: String): String =
+            raw.trim().removePrefix("[").removeSuffix("]").trimEnd('.')
+
+        /**
+         * Parses a curl `--resolve` rule of the form `[+]host:port:addr[,addr]...`.
+         *
+         * Splits on the first two `:` boundaries (supporting bracketed hosts and unbracketed
+         * IPv6 address literals) and validates that every address is an IPv4/IPv6 literal.
+         */
+        fun parse(rawSpec: String): CurlResolveRule {
+            val trimmed = rawSpec.trim().removePrefix("+")
+            if (trimmed.isEmpty()) {
+                throw CurlBadTargetException("Empty --resolve rule")
+            }
+
+            val rawHost: String
+            val restAfterHost: String
+            if (trimmed.startsWith("[")) {
+                val closeIdx = trimmed.indexOf(']')
+                if (closeIdx <= 1 || closeIdx + 1 >= trimmed.length || trimmed[closeIdx + 1] != ':') {
+                    throw CurlBadTargetException("Invalid --resolve format (expected host:port:addr): $rawSpec")
+                }
+                rawHost = trimmed.substring(1, closeIdx).trim()
+                restAfterHost = trimmed.substring(closeIdx + 2)
+            } else {
+                val firstColon = trimmed.indexOf(':')
+                if (firstColon <= 0) {
+                    throw CurlBadTargetException("Invalid --resolve format (expected host:port:addr): $rawSpec")
+                }
+                rawHost = trimmed.substring(0, firstColon).trim()
+                restAfterHost = trimmed.substring(firstColon + 1)
+            }
+
+            val secondColon = restAfterHost.indexOf(':')
+            if (secondColon <= 0) {
+                throw CurlBadTargetException("Invalid --resolve format (expected host:port:addr): $rawSpec")
+            }
+
+            val portStr = restAfterHost.substring(0, secondColon).trim()
+            val addrListRaw = restAfterHost.substring(secondColon + 1).trim()
+
+            val normalizedHost = if (rawHost == "*") {
+                "*"
+            } else {
+                val h = rawHost.removePrefix("[").removeSuffix("]").trim()
+                if (h.isEmpty() || h.any { it.isWhitespace() } || h.contains('/')) {
+                    throw CurlBadTargetException("Invalid host in --resolve: $rawHost")
+                }
+                h
+            }
+
+            val port = portStr.toIntOrNull()?.takeIf { it in 1..65535 }
+                ?: throw CurlBadTargetException("Invalid port in --resolve: $portStr")
+
+            if (addrListRaw.isEmpty()) {
+                throw CurlBadTargetException("Missing IP address in --resolve: $rawSpec")
+            }
+
+            val rawTokens = addrListRaw.split(',').map { it.trim() }
+            if (rawTokens.any { it.isEmpty() }) {
+                throw CurlBadTargetException("Empty IP address in --resolve: $rawSpec")
+            }
+
+            val normalizedAddrs = rawTokens.map { token ->
+                if (DnsResolutionHelper.parseLiteralAddress(token) == null) {
+                    throw CurlBadTargetException("Invalid IP literal in --resolve: $token")
+                }
+                token.removePrefix("[").removeSuffix("]")
+            }
+
+            return CurlResolveRule(
+                host = normalizedHost,
+                port = port,
+                addresses = normalizedAddrs,
+            )
+        }
+    }
+}
+
 data class CurlRequest(
     val host: String,
     val port: Int? = null,
@@ -77,10 +172,12 @@ data class CurlRequest(
     val timing: Boolean = false,
     val compressed: Boolean = false,
     val forceIpv6: Boolean = false,
+    val strictIpv6Flag: Boolean = false,
     val method: String? = null,
     val headers: List<Pair<String, String>> = emptyList(),
     val userAgent: String? = null,
     val maxTimeSec: Int = 30,
+    val resolveRules: List<CurlResolveRule> = emptyList(),
 )
 
 data class CurlResult(
@@ -92,6 +189,7 @@ data class CurlResult(
     val tlsBypassedWarning: Boolean = false,
     val durationMs: Long = 0L,
     val truncated: Boolean = false,
+    val resolveOverrideIp: String? = null,
 ) {
     fun toPlainText(): String = lines.joinToString("\n") { it.text }
 }
@@ -102,6 +200,26 @@ data class ParsedCurlTarget(
     val path: String,
     val httpsFromScheme: Boolean?,
 )
+
+sealed class ResolveTargetParseResult {
+    data class Success(
+        val host: String,
+        val port: Int,
+        val path: String,
+        val addresses: List<String>,
+        val httpsFromScheme: Boolean?,
+    ) : ResolveTargetParseResult() {
+        val rule: CurlResolveRule get() = CurlResolveRule(host = host, port = port, addresses = addresses)
+    }
+
+    sealed class Error : ResolveTargetParseResult() {
+        data object MissingFormat : Error()
+        data class UnsupportedScheme(val scheme: String) : Error()
+        data class InvalidHost(val host: String) : Error()
+        data class InvalidPort(val port: String) : Error()
+        data class InvalidIp(val ip: String) : Error()
+    }
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Internal exceptions
@@ -204,6 +322,196 @@ class CurlRepository(
             )
         }
 
+        /**
+         * Parses a Target input when the `--resolve` option is enabled, supporting:
+         *  - `host:port:ip[,ip2]`
+         *  - `host/path:port:ip1,ip2`
+         *  - `host:port:ip1,ip2/path`
+         * with optional `http://`/`https://` scheme and `#fragment`, plus IPv4/IPv6 literals.
+         */
+        fun parseResolveTarget(rawInput: String): ResolveTargetParseResult {
+            val trimmed = rawInput.trim()
+            if (trimmed.isEmpty()) return ResolveTargetParseResult.Error.MissingFormat
+
+            var httpsFromScheme: Boolean? = null
+            val withoutScheme = when {
+                trimmed.startsWith("https://", ignoreCase = true) -> {
+                    httpsFromScheme = true
+                    trimmed.substring(8)
+                }
+                trimmed.startsWith("http://", ignoreCase = true) -> {
+                    httpsFromScheme = false
+                    trimmed.substring(7)
+                }
+                trimmed.contains("://") -> {
+                    val scheme = trimmed.substringBefore("://")
+                    return ResolveTargetParseResult.Error.UnsupportedScheme(scheme)
+                }
+                else -> trimmed
+            }
+
+            val noFragment = withoutScheme.substringBefore('#').trim()
+            if (noFragment.isEmpty()) return ResolveTargetParseResult.Error.MissingFormat
+
+            val slashIdx = noFragment.indexOf('/')
+            val queryIdx = noFragment.indexOf('?')
+            val pathStart = listOf(slashIdx, queryIdx).filter { it >= 0 }.minOrNull()
+
+            if (pathStart == null) {
+                val authority = noFragment.substringAfterLast('@').trim()
+                return parseHostPortIpSegment(
+                    segment = authority,
+                    path = "/",
+                    httpsFromScheme = httpsFromScheme,
+                )
+            }
+
+            val beforePath = noFragment.substring(0, pathStart).substringAfterLast('@').trim()
+            val rawPath = noFragment.substring(pathStart)
+
+            // 1. Try host:port:ip[,ip]/path first when authority before '/' or '?' has 2+ colons
+            if (hasAtLeastTwoColonsOutsideBrackets(beforePath)) {
+                val normPath = if (rawPath.startsWith("?")) "/$rawPath" else rawPath.ifEmpty { "/" }
+                val res = parseHostPortIpSegment(
+                    segment = beforePath,
+                    path = normPath,
+                    httpsFromScheme = httpsFromScheme,
+                )
+                if (res is ResolveTargetParseResult.Success) return res
+                if (!hasAtLeastTwoColonsOutsideBrackets(rawPath)) {
+                    return res
+                }
+            }
+
+            // 2. Try host/path:port:ip[,ip]
+            val cleanHost = beforePath.removePrefix("[").removeSuffix("]").trim()
+            if (cleanHost.isEmpty() || cleanHost == "*" || cleanHost.any { it.isWhitespace() }) {
+                return ResolveTargetParseResult.Error.InvalidHost(beforePath)
+            }
+
+            val colonIndices = rawPath.indices.filter { rawPath[it] == ':' }
+            if (colonIndices.size < 2) {
+                return ResolveTargetParseResult.Error.MissingFormat
+            }
+
+            for (idx in 0 until colonIndices.size - 1) {
+                val c1 = colonIndices[idx]
+                val c2 = colonIndices[idx + 1]
+                val pathPart = rawPath.substring(0, c1)
+                val portPart = rawPath.substring(c1 + 1, c2).trim()
+                val ipPart = rawPath.substring(c2 + 1).trim()
+                val ips = splitAndValidateIpLiterals(ipPart)
+                if (ips != null) {
+                    val port = portPart.toIntOrNull()?.takeIf { it in 1..65535 }
+                        ?: return ResolveTargetParseResult.Error.InvalidPort(portPart)
+                    val normPath = if (pathPart.startsWith("?")) "/$pathPart" else pathPart.ifEmpty { "/" }
+                    return ResolveTargetParseResult.Success(
+                        host = cleanHost,
+                        port = port,
+                        path = normPath,
+                        addresses = ips,
+                        httpsFromScheme = httpsFromScheme,
+                    )
+                }
+            }
+
+            val firstC1 = colonIndices.first()
+            val firstC2 = colonIndices[1]
+            val candidatePort = rawPath.substring(firstC1 + 1, firstC2).trim()
+            val candidateIp = rawPath.substring(firstC2 + 1).trim()
+            val parsedPort = candidatePort.toIntOrNull()?.takeIf { it in 1..65535 }
+            return if (parsedPort == null) {
+                ResolveTargetParseResult.Error.InvalidPort(candidatePort)
+            } else {
+                val badToken = candidateIp.split(',').map { it.trim() }
+                    .firstOrNull { it.isEmpty() || DnsResolutionHelper.parseLiteralAddress(it) == null }
+                    ?: candidateIp
+                ResolveTargetParseResult.Error.InvalidIp(badToken)
+            }
+        }
+
+        private fun hasAtLeastTwoColonsOutsideBrackets(s: String): Boolean {
+            var depth = 0
+            var colons = 0
+            for (ch in s) {
+                when (ch) {
+                    '[' -> depth++
+                    ']' -> if (depth > 0) depth--
+                    ':' -> if (depth == 0) colons++
+                }
+            }
+            return colons >= 2
+        }
+
+        private fun splitAndValidateIpLiterals(ipPart: String): List<String>? {
+            if (ipPart.isEmpty()) return null
+            val tokens = ipPart.split(',').map { it.trim() }
+            if (tokens.any { it.isEmpty() || DnsResolutionHelper.parseLiteralAddress(it) == null }) {
+                return null
+            }
+            return tokens.map { it.removePrefix("[").removeSuffix("]") }
+        }
+
+        private fun parseHostPortIpSegment(
+            segment: String,
+            path: String,
+            httpsFromScheme: Boolean?,
+        ): ResolveTargetParseResult {
+            val cleanSegment = segment.trim().removePrefix("+")
+            if (cleanSegment.isEmpty()) return ResolveTargetParseResult.Error.MissingFormat
+
+            val rawHost: String
+            val restAfterHost: String
+            if (cleanSegment.startsWith("[")) {
+                val closeIdx = cleanSegment.indexOf(']')
+                if (closeIdx <= 1 || closeIdx + 1 >= cleanSegment.length || cleanSegment[closeIdx + 1] != ':') {
+                    return ResolveTargetParseResult.Error.MissingFormat
+                }
+                rawHost = cleanSegment.substring(1, closeIdx).trim()
+                restAfterHost = cleanSegment.substring(closeIdx + 2)
+            } else {
+                val firstColon = cleanSegment.indexOf(':')
+                if (firstColon < 0) return ResolveTargetParseResult.Error.MissingFormat
+                rawHost = cleanSegment.substring(0, firstColon).trim()
+                restAfterHost = cleanSegment.substring(firstColon + 1)
+            }
+
+            val secondColon = restAfterHost.indexOf(':')
+            if (secondColon < 0) {
+                return ResolveTargetParseResult.Error.MissingFormat
+            }
+
+            val cleanHost = rawHost.removePrefix("[").removeSuffix("]").trim()
+            if (cleanHost.isEmpty() || cleanHost == "*" || cleanHost.any { it.isWhitespace() } || cleanHost.contains('/')) {
+                return ResolveTargetParseResult.Error.InvalidHost(rawHost)
+            }
+
+            val portPart = restAfterHost.substring(0, secondColon).trim()
+            val port = portPart.toIntOrNull()?.takeIf { it in 1..65535 }
+                ?: return ResolveTargetParseResult.Error.InvalidPort(portPart)
+
+            val ipPart = restAfterHost.substring(secondColon + 1).trim()
+            val ips = splitAndValidateIpLiterals(ipPart)
+            if (ips == null) {
+                val badToken = if (ipPart.isEmpty()) {
+                    ""
+                } else {
+                    ipPart.split(',').map { it.trim() }
+                        .firstOrNull { it.isEmpty() || DnsResolutionHelper.parseLiteralAddress(it) == null }
+                        ?: ipPart
+                }
+                return ResolveTargetParseResult.Error.InvalidIp(badToken)
+            }
+
+            return ResolveTargetParseResult.Success(
+                host = cleanHost,
+                port = port,
+                path = path,
+                addresses = ips,
+                httpsFromScheme = httpsFromScheme,
+            )
+        }
+
         private fun parseAuthority(authority: String): Pair<String, Int?> {
             if (authority.startsWith("[")) {
                 val closeIdx = authority.indexOf(']')
@@ -292,9 +600,10 @@ class CurlRepository(
         var currentHeaders = request.headers
         var redirectCount = 0
         var proxyUsed = false
-        val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(currentHost, request.forceIpv6)
+        var effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(currentHost, request.forceIpv6)
         var tlsBypassedWarning = false
         var lastRemoteIp: String? = null
+        var resolveOverrideIp: String? = null
         var lastHttpStatus: Int? = null
         var lastBodySize = 0L
         var lastTruncated = false
@@ -310,14 +619,23 @@ class CurlRepository(
                 throw CurlBadTargetException("Empty host")
             }
 
+            if (request.verbose && request.resolveRules.isNotEmpty()) {
+                request.resolveRules.forEach { rule ->
+                    outputLines.add(CurlLine(CurlLineKind.INFO, "* Added ${rule.toCliSpec()} to DNS cache"))
+                }
+            }
+
             while (true) {
                 ensureActive()
                 checkDeadline()
 
                 val hopUrl = buildUrlString(currentHttps, currentHost, currentPort, currentPath)
+                val matchedResolveRule = findMatchingResolveRule(request.resolveRules, currentHost, currentPort)
 
-                // 2. Proxy resolution (evaluated per hop BEFORE target DNS)
-                val proxy: Proxy? = if (proxyResolver != null) {
+                // 2. Proxy resolution (evaluated per hop BEFORE target DNS; bypassed when --resolve matches)
+                val proxy: Proxy? = if (matchedResolveRule != null) {
+                    null
+                } else if (proxyResolver != null) {
                     when (val resolution = proxyResolver.resolveProxyStrict(hopUrl, forceIpv6Override = request.forceIpv6)) {
                         is ProxyResolutionResult.Resolved -> resolution.proxy
                         is ProxyResolutionResult.NoProxyConfigured -> null
@@ -337,8 +655,28 @@ class CurlRepository(
                     proxyUsed = true
                 }
 
-                // 3. Resolve target addresses (DIRECT only; proxied delegates DNS to proxy)
-                val resolvedAddresses: List<InetAddress> = if (!isProxied) {
+                // 3. Resolve target addresses (--resolve cache hit > DIRECT DNS > proxied)
+                val resolvedAddresses: List<InetAddress> = if (matchedResolveRule != null) {
+                    val pinnedAddrs = buildPinnedAddresses(
+                        rule = matchedResolveRule,
+                        targetHost = currentHost,
+                        strictIpv6Flag = request.strictIpv6Flag,
+                        preferIpv6 = request.forceIpv6,
+                    )
+                    effectiveIpv6 = pinnedAddrs.firstOrNull() is Inet6Address
+                    if (resolveOverrideIp == null) {
+                        resolveOverrideIp = pinnedAddrs.firstOrNull()?.hostAddress
+                            ?: matchedResolveRule.addresses.firstOrNull()
+                    }
+                    timeNamelookup = elapsedSec()
+                    if (request.verbose) {
+                        outputLines.add(
+                            CurlLine(CurlLineKind.INFO, "* Hostname $currentHost was found in DNS cache")
+                        )
+                    }
+                    pinnedAddrs
+                } else if (!isProxied) {
+                    effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(currentHost, request.forceIpv6)
                     val addrs = try {
                         hostResolver.resolveAll(currentHost, request.forceIpv6)
                     } catch (e: Throwable) {
@@ -372,6 +710,7 @@ class CurlRepository(
                     }
                     addrs
                 } else {
+                    effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(currentHost, request.forceIpv6)
                     timeNamelookup = elapsedSec()
                     emptyList()
                 }
@@ -514,7 +853,12 @@ class CurlRepository(
                             elapsedMs = { elapsedMs() },
                             onSocketCreated = { activeSocketRef.set(it) },
                         )
-                        lastRemoteIp = (rawSocket.remoteSocketAddress as? InetSocketAddress)?.address?.hostAddress
+                        val remoteInet = (rawSocket.remoteSocketAddress as? InetSocketAddress)?.address
+                        lastRemoteIp = remoteInet?.hostAddress
+                        if (matchedResolveRule != null && remoteInet != null) {
+                            effectiveIpv6 = remoteInet is Inet6Address
+                            resolveOverrideIp = remoteInet.hostAddress
+                        }
                         timeConnect = elapsedSec()
                         if (currentHttps) {
                             val (sslCtx, rec) = buildSslContext(request.insecure)
@@ -813,6 +1157,7 @@ class CurlRepository(
                 tlsBypassedWarning = tlsBypassedWarning,
                 durationMs = totalDurationMs,
                 truncated = lastTruncated,
+                resolveOverrideIp = resolveOverrideIp,
             )
         } catch (e: CancellationException) {
             throw e
@@ -834,10 +1179,60 @@ class CurlRepository(
                 tlsBypassedWarning = tlsBypassedWarning,
                 durationMs = elapsedMs().coerceAtLeast(0L),
                 truncated = lastTruncated,
+                resolveOverrideIp = resolveOverrideIp,
             )
         } finally {
             completionHandle.dispose()
             runCatching { activeSocketRef.getAndSet(null)?.close() }
+        }
+    }
+
+    // ── --resolve helpers ────────────────────────────────────────────────────
+
+    private fun findMatchingResolveRule(
+        rules: List<CurlResolveRule>,
+        host: String,
+        port: Int,
+    ): CurlResolveRule? {
+        if (rules.isEmpty()) return null
+        val normHost = CurlResolveRule.normalizeHostForMatch(host)
+        return rules.lastOrNull {
+            it.port == port && it.host != "*" &&
+                CurlResolveRule.normalizeHostForMatch(it.host).equals(normHost, ignoreCase = true)
+        } ?: rules.lastOrNull { it.port == port && it.host == "*" }
+    }
+
+    private fun buildPinnedAddresses(
+        rule: CurlResolveRule,
+        targetHost: String,
+        strictIpv6Flag: Boolean,
+        preferIpv6: Boolean,
+    ): List<InetAddress> {
+        val parsed = rule.addresses.map { addrStr ->
+            val literal = DnsResolutionHelper.parseLiteralAddress(addrStr)
+                ?: throw CurlBadTargetException("Invalid IP literal in --resolve: $addrStr")
+            runCatching {
+                if (literal is Inet6Address && literal.scopeId != 0) {
+                    Inet6Address.getByAddress(targetHost, literal.address, literal.scopeId)
+                } else {
+                    InetAddress.getByAddress(targetHost, literal.address)
+                }
+            }.getOrElse { literal }
+        }
+        return when {
+            strictIpv6Flag -> {
+                val v6 = parsed.filterIsInstance<Inet6Address>()
+                if (v6.isEmpty()) {
+                    throw UnknownHostException("No IPv6 address in --resolve for $targetHost")
+                }
+                v6
+            }
+            preferIpv6 -> {
+                val v6 = parsed.filterIsInstance<Inet6Address>()
+                val v4 = parsed.filter { it !is Inet6Address }
+                v6 + v4
+            }
+            else -> parsed
         }
     }
 

@@ -59,7 +59,34 @@ class CurlHistoryStoreTest {
         )
         assertFalse(base.hasSameParameters(base.copy(isIpv6 = true)))
         assertFalse(base.hasSameParameters(base.copy(proxyUsed = true)))
+        assertFalse(base.hasSameParameters(base.copy(resolveOption = true)))
+        assertFalse(base.hasSameParameters(base.copy(resolveRules = listOf("notes.phttp.com:443:192.168.1.100"))))
         assertTrue(base.hasSameParameters(base.copy(timestamp = "2026/12/05 19:00:00", statusLabel = "HTTP 500")))
+    }
+
+    @Test
+    fun `CurlHistoryEntry defaults resolveRules to emptyList and preserves order`() {
+        val legacyLike = CurlHistoryEntry(
+            timestamp = "2026/12/07 21:00:00",
+            target = "example.com/api",
+            https = true,
+            verbose = false,
+            head = false,
+            include = false,
+            followRedirects = false,
+            insecure = false,
+            timing = false,
+            compressed = false,
+            headersRaw = "",
+            userAgent = "UA",
+            statusLabel = "HTTP 200",
+        )
+        assertTrue(legacyLike.resolveRules.isEmpty())
+
+        val withRules = legacyLike.copy(resolveRules = listOf("example.com:443:192.168.1.100", "*:80:127.0.0.1"))
+        assertEquals(2, withRules.resolveRules.size)
+        assertFalse(legacyLike.hasSameParameters(withRules))
+        assertFalse(withRules.hasSameParameters(withRules.copy(resolveRules = listOf("*:80:127.0.0.1", "example.com:443:192.168.1.100"))))
     }
 
     @Test
