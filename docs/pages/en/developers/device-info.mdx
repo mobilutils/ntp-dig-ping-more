@@ -1,0 +1,86 @@
+---
+title: Device Info
+description: Architecture and implementation notes for the Device Information screen and SystemInfoRepository (stub)
+---
+
+import { Callout } from 'nextra/components'
+
+# Device Info — Implementation Deep Dive
+
+<Callout type="info">
+This developer reference is a work-in-progress stub outlining the key files, data flow, permission handling, and tests verified from the source code.
+</Callout>
+
+The **Device Info** feature collects read-only device identity, OS/hardware specs, live network configuration, battery health, MDM/Device Policy ownership status, and installed system/user CA certificates. It also backs the `device-info` pseudo-command in Bulk Actions.
+
+---
+
+## Source Files
+
+- `app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/deviceinfo/SystemInfoRepository.kt`
+- `app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/deviceinfo/DeviceInfoModels.kt`
+- `app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/deviceinfo/DeviceInfoViewModel.kt`
+- `app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/deviceinfo/DeviceInfoScreen.kt`
+- Tests: `app/src/test/java/io/github/mobilutils/ntp_dig_ping_more/deviceinfo/DeviceInfoViewModelTest.kt`
+
+---
+
+## Overview
+
+- Queries Android system services (`ConnectivityManager`, `TelephonyManager`, `WifiManager`, `DevicePolicyManager`, `KeyStore`, `BatteryManager`, `ActivityManager`, `StatFs`) defensively for API 24–37.
+- Handles Android 10+ privileged identifier restrictions gracefully (returning readable fallback strings or `"Restricted by Android 10+"` when the app is neither Device Owner nor Profile Owner).
+- Optional `READ_PHONE_STATE` permission is requested non-blockingly — refusing still renders all non-telephony sections and surfaces an inline note where telephony fields are restricted.
+
+{/* TODO: Document `/proc/net/route` IPv4 gateway fallback (`getGatewayFromProcNetRoute()`) and `Settings.Global.NTP_SERVER` lookup. */}
+
+---
+
+## Data Flow
+
+1. `DeviceInfoScreen` requests optional `READ_PHONE_STATE` permission and notifies `DeviceInfoViewModel.onPermissionsResult(granted)`.
+2. `DeviceInfoViewModel.loadDeviceInfo()` invokes `SystemInfoRepository.getDeviceInfo()` on `Dispatchers.IO` and loads installed CA certificates.
+3. `DeviceInfoViewModel.startPeriodicUpdates()` keeps live clock/uptime fields refreshed while the screen is active (`stopPeriodicUpdates()` / `restartPeriodicUpdates()`).
+4. In headless batches, `executeDeviceInfo()` calls `SystemInfoRepository(context).getDeviceInfo()` directly without requesting UI permissions.
+
+{/* TODO: Document installed CA certificate enumeration (`AndroidCAStore` system vs user certificates) and periodic refresh interval. */}
+
+---
+
+## Key Classes
+
+| Symbol | File | Role |
+|---|---|---|
+| `SystemInfoRepository` | `SystemInfoRepository.kt` | Reads identity, network, Wi-Fi SSID, telephony, uptime, MDM status, battery, RAM/storage, and CA certs |
+| `DeviceInfo` | `DeviceInfoModels.kt` | Nullable data class holding all collected hardware, network, and identity fields |
+| `CertificateInfo` | `DeviceInfoModels.kt` | Represents a single installed CA certificate (`subject`, `notBefore`, `notAfter`, `"System"` / `"User"`) |
+| `PermissionState` | `DeviceInfoModels.kt` | Sealed class (`Granted`, `Denied`, `ShowRationale`) for optional `READ_PHONE_STATE` |
+| `DeviceInfoState` | `DeviceInfoModels.kt` | UI state (`Loading`, `Success`, `Error`) exposed by the ViewModel |
+| `DeviceInfoViewModel` | `DeviceInfoViewModel.kt` | Coordinates permission state, repository loading, and periodic clock/uptime updates |
+
+---
+
+## Result States
+
+`DeviceInfoState` exposes:
+
+- `Loading` — initial collection in progress
+- `Success(deviceInfo, permissionState)` — renders grouped cards with fallback annotations for restricted/denied fields
+- `Error(message)` — unexpected collection failure
+
+{/* TODO: Add complete mapping of Android API level restrictions (API 26 `Build.getSerial()`, API 29 IMEI/ICCID, API 29+ Wi-Fi SSID without location). */}
+
+---
+
+## Tests
+
+- `app/src/test/java/io/github/mobilutils/ntp_dig_ping_more/deviceinfo/DeviceInfoViewModelTest.kt`
+
+{/* TODO: Document unit tests covering permission denied/granted states and periodic timer lifecycle. */}
+
+---
+
+## See Also
+
+- [Device Information (User Guide)](/en/available-features/device-info)
+- [Bulk Actions — Implementation Deep Dive](/en/developers/bulk-actions)
+- [Managed Configuration (MDM)](/en/developers/managed-configuration-mdm)

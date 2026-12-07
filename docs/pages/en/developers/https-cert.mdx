@@ -1,0 +1,95 @@
+---
+title: HTTPS Cert
+description: Architecture and implementation notes for the HTTPS Certificate Inspector feature (stub)
+---
+
+import { Callout } from 'nextra/components'
+
+# HTTPS Cert — Implementation Deep Dive
+
+<Callout type="info">
+This developer reference is a work-in-progress stub outlining the key files, data flow, and result states verified from the source code.
+</Callout>
+
+The **HTTPS Cert** feature performs a real TLS handshake against a target host and port, extracts the full X.509 certificate chain (even when trust validation fails), evaluates validity/expiry and Subject Alternative Names (SANs), and optionally tunnels through a Proxy PAC `HTTP CONNECT` proxy or forces `AAAA` IPv6 DNS resolution.
+
+---
+
+## Source Files
+
+- `app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/HttpsCertRepository.kt`
+- `app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/TlsSupport.kt`
+- `app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/HttpsCertViewModel.kt`
+- `app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/HttpsCertHistoryStore.kt`
+- `app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/HttpsCertScreen.kt`
+- Tests: `HttpsCertRepositoryTest.kt`, `HttpsCertViewModelTest.kt`
+
+---
+
+## Overview
+
+- Default endpoint: `google.com:443` (connect timeout `10_000 ms`, read timeout `10_000 ms`).
+- Supports both interactive inspection (`HttpsCertScreen`) and batch execution (`checkcert` in [Bulk Actions](/en/developers/bulk-actions)).
+- Preserves SNI when connecting via resolved IP (including forced `--ipv6` / `AAAA` resolution via `HostResolver`).
+
+{/* TODO: Document default MDM restriction keys (`https_cert_default_host`, `https_cert_default_port`) and history variant deduplication. */}
+
+---
+
+## Data Flow
+
+1. `HttpsCertViewModel.fetchCert()` validates host/port, records IPv6/Proxy settings, and calls `HttpsCertRepository.fetchCertificate(host, port, forceIpv6)`.
+2. `HttpsCertRepository` optionally checks `ProxyResolver` and establishes a socket directly or via `TlsSupport.createProxiedSSLSocket()`.
+3. `RecordingTrustManager` wraps the system `X509TrustManager` so the presented peer certificate chain is captured even when `checkServerTrusted()` throws (`CertificateExpiredException` or untrusted chain).
+4. `TlsSupport.parseChain()` builds `List<CertificateInfo>` (with `DistinguishedName`, `SanEntry`, SHA-256/SHA-1 fingerprints, key algorithm/size, and `CertValidityStatus`).
+
+{/* TODO: Add ASCII sequence diagram covering direct TLS, HTTP CONNECT tunneling, and `RecordingTrustManager` fallback. */}
+
+---
+
+## Key Classes
+
+| Symbol | File | Role |
+|---|---|---|
+| `HttpsCertRepository` | `HttpsCertRepository.kt` | Socket setup, TLS handshake, proxy/IPv6 integration, exception-to-`HttpsCertResult` mapping |
+| `TlsSupport` | `TlsSupport.kt` | Proxied SSL socket tunneling (`HTTP CONNECT`), X.509 DN/SAN/fingerprint/key-size parsing |
+| `RecordingTrustManager` | `TlsSupport.kt` | Captures full `X509Certificate` chain before delegating to system PKIX trust manager |
+| `CertificateInfo` | `HttpsCertRepository.kt` | Parsed certificate metadata (`subject`, `issuer`, `notBefore`, `notAfter`, `validityStatus`, SANs, fingerprints) |
+| `HttpsCertResult` | `HttpsCertRepository.kt` | Sealed hierarchy representing handshake outcomes |
+| `HttpsCertViewModel` | `HttpsCertViewModel.kt` | Manages `HttpsCertUiState`, 5-entry history replay, and global IPv6/Proxy sync |
+| `HttpsCertHistoryStore` | `HttpsCertHistoryStore.kt` | DataStore-backed persistence for the last 5 inspected endpoints |
+
+---
+
+## Result States
+
+`HttpsCertResult` defines:
+
+- `Success(info, isProxyfied)` — trusted chain (`VALID` or `EXPIRING_SOON` within 30 days)
+- `CertExpired(chain, reason, isProxyfied)` — leaf certificate expired; full chain exposed
+- `UntrustedChain(chain, reason, isProxyfied)` — PKIX validation failed; full chain exposed (`[Leaf]`, `[Intermediate N]`, `[Root]`)
+- `NoNetwork` — no active network
+- `HostnameUnresolved(host, isProxyfied, noAaaaRecord)` — DNS failure (or missing `AAAA` record when IPv6 is forced)
+- `NoIpv6Network(message, isProxyfied)` — device lacks a routable IPv6 address
+- `Timeout(host, isProxyfied)` — connection or TLS handshake timed out
+- `ProxyError(reason, isProxyfied)` — PAC fetch or evaluation failed
+- `Error(message, isProxyfied)` — other handshake or parsing errors
+
+{/* TODO: Document how `HttpsCertUiState.PartialSuccess` maps `CertExpired` and `UntrustedChain` in the Compose UI. */}
+
+---
+
+## Tests
+
+- `app/src/test/java/io/github/mobilutils/ntp_dig_ping_more/HttpsCertRepositoryTest.kt`
+- `app/src/test/java/io/github/mobilutils/ntp_dig_ping_more/HttpsCertViewModelTest.kt`
+
+{/* TODO: Summarize test cases and mocked trust-manager coverage. */}
+
+---
+
+## See Also
+
+- [HTTPS Cert (User Guide)](/en/available-features/https-cert)
+- [Bulk Actions — Implementation Deep Dive](/en/developers/bulk-actions)
+- [Managed Configuration (MDM)](/en/developers/managed-configuration-mdm)
