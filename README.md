@@ -21,7 +21,7 @@ Github pages: [https://mobilutils.github.io/ntp-dig-ping-more/](https://mobiluti
 |Google Timesync|Checkcert|DeviceInfos|
 |![ggtimesync](./docs/public/images/10_screencap_ggtimesync.png)|![checkcert](./docs/public/images/11_screencap_checkcert.png)|![deviceinfo](./docs/public/images/12_screencap_deviceinfo.png)|
 
-More to Github pages : [Github Pages](https://mobilutils.github.io/ntp-dig-ping-more/available-features/screens)
+More to Github pages : [Github Pages](https://mobilutils.github.io/ntp-dig-ping-more/en/available-features)
 
 
 #### Supported Pseudo-Commands
@@ -201,7 +201,7 @@ All values are **overridable defaults** — users retain full control.
 > launch without any user interaction — no file transfer to the device required.
 
 📖 Full IT administrator guide: [MDM Managed Configuration Explained](docs/pages/en/mdm-managed-configuration-explained.mdx)  
-🛠️ Developer reference: [Managed Configuration (MDM)](docs/pages/en/developers/managed-configuration-(mdm).mdx)
+🛠️ Developer reference: [Managed Configuration (MDM)](docs/pages/en/developers/managed-configuration-mdm.mdx)
 
 ---
 

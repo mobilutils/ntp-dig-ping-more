@@ -16,6 +16,6 @@ export default {
   'settings': 'Settings',
   'app-logs': 'App Logs',
   'more-menu': '...More',
-  'managed-configuration-(mdm)': 'Managed Config (MDM)',
+  'managed-configuration-mdm': 'Managed Config (MDM)',
   'tests': 'Tests',
 }
