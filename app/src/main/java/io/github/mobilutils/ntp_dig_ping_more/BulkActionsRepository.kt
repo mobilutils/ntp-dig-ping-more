@@ -210,7 +210,9 @@ object BulkConfigParser {
         }.getOrNull()
 
         val outputAsCsv = runCatching {
-            root.optBoolean("outputAsCsv", false)
+            resolveOutputAsCsv { key ->
+                if (root.has(key)) root.optBoolean(key, false) else null
+            }
         }.getOrDefault(false)
 
         val urlProxyPac = runCatching {
@@ -274,6 +276,15 @@ object BulkConfigParser {
 
         return BulkConfig(outputFile, commands, timeoutMs, outputAsCsv, urlProxyPac, fileProxyPac, logProxy)
     }
+
+    /**
+     * Resolves the CSV output flag. Both spellings are accepted:
+     * `output-as-csv` (documented, consistent with the other header keys) takes precedence,
+     * `outputAsCsv` is kept as a backward-compatible alias. [readFlag] returns the boolean
+     * value of a key (JSON `true` or the string `"true"`), or null when the key is absent.
+     */
+    internal fun resolveOutputAsCsv(readFlag: (String) -> Boolean?): Boolean =
+        readFlag("output-as-csv") ?: readFlag("outputAsCsv") ?: false
 
     /** Expands `~` to the app's private files directory (no permissions needed on SDK 33+). */
     private fun expandTilde(path: String): String {

@@ -728,6 +728,27 @@ class BulkConfigParserTest {
         assertEquals("device-info", config.commands["COMMAND4"])
     }
 
+    @Test
+    fun `resolveOutputAsCsv accepts kebab-case key`() {
+        assertTrue(BulkConfigParser.resolveOutputAsCsv { if (it == "output-as-csv") true else null })
+    }
+
+    @Test
+    fun `resolveOutputAsCsv accepts legacy camelCase key`() {
+        assertTrue(BulkConfigParser.resolveOutputAsCsv { if (it == "outputAsCsv") true else null })
+    }
+
+    @Test
+    fun `resolveOutputAsCsv kebab-case wins over camelCase`() {
+        val flags = mapOf("output-as-csv" to false, "outputAsCsv" to true)
+        assertEquals(false, BulkConfigParser.resolveOutputAsCsv { flags[it] })
+    }
+
+    @Test
+    fun `resolveOutputAsCsv defaults to false when absent`() {
+        assertEquals(false, BulkConfigParser.resolveOutputAsCsv { null })
+    }
+
        // ────────────────────────────────────────────────────────────────
        // Helper: assertThrows for JUnit 4 compatibility
        // ────────────────────────────────────────────────────────────────
