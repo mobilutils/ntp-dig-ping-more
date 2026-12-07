@@ -1,3 +1,8 @@
+---
+title: JaCoCo Setup
+description: JaCoCo unit and instrumented test coverage configuration, Gradle tasks, and HTML/XML report generation
+---
+
 # JaCoCo Code Coverage Setup Guide
 
 ## Overview

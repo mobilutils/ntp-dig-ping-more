@@ -1,22 +1,77 @@
 ---
 title: Démarrage
+description: Installer NTP DIG PING MORE depuis GitHub Releases, exécuter un premier test NTP et un lot Actions en Lots, et retrouver les rapports
 ---
 
-Téléchargez l'application depuis GitHub. (Pas de Play Store pour le moment.)
+import { Callout, Steps } from 'nextra/components'
+import Img from '../../components/Img'
 
-Depuis la page principale du projet :
-- [https://github.com/mobilutils/ntp-dig-ping-more/](https://github.com/mobilutils/ntp-dig-ping-more/)
+# Démarrage
 
-![Démarrage - Releases indiquées](/images/gettingstarted_releases-pointed-out.png)
+Passez de l'installation à votre premier test NTP et votre premier lot Actions en Lots en quelques minutes.
 
-Vous pouvez trouver les dernières Releases ici :
-- [https://github.com/mobilutils/ntp-dig-ping-more/releases](https://github.com/mobilutils/ntp-dig-ping-more/releases)
+<Steps>
 
-## Liste des Écrans Disponibles
+### Installer l'APK depuis GitHub Releases
 
-- [Vue d'ensemble des fonctionnalités](/fr/available-features)
-- [Client NTP](/fr/available-features/ntp) · [DIG](/fr/available-features/dig) · [PING](/fr/available-features/ping)
-- [Menu ...Plus](/fr/available-features/more-menu) · [Paramètres](/fr/available-features/settings) · [Actions en Lots](/fr/available-features/bulk-actions)
-- [Traceroute](/fr/available-features/traceroute) · [Scan de Ports](/fr/available-features/port-scan) · [Scanner LAN](/fr/available-features/lan-scan)
-- [Google Time Sync](/fr/available-features/google-time-sync) · [Certificat HTTPS](/fr/available-features/https-cert) · [Informations Appareil](/fr/available-features/device-info)
-- [Curl](/fr/available-features/curl) · [Journaux (App Logs)](/fr/available-features/app-logs)
+L'application est distribuée directement via GitHub Releases (pas sur Google Play pour le moment) et fonctionne sur les appareils Android non rootés (Android 7.0+).
+
+1. Ouvrez la page des [dernières Releases sur GitHub](https://github.com/mobilutils/ntp-dig-ping-more/releases) (accessible depuis le [dépôt du projet](https://github.com/mobilutils/ntp-dig-ping-more/)).
+2. Téléchargez le dernier fichier `.apk` et installez-le sur votre appareil (ou via `adb install <apk>`).
+
+<div style={{ maxWidth: '640px', margin: '16px 0' }}>
+  <Img src="/images/gettingstarted_releases-pointed-out.png" alt="Emplacement des Releases GitHub sur la page du dépôt" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+### Premier lancement
+
+Ouvrez **NTP DIG PING MORE**. Aucun compte, accès Internet ou droit root n'est requis — tous les outils fonctionnent sur des réseaux fermés d'entreprise (seul **Google Time Sync** interroge un hôte Internet par défaut).
+
+### Effectuer votre premier contrôle NTP
+
+1. Sur l'onglet **NTP** (affiché au démarrage), conservez `pool.ntp.org:123` ou saisissez votre serveur NTP interne.
+2. Lancez la requête.
+3. Vérifiez que la carte affiche ✅ la joignabilité, l'heure du serveur, le décalage d'horloge (`ms`) et le délai d'aller-retour (`ms`).
+
+### Lancer votre premier lot Actions en Lots
+
+Enregistrez ce fichier JSON minimal sur votre appareil (par exemple sous `quickstart.json`) :
+
+```json
+{
+  "output-file": "~/quickstart_results.txt",
+  "run": {
+    "ntp_check": "ntp pool.ntp.org",
+    "dns_check": "dig @8.8.8.8 google.com",
+    "ping_check": "ping -c 2 google.com"
+  }
+}
+```
+
+Puis exécutez-le dans l'application :
+
+1. Appuyez sur **...Plus** dans la barre inférieure → **Bulk Actions**.
+2. Appuyez sur **Load JSON Config** et sélectionnez `quickstart.json`.
+3. Appuyez sur **Run All Commands** et suivez chaque commande avec ses badges de statut (`SUCCESS`, `WARNING`, `ERROR`, `TIMEOUT`, `CLOSED`).
+
+### Où retrouver les résultats
+
+- **Dans l'application :** les résultats s'affichent en direct dans la carte terminal défilante.
+- **Sauvegarde automatique :** comme `"output-file"` commence par `~/`, le rapport est automatiquement enregistré dans le répertoire privé de l'application (`/data/user/0/io.github.mobilutils.ntp_dig_ping_more/files/quickstart_results.txt`) — sans permission de stockage nécessaire.
+- **Export manuel ou CSV :** activez **CSV output** ou appuyez sur **Write to File** pour enregistrer où vous voulez via le sélecteur Android.
+- **Depuis un ordinateur via ADB :** récupérez le rapport avec `adb shell "run-as io.github.mobilutils.ntp_dig_ping_more cat files/quickstart_results.txt"`.
+
+</Steps>
+
+<Callout type="info">
+Pour exécuter des lots sans interface depuis ADB ou un pipeline CI, suivez le [Démarrage rapide Actions en Lots](/fr/bulk-actions/bulk-actions-create-use-jsonconfig).
+</Callout>
+
+---
+
+## Étapes suivantes
+
+- [Fonctionnalités Disponibles](/fr/available-features) — présentation écran par écran des 14 écrans
+- [Actions en Lots & Pseudo-Commandes](/fr/bulk-actions) — les 12 mots-clés, schéma JSON et exemples
+- [Guide MDM (EN)](/en/mdm-managed-configuration-explained) — déploiement à distance via Android Enterprise
+- [Développeurs (EN)](/en/developers) — architecture Kotlin et guides de test

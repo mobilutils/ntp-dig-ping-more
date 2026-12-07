@@ -1,22 +1,77 @@
 ---
 title: Getting Started
+description: Install NTP DIG PING MORE from GitHub Releases, run your first NTP check and Bulk Actions batch, and locate saved reports
 ---
 
-Download the app from GitHub. (No Play Store at the moment.)
+import { Callout, Steps } from 'nextra/components'
+import Img from '../../components/Img'
 
-From the project main page:
-- [https://github.com/mobilutils/ntp-dig-ping-more/](https://github.com/mobilutils/ntp-dig-ping-more/)
+# Getting Started
 
-![Getting Started - Releases Pointed Out](/images/gettingstarted_releases-pointed-out.png)
+Go from zero to your first NTP check and Bulk Actions batch in a few minutes.
 
-You can find the latest Releases here:
-- [https://github.com/mobilutils/ntp-dig-ping-more/releases](https://github.com/mobilutils/ntp-dig-ping-more/releases)
+<Steps>
 
-## List of Available Screens
+### Install the APK from GitHub Releases
 
-- [Available Features Overview](/en/available-features)
-- [NTP Check](/en/available-features/ntp) · [DIG](/en/available-features/dig) · [PING](/en/available-features/ping)
-- [More menu](/en/available-features/more-menu) · [Settings](/en/available-features/settings) · [Bulk Actions](/en/available-features/bulk-actions)
-- [Traceroute](/en/available-features/traceroute) · [Port Scan](/en/available-features/port-scan) · [LAN Scan](/en/available-features/lan-scan)
-- [Google Time Sync](/en/available-features/google-time-sync) · [HTTPS Cert](/en/available-features/https-cert) · [Device Info](/en/available-features/device-info)
-- [Curl](/en/available-features/curl) · [App Logs](/en/available-features/app-logs)
+The app is distributed directly via GitHub Releases (not on Google Play at the moment) and runs on non-rooted Android devices (Android 7.0+).
+
+1. Open the [latest Releases on GitHub](https://github.com/mobilutils/ntp-dig-ping-more/releases) (linked from the [project repository](https://github.com/mobilutils/ntp-dig-ping-more/)).
+2. Download the latest `.apk` asset and install it on your device (or via `adb install <apk>`).
+
+<div style={{ maxWidth: '640px', margin: '16px 0' }}>
+  <Img src="/images/gettingstarted_releases-pointed-out.png" alt="GitHub Releases location on the repository page" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+### First Launch
+
+Open **NTP DIG PING MORE**. No account, internet access, or root privileges are required — all tools work inside closed corporate networks (only **Google Time Sync** targets an external internet host by default).
+
+### Run Your First NTP Check
+
+1. On the **NTP** tab (selected at startup), keep `pool.ntp.org:123` or enter your internal NTP server address.
+2. Tap the query button.
+3. Verify the result card shows ✅ reachability, server time, clock offset (`ms`), and round-trip delay (`ms`).
+
+### Run Your First Bulk Actions Batch
+
+Save this minimal JSON file on your device (for example as `quickstart.json`):
+
+```json
+{
+  "output-file": "~/quickstart_results.txt",
+  "run": {
+    "ntp_check": "ntp pool.ntp.org",
+    "dns_check": "dig @8.8.8.8 google.com",
+    "ping_check": "ping -c 2 google.com"
+  }
+}
+```
+
+Then run it inside the app:
+
+1. Tap **...More** in the bottom navigation bar → **Bulk Actions**.
+2. Tap **Load JSON Config** and pick `quickstart.json`.
+3. Tap **Run All Commands** and watch each command complete with live status badges (`SUCCESS`, `WARNING`, `ERROR`, `TIMEOUT`, `CLOSED`).
+
+### Find Your Results
+
+- **Inside the app:** results stream live in the scrollable terminal card.
+- **Auto-saved file:** because `"output-file"` starts with `~/`, the report is automatically saved to the app's private files directory (`/data/user/0/io.github.mobilutils.ntp_dig_ping_more/files/quickstart_results.txt`) — no storage permission needed.
+- **Manual export or CSV:** toggle **CSV output** or tap **Write to File** to save anywhere via Android's file picker.
+- **From a computer via ADB:** pull the report with `adb shell "run-as io.github.mobilutils.ntp_dig_ping_more cat files/quickstart_results.txt"`.
+
+</Steps>
+
+<Callout type="info">
+To run batches headlessly from CI or ADB without touching the screen, see the [Bulk Actions Quickstart](/en/bulk-actions/bulk-actions-create-use-jsonconfig).
+</Callout>
+
+---
+
+## Next Steps
+
+- [Available Features](/en/available-features) — screen-by-screen walkthrough of all 14 screens
+- [Bulk Actions & Pseudo-Commands](/en/bulk-actions) — all 12 keywords, JSON schema, and 74 sample configs
+- [MDM Guide](/en/mdm-managed-configuration-explained) — deploy settings remotely via Android Enterprise
+- [Developers (EN)](/en/developers) — Kotlin architecture and testing guides
