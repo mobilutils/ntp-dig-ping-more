@@ -114,7 +114,7 @@ object BulkCurlCommandParser {
                     i++
                 }
                 tok == "-X" || tok == "--request" || tok == "-H" || tok == "--header" ||
-                    tok == "-A" || tok == "--user-agent" -> {
+                    tok == "-A" || tok == "--user-agent" || tok == "--resolve" -> {
                     i += 2
                 }
                 else -> i++
@@ -150,6 +150,7 @@ object BulkCurlCommandParser {
         var method: String? = null
         var userAgent: String? = null
         val headers = mutableListOf<Pair<String, String>>()
+        val resolveRules = mutableListOf<CurlResolveRule>()
         var rawTarget: String? = null
 
         var i = 1
@@ -219,6 +220,26 @@ object BulkCurlCommandParser {
                 }
                 tok.startsWith("--user-agent=") -> {
                     userAgent = tok.substringAfter('=')
+                }
+
+                tok == "--resolve" -> {
+                    val spec = tokens.getOrNull(++i)
+                        ?: return BulkCurlParseResult.Error("Missing argument for --resolve")
+                    val rule = try {
+                        CurlResolveRule.parse(spec)
+                    } catch (e: Exception) {
+                        return BulkCurlParseResult.Error(e.message ?: "Invalid --resolve rule: $spec")
+                    }
+                    resolveRules.add(rule)
+                }
+                tok.startsWith("--resolve=") -> {
+                    val spec = tok.substringAfter('=')
+                    val rule = try {
+                        CurlResolveRule.parse(spec)
+                    } catch (e: Exception) {
+                        return BulkCurlParseResult.Error(e.message ?: "Invalid --resolve rule: $spec")
+                    }
+                    resolveRules.add(rule)
                 }
 
                 tok.startsWith("--") -> {
@@ -291,10 +312,12 @@ object BulkCurlCommandParser {
             timing = timing,
             compressed = compressed,
             forceIpv6 = forceIpv6,
+            strictIpv6Flag = forceIpv6,
             method = method,
             headers = headers,
             userAgent = userAgent,
             maxTimeSec = explicitMaxTimeSec ?: defaultMaxTimeSec.coerceAtLeast(1),
+            resolveRules = resolveRules,
         )
         return BulkCurlParseResult.Success(
             request = request,

@@ -1,6 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
 import android.content.Context
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -27,6 +28,33 @@ sealed class CurlUiState {
     data object Idle : CurlUiState()
     data object Loading : CurlUiState()
     data class Done(val result: CurlResult) : CurlUiState()
+}
+
+/**
+ * UI state for the Smart Dual-Mode `--resolve` override editor in [CurlViewModel].
+ */
+data class CurlResolveUiState(
+    val quickIpInput: String = "",
+    val isCustomScope: Boolean = false,
+    val customHost: String = "",
+    val customPort: String = "",
+    val stackedRules: List<CurlResolveRule> = emptyList(),
+    val autoHost: String = CurlViewModel.DEFAULT_TARGET,
+    val autoPort: Int = 443,
+    val draftRule: CurlResolveRule? = null,
+    val effectiveRules: List<CurlResolveRule> = emptyList(),
+    @StringRes val validationErrorRes: Int? = null,
+    val validationErrorArg: String? = null,
+    val hasScopeMismatchWarning: Boolean = false,
+) {
+    val hasAnyRule: Boolean
+        get() = effectiveRules.isNotEmpty() || quickIpInput.isNotBlank() || stackedRules.isNotEmpty()
+
+    val isInputInvalid: Boolean
+        get() = validationErrorRes != null
+
+    val activeRuleCount: Int
+        get() = effectiveRules.size
 }
 
 /**
@@ -135,21 +163,39 @@ class CurlViewModel(
     private val _compressed = MutableStateFlow(false)
     val compressed: StateFlow<Boolean> = _compressed.asStateFlow()
 
+    private val _resolveOption = MutableStateFlow(false)
+    val resolveOption: StateFlow<Boolean> = _resolveOption.asStateFlow()
+
+    private val _targetResolveError = MutableStateFlow<UiText?>(null)
+    val targetResolveError: StateFlow<UiText?> = _targetResolveError.asStateFlow()
+
     private val _headersRaw = MutableStateFlow("")
     val headersRaw: StateFlow<String> = _headersRaw.asStateFlow()
 
     private val _userAgent = MutableStateFlow(defaultUserAgent)
     val userAgent: StateFlow<String> = _userAgent.asStateFlow()
 
+    private val _resolveState = MutableStateFlow(CurlResolveUiState())
+    val resolveState: StateFlow<CurlResolveUiState> = _resolveState.asStateFlow()
+
+    private val _pseudoCommand = MutableStateFlow("")
+    val pseudoCommand: StateFlow<String> = _pseudoCommand.asStateFlow()
+
     private var runJob: Job? = null
 
     init {
+        recomputeDerivedState()
         viewModelScope.launch {
             _history.value = historyStore.historyFlow.first()
         }
     }
 
     fun onTargetChange(rawValue: String) {
+        _targetResolveError.value = null
+        if (_uiState.value is CurlUiState.Done) {
+            _uiState.value = CurlUiState.Idle
+        }
+
         val trimmedLeading = rawValue.trimStart()
         val stripped = when {
             trimmedLeading.startsWith("https://", ignoreCase = true) -> {
@@ -163,19 +209,26 @@ class CurlViewModel(
             else -> rawValue
         }
         _target.value = stripped
+        recomputeDerivedState()
+    }
+
+    fun onHttpsChange(checked: Boolean) { _https.value = checked; recomputeDerivedState() }
+    fun onVerboseChange(checked: Boolean) { _verbose.value = checked; recomputeDerivedState() }
+    fun onHeadChange(checked: Boolean) { _head.value = checked; recomputeDerivedState() }
+    fun onIncludeChange(checked: Boolean) { _include.value = checked; recomputeDerivedState() }
+    fun onFollowRedirectsChange(checked: Boolean) { _followRedirects.value = checked; recomputeDerivedState() }
+    fun onInsecureChange(checked: Boolean) { _insecure.value = checked; recomputeDerivedState() }
+    fun onTimingChange(checked: Boolean) { _timing.value = checked; recomputeDerivedState() }
+    fun onCompressedChange(checked: Boolean) { _compressed.value = checked; recomputeDerivedState() }
+
+    fun onResolveOptionChange(checked: Boolean) {
+        _resolveOption.value = checked
+        _targetResolveError.value = null
         if (_uiState.value is CurlUiState.Done) {
             _uiState.value = CurlUiState.Idle
         }
+        recomputeDerivedState()
     }
-
-    fun onHttpsChange(checked: Boolean) { _https.value = checked }
-    fun onVerboseChange(checked: Boolean) { _verbose.value = checked }
-    fun onHeadChange(checked: Boolean) { _head.value = checked }
-    fun onIncludeChange(checked: Boolean) { _include.value = checked }
-    fun onFollowRedirectsChange(checked: Boolean) { _followRedirects.value = checked }
-    fun onInsecureChange(checked: Boolean) { _insecure.value = checked }
-    fun onTimingChange(checked: Boolean) { _timing.value = checked }
-    fun onCompressedChange(checked: Boolean) { _compressed.value = checked }
 
     /** Clears all options inside the Options dropdown while keeping [https] untouched. */
     fun clearDropdownOptions() {
@@ -186,10 +239,119 @@ class CurlViewModel(
         _insecure.value = false
         _timing.value = false
         _compressed.value = false
+        _resolveOption.value = false
+        _targetResolveError.value = null
+        recomputeDerivedState()
     }
 
-    fun onHeadersRawChange(value: String) { _headersRaw.value = value }
-    fun onUserAgentChange(value: String) { _userAgent.value = value }
+    fun onHeadersRawChange(value: String) { _headersRaw.value = value; recomputeDerivedState() }
+    fun onUserAgentChange(value: String) { _userAgent.value = value; recomputeDerivedState() }
+
+    /**
+     * Updates the quick IP override field, supporting smart paste of full CLI specs
+     * such as `example.com:443:192.168.1.100` or `--resolve example.com:443:192.168.1.100`.
+     */
+    fun onResolveIpChange(rawValue: String) {
+        val current = _resolveState.value
+        val cleaned = rawValue.trim()
+            .replaceFirst(Regex("^--resolve(?:=|\\s+)", RegexOption.IGNORE_CASE), "")
+            .trim()
+
+        val looksLikeIpOnly = cleaned.isNotEmpty() && cleaned.split(',')
+            .map { it.trim() }
+            .all { it.isNotEmpty() && DnsResolutionHelper.parseLiteralAddress(it) != null }
+
+        if (!looksLikeIpOnly && cleaned.isNotEmpty()) {
+            val pastedRule = runCatching { CurlResolveRule.parse(cleaned) }.getOrNull()
+            if (pastedRule != null) {
+                val matchesAuto = pastedRule.host.equals(current.autoHost, ignoreCase = true) &&
+                    pastedRule.port == current.autoPort
+                _resolveState.value = if (matchesAuto) {
+                    current.copy(
+                        quickIpInput = pastedRule.addresses.joinToString(","),
+                        isCustomScope = false,
+                        customHost = "",
+                        customPort = "",
+                    )
+                } else {
+                    current.copy(
+                        quickIpInput = pastedRule.addresses.joinToString(","),
+                        isCustomScope = true,
+                        customHost = pastedRule.host,
+                        customPort = pastedRule.port.toString(),
+                    )
+                }
+                recomputeDerivedState()
+                return
+            }
+        }
+
+        _resolveState.value = current.copy(quickIpInput = rawValue)
+        recomputeDerivedState()
+    }
+
+    fun onToggleResolveCustomScope() {
+        val current = _resolveState.value
+        _resolveState.value = if (current.isCustomScope) {
+            current.copy(isCustomScope = false, customHost = "", customPort = "")
+        } else {
+            current.copy(
+                isCustomScope = true,
+                customHost = current.autoHost,
+                customPort = current.autoPort.toString(),
+            )
+        }
+        recomputeDerivedState()
+    }
+
+    fun onResolveCustomHostChange(value: String) {
+        _resolveState.value = _resolveState.value.copy(customHost = value)
+        recomputeDerivedState()
+    }
+
+    fun onResolveCustomPortChange(value: String) {
+        val filtered = value.filter { it.isDigit() }.take(5)
+        _resolveState.value = _resolveState.value.copy(customPort = filtered)
+        recomputeDerivedState()
+    }
+
+    /** Pins the valid draft rule into the stacked rules list and resets the quick editor. */
+    fun addCurrentResolveRule() {
+        val current = _resolveState.value
+        val draft = current.draftRule ?: return
+        val updatedStacked = current.stackedRules.filterNot {
+            it.port == draft.port &&
+                CurlResolveRule.normalizeHostForMatch(it.host)
+                    .equals(CurlResolveRule.normalizeHostForMatch(draft.host), ignoreCase = true)
+        } + draft
+        _resolveState.value = current.copy(
+            quickIpInput = "",
+            isCustomScope = false,
+            customHost = "",
+            customPort = "",
+            stackedRules = updatedStacked,
+        )
+        recomputeDerivedState()
+    }
+
+    fun removeStackedResolveRule(rule: CurlResolveRule) {
+        val current = _resolveState.value
+        _resolveState.value = current.copy(
+            stackedRules = current.stackedRules.filterNot { it == rule },
+        )
+        recomputeDerivedState()
+    }
+
+    fun clearAllResolveRules() {
+        _resolveState.value = _resolveState.value.copy(
+            quickIpInput = "",
+            isCustomScope = false,
+            customHost = "",
+            customPort = "",
+            stackedRules = emptyList(),
+        )
+        recomputeDerivedState()
+    }
 
     fun run() {
         run(replayEntry = null)
@@ -199,21 +361,70 @@ class CurlViewModel(
         val rawTarget = _target.value.trim()
         if (rawTarget.isEmpty()) return
 
-        val parsed = try {
-            CurlRepository.parseTarget(rawTarget)
-        } catch (e: Exception) {
+        val currentResolve = _resolveState.value
+        if (currentResolve.isInputInvalid) {
             _uiState.value = CurlUiState.Done(
                 CurlResult(
-                    lines = listOf(CurlLine(CurlLineKind.ERROR, "curl: (3) ${e.message ?: "Invalid target"}")),
+                    lines = listOf(CurlLine(CurlLineKind.ERROR, "curl: (3) Invalid --resolve rule")),
                     curlExitCode = 3,
                 )
             )
             return
         }
 
-        val effectiveHttps = parsed.httpsFromScheme ?: _https.value
-        if (parsed.httpsFromScheme != null) {
-            _https.value = parsed.httpsFromScheme
+        val snapshotResolveOption = _resolveOption.value
+        val parsedHost: String
+        val parsedPort: Int?
+        val parsedPath: String
+        val parsedHttpsFromScheme: Boolean?
+        val snapshotResolveRules: List<CurlResolveRule>
+
+        if (snapshotResolveOption) {
+            when (val resTarget = CurlRepository.parseResolveTarget(rawTarget)) {
+                is ResolveTargetParseResult.Error -> {
+                    val (uiErr, diagMsg) = mapResolveTargetError(resTarget)
+                    _targetResolveError.value = uiErr
+                    _uiState.value = CurlUiState.Done(
+                        CurlResult(
+                            lines = listOf(CurlLine(CurlLineKind.ERROR, "curl: (3) $diagMsg")),
+                            curlExitCode = 3,
+                        )
+                    )
+                    return
+                }
+                is ResolveTargetParseResult.Success -> {
+                    _targetResolveError.value = null
+                    parsedHost = resTarget.host
+                    parsedPort = resTarget.port
+                    parsedPath = resTarget.path
+                    parsedHttpsFromScheme = resTarget.httpsFromScheme
+                    snapshotResolveRules = mergeResolveRules(currentResolve.effectiveRules, resTarget.rule)
+                }
+            }
+        } else {
+            _targetResolveError.value = null
+            val parsed = try {
+                CurlRepository.parseTarget(rawTarget)
+            } catch (e: Exception) {
+                _uiState.value = CurlUiState.Done(
+                    CurlResult(
+                        lines = listOf(CurlLine(CurlLineKind.ERROR, "curl: (3) ${e.message ?: "Invalid target"}")),
+                        curlExitCode = 3,
+                    )
+                )
+                return
+            }
+            parsedHost = parsed.host
+            parsedPort = parsed.port
+            parsedPath = parsed.path
+            parsedHttpsFromScheme = parsed.httpsFromScheme
+            snapshotResolveRules = currentResolve.effectiveRules
+        }
+
+        val effectiveHttps = parsedHttpsFromScheme ?: _https.value
+        if (parsedHttpsFromScheme != null) {
+            _https.value = parsedHttpsFromScheme
+            recomputeDerivedState()
         }
 
         val snapshotTarget = rawTarget
@@ -227,12 +438,14 @@ class CurlViewModel(
         val snapshotCompressed = _compressed.value
         val snapshotHeadersRaw = _headersRaw.value
         val snapshotUserAgent = _userAgent.value
+        val effectivePort = parsedPort ?: if (effectiveHttps) 443 else 80
+        val initialHopMatchedResolve = snapshotResolveRules.any { it.matches(parsedHost, effectivePort) }
 
         runJob?.cancel()
         _uiState.value = CurlUiState.Loading
 
         runJob = viewModelScope.launch {
-            if (replayEntry != null) {
+            if (replayEntry != null && !initialHopMatchedResolve) {
                 val scheme = if (replayEntry.https) "https://" else "http://"
                 HistorySettingsSync.syncForReplay(
                     settingsRepository = settingsRepository,
@@ -252,9 +465,9 @@ class CurlViewModel(
             }.getOrNull() ?: SettingsKeys.DEFAULT_TIMEOUT_SECONDS
 
             val request = CurlRequest(
-                host = parsed.host,
-                port = parsed.port,
-                path = parsed.path,
+                host = parsedHost,
+                port = parsedPort,
+                path = parsedPath,
                 https = effectiveHttps,
                 verbose = snapshotVerbose,
                 head = snapshotHead,
@@ -268,6 +481,7 @@ class CurlViewModel(
                 headers = parseCustomHeaders(snapshotHeadersRaw),
                 userAgent = snapshotUserAgent.trim().ifEmpty { defaultUserAgent },
                 maxTimeSec = globalTimeoutSec,
+                resolveRules = snapshotResolveRules,
             )
 
             try {
@@ -285,6 +499,8 @@ class CurlViewModel(
                     compressed = snapshotCompressed,
                     headersRaw = snapshotHeadersRaw,
                     userAgent = snapshotUserAgent,
+                    resolveOption = snapshotResolveOption,
+                    resolveRules = snapshotResolveRules,
                     result = result,
                 )
             } catch (e: CancellationException) {
@@ -311,6 +527,50 @@ class CurlViewModel(
         _compressed.value = entry.compressed
         _headersRaw.value = entry.headersRaw
         _userAgent.value = entry.userAgent
+        _resolveOption.value = entry.resolveOption
+        _targetResolveError.value = null
+
+        val parsedRules = entry.resolveRules.mapNotNull { spec ->
+            runCatching { CurlResolveRule.parse(spec) }.getOrNull()
+        }
+        if (entry.resolveOption) {
+            val targetRule = (CurlRepository.parseResolveTarget(entry.target) as? ResolveTargetParseResult.Success)?.rule
+            val extraRules = if (targetRule != null) {
+                parsedRules.filterNot {
+                    it.port == targetRule.port &&
+                        CurlResolveRule.normalizeHostForMatch(it.host)
+                            .equals(CurlResolveRule.normalizeHostForMatch(targetRule.host), ignoreCase = true)
+                }
+            } else {
+                parsedRules
+            }
+            _resolveState.value = CurlResolveUiState(stackedRules = extraRules)
+        } else {
+            val targetScope = computeTargetScope(entry.target, entry.https)
+            _resolveState.value = when {
+                parsedRules.isEmpty() -> CurlResolveUiState()
+                parsedRules.size == 1 && targetScope != null &&
+                    parsedRules.first().host.equals(targetScope.first, ignoreCase = true) &&
+                    parsedRules.first().port == targetScope.second -> {
+                    CurlResolveUiState(
+                        quickIpInput = parsedRules.first().addresses.joinToString(","),
+                    )
+                }
+                parsedRules.size == 1 -> {
+                    val only = parsedRules.first()
+                    CurlResolveUiState(
+                        quickIpInput = only.addresses.joinToString(","),
+                        isCustomScope = true,
+                        customHost = only.host,
+                        customPort = only.port.toString(),
+                    )
+                }
+                else -> {
+                    CurlResolveUiState(stackedRules = parsedRules)
+                }
+            }
+        }
+        recomputeDerivedState()
         run(replayEntry = entry)
     }
 
@@ -326,6 +586,8 @@ class CurlViewModel(
         compressed: Boolean,
         headersRaw: String,
         userAgent: String,
+        resolveOption: Boolean,
+        resolveRules: List<CurlResolveRule>,
         result: CurlResult,
     ) {
         val statusLabel = when {
@@ -349,10 +611,225 @@ class CurlViewModel(
             statusLabel = statusLabel,
             proxyUsed = result.proxyUsed,
             isIpv6 = result.isIpv6,
+            resolveOption = resolveOption,
+            resolveRules = resolveRules.map { it.toCliSpec() },
         )
         val updated = (listOf(entry) + _history.value.filterNot { it.hasSameParameters(entry) })
             .take(CurlHistoryStore.MAX_ENTRIES)
         _history.value = updated
         historyStore.save(updated)
+    }
+
+    // ── Derived --resolve & pseudo-command helpers ────────────────────────────
+
+    private fun mapResolveTargetError(error: ResolveTargetParseResult.Error): Pair<UiText, String> = when (error) {
+        is ResolveTargetParseResult.Error.MissingFormat ->
+            UiText.Res(R.string.curl_resolve_target_error_format) to
+                "Invalid --resolve target. Expected host:port:ip or host/path:port:ip1,ip2"
+        is ResolveTargetParseResult.Error.UnsupportedScheme ->
+            UiText.Res(R.string.curl_resolve_target_error_scheme, listOf(error.scheme)) to
+                "Unsupported URL scheme: ${error.scheme}"
+        is ResolveTargetParseResult.Error.InvalidHost ->
+            UiText.Res(R.string.curl_resolve_target_error_host, listOf(error.host)) to
+                "Invalid host '${error.host}' in --resolve target. Expected host:port:ip"
+        is ResolveTargetParseResult.Error.InvalidPort ->
+            UiText.Res(R.string.curl_resolve_target_error_port, listOf(error.port)) to
+                "Invalid port '${error.port}' in --resolve target (must be 1-65535). Expected host:port:ip"
+        is ResolveTargetParseResult.Error.InvalidIp ->
+            UiText.Res(R.string.curl_resolve_target_error_ip, listOf(error.ip)) to
+                "Invalid IP '${error.ip}' in --resolve target. Expected literal IPv4/IPv6 (host:port:ip)"
+    }
+
+    private fun mergeResolveRules(
+        baseRules: List<CurlResolveRule>,
+        primaryRule: CurlResolveRule?,
+    ): List<CurlResolveRule> {
+        if (primaryRule == null) return baseRules
+        val filtered = baseRules.filterNot {
+            it.port == primaryRule.port &&
+                CurlResolveRule.normalizeHostForMatch(it.host)
+                    .equals(CurlResolveRule.normalizeHostForMatch(primaryRule.host), ignoreCase = true)
+        }
+        return filtered + primaryRule
+    }
+
+    private fun computeTargetScope(targetRaw: String, https: Boolean): Pair<String, Int>? {
+        val trimmed = targetRaw.trim()
+        if (trimmed.isEmpty()) return null
+        if (_resolveOption.value) {
+            val res = CurlRepository.parseResolveTarget(trimmed)
+            if (res is ResolveTargetParseResult.Success) {
+                return CurlResolveRule.normalizeHostForMatch(res.host) to res.port
+            }
+        }
+        return runCatching {
+            val parsed = CurlRepository.parseTarget(trimmed)
+            val effectiveHttps = parsed.httpsFromScheme ?: https
+            val effectivePort = parsed.port ?: if (effectiveHttps) 443 else 80
+            CurlResolveRule.normalizeHostForMatch(parsed.host) to effectivePort
+        }.getOrNull()
+    }
+
+    private fun recomputeDerivedState() {
+        val rawTarget = _target.value
+        val httpsVal = _https.value
+        val scope = computeTargetScope(rawTarget, httpsVal)
+        val autoHost = scope?.first?.ifEmpty { DEFAULT_TARGET } ?: DEFAULT_TARGET
+        val autoPort = scope?.second ?: if (httpsVal) 443 else 80
+
+        val current = _resolveState.value
+        val trimmedIp = current.quickIpInput.trim()
+
+        var errorRes: Int? = null
+        var errorArg: String? = null
+        var draftRule: CurlResolveRule? = null
+
+        val effectiveHost = if (current.isCustomScope) {
+            current.customHost.trim().removePrefix("[").removeSuffix("]")
+        } else {
+            autoHost
+        }
+        val effectivePortStr = if (current.isCustomScope) {
+            current.customPort.trim()
+        } else {
+            autoPort.toString()
+        }
+
+        if (current.isCustomScope && effectivePortStr.isNotEmpty() && trimmedIp.isEmpty()) {
+            val portNum = effectivePortStr.toIntOrNull()
+            if (portNum == null || portNum !in 1..65535) {
+                errorRes = R.string.curl_resolve_error_invalid_port
+            }
+        }
+
+        if (trimmedIp.isNotEmpty()) {
+            if (current.isCustomScope) {
+                val hostValid = effectiveHost == "*" ||
+                    (effectiveHost.isNotEmpty() && !effectiveHost.any { it.isWhitespace() } && !effectiveHost.contains('/'))
+                val portNum = effectivePortStr.toIntOrNull()?.takeIf { it in 1..65535 }
+                if (!hostValid) {
+                    errorRes = R.string.curl_resolve_error_invalid_host
+                } else if (portNum == null) {
+                    errorRes = R.string.curl_resolve_error_invalid_port
+                }
+            }
+
+            if (errorRes == null) {
+                val tokens = trimmedIp.split(',').map { it.trim() }
+                val badToken = tokens.firstOrNull { it.isEmpty() || DnsResolutionHelper.parseLiteralAddress(it) == null }
+                if (badToken != null) {
+                    errorRes = R.string.curl_resolve_error_invalid_ip
+                    errorArg = badToken
+                } else {
+                    val portNum = effectivePortStr.toIntOrNull() ?: autoPort
+                    val normalizedAddrs = tokens.map { it.removePrefix("[").removeSuffix("]") }
+                    draftRule = CurlResolveRule(
+                        host = effectiveHost.ifEmpty { autoHost },
+                        port = portNum,
+                        addresses = normalizedAddrs,
+                    )
+                }
+            }
+        }
+
+        val combinedRules = buildList {
+            addAll(current.stackedRules)
+            if (draftRule != null) {
+                add(draftRule)
+            }
+        }
+
+        val hasMismatch = combinedRules.isNotEmpty() && scope != null &&
+            combinedRules.none { it.matches(scope.first, scope.second) }
+
+        _resolveState.value = current.copy(
+            autoHost = autoHost,
+            autoPort = autoPort,
+            draftRule = draftRule,
+            effectiveRules = combinedRules,
+            validationErrorRes = errorRes,
+            validationErrorArg = errorArg,
+            hasScopeMismatchWarning = hasMismatch,
+        )
+
+        _pseudoCommand.value = buildPseudoCommand(combinedRules)
+    }
+
+    private fun buildPseudoCommand(advancedResolveRules: List<CurlResolveRule>): String {
+        val parts = mutableListOf("curl")
+
+        val shortFlags = buildString {
+            if (_verbose.value) append('v')
+            if (_head.value) append('I')
+            if (_include.value) append('i')
+            if (_followRedirects.value) append('L')
+            if (_insecure.value) append('k')
+            if (_timing.value) append('w')
+        }
+        if (shortFlags.isNotEmpty()) {
+            parts.add("-$shortFlags")
+        }
+        if (_compressed.value) {
+            parts.add("--compressed")
+        }
+
+        val rawTarget = _target.value.trim()
+        val parsedResolveTarget = if (_resolveOption.value && rawTarget.isNotEmpty()) {
+            CurlRepository.parseResolveTarget(rawTarget) as? ResolveTargetParseResult.Success
+        } else {
+            null
+        }
+        val effectiveRules = mergeResolveRules(advancedResolveRules, parsedResolveTarget?.rule)
+
+        effectiveRules.forEach { rule ->
+            parts.add("--resolve")
+            parts.add(rule.toCliSpec())
+        }
+
+        parseCustomHeaders(_headersRaw.value).forEach { (name, value) ->
+            parts.add("-H")
+            parts.add(quoteShellArg("$name: $value"))
+        }
+
+        val ua = _userAgent.value.trim()
+        if (ua.isNotEmpty() && ua != defaultUserAgent) {
+            parts.add("-A")
+            parts.add(quoteShellArg(ua))
+        }
+
+        if (rawTarget.isNotEmpty()) {
+            if (parsedResolveTarget != null) {
+                val effectiveHttps = parsedResolveTarget.httpsFromScheme ?: _https.value
+                val scheme = if (effectiveHttps) "https://" else "http://"
+                val isDefaultPort = (effectiveHttps && parsedResolveTarget.port == 443) ||
+                    (!effectiveHttps && parsedResolveTarget.port == 80)
+                val formattedHost = if (parsedResolveTarget.host.contains(":")) {
+                    "[${parsedResolveTarget.host}]"
+                } else {
+                    parsedResolveTarget.host
+                }
+                val hostPort = if (isDefaultPort) formattedHost else "$formattedHost:${parsedResolveTarget.port}"
+                val cleanPath = if (parsedResolveTarget.path == "/") "" else parsedResolveTarget.path
+                parts.add(quoteShellArg("$scheme$hostPort$cleanPath"))
+            } else {
+                val parsed = runCatching { CurlRepository.parseTarget(rawTarget) }.getOrNull()
+                val effectiveHttps = parsed?.httpsFromScheme ?: _https.value
+                val scheme = if (effectiveHttps) "https://" else "http://"
+                val cleanTarget = rawTarget.replaceFirst(Regex("^(?i)https?://"), "")
+                parts.add(quoteShellArg("$scheme$cleanTarget"))
+            }
+        }
+
+        return parts.joinToString(" ")
+    }
+
+    private fun quoteShellArg(arg: String): String {
+        if (arg.isEmpty()) return "\"\""
+        val safe = arg.all { ch ->
+            ch.isLetterOrDigit() || ch in "-._~:/?#[]@!$&'()*+,;="
+        }
+        if (safe && !arg.contains('\'')) return arg
+        val escaped = arg.replace("\\", "\\\\").replace("\"", "\\\"")
+        return "\"$escaped\""
     }
 }

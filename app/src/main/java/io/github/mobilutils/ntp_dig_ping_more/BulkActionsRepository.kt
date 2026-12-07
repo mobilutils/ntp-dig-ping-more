@@ -975,7 +975,16 @@ class BulkActionsRepository(
                 } ?: effectiveCurlRepo
 
                 val result = repo.execute(request)
-                val isProxyfied = (bulkProxyResolver != null) || result.proxyUsed
+                val isProxyfied = if (request.resolveRules.isNotEmpty()) {
+                    result.proxyUsed
+                } else {
+                    (bulkProxyResolver != null) || result.proxyUsed
+                }
+                val isIpv6 = if (request.resolveRules.isNotEmpty()) {
+                    result.isIpv6
+                } else {
+                    request.forceIpv6
+                }
                 val formattedLines = BulkCurlCommandParser.formatLinesForBulk(result)
 
                 if (result.curlExitCode != 0) {
@@ -989,7 +998,7 @@ class BulkActionsRepository(
                         command = cmd,
                         errorMessage = errText,
                         isProxyfied = isProxyfied,
-                        isIpv6 = request.forceIpv6,
+                        isIpv6 = isIpv6,
                     )
                 }
 
@@ -1021,7 +1030,7 @@ class BulkActionsRepository(
                         outputLines = lines,
                         durationMs = result.durationMs,
                         isProxyfied = isProxyfied,
-                        isIpv6 = request.forceIpv6,
+                        isIpv6 = isIpv6,
                     )
                 } else {
                     BulkCommandSuccess(
@@ -1030,7 +1039,7 @@ class BulkActionsRepository(
                         outputLines = lines,
                         durationMs = result.durationMs,
                         isProxyfied = isProxyfied,
-                        isIpv6 = request.forceIpv6,
+                        isIpv6 = isIpv6,
                     )
                 }
             } catch (e: CancellationException) {

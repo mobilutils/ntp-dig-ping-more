@@ -172,4 +172,34 @@ class BulkActionsCurlTest {
         )
         assertTrue(repo.executeSingleCommand("c6", "curl missing.invalid") is BulkCommandError)
     }
+
+    @Test
+    fun `parse supports repeatable --resolve flags and extracts -m alongside --resolve`() {
+        val ok = BulkCurlCommandParser.parse(
+            "curl --resolve example.com:443:192.168.1.100 --resolve=*:80:2001:db8::1 -m 15 --ipv6 https://example.com/test"
+        )
+        assertTrue(ok is BulkCurlParseResult.Success)
+        val req = (ok as BulkCurlParseResult.Success).request
+        assertTrue(req.strictIpv6Flag)
+        assertEquals(15, req.maxTimeSec)
+        assertEquals(
+            listOf(
+                CurlResolveRule("example.com", 443, listOf("192.168.1.100")),
+                CurlResolveRule("*", 80, listOf("2001:db8::1")),
+            ),
+            req.resolveRules,
+        )
+        assertEquals(
+            15_000L,
+            BulkConfigParser.extractCommandTimeout("curl --resolve example.com:443:192.168.1.100 -m 15 https://example.com"),
+        )
+
+        listOf(
+            "curl --resolve",
+            "curl --resolve example.com:443:not-an-ip https://example.com",
+            "curl --resolve=example.com:99999:127.0.0.1 https://example.com",
+        ).forEach { bad ->
+            assertTrue("Expected error for $bad", BulkCurlCommandParser.parse(bad) is BulkCurlParseResult.Error)
+        }
+    }
 }

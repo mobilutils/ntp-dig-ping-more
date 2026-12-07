@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -170,7 +171,7 @@ class CurlViewModelTest {
     }
 
     @Test
-    fun `clearDropdownOptions resets all 7 dropdown flags and preserves https`() = runTest {
+    fun `clearDropdownOptions resets all 8 dropdown flags and preserves https`() = runTest {
         val vm = CurlViewModel(repository, historyStore, settingsRepository)
         advanceUntilIdle()
 
@@ -182,6 +183,7 @@ class CurlViewModelTest {
         vm.onInsecureChange(true)
         vm.onTimingChange(true)
         vm.onCompressedChange(true)
+        vm.onResolveOptionChange(true)
 
         vm.clearDropdownOptions()
 
@@ -193,5 +195,194 @@ class CurlViewModelTest {
         assertFalse(vm.insecure.value)
         assertFalse(vm.timing.value)
         assertFalse(vm.compressed.value)
+        assertFalse(vm.resolveOption.value)
+    }
+
+    @Test
+    fun `resolve auto-tracks target and https, supports smart paste, stacking, validation, and pseudo-command`() = runTest {
+        val reqSlot = slot<CurlRequest>()
+        coEvery { repository.execute(capture(reqSlot)) } returns CurlResult(
+            lines = listOf(CurlLine(CurlLineKind.BODY, "ok")),
+            httpStatus = 200,
+            curlExitCode = 0,
+            resolveOverrideIp = "192.168.1.100",
+        )
+        val vm = CurlViewModel(repository, historyStore, settingsRepository, defaultUserAgent = "ntp_dig_ping_more/3.69")
+        advanceUntilIdle()
+
+        // Default target notes.phttp.com + https=true -> 443
+        assertEquals("notes.phttp.com", vm.resolveState.value.autoHost)
+        assertEquals(443, vm.resolveState.value.autoPort)
+
+        vm.onHttpsChange(false)
+        assertEquals(80, vm.resolveState.value.autoPort)
+
+        vm.onTargetChange("https://api.example.com:8443/v1")
+        assertEquals("api.example.com", vm.resolveState.value.autoHost)
+        assertEquals(8443, vm.resolveState.value.autoPort)
+
+        // IP entry builds draft rule and pseudo-command
+        vm.onResolveIpChange("192.168.1.100")
+        assertFalse(vm.resolveState.value.isInputInvalid)
+        assertEquals(
+            listOf(CurlResolveRule("api.example.com", 8443, listOf("192.168.1.100"))),
+            vm.resolveState.value.effectiveRules,
+        )
+        assertEquals(
+            "curl --resolve api.example.com:8443:192.168.1.100 https://api.example.com:8443/v1",
+            vm.pseudoCommand.value,
+        )
+
+        // Invalid IP sets validationErrorRes and disables run
+        vm.onResolveIpChange("bad-hostname")
+        assertTrue(vm.resolveState.value.isInputInvalid)
+
+        // Smart paste with custom host:port switches to custom scope and flags mismatch
+        vm.onResolveIpChange("--resolve other.example.com:443:2001:db8::1")
+        assertFalse(vm.resolveState.value.isInputInvalid)
+        assertTrue(vm.resolveState.value.isCustomScope)
+        assertEquals("other.example.com", vm.resolveState.value.customHost)
+        assertEquals("443", vm.resolveState.value.customPort)
+        assertEquals("2001:db8::1", vm.resolveState.value.quickIpInput)
+        assertTrue(vm.resolveState.value.hasScopeMismatchWarning)
+
+        // Stack that custom rule and add a matching quick-IP rule
+        vm.addCurrentResolveRule()
+        assertFalse(vm.resolveState.value.isCustomScope)
+        assertEquals("", vm.resolveState.value.quickIpInput)
+        assertEquals(1, vm.resolveState.value.stackedRules.size)
+
+        vm.onResolveIpChange("192.168.1.100")
+        assertFalse(vm.resolveState.value.hasScopeMismatchWarning)
+        assertEquals(2, vm.resolveState.value.effectiveRules.size)
+
+        vm.run()
+        advanceUntilIdle()
+        assertEquals(2, reqSlot.captured.resolveRules.size)
+        assertEquals(
+            listOf("other.example.com:443:2001:db8::1", "api.example.com:8443:192.168.1.100"),
+            vm.history.value.first().resolveRules,
+        )
+
+        vm.clearAllResolveRules()
+        assertTrue(vm.resolveState.value.effectiveRules.isEmpty())
+    }
+
+    @Test
+    fun `selectHistoryEntry restores single matching resolve rule into auto-tracking quick-IP mode`() = runTest {
+        coEvery { repository.execute(any()) } returns CurlResult(
+            lines = listOf(CurlLine(CurlLineKind.BODY, "ok")),
+            httpStatus = 200,
+            curlExitCode = 0,
+        )
+        val vm = CurlViewModel(repository, historyStore, settingsRepository)
+        advanceUntilIdle()
+
+        val entry = CurlHistoryEntry(
+            timestamp = "2026/12/07 21:05:00",
+            target = "example.com/status",
+            https = true,
+            verbose = true,
+            head = false,
+            include = false,
+            followRedirects = false,
+            insecure = false,
+            timing = false,
+            compressed = false,
+            headersRaw = "",
+            userAgent = "UA",
+            statusLabel = "HTTP 200",
+            resolveRules = listOf("example.com:443:192.168.1.50"),
+        )
+
+        vm.selectHistoryEntry(entry)
+        advanceUntilIdle()
+
+        assertFalse(vm.resolveState.value.isCustomScope)
+        assertEquals("192.168.1.50", vm.resolveState.value.quickIpInput)
+        assertEquals(
+            listOf(CurlResolveRule("example.com", 443, listOf("192.168.1.50"))),
+            vm.resolveState.value.effectiveRules,
+        )
+    }
+
+    @Test
+    fun `resolveOption controls whether Target enforces host-port-ip and reports explanatory error`() = runTest {
+        val reqSlot = slot<CurlRequest>()
+        coEvery { repository.execute(capture(reqSlot)) } returns CurlResult(
+            lines = listOf(CurlLine(CurlLineKind.BODY, "ok")),
+            httpStatus = 200,
+            curlExitCode = 0,
+            resolveOverrideIp = "192.168.1.100",
+        )
+        val vm = CurlViewModel(repository, historyStore, settingsRepository)
+        advanceUntilIdle()
+
+        // 1. When resolveOption is unchecked, host:port:ip in Target is NOT parsed as --resolve
+        assertFalse(vm.resolveOption.value)
+        vm.onTargetChange("example.com:443:192.168.1.100")
+        assertEquals("example.com:443:192.168.1.100", vm.target.value)
+        vm.run()
+        advanceUntilIdle()
+        val uncheckedDone = vm.uiState.value as CurlUiState.Done
+        assertEquals(3, uncheckedDone.result.curlExitCode)
+        assertNull(vm.targetResolveError.value)
+        coVerify(exactly = 0) { repository.execute(any()) }
+
+        // 2. Enabling resolveOption and executing with invalid format sets explanatory Target error
+        vm.onResolveOptionChange(true)
+        vm.onTargetChange("example.com")
+        vm.run()
+        advanceUntilIdle()
+        val formatErr = vm.targetResolveError.value as UiText.Res
+        assertEquals(R.string.curl_resolve_target_error_format, formatErr.resId)
+        val errDone = vm.uiState.value as CurlUiState.Done
+        assertEquals(3, errDone.result.curlExitCode)
+        assertTrue(errDone.result.toPlainText().contains("host:port:ip"))
+        coVerify(exactly = 0) { repository.execute(any()) }
+
+        // Editing Target clears targetResolveError immediately
+        vm.onTargetChange("example.com/api:abc:192.168.1.100")
+        assertNull(vm.targetResolveError.value)
+
+        // Invalid port in host/path:port:ip gives port error
+        vm.run()
+        advanceUntilIdle()
+        val portErr = vm.targetResolveError.value as UiText.Res
+        assertEquals(R.string.curl_resolve_target_error_port, portErr.resId)
+        coVerify(exactly = 0) { repository.execute(any()) }
+
+        // 3. Valid host/path:port:ip1,ip2 keeps Target intact, builds command preview, executes, and saves history
+        vm.onTargetChange("https://example.com/api?v=2:443:192.168.1.100,192.168.1.101")
+        assertEquals("example.com/api?v=2:443:192.168.1.100,192.168.1.101", vm.target.value)
+        assertEquals(
+            "curl --resolve example.com:443:192.168.1.100,192.168.1.101 https://example.com/api?v=2",
+            vm.pseudoCommand.value,
+        )
+
+        vm.run()
+        advanceUntilIdle()
+
+        assertNull(vm.targetResolveError.value)
+        assertEquals("example.com/api?v=2:443:192.168.1.100,192.168.1.101", vm.target.value)
+        assertEquals("example.com", reqSlot.captured.host)
+        assertEquals(443, reqSlot.captured.port)
+        assertEquals("/api?v=2", reqSlot.captured.path)
+        assertTrue(reqSlot.captured.https)
+        assertEquals(
+            listOf(CurlResolveRule("example.com", 443, listOf("192.168.1.100", "192.168.1.101"))),
+            reqSlot.captured.resolveRules,
+        )
+        assertTrue(vm.history.value.first().resolveOption)
+        assertEquals("example.com/api?v=2:443:192.168.1.100,192.168.1.101", vm.history.value.first().target)
+
+        // 4. Replaying history entry restores resolveOption without duplicating rule in Advanced
+        val savedEntry = vm.history.value.first()
+        vm.clearDropdownOptions()
+        assertFalse(vm.resolveOption.value)
+        vm.selectHistoryEntry(savedEntry)
+        advanceUntilIdle()
+        assertTrue(vm.resolveOption.value)
+        assertTrue(vm.resolveState.value.effectiveRules.isEmpty())
     }
 }

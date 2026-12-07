@@ -536,4 +536,192 @@ class CurlRepositoryTest {
         assertTrue(ipv4LiteralRes.proxyUsed)
         assertFalse(ipv4LiteralRes.isIpv6)
     }
+
+    // ── --resolve rule parsing & execution ────────────────────────────────────
+
+    @Test
+    fun `CurlResolveRule parse handles IPv4, unbracketed and bracketed IPv6, multi-IP, plus prefix, and wildcard`() {
+        val r1 = CurlResolveRule.parse("example.com:443:192.168.1.100")
+        assertEquals("example.com", r1.host)
+        assertEquals(443, r1.port)
+        assertEquals(listOf("192.168.1.100"), r1.addresses)
+        assertEquals("example.com:443:192.168.1.100", r1.toCliSpec())
+
+        val r2 = CurlResolveRule.parse("+api.example.com:8443:2001:db8::1,[::1]")
+        assertEquals("api.example.com", r2.host)
+        assertEquals(8443, r2.port)
+        assertEquals(listOf("2001:db8::1", "::1"), r2.addresses)
+
+        val r3 = CurlResolveRule.parse("*:80:127.0.0.1")
+        assertTrue(r3.matches("anything.example", 80))
+        assertFalse(r3.matches("anything.example", 443))
+
+        listOf(
+            "",
+            "example.com:443",
+            "example.com:0:127.0.0.1",
+            "example.com:70000:127.0.0.1",
+            "example.com:443:not-an-ip",
+            "example.com:443:127.0.0.1,",
+            "bad host:443:127.0.0.1",
+        ).forEach { bad ->
+            assertTrue("Expected failure for $bad", runCatching { CurlResolveRule.parse(bad) }.isFailure)
+        }
+    }
+
+    @Test
+    fun `execute with --resolve connects to pinned IP, preserves Host header, skips DNS and bypasses PAC proxy`() = withServer(
+        handler = { server ->
+            val client = server.accept()
+            val reqLines = readHttpRequestHeaders(client)
+            val body = reqLines.joinToString("\n").toByteArray(Charsets.UTF_8)
+            client.getOutputStream().apply {
+                write("HTTP/1.1 200 OK\r\nContent-Length: ${body.size}\r\n\r\n".toByteArray(Charsets.US_ASCII))
+                write(body)
+                flush()
+            }
+            client.close()
+        }
+    ) { port ->
+        val hostResolver = mockk<HostResolver>()
+        val proxyResolver = mockk<ProxyResolver>()
+        val repo = CurlRepository(proxyResolver = proxyResolver, hostResolver = hostResolver)
+
+        val result = repo.execute(
+            CurlRequest(
+                host = "pinned.example.com",
+                port = port,
+                path = "/health",
+                https = false,
+                verbose = true,
+                forceIpv6 = true,
+                resolveRules = listOf(CurlResolveRule("pinned.example.com", port, listOf("127.0.0.1"))),
+            )
+        )
+
+        assertEquals(0, result.curlExitCode)
+        assertEquals(200, result.httpStatus)
+        assertFalse(result.proxyUsed)
+        assertFalse(result.isIpv6)
+        assertEquals("127.0.0.1", result.resolveOverrideIp)
+
+        val plain = result.toPlainText()
+        assertTrue(plain.contains("* Added pinned.example.com:$port:127.0.0.1 to DNS cache"))
+        assertTrue(plain.contains("* Hostname pinned.example.com was found in DNS cache"))
+        assertTrue(plain.contains("* Connected to pinned.example.com (127.0.0.1) port $port"))
+        assertTrue(plain.contains("Host: pinned.example.com:$port"))
+
+        coVerify(exactly = 0) { hostResolver.resolveAll(any(), any()) }
+        coVerify(exactly = 0) { hostResolver.resolve(any(), any()) }
+        coVerify(exactly = 0) { proxyResolver.resolveProxyStrict(any(), any()) }
+    }
+
+    @Test
+    fun `execute with --resolve evaluates rules per redirect hop and enforces strictIpv6Flag`() = withServer(
+        handler = { server ->
+            // Hop 1: virtual-a.local -> 302 to virtual-b.local
+            server.accept().use { c ->
+                val req = readHttpRequestHeaders(c)
+                assertTrue(req.any { it == "Host: virtual-a.local:${server.localPort}" })
+                c.getOutputStream().write(
+                    "HTTP/1.1 302 Found\r\nLocation: http://virtual-b.local:${server.localPort}/done\r\nContent-Length: 0\r\n\r\n"
+                        .toByteArray(Charsets.US_ASCII)
+                )
+            }
+            // Hop 2: virtual-b.local -> 200 OK
+            server.accept().use { c ->
+                val req = readHttpRequestHeaders(c)
+                val body = req.joinToString("\n").toByteArray(Charsets.UTF_8)
+                c.getOutputStream().apply {
+                    write("HTTP/1.1 200 OK\r\nContent-Length: ${body.size}\r\n\r\n".toByteArray(Charsets.US_ASCII))
+                    write(body)
+                    flush()
+                }
+            }
+        }
+    ) { port ->
+        val hostResolver = mockk<HostResolver>()
+        val repo = CurlRepository(hostResolver = hostResolver)
+
+        val result = repo.execute(
+            CurlRequest(
+                host = "virtual-a.local",
+                port = port,
+                path = "/start",
+                https = false,
+                followRedirects = true,
+                resolveRules = listOf(
+                    CurlResolveRule("virtual-a.local", port, listOf("127.0.0.1")),
+                    CurlResolveRule("virtual-b.local", port, listOf("127.0.0.1")),
+                ),
+            )
+        )
+
+        assertEquals(0, result.curlExitCode)
+        assertEquals(200, result.httpStatus)
+        assertTrue(result.toPlainText().contains("Host: virtual-b.local:$port"))
+        coVerify(exactly = 0) { hostResolver.resolveAll(any(), any()) }
+
+        // Strict --ipv6 CLI flag with IPv4-only --resolve fails with exit code 6
+        val strictV6Fail = repo.execute(
+            CurlRequest(
+                host = "virtual-a.local",
+                port = port,
+                https = false,
+                forceIpv6 = true,
+                strictIpv6Flag = true,
+                resolveRules = listOf(CurlResolveRule("virtual-a.local", port, listOf("127.0.0.1"))),
+            )
+        )
+        assertEquals(6, strictV6Fail.curlExitCode)
+    }
+
+    @Test
+    fun `parseResolveTarget handles host-port-ip, host-path-port-ips, host-port-ips-path, IPv6, and error variants`() {
+        val r1 = CurlRepository.parseResolveTarget("example.com:443:192.168.1.100")
+            as ResolveTargetParseResult.Success
+        assertEquals("example.com", r1.host)
+        assertEquals(443, r1.port)
+        assertEquals("/", r1.path)
+        assertEquals(listOf("192.168.1.100"), r1.addresses)
+        assertNull(r1.httpsFromScheme)
+
+        val r2 = CurlRepository.parseResolveTarget("http://example.com/api/v1?x=1:80:192.168.1.100,192.168.1.101#frag")
+            as ResolveTargetParseResult.Success
+        assertEquals("example.com", r2.host)
+        assertEquals(80, r2.port)
+        assertEquals("/api/v1?x=1", r2.path)
+        assertEquals(listOf("192.168.1.100", "192.168.1.101"), r2.addresses)
+        assertEquals(false, r2.httpsFromScheme)
+
+        val r3 = CurlRepository.parseResolveTarget("https://example.com:8443:192.168.1.100,2001:db8::1/status?ok=1")
+            as ResolveTargetParseResult.Success
+        assertEquals("example.com", r3.host)
+        assertEquals(8443, r3.port)
+        assertEquals("/status?ok=1", r3.path)
+        assertEquals(listOf("192.168.1.100", "2001:db8::1"), r3.addresses)
+        assertEquals(true, r3.httpsFromScheme)
+
+        val r4 = CurlRepository.parseResolveTarget("example.com/v2:443:2001:db8::1,[::1]")
+            as ResolveTargetParseResult.Success
+        assertEquals("example.com", r4.host)
+        assertEquals(443, r4.port)
+        assertEquals("/v2", r4.path)
+        assertEquals(listOf("2001:db8::1", "::1"), r4.addresses)
+
+        val r5 = CurlRepository.parseResolveTarget("example.com?q=1:80:127.0.0.1")
+            as ResolveTargetParseResult.Success
+        assertEquals("/?q=1", r5.path)
+        assertEquals(80, r5.port)
+
+        assertTrue(CurlRepository.parseResolveTarget("example.com") is ResolveTargetParseResult.Error.MissingFormat)
+        assertTrue(CurlRepository.parseResolveTarget("example.com/path") is ResolveTargetParseResult.Error.MissingFormat)
+        assertTrue(CurlRepository.parseResolveTarget("example.com:443") is ResolveTargetParseResult.Error.MissingFormat)
+        assertTrue(CurlRepository.parseResolveTarget("example.com:abc:127.0.0.1") is ResolveTargetParseResult.Error.InvalidPort)
+        assertTrue(CurlRepository.parseResolveTarget("example.com/path:99999:127.0.0.1") is ResolveTargetParseResult.Error.InvalidPort)
+        assertTrue(CurlRepository.parseResolveTarget("example.com:443:not-an-ip") is ResolveTargetParseResult.Error.InvalidIp)
+        assertTrue(CurlRepository.parseResolveTarget("example.com/path:443:not-an-ip") is ResolveTargetParseResult.Error.InvalidIp)
+        assertTrue(CurlRepository.parseResolveTarget("*:443:127.0.0.1") is ResolveTargetParseResult.Error.InvalidHost)
+        assertTrue(CurlRepository.parseResolveTarget("ftp://example.com:21:127.0.0.1") is ResolveTargetParseResult.Error.UnsupportedScheme)
+    }
 }
