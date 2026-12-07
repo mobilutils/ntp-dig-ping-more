@@ -1,6 +1,6 @@
 ---
 title: Curl
-description: Built-in HTTP/1.1 and HTTPS diagnostic client with headers, redirects, timing, IPv6, and Proxy PAC support
+description: Built-in HTTP/1.1 and HTTPS diagnostic client with headers, redirects, timing, --resolve DNS pinning, IPv6, and Proxy PAC support
 ---
 
 import { Callout } from 'nextra/components'
@@ -8,14 +8,14 @@ import Img from '../../../components/Img'
 
 # Curl
 
-Built-in HTTP/1.1 and HTTPS diagnostic client for inspecting status codes, headers, redirects, TLS warnings, response timing, and bodies directly from the device.
+Built-in HTTP/1.1 and HTTPS diagnostic client for inspecting status codes, headers, redirects, TLS warnings, DNS overrides (`--resolve`), response timing, and bodies directly from the device.
 
 ## Screenshots
 
 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', margin: '16px 0' }}>
   <div>
-    <Img src="/images/13_screencap_curl_good.jpg" alt="Curl screen showing HTTP 200 response headers and HTML body for notes.phttp.com" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
-    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>HTTPS `HTTP 200` response with `-i`, `-w`, and `--compressed`</div>
+    <Img src="/images/13_screencap_curl_good.jpg" alt="Curl screen showing --resolve notes.phttp.com:80:192.168.1.254 with -v, -L, command preview bar, HTTP 200, pinned IP badge, and DNS cache trace" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>`HTTP 200` with `--resolve`, `-v`, `-L`, live command preview, and `⇄ 192.168.1.254` override badge</div>
   </div>
   <div>
     <Img src="/images/13_screencap_curl_badcert.jpg" alt="Curl screen showing HTTP 200 with -k TLS verification bypass warning on expired.badssl.com" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
@@ -23,7 +23,7 @@ Built-in HTTP/1.1 and HTTPS diagnostic client for inspecting status codes, heade
   </div>
   <div>
     <Img src="/images/13_screencap_curl_options.jpg" alt="Curl screen showing multi-select Options dropdown and 5-entry execution history" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
-    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Multi-select **Options** menu (`-v`, `-I`, `-i`, `-L`, `-k`, `-w`, `--compressed`) and history</div>
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Multi-select **Options** menu (`-v`, `-I`, `-i`, `-L`, `-k`, `-w`, `--compressed`, `--resolve`) and history</div>
   </div>
 </div>
 
@@ -31,8 +31,10 @@ Built-in HTTP/1.1 and HTTPS diagnostic client for inspecting status codes, heade
 
 1. Open **...More → Curl** (default target: `notes.phttp.com` with `https (--secure)` checked).
 2. Enter a hostname or URL — pasting or typing `http://` or `https://` automatically strips the scheme and updates the `https (--secure)` toggle.
-3. Choose request flags from the compact controls row (`https` switch + multi-select **Options** dropdown) and expand **Advanced** if you need custom headers or a custom `User-Agent`.
-4. Run the request and inspect the selectable monospace output with color-coded prefixes (`*`, `>`, `<`, errors), then use **Copy** or **Share**.
+3. Choose request flags from the compact controls row (`https` switch + multi-select **Options** dropdown).
+   - **Quick `--resolve` mode:** Check `--resolve` in **Options** to enter `host:port:ip`, `host/path:port:ip1,ip2`, or `host:port:ip1,ip2/path` directly in the Target field (explanatory inline validation appears on execute if the format is invalid).
+   - **Advanced mode:** Leave `--resolve` unchecked in **Options** and expand **Advanced** for **DNS Override (`--resolve`)**, custom headers, or a custom `User-Agent`.
+4. Copy the live **Command preview** (`curl ...`) if needed, tap **Run Curl**, and inspect the selectable monospace output with color-coded prefixes (`*`, `>`, `<`, errors), then use **Copy** or **Share**.
 5. Tap any entry in the clickable **5-entry history** (with colored status chips) to replay it.
 
 ## Options
@@ -40,11 +42,14 @@ Built-in HTTP/1.1 and HTTPS diagnostic client for inspecting status codes, heade
 | Control | Behavior |
 |---|---|
 | `https (--secure)` | Switches between HTTP (port 80) and HTTPS (port 443); automatically synced when pasting `http://` or `https://`. |
-| **Options** dropdown | Multi-select flags (`Clear all`, `-v`, `-I`, `-i`, `-L`, `-k`, `-w`, `--compressed`), showing active flags inline. |
-| **Advanced** section | Collapsible panel for custom request headers (`Name: value`) and an editable `User-Agent`. Timeout follows global **Settings**. |
-| **IPv6 dns resolution** (Settings) | Shows a top-right `IPv6` badge and uses `AAAA`-only DNS lookup; stamps an `IPv6` badge on the output card and history. |
-| **Proxy PAC** (Settings) | Shows a top-right and result/history proxy icon when routed via a proxy (`HTTP CONNECT` for HTTPS, absolute-form for plain HTTP, SOCKS). |
-| History | Persists the last 5 executions with colored status chips and side-by-side IPv6/Proxy variants. |
+| **Options** dropdown | Multi-select flags (`Clear all`, `-v`, `-I`, `-i`, `-L`, `-k`, `-w`, `--compressed`, `--resolve`), showing active flags inline. |
+| `--resolve` (Options) | Switches the Target field to `host[:/path]:port:ip[,ip2]` mode (supports `host:port:ip`, `host/path:port:ip1,ip2`, and `host:port:ip1,ip2/path`), skipping DNS and bypassing PAC proxy (`DIRECT`) while keeping the target `Host:` header, TLS SNI, and certificate SAN verification intact. |
+| **Advanced** section | Collapsible panel with **DNS Override (`--resolve`)** (auto-tracking `host:port` badge, custom `Host (or *)` + `Port`, `+ Add rule` multi-rule chips, smart paste, and a dismissible active override pill below **Options**), custom request headers (`Name: value`), and an editable `User-Agent`. Timeout follows global **Settings**. |
+| **Command preview** | Live, copyable `curl` CLI equivalent reflecting active flags, `--resolve` rules, headers, custom `User-Agent`, and target URL. |
+| **IPv6 dns resolution** (Settings) | Shows a top-right `IPv6` badge and uses `AAAA`-only DNS lookup (unless pinned via `--resolve`); stamps an `IPv6` badge on the output card and history based on the actual wire IP family. |
+| **Proxy PAC** (Settings) | Shows a top-right and result/history proxy icon when routed via a proxy (`HTTP CONNECT` for HTTPS, absolute-form for plain HTTP, SOCKS). Hops matching a `--resolve` rule connect `DIRECT` so private/staging IPs remain reachable. |
+| Output badges & trace | Displays `⇄ <ip>` on the output header when `--resolve` matched, and emits `* Added ... to DNS cache` / `* Hostname ... was found in DNS cache` lines under `-v`. |
+| History | Persists the last 5 executions (including `--resolve` option state and rules) with colored status chips and side-by-side IPv6/Proxy variants. |
 
 ## Tips & Limits
 

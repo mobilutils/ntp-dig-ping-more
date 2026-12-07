@@ -92,18 +92,19 @@
       "keyword": "curl",
       "purpose": "HTTP/1.1 & HTTPS request inspection",
       "purpose_fr": "Inspection de requêtes HTTP/1.1 & HTTPS",
-      "syntax": "curl [options] [--ipv6] <url-or-host>",
+      "syntax": "curl [options] [--ipv6] [--resolve <host:port:ip[,ip2]>] <url-or-host>",
       "flags": [
         { "flag": "--secure", "description": "force HTTPS on bare host" },
         { "flag": "-v / -I / -i / -L / -k / -w", "description": "verbose / HEAD / headers / redirects / insecure / timing" },
         { "flag": "--compressed", "description": "request compressed response" },
         { "flag": "-m N", "description": "max time & command timeout (s)" },
         { "flag": "-X / -H / -A", "description": "method / header / User-Agent" },
+        { "flag": "--resolve <[+]host:port:addr[,addr]>", "description": "pin host:port to literal IP(s) (repeatable; * wildcard; DIRECT proxy bypass)" },
         { "flag": "--ipv6", "description": "force AAAA lookup" }
       ],
       "example": "curl -IL --secure example.com",
       "ipv6": true,
-      "notes": "Bodies capped at 2 KB; HTTP >= 400 or `-k` yields WARNING; uses batch PAC proxy."
+      "notes": "Bodies capped at 2 KB; HTTP >= 400 or `-k` yields WARNING; uses batch PAC proxy except hops matched by `--resolve` (`DIRECT`)."
     },
     {
       "keyword": "device-info",

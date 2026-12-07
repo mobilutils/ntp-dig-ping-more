@@ -35,7 +35,7 @@ More to Github pages : [Github Pages](https://mobilutils.github.io/ntp-dig-ping-
 | `ntp` | `ntp [pool] [-t T] [--ipv6]` | NTP query (-t T = coroutine timeout in seconds) |
 | `port-scan` | `port-scan [-p ports] [-t S] [--ipv6] host` | TCP port scan (-t S = connect timeout per port in seconds; ports defaults to 22) |
 | `checkcert` | `checkcert -p port [-t T] [--ipv6] host` | HTTPS certificate check (-t T = coroutine timeout in seconds) |
-| `curl` | `curl [flags] [--ipv6] [--secure] host_or_url` | HTTP/1.1 & HTTPS diagnostic request (supports Proxy PAC & `--ipv6`) |
+| `curl` | `curl [flags] [--ipv6] [--secure] [--resolve host:port:ip[,ip2]] host_or_url` | HTTP/1.1 & HTTPS diagnostic request (supports Proxy PAC, `--ipv6`, and `--resolve`) |
 | `device-info` | `device-info` | Device identity, network, battery, storage (no -t) |
 | `tracert` | `tracert host [-t H] [--ipv6]` | TTL-probing traceroute (-t H = max hops, also sets coroutine timeout) |
 | `google-timesync` | `google-timesync [--ipv6]` | Google time sync (no -t) |
@@ -54,6 +54,10 @@ More to Github pages : [Github Pages](https://mobilutils.github.io/ntp-dig-ping-
 **Settings `"IPv6 dns resolution"` (interactive tools):** Enabling the **IPv6 dns resolution** checkbox under **Settings** applies the same explicit AAAA-only resolution (with literal-IP bypass and active-network routable IPv6 check) across **NTP**, **Ping**, **Port Scan**, **Google Time Sync**, **HTTPS Cert**, **Curl**, **Traceroute**, and **Proxy PAC** (PAC fetch, proxy hostname resolution, `dnsResolve()` inside PAC evaluation, and **Test Proxy/PAC**). When enabled, a top-right `IPv6` badge appears in the app bar on those tool screens, and Settings shows a warning if the active network currently has no routable IPv6 address.
 
 **Proxy PAC override (`url-proxypac`):** An optional global field that specifies a PAC script URL for proxy routing. When set, the HTTP-based pseudo-commands `checkcert` and `google-timesync` route traffic through the proxy resolved by the PAC script. This is independent of the app's Settings proxy configuration and does not modify persisted settings.
+
+**Curl `--resolve` override (`--resolve [+]host:port:addr[,addr]...`):** Pin a `host:port` to one or more literal IPv4/IPv6 addresses without modifying the HTTP `Host:` header, TLS SNI, or certificate hostname verification. Hops matching a `--resolve` rule skip DNS lookup and bypass PAC proxy routing (`DIRECT`) to reach private/staging endpoints directly:
+- **Interactive Curl screen:** Either check **`--resolve`** in the **Options** dropdown and enter `host:port:ip`, `host/path:port:ip1,ip2`, or `host:port:ip1,ip2/path` directly in the Target field (with explanatory inline validation on execute), or expand **Advanced → DNS Override (`--resolve`)** to keep a normal Target URL while entering an IP (auto-tracking Target `host:port`, with custom `Host`/`*` + `Port`, stacked multi-rule chips, smart paste, a dismissible active override pill, a live copyable `Command preview` bar, and an `⇄ <ip>` badge on the output card).
+- **Bulk Actions:** Pass repeatable `--resolve <host:port:addr[,addr]...>` (or `--resolve=<...>`) flags in `curl` pseudo-commands, supporting `*` host wildcards and multi-IP failover.
 
 ```json
 {
@@ -260,8 +264,8 @@ app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/
 ├── HttpsCertScreen.kt           # HTTPS Certificate screen composable
 ├── HttpsCertHistoryStore.kt     # DataStore persistence for cert inspection history
 ├── CurlModels.kt                # Curl request options & response models
-├── CurlRepository.kt            # HTTP/1.1 & HTTPS raw client with Proxy PAC, TLS inspection, and --ipv6
-├── CurlViewModel.kt             # Curl UI state, flag toggles, history integration
+├── CurlRepository.kt            # HTTP/1.1 & HTTPS raw client with Proxy PAC, TLS inspection, --ipv6, and --resolve
+├── CurlViewModel.kt             # Curl UI state, flag toggles, --resolve validation, command preview, history integration
 ├── CurlScreen.kt                # Curl diagnostic screen composable
 ├── CurlHistoryStore.kt          # DataStore persistence for Curl history
 ├── ShowMDMConfigurationsViewModel.kt # Reads live MDM ManagedConfig & system restrictions

@@ -147,11 +147,13 @@ Exécute une requête HTTP/1.1 ou HTTPS avec en-têtes, méthode, redirections, 
   - `-X <méthode>` / `--request <méthode>` — méthode HTTP (`GET`, `HEAD`, `POST`, etc.)
   - `-H "Nom: valeur"` / `--header "Nom: valeur"` — en-tête personnalisé (répétable)
   - `-A <ua>` / `--user-agent <ua>` — `User-Agent` personnalisé
-  - Les options courtes combinées (ex. `-vikL`) sont supportées ; les options non supportées (dont `-4`, `-d`, `-u`, `-x`) échouent immédiatement avec `ERROR`.
+  - `--resolve <[+]host:port:addr[,addr]...>` (ou `--resolve=<...>`) — associe un couple `host:port` (hôte exact ou joker `*`) à une ou plusieurs adresses IPv4/IPv6 littérales (répétable). Les sauts correspondants évitent le DNS, contournent le proxy PAC du lot (`DIRECT`) et conservent le SNI TLS, la vérification SAN du certificat ainsi que l'en-tête HTTP `Host:`. Avec `--ipv6`, au moins une adresse IPv6 doit figurer dans la règle.
+  - Les options courtes combinées (ex. `-vikL`) sont supportées ; les options non supportées (dont `-4`, `-d`, `-u`, `-x`) et les règles `--resolve` invalides échouent immédiatement avec `ERROR`.
 - **Règles de schéma :** hôte nu → `http` (port 80) ; hôte nu + `--secure` → `https` (port 443) ; `http://` ou `https://` explicite → conservé tel quel.
 - **Exemples :**
   - `curl -IL --secure example.com`
   - `curl -m 10 -H "Accept: application/json" https://httpbin.org/get`
+  - `curl -v --resolve example.com:443:192.168.1.100,192.168.1.101 https://example.com/health`
 - **Statuts :** `SUCCESS` (HTTP `< 400` sans avertissement), `WARNING` (HTTP `≥ 400`, contournement TLS `-k`, ou conflit `--secure` + `http://`), `ERROR` (DNS, transport, proxy, TLS, timeout ou option non supportée).
 
 ### `device-info`

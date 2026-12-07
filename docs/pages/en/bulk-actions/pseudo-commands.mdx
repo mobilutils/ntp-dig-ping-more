@@ -147,11 +147,13 @@ Execute an HTTP/1.1 or HTTPS request with optional headers, method, redirects, t
   - `-X <method>` / `--request <method>` — HTTP method (e.g. `GET`, `HEAD`, `POST`)
   - `-H "Name: value"` / `--header "Name: value"` — custom request header (repeatable)
   - `-A <ua>` / `--user-agent <ua>` — custom `User-Agent`
-  - Combined short boolean flags (such as `-vikL`) are supported. Unsupported flags (including `-4`, `-d`, `-u`, `-x`) fail fast with `ERROR`.
+  - `--resolve <[+]host:port:addr[,addr]...>` (or `--resolve=<...>`) — pin a `host:port` (exact hostname or `*` wildcard) to one or more literal IPv4/IPv6 addresses (repeatable). Matched hops skip DNS, bypass batch PAC proxies (`DIRECT`), and keep hostname TLS SNI, certificate SAN verification, and the HTTP `Host:` header intact. When combined with `--ipv6`, at least one IPv6 address must be present in the rule or the hop fails.
+  - Combined short boolean flags (such as `-vikL`) are supported. Unsupported flags (including `-4`, `-d`, `-u`, `-x`) and malformed `--resolve` specs fail fast with `ERROR`.
 - **Scheme rules:** bare host → `http` (port 80); bare host + `--secure` → `https` (port 443); explicit `http://` or `https://` → used as given.
 - **Examples:**
   - `curl -IL --secure example.com`
   - `curl -m 10 -H "Accept: application/json" https://httpbin.org/get`
+  - `curl -v --resolve example.com:443:192.168.1.100,192.168.1.101 https://example.com/health`
 - **Statuses:** `SUCCESS` (HTTP `< 400` without warnings), `WARNING` (HTTP `≥ 400`, TLS bypassed with `-k`, or `--secure` + `http://` conflict), `ERROR` (DNS, transport, proxy, TLS, timeout, or unsupported flag).
 
 ### `device-info`
