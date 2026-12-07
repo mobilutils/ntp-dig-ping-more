@@ -1,6 +1,6 @@
 ---
 title: Curl
-description: Client de diagnostic HTTP/1.1 et HTTPS intégré avec en-têtes, redirections, chronométrage, IPv6 et support Proxy PAC
+description: Client de diagnostic HTTP/1.1 et HTTPS intégré avec en-têtes, redirections, chronométrage, forçage DNS --resolve, IPv6 et support Proxy PAC
 ---
 
 import { Callout } from 'nextra/components'
@@ -8,14 +8,14 @@ import Img from '../../../components/Img'
 
 # Curl
 
-Client de diagnostic HTTP/1.1 & HTTPS intégré permettant d'inspecter codes HTTP, en-têtes, redirections, avertissements TLS, temps de réponse et corps de réponse directement depuis l'appareil.
+Client de diagnostic HTTP/1.1 & HTTPS intégré permettant d'inspecter codes HTTP, en-têtes, redirections, avertissements TLS, forçage DNS (`--resolve`), temps de réponse et corps de réponse directement depuis l'appareil.
 
 ## Captures d'écran
 
 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', margin: '16px 0' }}>
   <div>
-    <Img src="/images/13_screencap_curl_good.jpg" alt="Écran Curl affichant HTTP 200, les en-têtes et le corps HTML pour notes.phttp.com" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
-    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Réponse HTTPS `HTTP 200` avec `-i`, `-w` et `--compressed`</div>
+    <Img src="/images/13_screencap_curl_good.jpg" alt="Écran Curl affichant --resolve notes.phttp.com:80:192.168.1.254 avec -v, -L, aperçu de commande, HTTP 200, pastille IP forcée et trace DNS" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>`HTTP 200` avec `--resolve`, `-v`, `-L`, aperçu de la commande et pastille `⇄ 192.168.1.254`</div>
   </div>
   <div>
     <Img src="/images/13_screencap_curl_badcert.jpg" alt="Écran Curl affichant HTTP 200 avec avertissement de contournement TLS -k sur expired.badssl.com" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
@@ -23,7 +23,7 @@ Client de diagnostic HTTP/1.1 & HTTPS intégré permettant d'inspecter codes HTT
   </div>
   <div>
     <Img src="/images/13_screencap_curl_options.jpg" alt="Écran Curl affichant le menu déroulant Options et l'historique des 5 exécutions" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
-    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Menu **Options** (`-v`, `-I`, `-i`, `-L`, `-k`, `-w`, `--compressed`) et historique</div>
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Menu **Options** (`-v`, `-I`, `-i`, `-L`, `-k`, `-w`, `--compressed`, `--resolve`) et historique</div>
   </div>
 </div>
 
@@ -31,8 +31,10 @@ Client de diagnostic HTTP/1.1 & HTTPS intégré permettant d'inspecter codes HTT
 
 1. Ouvrez **...Plus → Curl** (cible par défaut : `notes.phttp.com` avec `https (--secure)` coché).
 2. Saisissez ou collez une URL ou un nom d'hôte — coller `http://` ou `https://` supprime automatiquement le schéma et met à jour la case `https (--secure)`.
-3. Sélectionnez vos options dans la ligne de contrôles compacte (interrupteur `https` + menu déroulant **Options**) et dépliez **Avancé** si vous souhaitez ajouter des en-têtes personnalisés ou changer le `User-Agent`.
-4. Lancez la requête, consultez la sortie monospace sélectionnable avec préfixes colorés (`*`, `>`, `<`, erreurs), puis utilisez **Copier** ou **Partager**.
+3. Sélectionnez vos options dans la ligne de contrôles compacte (interrupteur `https` + menu déroulant **Options**).
+   - **Mode rapide `--resolve` :** Cochez `--resolve` dans **Options** pour saisir directement `host:port:ip`, `host/path:port:ip1,ip2` ou `host:port:ip1,ip2/path` dans le champ cible (une erreur explicative s'affiche à l'exécution si le format est invalide).
+   - **Mode Avancé :** Laissez `--resolve` décoché dans **Options** et dépliez **Avancé** pour configurer le **Forçage DNS (`--resolve`)**, des en-têtes personnalisés ou un `User-Agent`.
+4. Copiez l'**Aperçu de la commande** (`curl ...`) si besoin, lancez la requête, consultez la sortie monospace sélectionnable avec préfixes colorés (`*`, `>`, `<`, erreurs), puis utilisez **Copier** ou **Partager**.
 5. Touchez une entrée dans l'**historique des 5 dernières exécutions** (pastilles de statut colorées) pour la rejouer.
 
 ## Options
@@ -40,11 +42,14 @@ Client de diagnostic HTTP/1.1 & HTTPS intégré permettant d'inspecter codes HTT
 | Contrôle | Comportement |
 |---|---|
 | `https (--secure)` | Bascule entre HTTP (port 80) et HTTPS (port 443) ; synchronisé automatiquement à la saisie d'une URL avec schéma. |
-| Menu **Options** | Sélection multiple (`Tout effacer`, `-v`, `-I`, `-i`, `-L`, `-k`, `-w`, `--compressed`), avec affichage en ligne des options actives. |
-| Section **Avancé** | Panneau repliable pour en-têtes personnalisés (`Nom: valeur`) et `User-Agent` modifiable (le délai d'attente suit les Paramètres globaux). |
-| **IPv6 dns resolution** (Paramètres) | Badge `IPv6` en haut à droite et résolution `AAAA` uniquement ; badge `IPv6` sur la carte de sortie et l'historique. |
-| **Proxy PAC** (Paramètres) | Icône proxy en haut à droite ainsi que sur les résultats/historique lorsqu'un proxy est utilisé (`HTTP CONNECT` pour HTTPS, forme absolue pour HTTP, SOCKS). |
-| Historique | Persiste les 5 dernières exécutions avec pastille de statut colorée et variantes IPv6/Proxy côte à côte. |
+| Menu **Options** | Sélection multiple (`Tout effacer`, `-v`, `-I`, `-i`, `-L`, `-k`, `-w`, `--compressed`, `--resolve`), avec affichage en ligne des options actives. |
+| `--resolve` (Options) | Passe le champ cible au format `host[:/chemin]:port:ip[,ip2]` (`host:port:ip`, `host/path:port:ip1,ip2`, `host:port:ip1,ip2/path`), évite le DNS et contourne le proxy PAC (`DIRECT`) tout en conservant l'en-tête `Host:`, le SNI TLS et la vérification SAN du certificat. |
+| Section **Avancé** | Panneau repliable incluant le **Forçage DNS (`--resolve`)** (badge `host:port` synchronisé automatiquement, portée personnalisée `Hôte (ou *)` + `Port`, empilement de règles `+ Ajouter règle`, collage intelligent et pastille active supprimable sous **Options**), les en-têtes personnalisés (`Nom: valeur`) et le `User-Agent` modifiable. |
+| **Aperçu de la commande** | Équivalent CLI `curl` copiable en direct reflétant les options, règles `--resolve`, en-têtes, `User-Agent` et URL cible. |
+| **IPv6 dns resolution** (Paramètres) | Badge `IPv6` en haut à droite et résolution `AAAA` uniquement (hors règle `--resolve`) ; badge `IPv6` sur la carte de sortie et l'historique selon la famille IP réellement utilisée. |
+| **Proxy PAC** (Paramètres) | Icône proxy en haut à droite ainsi que sur les résultats/historique lorsqu'un proxy est utilisé (`HTTP CONNECT` pour HTTPS, forme absolue pour HTTP, SOCKS). Les sauts couverts par `--resolve` passent en `DIRECT`. |
+| Pastilles & traces | Affiche `⇄ <ip>` dans l'en-tête de sortie lorsqu'une règle `--resolve` s'applique, et émet les lignes `* Added ... to DNS cache` / `* Hostname ... was found in DNS cache` avec `-v`. |
+| Historique | Persiste les 5 dernières exécutions (y compris l'état `--resolve` et ses règles) avec pastille de statut colorée et variantes IPv6/Proxy côte à côte. |
 
 ## Conseils & limites
 

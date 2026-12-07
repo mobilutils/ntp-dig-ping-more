@@ -10,8 +10,9 @@ description: HTTP/1.1 & HTTPS diagnostic client built on Socket and SSLSocket
 The **Curl** tool provides a `curl`-style HTTP/1.1 and HTTPS diagnostic client accessible both as an interactive screen (`CurlScreen`) and as a Bulk Actions pseudo-command (`curl`).
 
 - **Default target:** `notes.phttp.com` with `https (--secure)` enabled.
-- **Supported options (UI):** `https` switch + multi-select **Options** dropdown (`-v`, `-I` HEAD, `-i` include headers, `-L` follow redirects max 10 hops, `-k` allow untrusted/hostname-mismatched certs with warning, `-w` timing, `--compressed` `gzip`/`deflate`), plus Advanced fields (custom headers, `User-Agent`).
-- **IPv6 & Proxy:** Obeys the global **IPv6 dns resolution** setting (or per-command `--ipv6` in Bulk Actions) and global **Proxy PAC** routing (`HTTP CONNECT` for HTTPS, absolute-form request lines for plain HTTP over HTTP proxy, and `Socket(proxy)` for SOCKS). Target DNS resolution is delegated to the proxy when proxied.
+- **Supported options (UI):** `https` switch + multi-select **Options** dropdown (`-v`, `-I` HEAD, `-i` include headers, `-L` follow redirects max 10 hops, `-k` allow untrusted/hostname-mismatched certs with warning, `-w` timing, `--compressed` `gzip`/`deflate`, `--resolve` Target override mode), plus **Advanced** fields (**DNS Override (`--resolve`)**, custom headers, `User-Agent`) and a live copyable **Command preview** bar.
+- **DNS Override (`--resolve`):** Supports `[+]host:port:addr[,addr]...` rules (including `*` wildcard, IPv4/IPv6, and multi-IP failover) via **Options → `--resolve`** (`host:port:ip`, `host/path:port:ip1,ip2`, `host:port:ip1,ip2/path`) or **Advanced** rules, plus repeatable `--resolve` in Bulk Actions. Hops matching a rule skip `HostResolver`, bypass `ProxyResolver` (`DIRECT`), preserve target TLS SNI / certificate verification / `Host:` headers, emit curl-style DNS cache traces under `-v`, and set `CurlResult.resolveOverrideIp` + actual wire `isIpv6`.
+- **IPv6 & Proxy:** Obeys the global **IPv6 dns resolution** setting (or per-command `--ipv6` in Bulk Actions) and global **Proxy PAC** routing (`HTTP CONNECT` for HTTPS, absolute-form request lines for plain HTTP over HTTP proxy, and `Socket(proxy)` for SOCKS). Target DNS resolution is delegated to the proxy when proxied, except on hops matched by `--resolve` (which run `DIRECT`).
 - **Global timeout default:** `SettingsKeys.DEFAULT_TIMEOUT_SECONDS` defaults to `30` seconds; `CurlScreen` always uses `SettingsRepository.timeoutSecondsFlow` (Bulk `curl` also supports `-m`/`--max-time`).
 
 ---
@@ -31,12 +32,12 @@ BulkActionsRepository (curl) ───────────────┘
 
 | File | Role |
 |---|---|
-| `CurlRepository.kt` | Own HTTP/1.1 client on `Socket` / `SSLSocket`, byte-level CRLF parser, redirect loop, `-w` timing, error & curl exit-code mapping |
+| `CurlRepository.kt` | Own HTTP/1.1 client on `Socket` / `SSLSocket`, `CurlResolveRule` & `parseResolveTarget`, per-hop `--resolve` matching & `DIRECT` bypass, byte-level CRLF parser, redirect loop, `-w` timing, error & curl exit-code mapping |
 | `TlsSupport.kt` | Shared `RecordingTrustManager` (supports `allowUntrusted` for `-k`), thread-safe UTC `DateTimeFormatter` cert parsing, and byte-level `HTTP CONNECT` tunnel |
-| `CurlViewModel.kt` | Form & checkbox `StateFlow`s surviving rotation, `SettingsRepository` sync, `run()` / `stop()`, history deduplication & restore |
-| `CurlHistoryStore.kt` | Preferences DataStore persisting up to 5 entries as a `JSONArray` of `JSONObject`s |
-| `CurlScreen.kt` | Compose UI with target auto-scheme stripping, `https` switch + multi-select Options dropdown, collapsible Advanced section, chunked monospace output with `SelectionContainer` + Copy/Share, and history card |
-| `BulkCurlParser.kt` | Quote-aware tokenizer, combined short-flag parser (`-vikL`), fail-fast flag validation, `--secure` scheme rules, and 2 KB Bulk report body truncation |
+| `CurlViewModel.kt` | Form, checkbox (`resolveOption`), `CurlResolveUiState`, and live `pseudoCommand` `StateFlow`s surviving rotation, Target `--resolve` validation, `SettingsRepository` sync, `run()` / `stop()`, history deduplication & restore |
+| `CurlHistoryStore.kt` | Preferences DataStore persisting up to 5 entries (including `resolveOption` and `resolveRules`) as a `JSONArray` of `JSONObject`s |
+| `CurlScreen.kt` | Compose UI with dynamic Target label/error for `--resolve`, `https` switch + multi-select Options dropdown, dismissible active override pill, collapsible Advanced section (`CurlResolveEditor`), copyable command preview bar, chunked monospace output with override/IPv6/Proxy badges + Copy/Share, and history card |
+| `BulkCurlParser.kt` | Quote-aware tokenizer, combined short-flag parser (`-vikL`), repeatable `--resolve`, fail-fast flag validation, `--secure` scheme rules, and 2 KB Bulk report body truncation |
 
 ---
 
@@ -78,7 +79,7 @@ The following features are intentionally out of scope for v1:
 | 8 | **Exact curl handshake lines** (`(304) (OUT), TLS handshake, Client hello`) | Java's TLS stack does not expose handshake messages. Equivalent TLS version, cipher and certificate lines are printed. | not feasible without a native TLS library |
 | 9 | **Persisting the last-used form state** across app restarts (history is persisted; live form state survives rotation only) | Keeps v1 simple. | ~0.25 d |
 | 10 | **Repeating response headers under `-v -i`** like real curl | Shown once by design. Could become an option later. | ~0.1 d |
-| 11 | **Other curl features:** `-4`/`--ipv4`, cookies (`-b`/`-c`), basic auth (`-u`), client certificates (`--cert`), `--resolve`, `-o`/`-D` save to file, `--trace-ascii` hex dump, `--http1.0`, `-x` custom proxy per request, retries (`--retry`) | Not requested; each is separable later. | ~0.25–0.5 d each |
+| 11 | **Other curl features:** `-4`/`--ipv4`, cookies (`-b`/`-c`), basic auth (`-u`), client certificates (`--cert`), `-o`/`-D` save to file, `--trace-ascii` hex dump, `--http1.0`, `-x` custom proxy per request, retries (`--retry`) | Not requested; each is separable later. | ~0.25–0.5 d each |
 | 12 | **Exporting output to a file** (only Copy and Share in v1) | Not requested. | ~0.25 d |
 | 13 | **Full body in Bulk reports** (v1 truncates to 2 KB) and a UI body cap above 256 KB | Report size and UI performance. | ~0.25 d |
 | 14 | **TLS unit tests with a self-signed local server**, if not clean on the JVM test classpath | Covered by manual device checks if needed. | ~0.5 d |
