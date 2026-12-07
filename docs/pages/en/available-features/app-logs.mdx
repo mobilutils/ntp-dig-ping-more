@@ -1,0 +1,49 @@
+---
+title: App Logs
+description: On-device log viewer, quick-peek bottom sheet, automatic secret redaction, and sanitized logcat export
+---
+
+import { Callout } from 'nextra/components'
+
+# App Logs
+
+Centralized on-device diagnostics logging across every network tool, Proxy PAC evaluation, Bulk Actions run, and MDM configuration change — with automatic secret redaction and sanitized sharing/export.
+
+## Screenshot
+
+<Callout type="info">
+Screenshot coming soon.
+</Callout>
+
+## Walkthrough
+
+1. **Quick-Peek Sheet:** from any tool screen, tap the log icon in the top bar (controlled by **Quick Log Peek** in Settings) to peek `All`, `Errors`, or `Current Tool` entries in a bottom sheet, share in one tap, or jump to **Open Full View**.
+2. **Full App Logs Screen:** open **...More → App Logs** (right below Settings) or tap **Open App Logs** in **Settings → Diagnostics & Logging**.
+3. Filter entries using the **search bar**, **severity chips** (`All`, `Info+`, `Warn+`, `Errors`), and **category chips** (`APP`, `NTP`, `DNS`, `PING`, `TRACEROUTE`, `PORT_SCAN`, `LAN_SCAN`, `TIME_SYNC`, `HTTPS_CERT`, `CURL`, `PROXY`, `BULK`, `MDM`).
+4. Toggle line wrap, expand any entry to inspect and copy its details, or tap the **Latest** button to jump to the newest entry.
+5. Tap **Share** or **Save** to export logs (when filters are active, choose `Filtered` or `All` entries), or **Clear** (with an **Undo** snackbar).
+
+## Options
+
+| Surface / Setting | Behavior |
+|---|---|
+| **Quick Log Peek** (Settings) | `Smart`, `Always`, or `Off` (default `Smart`) — controls the top-bar log sheet button across tool screens. |
+| **App logging** (Settings) | Enabled by default — persists `INFO`/`WARN`/`ERROR` events into a rolling 2,000-entry file and captures uncaught crashes. |
+| **Verbose debug logging** (Settings) | Off by default — adds `DEBUG` diagnostic traces (raw payloads and step details). |
+| **Include system logcat in export** (Settings) | On by default — appends the last 500 same-PID `logcat` lines (excluding redundant app lines) on Share or Save. |
+| Export format | Includes non-PII diagnostic metadata (app version/code, Android release, active transport, IPv6/Proxy/MDM flags) and exports via the system share sheet or system file picker. |
+
+## Tips & Limits
+
+<Callout type="info">
+Storage is capped at **2,000 rolling entries**. Exports automatically redact `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, `X-Auth-Token`, and inline credentials.
+</Callout>
+
+## Under the Hood
+
+- [App Logs — Implementation Deep Dive](/en/developers/app-logs)
+
+## See Also
+
+- [Settings](/en/available-features/settings)
+- [Privacy Policy](/en/privacy-policy)

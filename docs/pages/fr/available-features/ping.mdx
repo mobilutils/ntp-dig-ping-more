@@ -1,0 +1,49 @@
+---
+title: PING
+description: Tests ICMP / ICMPv6 en direct avec bouton d'arrêt et historique de perte de paquets
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# PING (Packet INternet Groper)
+
+Envoyez des paquets ICMP (ou ICMPv6) vers n'importe quel nom d'hôte ou adresse IP, suivez la sortie terminal en direct et consultez les statistiques par lot.
+
+## Capture d'écran
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/3_screencap_ping.png" alt="Écran PING affichant la sortie ICMP en direct" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Utilisation
+
+1. Ouvrez l'onglet **PING** dans la barre de navigation inférieure.
+2. Saisissez un nom d'hôte ou une adresse IP.
+3. Appuyez sur **Ping** pour démarrer — le bouton devient rouge et indique **Arrêter** pendant l'exécution.
+4. Suivez la sortie en direct dans la carte terminal monospace ; appuyez sur **Arrêter** à tout moment pour interrompre.
+5. Touchez l'un des **5 derniers hôtes pingés** dans l'historique pour le relancer.
+
+## Options
+
+| Option / Comportement | Détails |
+|---|---|
+| Nombre de paquets | Envoie jusqu'à 100 paquets ICMP (`ping -c 100`, ou `ping6` / `ping -6` quand **IPv6 dns resolution** est activé). |
+| **IPv6 dns resolution** (Paramètres) | Badge `IPv6` en haut à droite, résolution `AAAA` explicite avec contournement des IP littérales et vérification du routage IPv6 ; badge `IPv6` sur la carte de statistiques et l'historique. |
+| Historique & statuts | 5 derniers hôtes persistés entre redémarrages (variantes IPv4/IPv6 côte à côte et synchronisation globale sur les FQDN). Icônes : ✅ tous les paquets passés · 🤷‍♂️ perte partielle · ❌ aucune réponse. |
+
+## Conseils & limites
+
+<Callout type="info">
+Si **IPv6 dns resolution** est activé sur un réseau IPv4 uniquement, les requêtes par nom d'hôte échouent explicitement sans repli IPv4, tandis que les adresses IPv4 littérales contournent la résolution DNS.
+</Callout>
+
+## Sous le capot
+
+- [Ping — Implementation Deep Dive (EN)](/en/developers/ping)
+
+## Voir aussi
+
+- [Traceroute](/fr/available-features/traceroute)
+- [Paramètres](/fr/available-features/settings)
+- [Référence des Pseudo-Commandes (`ping`)](/fr/bulk-actions/pseudo-commands#ping)

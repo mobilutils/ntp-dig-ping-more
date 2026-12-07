@@ -1,0 +1,49 @@
+---
+title: Port Scan
+description: Scan custom TCP or UDP port ranges concurrently on any IP address or hostname
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# Port Scan
+
+Check which TCP or UDP ports are open on a target IP address or hostname using concurrent port scanning with live progress updates.
+
+## Screenshot
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/8_screencap_portscan.png" alt="Port Scan screen showing open ports and progress" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Walkthrough
+
+1. Open **...More → Port Scan**.
+2. Enter a target hostname or IP address.
+3. Choose the protocol (**TCP** or **UDP**) and define your start and end port range.
+4. Start the scan and monitor the live progress bar alongside the dynamically updating list of discovered open ports (including the resolved target IP).
+5. Tap any of the last **5 scans** in history to rerun or inspect past settings.
+
+## Options
+
+| Option | Behavior |
+|---|---|
+| Protocol | Select between **TCP** and **UDP** scanning protocols. |
+| Port range | Custom start and end port range, scanned concurrently for high performance. |
+| **IPv6 dns resolution** (Settings) | Shows a top-right `IPv6` badge, performs explicit `AAAA` lookup with literal-IP bypass, and stamps an `IPv6` badge on result cards and history entries. |
+| History | Keeps the last 5 scans persisted across app restarts, keeping IPv4 and IPv6 runs side-by-side. |
+
+## Tips & Limits
+
+<Callout type="info">
+Keep port ranges focused on large networks to avoid hitting the global **Operation Timeout** configured in Settings.
+</Callout>
+
+## Under the Hood
+
+- [Port Scan — Implementation Deep Dive](/en/developers/port-scan)
+
+## See Also
+
+- [LAN Scanner](/en/available-features/lan-scan)
+- [Pseudo-Commands Reference (`port-scan`)](/en/bulk-actions/pseudo-commands#port-scan)

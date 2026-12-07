@@ -1,3 +1,17 @@
 export default {
-  index: 'Fonctionnalités Disponibles',
+  index: 'Vue d’ensemble',
+  ntp: 'Client NTP',
+  dig: 'DIG',
+  ping: 'PING',
+  'port-scan': 'Scan de Ports',
+  traceroute: 'Traceroute',
+  'lan-scan': 'Scanner LAN',
+  'google-time-sync': 'Google Time Sync',
+  'https-cert': 'Certificat HTTPS',
+  curl: 'Curl',
+  'device-info': 'Informations Appareil',
+  'app-logs': 'Journaux (App Logs)',
+  settings: 'Paramètres',
+  'more-menu': 'Menu ...Plus',
+  'bulk-actions': 'Actions en Lots',
 }

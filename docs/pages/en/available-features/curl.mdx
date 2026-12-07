@@ -1,0 +1,51 @@
+---
+title: Curl
+description: Built-in HTTP/1.1 and HTTPS diagnostic client with headers, redirects, timing, IPv6, and Proxy PAC support
+---
+
+import { Callout } from 'nextra/components'
+
+# Curl
+
+Built-in HTTP/1.1 and HTTPS diagnostic client for inspecting status codes, headers, redirects, TLS warnings, response timing, and bodies directly from the device.
+
+## Screenshot
+
+<Callout type="info">
+Screenshot coming soon.
+</Callout>
+
+## Walkthrough
+
+1. Open **...More → Curl** (default target: `notes.phttp.com` with `https (--secure)` checked).
+2. Enter a hostname or URL — pasting or typing `http://` or `https://` automatically strips the scheme and updates the `https (--secure)` toggle.
+3. Choose request flags from the compact controls row (`https` switch + multi-select **Options** dropdown) and expand **Advanced** if you need custom headers or a custom `User-Agent`.
+4. Run the request and inspect the selectable monospace output with color-coded prefixes (`*`, `>`, `<`, errors), then use **Copy** or **Share**.
+5. Tap any entry in the clickable **5-entry history** (with colored status chips) to replay it.
+
+## Options
+
+| Control | Behavior |
+|---|---|
+| `https (--secure)` | Switches between HTTP (port 80) and HTTPS (port 443); automatically synced when pasting `http://` or `https://`. |
+| **Options** dropdown | Multi-select flags (`Clear all`, `-v`, `-I`, `-i`, `-L`, `-k`, `-w`, `--compressed`), showing active flags inline. |
+| **Advanced** section | Collapsible panel for custom request headers (`Name: value`) and an editable `User-Agent`. Timeout follows global **Settings**. |
+| **IPv6 dns resolution** (Settings) | Shows a top-right `IPv6` badge and uses `AAAA`-only DNS lookup; stamps an `IPv6` badge on the output card and history. |
+| **Proxy PAC** (Settings) | Shows a top-right and result/history proxy icon when routed via a proxy (`HTTP CONNECT` for HTTPS, absolute-form for plain HTTP, SOCKS). |
+| History | Persists the last 5 executions with colored status chips and side-by-side IPv6/Proxy variants. |
+
+## Tips & Limits
+
+<Callout type="info">
+Response bodies are capped at **256 KB** in the interactive screen (and **2 KB** in Bulk Actions reports).
+</Callout>
+
+## Under the Hood
+
+- [Curl — Implementation Deep Dive](/en/developers/curl)
+
+## See Also
+
+- [HTTPS Cert](/en/available-features/https-cert)
+- [Settings](/en/available-features/settings)
+- [Pseudo-Commands Reference (`curl`)](/en/bulk-actions/pseudo-commands#curl)

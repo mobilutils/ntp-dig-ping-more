@@ -1,0 +1,49 @@
+---
+title: Scan de Ports
+description: Scanner des plages personnalisées de ports TCP ou UDP en parallèle sur une IP ou un nom d'hôte
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# Scan de Ports
+
+Vérifiez quels ports TCP ou UDP sont ouverts sur une adresse IP ou un nom d'hôte grâce au scan concurrent avec barre de progression en direct.
+
+## Capture d'écran
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/8_screencap_portscan.png" alt="Écran Scan de Ports affichant la progression et les ports ouverts" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Utilisation
+
+1. Ouvrez **...Plus → Scan de Ports**.
+2. Saisissez une adresse IP ou un nom d'hôte cible.
+3. Sélectionnez le protocole (**TCP** ou **UDP**) et définissez des plages de ports personnalisées (début et fin).
+4. Lancez le scan et suivez la barre de progression en direct ainsi que la liste dynamique des ports ouverts (avec l'IP cible résolue).
+5. Touchez l'un des **5 derniers scans** dans l'historique pour le relancer.
+
+## Options
+
+| Option | Comportement |
+|---|---|
+| Protocole | Choix entre **TCP** et **UDP**. |
+| Plage de ports | Plages personnalisées (début et fin), analysées en parallèle pour de hautes performances. |
+| **IPv6 dns resolution** (Paramètres) | Badge `IPv6` en haut à droite, résolution `AAAA` explicite avec contournement des IP littérales ; badge `IPv6` sur la carte de résultat et l'historique. |
+| Historique | Persiste les 5 derniers scans entre redémarrages, en conservant côte à côte les variantes IPv4/IPv6. |
+
+## Conseils & limites
+
+<Callout type="info">
+Limitez la largeur des plages sur des réseaux lents afin d'éviter d'atteindre le **Délai d'attente opérationnel** global configuré dans Paramètres.
+</Callout>
+
+## Sous le capot
+
+- [Port Scan — Implementation Deep Dive (EN)](/en/developers/port-scan)
+
+## Voir aussi
+
+- [Scanner LAN](/fr/available-features/lan-scan)
+- [Référence des Pseudo-Commandes (`port-scan`)](/fr/bulk-actions/pseudo-commands#port-scan)

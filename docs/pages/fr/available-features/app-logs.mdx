@@ -1,0 +1,49 @@
+---
+title: Journaux (App Logs)
+description: Lecteur de journaux intégré, aperçu rapide dans la barre supérieure, masquage des secrets et export assaini
+---
+
+import { Callout } from 'nextra/components'
+
+# App Logs (Journaux d'Application)
+
+Journalisation applicative locale centralisée pour tous les outils réseau, l'évaluation Proxy PAC, les Actions en Lots et les configurations MDM — avec masquage automatique des secrets et export assaini.
+
+## Capture d'écran
+
+<Callout type="info">
+Capture d'écran à venir.
+</Callout>
+
+## Utilisation
+
+1. **Aperçu rapide dans la barre supérieure :** depuis n'importe quel outil, appuyez sur l'icône journal (contrôlée par **Aperçu rapide des journaux** dans Paramètres) pour consulter `All`, `Errors` ou `Current Tool` dans une feuille modale, partager en un geste ou ouvrir la vue complète.
+2. **Écran complet App Logs :** ouvrez **...Plus → App Logs** (juste sous Paramètres) ou **Ouvrir les journaux (`Open App Logs`)** dans **Paramètres → Diagnostics & Journalisation**.
+3. Filtrez via la **barre de recherche**, les **filtres par gravité** (`All`, `Info+`, `Warn+`, `Errors`) et les **filtres par catégorie** (`APP`, `NTP`, `DNS`, `PING`, `TRACEROUTE`, `PORT_SCAN`, `LAN_SCAN`, `TIME_SYNC`, `HTTPS_CERT`, `CURL`, `PROXY`, `BULK`, `MDM`).
+4. Activez ou désactivez le retour à la ligne, dépliez une entrée pour en copier les détails, ou appuyez sur le bouton flottant `Latest`.
+5. Utilisez **Partager** ou **Enregistrer** pour exporter (propose `Filtered` ou `All` lorsque des filtres sont actifs), ou **Effacer** (avec annulation `Undo`).
+
+## Options
+
+| Surface / Paramètre | Comportement |
+|---|---|
+| **Aperçu rapide (`Quick Log Peek`)** (Paramètres) | `Smart`, `Always` ou `Off` (par défaut `Smart`) — contrôle l'icône conditionnelle de la barre supérieure. |
+| **Journalisation de l'app** (Paramètres) | Activée par défaut — persiste les événements `INFO`/`WARN`/`ERROR` dans un fichier glissant de 2 000 entrées et capture les crashs non interceptés. |
+| **Journalisation détaillée (`Verbose debug logging`)** (Paramètres) | Désactivée par défaut — ajoute les traces `DEBUG`. |
+| **Inclure le logcat système à l'export** (Paramètres) | Activée par défaut — joint les 500 dernières lignes `logcat` du même PID (hors lignes applicatives redondantes) lors d'un partage ou d'une sauvegarde. |
+| Format d'export | Inclut les métadonnées techniques sans PII (version/code app, version Android, transport actif, indicateurs IPv6/Proxy/MDM) via la feuille de partage ou le sélecteur de fichiers Android. |
+
+## Conseils & limites
+
+<Callout type="info">
+Le stockage est limité à **2 000 entrées glissantes**. Les exports masquent automatiquement `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, `X-Auth-Token` et les jetons en ligne.
+</Callout>
+
+## Sous le capot
+
+- [App Logs — Implementation Deep Dive (EN)](/en/developers/app-logs)
+
+## Voir aussi
+
+- [Paramètres](/fr/available-features/settings)
+- [Politique de Confidentialité](/fr/privacy-policy)

@@ -1,0 +1,57 @@
+---
+title: Certificat HTTPS
+description: Inspecter les chaînes de certificats TLS, périodes de validité, SANs, empreintes et chaînes expirées ou non approuvées
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# Inspecteur de Certificat HTTPS
+
+Effectuez un véritable échange TLS vers n'importe quel nom d'hôte et port (par défaut `google.com:443`) afin d'extraire et d'analyser la chaîne de certificats du serveur, sa validité, ses empreintes et ses SANs.
+
+## Capture d'écran
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/11_screencap_checkcert.png" alt="Écran Inspecteur de Certificat HTTPS affichant les détails de la chaîne TLS" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Utilisation
+
+1. Ouvrez **...Plus → Certificat HTTPS**.
+2. Saisissez un nom d'hôte et un port (par défaut `google.com:443`).
+3. Lancez l'inspection pour effectuer l'échange TLS et récupérer la chaîne de certificats.
+4. Consultez les informations détaillées :
+   - Noms distingués Sujet / Émetteur (`CN`, `O`, `OU`, `C`) pour chaque certificat de la chaîne
+   - Période de validité (Non avant / Non après) et jours restants avant expiration
+   - Statut de validité : ✅ Valide · ⚠️ Expiration Proche · ❌ Expiré · ⚠️ Non Approuvé
+   - Numéro de série, empreintes SHA-256 et SHA-1 (cliquer pour copier)
+   - Noms Alternatifs de Sujet (SANs)
+   - Algorithme de clé, taille de clé, algorithme de signature et profondeur de chaîne
+5. Touchez l'un des **5 derniers hôtes inspectés** dans l'historique pour le relancer.
+
+## Options
+
+| Option / Fonction | Comportement |
+|---|---|
+| Hôte & port | Tout nom d'hôte ou IP et port TCP (par défaut `google.com:443`). |
+| Chaîne complète en cas d'échec | Pour les certificats **non approuvés** ou **expirés**, affiche la **chaîne complète** — feuille → intermédiaire(s) → racine — avec les marqueurs `[Feuille]`, `[Intermédiaire N]` et `[Racine]` même si la validation échoue. |
+| **Proxy PAC** (Paramètres) | Affiche l'IP résolue et supporte le tunneling SSL via `HTTP CONNECT` quand Proxy PAC est activé (icône `Proxy` affichée si un proxy est réellement utilisé). |
+| **IPv6 dns resolution** (Paramètres) | Badge `IPv6` en haut à droite, résolution `AAAA` explicite avec contournement des IP littérales et préservation du SNI (l'absence d'enregistrement `AAAA` échoue avec `No AAAA record found`, journalisé en `ERROR`) ; badge `IPv6` sur les cartes de résultat et l'historique. |
+| Historique | Persiste les 5 derniers hôtes entre redémarrages, en conservant côte à côte les variantes IPv4/IPv6 et Direct/Proxy. |
+
+## Conseils & limites
+
+<Callout type="info">
+Même lorsque la validation de confiance échoue (auto-signé, racine inconnue ou expiré), toute la chaîne reste visible pour diagnostiquer une interception TLS par un proxy ou un certificat intermédiaire manquant.
+</Callout>
+
+## Sous le capot
+
+- [HTTPS Cert — Implementation Deep Dive (EN)](/en/developers/https-cert)
+
+## Voir aussi
+
+- [Curl](/fr/available-features/curl)
+- [Paramètres](/fr/available-features/settings)
+- [Référence des Pseudo-Commandes (`checkcert`)](/fr/bulk-actions/pseudo-commands#checkcert)

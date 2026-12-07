@@ -1,0 +1,49 @@
+---
+title: LAN Scanner
+description: Discover active devices on your local Wi-Fi or Ethernet subnet with IP, hostname, MAC, and latency
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# LAN Scanner
+
+Discover live hosts on your local Wi-Fi or Ethernet subnet, displaying IP address, hostname, MAC address, and ping latency for every responding device.
+
+## Screenshot
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/9_screencap_lanscan.png" alt="LAN Scanner screen listing discovered local devices" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Walkthrough
+
+1. Open **...More → LAN Scanner** while connected to a local Wi-Fi or Ethernet network.
+2. Review the pre-populated subnet range or adjust it manually.
+3. Choose **Quick Scan** (common IPs) or **Full Scan** (custom range sweep).
+4. Watch the live device list populate with IP, hostname, MAC address, and latency (ms), or tap stop/cancel at any time.
+5. Revisit past scan results from the persisted history.
+
+## Options
+
+| Option | Behavior |
+|---|---|
+| Scan mode | **Quick Scan** (common local addresses) or **Full Scan** (custom range sweep). |
+| Custom range | Pre-populated from your current local subnet and editable before scanning. |
+| Stop / Cancel | Interrupts an in-progress sweep cleanly while keeping results found so far. |
+| History | Persists past scan results across app restarts. |
+
+## Tips & Limits
+
+<Callout type="info">
+On newer Android versions, ARP MAC visibility may be restricted by OS privacy limits depending on the device and Android release.
+</Callout>
+
+## Under the Hood
+
+- [LAN Scan — Implementation Deep Dive](/en/developers/lan-scan)
+
+## See Also
+
+- [Port Scan](/en/available-features/port-scan)
+- [Pseudo-Commands Reference (`lan-scan`)](/en/bulk-actions/pseudo-commands#lan-scan)

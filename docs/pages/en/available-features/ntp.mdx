@@ -1,0 +1,54 @@
+---
+title: NTP Client
+description: Query any NTP server for reachability, server time, clock offset, and round-trip delay
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# NTP Client
+
+Query any Network Time Protocol (NTP) server to verify reachability, measure clock offset (ms) and round-trip delay (ms), and inspect the resolved server IP address.
+
+## Screenshot
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/1_screencap_ntp.png" alt="NTP Client screen showing server query results" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Walkthrough
+
+1. Open the **NTP** tab in the bottom navigation bar.
+2. Enter an NTP server hostname or IP address and port (defaults to `pool.ntp.org:123`).
+3. Tap the query button to run the NTP check.
+4. Inspect the result card:
+   - ✅ / ❌ Reachability status
+   - Server Time
+   - Clock Offset (ms)
+   - Round-Trip Delay (ms)
+   - Resolved IP address when queried by hostname
+5. Tap any of the last **5 history entries** to replay a previous query.
+
+## Options
+
+| Setting / Feature | Behavior |
+|---|---|
+| Server & port | Any hostname or IPv4/IPv6 address; defaults to `pool.ntp.org:123`. |
+| **IPv6 dns resolution** (Settings) | Shows a top-right `IPv6` badge, queries explicit `AAAA` records only (with literal-IP bypass), and stamps an `IPv6` badge on result cards and history entries when effectively using IPv6. |
+| History | Persists the last 5 queries across app restarts, keeping IPv4 and IPv6 runs side-by-side and syncing global IPv6 when replaying an FQDN entry. |
+
+## Tips & Limits
+
+<Callout type="info">
+Errors — including DNS failure, missing `AAAA` record (`No AAAA record found for ...`, logged as `ERROR`), missing device IPv6 address, socket timeout, or no network — are surfaced gracefully without crashing.
+</Callout>
+
+## Under the Hood
+
+- [NTP Client — Implementation Deep Dive](/en/developers/ntp-client)
+
+## See Also
+
+- [Settings](/en/available-features/settings)
+- [Google Time Sync](/en/available-features/google-time-sync)
+- [Pseudo-Commands Reference (`ntp`)](/en/bulk-actions/pseudo-commands#ntp)

@@ -1,0 +1,48 @@
+---
+title: Traceroute
+description: Hop-by-hop TTL path probing via ping without needing a native traceroute binary
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# Traceroute
+
+Trace the network path to any hostname or IP address hop by hop, streaming intermediate router IPs and round-trip times in real time without requiring a `traceroute` system binary.
+
+## Screenshot
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/7_screencap_traceroute.png" alt="Traceroute screen streaming hop-by-hop output" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Walkthrough
+
+1. Open **...More → Traceroute**.
+2. Enter a hostname or IP address.
+3. Tap **Traceroute** to start — the button turns red and becomes **Stop** while running.
+4. Watch hops stream live in the scrolling monospace terminal card; each router that replies with ICMP Time Exceeded displays its IP and round-trip time.
+5. The trace stops automatically once the destination replies (or after 30 hops), or tap **Stop** early.
+
+## Options
+
+| Setting / Behavior | Details |
+|---|---|
+| Probing method | Implemented via `ping -c 1 -t <TTL>` probing (or `ping6` / `ping -6` when **IPv6 dns resolution** is enabled), up to 30 hops. |
+| **IPv6 dns resolution** (Settings) | Shows a top-right `IPv6` badge and uses `AAAA`-only FQDN lookup (failing with `No AAAA record found` logged as `ERROR` when missing); stamps an `IPv6` badge on the output card and history entries. |
+| History & outcomes | Displays the resolved target IP and persists the last 5 traced hosts across restarts (IPv4 and IPv6 side-by-side). Icons: ✅ destination reached · 🤷‍♂️ some hops replied · ❌ no hop replied. |
+
+## Tips & Limits
+
+<Callout type="info">
+Because Android devices rarely include a standalone `traceroute` executable, probing uses incrementing TTL values on `ping`. Firewalls that drop ICMP Time Exceeded packets appear as unresponsive hops (`* * *`).
+</Callout>
+
+## Under the Hood
+
+- [Traceroute — Implementation Deep Dive](/en/developers/traceroute)
+
+## See Also
+
+- [PING](/en/available-features/ping)
+- [Pseudo-Commands Reference (`tracert`)](/en/bulk-actions/pseudo-commands#tracert)

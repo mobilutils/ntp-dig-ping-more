@@ -1,0 +1,57 @@
+---
+title: HTTPS Cert
+description: Inspect TLS certificate chains, validity windows, SANs, fingerprints, and untrusted or expired chains
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# HTTPS Certificate Inspector
+
+Perform a real TLS handshake against any hostname and port (defaults to `google.com:443`) to inspect the peer certificate chain, validity status, fingerprints, and Subject Alternative Names (SANs).
+
+## Screenshot
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/11_screencap_checkcert.png" alt="HTTPS Certificate Inspector screen showing TLS chain details" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Walkthrough
+
+1. Open **...More → HTTPS Cert**.
+2. Enter any hostname and port (defaults to `google.com:443`).
+3. Run the inspection to perform the TLS handshake and extract the certificate chain.
+4. Review the parsed details:
+   - Subject / Issuer distinguished names (`CN`, `O`, `OU`, `C`) for each certificate in the chain
+   - Validity period (`Not Before` / `Not After`) with days until expiry
+   - Validity status: ✅ Valid · ⚠️ Expiring Soon · ❌ Expired · ⚠️ Untrusted
+   - Serial number, SHA-256 and SHA-1 fingerprints (tap to copy)
+   - Subject Alternative Names (SANs)
+   - Key algorithm, key size, signature algorithm, chain depth
+5. Tap any of the last **5 inspected hosts** in history to re-inspect or switch between variants.
+
+## Options
+
+| Setting / Feature | Behavior |
+|---|---|
+| Host & port | Any hostname or IP and TCP port (defaults to `google.com:443`). |
+| Full chain on failure | For **untrusted** or **expired** certificates, displays the **full chain** — leaf → intermediate(s) → root — with `[Leaf]`, `[Intermediate N]`, and `[Root]` markers even when trust validation fails. |
+| **Proxy PAC** (Settings) | Displays the resolved IP address and supports SSL tunneling through `HTTP CONNECT` when Proxy PAC is enabled (`Proxy` icon shown when actually routed through a proxy). |
+| **IPv6 dns resolution** (Settings) | Shows a top-right `IPv6` badge, performs explicit `AAAA` lookup with literal-IP bypass and SNI preservation (missing `AAAA` fails with `No AAAA record found`, logged as `ERROR`), and stamps `IPv6` on result cards and history entries. |
+| History | Keeps the last 5 inspected hosts across restarts, storing IPv4/IPv6 and Direct/Proxy variants side-by-side. |
+
+## Tips & Limits
+
+<Callout type="info">
+Even when certificate verification fails (self-signed, untrusted root, or expired leaf), the full certificate chain remains visible so you can diagnose corporate proxy interception or missing intermediate certificates.
+</Callout>
+
+## Under the Hood
+
+- [HTTPS Cert — Implementation Deep Dive](/en/developers/https-cert)
+
+## See Also
+
+- [Curl](/en/available-features/curl)
+- [Settings](/en/available-features/settings)
+- [Pseudo-Commands Reference (`checkcert`)](/en/bulk-actions/pseudo-commands#checkcert)

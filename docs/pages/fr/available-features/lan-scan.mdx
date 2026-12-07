@@ -1,0 +1,49 @@
+---
+title: Scanner LAN
+description: Découvrir les appareils actifs sur votre sous-réseau Wi-Fi ou Ethernet avec IP, nom d'hôte, MAC et latence
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# Scanner LAN
+
+Découvrez les appareils actifs sur votre sous-réseau Wi-Fi ou Ethernet local, avec mise à jour en direct de l'adresse IP, du nom d'hôte, de l'adresse MAC et de la latence (ms).
+
+## Capture d'écran
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/9_screencap_lanscan.png" alt="Écran Scanner LAN listant les appareils détectés sur le réseau local" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Utilisation
+
+1. Ouvrez **...Plus → Scanner LAN** tout en étant connecté à un réseau Wi-Fi ou Ethernet local.
+2. Vérifiez ou ajustez les plages de scan pré-remplies pour votre sous-réseau actuel.
+3. Choisissez **Scan Rapide** (IP courantes) ou **Scan Complet** (balayage d'une plage personnalisée).
+4. Suivez la liste mise à jour en direct (IP, nom d'hôte, adresse MAC, latence en ms), avec possibilité d'arrêt/annulation à tout moment.
+5. Retrouvez vos analyses précédentes dans l'historique persisté.
+
+## Options
+
+| Option | Comportement |
+|---|---|
+| Mode de scan | **Scan Rapide** (adresses usuelles) ou **Scan Complet** (plage personnalisée). |
+| Plage personnalisée | Valeurs pré-remplies d'après le sous-réseau local actif, modifiables avant lancement. |
+| Arrêt / Annulation | Interrompt le balayage en cours à tout moment. |
+| Historique | Historique des scans passés persisté entre les redémarrages. |
+
+## Conseils & limites
+
+<Callout type="info">
+Selon la version d'Android et les restrictions d'accès ARP du système, la récupération de l'adresse MAC peut être limitée sur les versions récentes.
+</Callout>
+
+## Sous le capot
+
+- [LAN Scan — Implementation Deep Dive (EN)](/en/developers/lan-scan)
+
+## Voir aussi
+
+- [Scan de Ports](/fr/available-features/port-scan)
+- [Référence des Pseudo-Commandes (`lan-scan`)](/fr/bulk-actions/pseudo-commands#lan-scan)
