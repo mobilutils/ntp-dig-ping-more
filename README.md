@@ -11,15 +11,17 @@ Github pages: [https://mobilutils.github.io/ntp-dig-ping-more/](https://mobiluti
 
 ## Visuals
 
-| NTP Check| DIG | PING |
+| NTP Check | DIG | PING |
 |---|---|---|
-|![NTP Check](./docs/public/images/1_screencap_ntp.png)|![dig](./docs/public/images/2_screencap_dig.png)|![ping](./docs/public/images/3_screencap_ping.png)|
-|More menu|Settings|BulkActions|
-|![more](./docs/public/images/4_screencap_more.png)|![settings](./docs/public/images/5_screencap_settings.png)|![bulkactions](./docs/public/images/6_screencap_bulkactions.png)|
-|TRACEROUTE|Port Scan|LAN Scan|
-|![traceroute](./docs/public/images/7_screencap_traceroute.png)|![portscan](./docs/public/images/8_screencap_portscan.png)|![LANSCAN](./docs/public/images/9_screencap_lanscan.png)|
-|Google Timesync|Checkcert|DeviceInfos|
-|![ggtimesync](./docs/public/images/10_screencap_ggtimesync.png)|![checkcert](./docs/public/images/11_screencap_checkcert.png)|![deviceinfo](./docs/public/images/12_screencap_deviceinfo.png)|
+| ![NTP Check](./docs/public/images/1_screencap_ntp.jpg) | ![DIG](./docs/public/images/2_screencap_dig.jpg) | ![PING](./docs/public/images/3_screencap_ping.jpg) |
+| More menu | Settings | Bulk Actions |
+| ![More menu](./docs/public/images/4_screencap_more.jpg) | ![Settings](./docs/public/images/5_screencap_settings_top.jpg) | ![Bulk Actions](./docs/public/images/6_screencap_bulkactions.jpg) |
+| Traceroute | Port Scan | LAN Scan |
+| ![Traceroute](./docs/public/images/7_screencap_traceroute.jpg) | ![Port Scan](./docs/public/images/8_screencap_portscan.jpg) | ![LAN Scan](./docs/public/images/9_screencap_lanscan.jpg) |
+| Google Time Sync | HTTPS Cert | Device Info |
+| ![Google Time Sync](./docs/public/images/10_screencap_ggtimesync.jpg) | ![HTTPS Cert](./docs/public/images/11_screencap_checkcert_expired.jpg) | ![Device Info](./docs/public/images/12_screencap_deviceinfo.jpg) |
+| Curl | App Logs | |
+| ![Curl](./docs/public/images/13_screencap_curl_good.jpg) | ![App Logs](./docs/public/images/14_screencap_applogs.jpg) | |
 
 More to Github pages : [Github Pages](https://mobilutils.github.io/ntp-dig-ping-more/en/available-features)
 

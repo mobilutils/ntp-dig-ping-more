@@ -10,10 +10,17 @@ import Img from '../../../components/Img'
 
 Configurez le comportement réseau global de l'application : **Délai d'attente opérationnel**, **IPv6 dns resolution**, **Configuration Proxy PAC** et **Diagnostics & Journalisation**.
 
-## Capture d'écran
+## Captures d'écran
 
-<div style={{ maxWidth: '320px', margin: '16px 0' }}>
-  <Img src="/images/5_screencap_settings.png" alt="Écran Paramètres montrant délai, IPv6, Proxy PAC et journalisation" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+<div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px', margin: '16px 0' }}>
+  <div>
+    <Img src="/images/5_screencap_settings_top.jpg" alt="Écran Paramètres (haut) montrant le délai d'attente, IPv6 dns resolution et la configuration Proxy PAC" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Configuration réseau (délai d'attente, `IPv6 dns resolution`) et configuration Proxy PAC</div>
+  </div>
+  <div>
+    <Img src="/images/5_screencap_settings_bottom.jpg" alt="Écran Paramètres (bas) montrant le test Proxy PAC et les options Diagnostics et journaux" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Test Proxy/PAC et options Diagnostics et journaux (aperçu rapide, export logcat)</div>
+  </div>
 </div>
 
 ## Utilisation
