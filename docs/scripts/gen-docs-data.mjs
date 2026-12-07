@@ -14,6 +14,10 @@
 //                    — inventory, coverage and directory tree, computed from
 //                      scripts/config-files_bulk-actions/*.json (corpus) plus
 //                      docs/data/sample-files.json (hand-written scenario/outcome text).
+//   GENERATED blocks in pages/{en,fr}/bulk-actions/pseudo-commands.mdx
+//                    — canonical 12-keyword summary table from docs/data/pseudo-commands.json.
+//   pages/en/bulk-actions/cheat-sheet.mdx
+//                    — full print-friendly cheat sheet generated from docs/data/pseudo-commands.json.
 // Note: MDX 2 rejects HTML comments (`<!-- ... -->`), so markers use JSX comments
 // `{/* BEGIN GENERATED: name */}` / `{/* END GENERATED: name */}`.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
@@ -136,11 +140,8 @@ function emitBlocks(file, blocks) {
 
 // ── 3. sample-file inventory / coverage / tree ────────────────────────────
 
-// Keyword order = order of the canonical command table (see pseudo-commands page).
-const KEYWORDS = [
-  'ping', 'dig', 'ntp', 'port-scan', 'checkcert', 'curl',
-  'device-info', 'tracert', 'google-timesync', 'lan-scan', 'sleep', 'comment',
-]
+const pseudoData = JSON.parse(readFileSync(join(DOCS, 'data', 'pseudo-commands.json'), 'utf8'))
+const KEYWORDS = pseudoData.keywords.map((k) => k.keyword)
 
 function loadSamples() {
   const meta = JSON.parse(readFileSync(join(DOCS, 'data', 'sample-files.json'), 'utf8'))
@@ -226,10 +227,118 @@ function generateSampleDocs() {
   })
 }
 
+// ── 4. pseudo-commands keyword tables & cheat sheet ──────────────────────
+
+function renderKeywordTable(locale) {
+  const header = locale === 'fr' ? '| Mot-clé | Objectif |' : '| Keyword | Purpose |'
+  const out = [header, '|---|---|']
+  for (const entry of pseudoData.keywords) {
+    const desc = locale === 'fr' ? entry.purpose_fr : entry.purpose
+    out.push(`| \`${entry.keyword}\` | ${esc(desc)} |`)
+  }
+  return out.join('\n')
+}
+
+function renderCheatSheet() {
+  const { minimalSkeleton, timeoutPrecedence, adbTrio, annotatedExample, keywords } = pseudoData
+  const out = [
+    '---',
+    'title: Bulk Actions Cheat Sheet',
+    'description: Compact reference for Bulk Actions JSON configs — minimal skeleton, all 12 pseudo-commands, timeout precedence, ADB workflow, and full example',
+    '---',
+    '',
+    '{/* GENERATED FILE — do not edit; edit docs/data/pseudo-commands.json */}',
+    '',
+    '# Bulk Actions Cheat Sheet',
+    '',
+    'Dense, print-friendly summary generated from the canonical command set. For full rules and edge cases, follow the links at the bottom.',
+    '',
+    '---',
+    '',
+    '## Minimal JSON Skeleton & Header Fields',
+    '',
+    '```json',
+    minimalSkeleton.json,
+    '```',
+    '',
+  ]
+  for (const h of minimalSkeleton.headerFields) {
+    out.push(`- \`${h.field}\` — ${h.summary}`)
+  }
+  out.push(
+    '',
+    '---',
+    '',
+    `## All ${keywords.length} Pseudo-Commands`,
+    '',
+    '| Keyword | Syntax | Key flags | Example | IPv6 |',
+    '|---|---|---|---|---|',
+  )
+  for (const k of keywords) {
+    const flags = k.flags.length
+      ? k.flags.map((f) => `\`${esc(f.flag)}\` ${esc(f.description)}`).join('; ')
+      : esc(k.notes || '—')
+    out.push(
+      `| \`${k.keyword}\` | \`${esc(k.syntax)}\` | ${flags} | \`${esc(k.example)}\` | ${k.ipv6 ? 'Yes' : 'No'} |`,
+    )
+  }
+  out.push(
+    '',
+    `**Timeout precedence:** ${timeoutPrecedence}`,
+    '',
+    '**Result statuses:** `SUCCESS`, `WARNING`, `ERROR`, `TIMEOUT`, `CLOSED`, `COMMENT` — see the [Result Status Legend](/en/bulk-actions/pseudo-commands#result-status-legend) for icons and triggers.',
+    '',
+    '---',
+    '',
+    '## ADB Push / Run / Pull Trio',
+    '',
+    '```bash',
+    '# 1. Push config to app private storage',
+    adbTrio.push,
+    '',
+    '# 2. Force-stop & launch with auto_run (boolean --ez, not --es)',
+    adbTrio.run,
+    '',
+    '# 3. Pull generated report',
+    adbTrio.pull,
+    '```',
+    '',
+    '---',
+    '',
+    '## Full Annotated Example',
+    '',
+    '```json',
+    annotatedExample,
+    '```',
+    '',
+    '---',
+    '',
+    '## Canonical Details',
+    '',
+    '- [Pseudo-Commands Reference](/en/bulk-actions/pseudo-commands) — full flag semantics, `--ipv6` rules, raw-fallback caveat, and status legend',
+    '- [Bulk File Reference](/en/bulk-actions/bulk-file-reference) — complete JSON schema, `~/` path expansion, Proxy PAC rules, and validation errors',
+    '- [Bulk Actions Quickstart](/en/bulk-actions/bulk-actions-create-use-jsonconfig) — UI walkthrough, manual ADB steps, and automation script',
+    '- [Sample Files & Coverage](/en/bulk-actions/sample-files-and-coverage) — bundled sample configs and test coverage',
+    '',
+  )
+  return out.join('\n')
+}
+
+function generatePseudoCommandDocs() {
+  emitBlocks(join(PAGES, 'en', 'bulk-actions', 'pseudo-commands.mdx'), {
+    keywords: renderKeywordTable('en'),
+  })
+  emitBlocks(join(PAGES, 'fr', 'bulk-actions', 'pseudo-commands.mdx'), {
+    keywords: renderKeywordTable('fr'),
+  })
+  emit(join(PAGES, 'en', 'bulk-actions', 'cheat-sheet.mdx'), renderCheatSheet())
+}
+
 // ── run ───────────────────────────────────────────────────────────────────
 
-checkMetaKeys()
 generateSampleDocs()
+generatePseudoCommandDocs()
+checkMetaKeys()
 emit(join(DOCS, 'locales.ts'), renderLocales())
 
 if (errors.length) {

@@ -5,4 +5,5 @@ export default {
   'pseudo-commands': 'Référence des Pseudo-Commandes',
   'bulk-file-reference': 'Référence du Fichier JSON (EN)',
   'sample-files-and-coverage': 'Fichiers Exemples & Couverture (EN)',
+  'cheat-sheet': 'Aide-Mémoire (EN)',
 }

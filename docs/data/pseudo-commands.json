@@ -1,0 +1,178 @@
+{
+  "minimalSkeleton": {
+    "json": "{\n  \"output-file\": \"~/results.txt\",\n  \"run\": {\n    \"ping_google\": \"ping -c 2 google.com\"\n  }\n}",
+    "headerFields": [
+      { "field": "output-file", "summary": "Auto-save path (`~/` expands to app private dir)" },
+      { "field": "output-as-csv", "summary": "Boolean (`false` default; `\"true\"` / `true` for CSV; alias: `outputAsCsv`)" },
+      { "field": "timeout", "summary": "Default per-command timeout in seconds (`30` if absent or `<= 0`)" },
+      { "field": "url-proxypac", "summary": "PAC script HTTP/HTTPS URL for `checkcert`, `curl`, `google-timesync` (exclusive with `file-proxypac`)" },
+      { "field": "file-proxypac", "summary": "Local `.pac` file path (exclusive with `url-proxypac`; must exist and be readable)" },
+      { "field": "log-proxy", "summary": "Boolean (`true` forces PAC logging for this batch; omitted = global setting)" },
+      { "field": "run", "summary": "Required map of `<label>` → `<pseudo-command>` (`{}` valid; blank values skipped)" }
+    ]
+  },
+  "timeoutPrecedence": "Inline `-t N` (or `curl` `-m N` / `--max-time N`, +1.5 s grace) > config `\"timeout\"` > default **30 s**.",
+  "adbTrio": {
+    "push": "APP_ID=\"io.github.mobilutils.ntp_dig_ping_more\"\nPRIVATE_DIR=\"/data/user/0/$APP_ID/files\"\ncat config.json | adb shell \"run-as $APP_ID sh -c 'cat > $PRIVATE_DIR/config.json'\"",
+    "run": "adb shell am force-stop \"$APP_ID\"\nadb shell am start -n \"$APP_ID/.MainActivity\" -d \"file://$PRIVATE_DIR/config.json\" --ez auto_run true",
+    "pull": "adb shell \"run-as $APP_ID cat $PRIVATE_DIR/results.txt\" > ./results.txt"
+  },
+  "annotatedExample": "{\n  \"output-file\": \"~/corp_network_audit.txt\",\n  \"output-as-csv\": false,\n  \"timeout\": 20,\n  \"url-proxypac\": \"http://pac.corp.local/proxy.pac\",\n  \"log-proxy\": true,\n  \"run\": {\n    \"note_start\": \"comment '--- Phase 1: Core Connectivity ---'\",\n    \"dns_lookup\": \"dig @1.1.1.1 example.com\",\n    \"ntp_check\": \"ntp pool.ntp.org\",\n    \"ping_v6\": \"ping -c 3 --ipv6 google.com\",\n    \"web_ports\": \"port-scan -p 80,443 -t 3 example.com\",\n    \"pause_briefly\": \"sleep 2\",\n    \"note_http\": \"comment '--- Phase 2: TLS & HTTP (via PAC) ---'\",\n    \"tls_cert\": \"checkcert -p 443 google.com\",\n    \"http_head\": \"curl -IL --secure -m 10 example.com\",\n    \"timesync\": \"google-timesync\",\n    \"route_trace\": \"tracert -t 15 example.com\",\n    \"lan_devices\": \"lan-scan -t 45\",\n    \"device_snapshot\": \"device-info\"\n  }\n}",
+  "keywords": [
+    {
+      "keyword": "ping",
+      "purpose": "ICMP / ICMPv6 echo ping",
+      "purpose_fr": "Ping ICMP / ICMPv6",
+      "syntax": "ping [-c N] [-t N] [--ipv6] <host>",
+      "flags": [
+        { "flag": "-c N", "description": "packet count (default 4)" },
+        { "flag": "-t N", "description": "per-packet wait & command timeout (s)" },
+        { "flag": "--ipv6", "description": "force AAAA lookup / ICMPv6" }
+      ],
+      "example": "ping -c 4 --ipv6 google.com",
+      "ipv6": true,
+      "notes": "Standard ping flags before <host> are accepted."
+    },
+    {
+      "keyword": "dig",
+      "purpose": "DNS resolution against a chosen server",
+      "purpose_fr": "Résolution DNS sur un serveur choisi",
+      "syntax": "dig [@server] [-t N] <fqdn>",
+      "flags": [
+        { "flag": "@server", "description": "DNS resolver (default 8.8.8.8)" },
+        { "flag": "-t N", "description": "command timeout (s)" }
+      ],
+      "example": "dig @1.1.1.1 example.com",
+      "ipv6": false,
+      "notes": "Supports both `dig @server fqdn` and `dig fqdn @server`."
+    },
+    {
+      "keyword": "ntp",
+      "purpose": "NTP server time query",
+      "purpose_fr": "Requête de temps sur un serveur NTP",
+      "syntax": "ntp [--ipv6] [server] [-t N]",
+      "flags": [
+        { "flag": "server", "description": "NTP host (default pool.ntp.org)" },
+        { "flag": "-t N", "description": "command timeout (s); place after server" },
+        { "flag": "--ipv6", "description": "force AAAA lookup" }
+      ],
+      "example": "ntp --ipv6 time.cloudflare.com",
+      "ipv6": true,
+      "notes": "Place `-t N` after `[server]` when specifying both."
+    },
+    {
+      "keyword": "port-scan",
+      "purpose": "TCP port scan (no `portscan` alias)",
+      "purpose_fr": "Scan de ports TCP (sans alias `portscan`)",
+      "syntax": "port-scan [-p <ports>] [-t N] [--ipv6] <host>",
+      "flags": [
+        { "flag": "-p <ports>", "description": "list/ranges (default 22)" },
+        { "flag": "-t N", "description": "per-port connect (default 2 s) & command timeout" },
+        { "flag": "--ipv6", "description": "force AAAA lookup" }
+      ],
+      "example": "port-scan -p 80,443 google.com",
+      "ipv6": true,
+      "notes": "Positional `port-scan <ports> <host>` also works; 0 open ports yields CLOSED."
+    },
+    {
+      "keyword": "checkcert",
+      "purpose": "HTTPS TLS certificate inspection",
+      "purpose_fr": "Inspection de certificat TLS HTTPS",
+      "syntax": "checkcert [-p port] [-t N] [--ipv6] <host>",
+      "flags": [
+        { "flag": "-p port", "description": "TCP port (default 443)" },
+        { "flag": "-t N", "description": "command timeout (s)" },
+        { "flag": "--ipv6", "description": "force AAAA lookup" }
+      ],
+      "example": "checkcert -p 443 --ipv6 google.com",
+      "ipv6": true,
+      "notes": "Uses batch PAC proxy when configured; expired/untrusted chain yields WARNING."
+    },
+    {
+      "keyword": "curl",
+      "purpose": "HTTP/1.1 & HTTPS request inspection",
+      "purpose_fr": "Inspection de requêtes HTTP/1.1 & HTTPS",
+      "syntax": "curl [options] [--ipv6] <url-or-host>",
+      "flags": [
+        { "flag": "--secure", "description": "force HTTPS on bare host" },
+        { "flag": "-v / -I / -i / -L / -k / -w", "description": "verbose / HEAD / headers / redirects / insecure / timing" },
+        { "flag": "--compressed", "description": "request compressed response" },
+        { "flag": "-m N", "description": "max time & command timeout (s)" },
+        { "flag": "-X / -H / -A", "description": "method / header / User-Agent" },
+        { "flag": "--ipv6", "description": "force AAAA lookup" }
+      ],
+      "example": "curl -IL --secure example.com",
+      "ipv6": true,
+      "notes": "Bodies capped at 2 KB; HTTP >= 400 or `-k` yields WARNING; uses batch PAC proxy."
+    },
+    {
+      "keyword": "device-info",
+      "purpose": "Device network, hardware, and identity report",
+      "purpose_fr": "Rapport d'identité, réseau et matériel de l'appareil",
+      "syntax": "device-info",
+      "flags": [],
+      "example": "device-info",
+      "ipv6": false,
+      "notes": "No options."
+    },
+    {
+      "keyword": "tracert",
+      "purpose": "Traceroute via TTL probing",
+      "purpose_fr": "Traceroute par sondage TTL",
+      "syntax": "tracert [-t maxHops] [--ipv6] <host>",
+      "flags": [
+        { "flag": "-t maxHops", "description": "max TTL hops (default 30) & command timeout (s)" },
+        { "flag": "--ipv6", "description": "force AAAA lookup" }
+      ],
+      "example": "tracert -t 20 google.com",
+      "ipv6": true,
+      "notes": "Probes 1 ICMP packet per TTL hop."
+    },
+    {
+      "keyword": "google-timesync",
+      "purpose": "Google Time Sync HTTP date/offset check",
+      "purpose_fr": "Vérification de l'heure HTTP Google Time Sync",
+      "syntax": "google-timesync [--ipv6] [url] [-t N]",
+      "flags": [
+        { "flag": "url", "description": "custom HTTP/HTTPS URL (default clients2.google.com)" },
+        { "flag": "-t N", "description": "command timeout (s); place after url" },
+        { "flag": "--ipv6", "description": "force AAAA lookup" }
+      ],
+      "example": "google-timesync --ipv6",
+      "ipv6": true,
+      "notes": "Uses batch PAC proxy when configured."
+    },
+    {
+      "keyword": "lan-scan",
+      "purpose": "Local Wi-Fi subnet ping & ARP discovery",
+      "purpose_fr": "Découverte d'hôtes sur le sous-réseau Wi-Fi local",
+      "syntax": "lan-scan [-t N]",
+      "flags": [
+        { "flag": "-t N", "description": "command timeout (s)" }
+      ],
+      "example": "lan-scan -t 60",
+      "ipv6": false,
+      "notes": "Scans up to 256 hosts on active Wi-Fi; fails without active Wi-Fi."
+    },
+    {
+      "keyword": "sleep",
+      "purpose": "Pause batch execution for N seconds",
+      "purpose_fr": "Pause de l'exécution pendant N secondes",
+      "syntax": "sleep <seconds>",
+      "flags": [],
+      "example": "sleep 5",
+      "ipv6": false,
+      "notes": "1–3600 s (>3600 clamped); bound by config `timeout` (default 30 s)."
+    },
+    {
+      "keyword": "comment",
+      "purpose": "Add an annotation to reports (not counted as an action)",
+      "purpose_fr": "Ajout d'annotation dans les rapports (non comptabilisé comme action)",
+      "syntax": "comment <text>",
+      "flags": [],
+      "example": "comment '--- Phase 2 ---'",
+      "ipv6": false,
+      "notes": "Matching surrounding quotes stripped; not counted as an action."
+    }
+  ]
+}

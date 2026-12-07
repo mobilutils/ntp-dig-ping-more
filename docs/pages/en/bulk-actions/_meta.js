@@ -5,4 +5,5 @@ export default {
   'pseudo-commands': 'Pseudo-Commands Reference',
   'bulk-file-reference': 'Bulk File Reference',
   'sample-files-and-coverage': 'Sample Files & Coverage',
+  'cheat-sheet': 'Cheat Sheet',
 }

@@ -1,0 +1,110 @@
+---
+title: Bulk Actions Cheat Sheet
+description: Compact reference for Bulk Actions JSON configs — minimal skeleton, all 12 pseudo-commands, timeout precedence, ADB workflow, and full example
+---
+
+{/* GENERATED FILE — do not edit; edit docs/data/pseudo-commands.json */}
+
+# Bulk Actions Cheat Sheet
+
+Dense, print-friendly summary generated from the canonical command set. For full rules and edge cases, follow the links at the bottom.
+
+---
+
+## Minimal JSON Skeleton & Header Fields
+
+```json
+{
+  "output-file": "~/results.txt",
+  "run": {
+    "ping_google": "ping -c 2 google.com"
+  }
+}
+```
+
+- `output-file` — Auto-save path (`~/` expands to app private dir)
+- `output-as-csv` — Boolean (`false` default; `"true"` / `true` for CSV; alias: `outputAsCsv`)
+- `timeout` — Default per-command timeout in seconds (`30` if absent or `<= 0`)
+- `url-proxypac` — PAC script HTTP/HTTPS URL for `checkcert`, `curl`, `google-timesync` (exclusive with `file-proxypac`)
+- `file-proxypac` — Local `.pac` file path (exclusive with `url-proxypac`; must exist and be readable)
+- `log-proxy` — Boolean (`true` forces PAC logging for this batch; omitted = global setting)
+- `run` — Required map of `<label>` → `<pseudo-command>` (`{}` valid; blank values skipped)
+
+---
+
+## All 12 Pseudo-Commands
+
+| Keyword | Syntax | Key flags | Example | IPv6 |
+|---|---|---|---|---|
+| `ping` | `ping [-c N] [-t N] [--ipv6] <host>` | `-c N` packet count (default 4); `-t N` per-packet wait & command timeout (s); `--ipv6` force AAAA lookup / ICMPv6 | `ping -c 4 --ipv6 google.com` | Yes |
+| `dig` | `dig [@server] [-t N] <fqdn>` | `@server` DNS resolver (default 8.8.8.8); `-t N` command timeout (s) | `dig @1.1.1.1 example.com` | No |
+| `ntp` | `ntp [--ipv6] [server] [-t N]` | `server` NTP host (default pool.ntp.org); `-t N` command timeout (s); place after server; `--ipv6` force AAAA lookup | `ntp --ipv6 time.cloudflare.com` | Yes |
+| `port-scan` | `port-scan [-p <ports>] [-t N] [--ipv6] <host>` | `-p <ports>` list/ranges (default 22); `-t N` per-port connect (default 2 s) & command timeout; `--ipv6` force AAAA lookup | `port-scan -p 80,443 google.com` | Yes |
+| `checkcert` | `checkcert [-p port] [-t N] [--ipv6] <host>` | `-p port` TCP port (default 443); `-t N` command timeout (s); `--ipv6` force AAAA lookup | `checkcert -p 443 --ipv6 google.com` | Yes |
+| `curl` | `curl [options] [--ipv6] <url-or-host>` | `--secure` force HTTPS on bare host; `-v / -I / -i / -L / -k / -w` verbose / HEAD / headers / redirects / insecure / timing; `--compressed` request compressed response; `-m N` max time & command timeout (s); `-X / -H / -A` method / header / User-Agent; `--ipv6` force AAAA lookup | `curl -IL --secure example.com` | Yes |
+| `device-info` | `device-info` | No options. | `device-info` | No |
+| `tracert` | `tracert [-t maxHops] [--ipv6] <host>` | `-t maxHops` max TTL hops (default 30) & command timeout (s); `--ipv6` force AAAA lookup | `tracert -t 20 google.com` | Yes |
+| `google-timesync` | `google-timesync [--ipv6] [url] [-t N]` | `url` custom HTTP/HTTPS URL (default clients2.google.com); `-t N` command timeout (s); place after url; `--ipv6` force AAAA lookup | `google-timesync --ipv6` | Yes |
+| `lan-scan` | `lan-scan [-t N]` | `-t N` command timeout (s) | `lan-scan -t 60` | No |
+| `sleep` | `sleep <seconds>` | 1–3600 s (>3600 clamped); bound by config `timeout` (default 30 s). | `sleep 5` | No |
+| `comment` | `comment <text>` | Matching surrounding quotes stripped; not counted as an action. | `comment '--- Phase 2 ---'` | No |
+
+**Timeout precedence:** Inline `-t N` (or `curl` `-m N` / `--max-time N`, +1.5 s grace) > config `"timeout"` > default **30 s**.
+
+**Result statuses:** `SUCCESS`, `WARNING`, `ERROR`, `TIMEOUT`, `CLOSED`, `COMMENT` — see the [Result Status Legend](/en/bulk-actions/pseudo-commands#result-status-legend) for icons and triggers.
+
+---
+
+## ADB Push / Run / Pull Trio
+
+```bash
+# 1. Push config to app private storage
+APP_ID="io.github.mobilutils.ntp_dig_ping_more"
+PRIVATE_DIR="/data/user/0/$APP_ID/files"
+cat config.json | adb shell "run-as $APP_ID sh -c 'cat > $PRIVATE_DIR/config.json'"
+
+# 2. Force-stop & launch with auto_run (boolean --ez, not --es)
+adb shell am force-stop "$APP_ID"
+adb shell am start -n "$APP_ID/.MainActivity" -d "file://$PRIVATE_DIR/config.json" --ez auto_run true
+
+# 3. Pull generated report
+adb shell "run-as $APP_ID cat $PRIVATE_DIR/results.txt" > ./results.txt
+```
+
+---
+
+## Full Annotated Example
+
+```json
+{
+  "output-file": "~/corp_network_audit.txt",
+  "output-as-csv": false,
+  "timeout": 20,
+  "url-proxypac": "http://pac.corp.local/proxy.pac",
+  "log-proxy": true,
+  "run": {
+    "note_start": "comment '--- Phase 1: Core Connectivity ---'",
+    "dns_lookup": "dig @1.1.1.1 example.com",
+    "ntp_check": "ntp pool.ntp.org",
+    "ping_v6": "ping -c 3 --ipv6 google.com",
+    "web_ports": "port-scan -p 80,443 -t 3 example.com",
+    "pause_briefly": "sleep 2",
+    "note_http": "comment '--- Phase 2: TLS & HTTP (via PAC) ---'",
+    "tls_cert": "checkcert -p 443 google.com",
+    "http_head": "curl -IL --secure -m 10 example.com",
+    "timesync": "google-timesync",
+    "route_trace": "tracert -t 15 example.com",
+    "lan_devices": "lan-scan -t 45",
+    "device_snapshot": "device-info"
+  }
+}
+```
+
+---
+
+## Canonical Details
+
+- [Pseudo-Commands Reference](/en/bulk-actions/pseudo-commands) — full flag semantics, `--ipv6` rules, raw-fallback caveat, and status legend
+- [Bulk File Reference](/en/bulk-actions/bulk-file-reference) — complete JSON schema, `~/` path expansion, Proxy PAC rules, and validation errors
+- [Bulk Actions Quickstart](/en/bulk-actions/bulk-actions-create-use-jsonconfig) — UI walkthrough, manual ADB steps, and automation script
+- [Sample Files & Coverage](/en/bulk-actions/sample-files-and-coverage) — bundled sample configs and test coverage
