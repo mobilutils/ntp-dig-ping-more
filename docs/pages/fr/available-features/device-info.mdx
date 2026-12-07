@@ -1,0 +1,44 @@
+---
+title: Informations Appareil
+description: Vue complète en lecture seule de l'identité, du réseau, de la batterie, du stockage, du statut MDM et des certificats CA
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# Informations Appareil
+
+Vue complète en lecture seule de l'identité de l'appareil, de sa configuration réseau active, de la batterie, du stockage, du statut MDM/politique d'appareil et des certificats CA installés.
+
+## Capture d'écran
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/12_screencap_deviceinfo.png" alt="Écran Informations Appareil affichant matériel, réseau et statut MDM" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Utilisation
+
+1. Ouvrez **...Plus → Infos Appareil**.
+2. Accordez ou refusez éventuellement l'autorisation Téléphone (`READ_PHONE_STATE`) — un refus ne bloque jamais l'écran.
+3. Parcourez les sections regroupées :
+   - **Identité & OS :** Nom de l'appareil, IMEI, Numéro de série, ICCID, Version Android, Niveau API, Architecture CPU
+   - **Heure & disponibilité :** Heure actuelle de l'appareil (mise à jour auto), Temps depuis démarrage, Temps depuis extinction de l'écran
+   - **Réseau :** IPv4/IPv6, Masque de sous-réseau, Passerelle par défaut, Serveurs DNS, Serveur NTP, Type de réseau actif
+   - **Sans-fil & opérateur :** SSID Wi-Fi (au mieux sur Android 8–9 sans autorisation de localisation ; note de restriction Android 10+ sinon), Nom de l'opérateur mobile
+   - **Batterie & mémoire :** Niveau de batterie, Statut de charge, Santé, RAM totale/disponible & Stockage interne
+   - **Sécurité & MDM :** Statut MDM/Politique d'appareil (Propriétaire du périphérique, Propriétaire du profil, Profil géré ou Aucun), et Certificats CA système et utilisateur installés (sujet, dates de validité, type)
+
+## Conseils & limites
+
+<Callout type="info">
+Les restrictions API d'Android 10+ sont gérées avec des messages explicites (ex. « Restreint par Android 10+ »). Si vous refusez l'autorisation Téléphone optionnelle, les champs de téléphonie concernés affichent une note en ligne (« Permission Téléphone refusée ») sans perturber le reste de l'écran.
+</Callout>
+
+## Sous le capot
+
+- [Device Info — Implementation Deep Dive (EN)](/en/developers/device-info)
+
+## Voir aussi
+
+- [MDM Guide (EN)](/en/mdm-managed-configuration-explained)
+- [Référence des Pseudo-Commandes (`device-info`)](/fr/bulk-actions/pseudo-commands#device-info)

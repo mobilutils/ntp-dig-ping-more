@@ -1,0 +1,54 @@
+---
+title: Client NTP
+description: Interroger un serveur NTP pour vérifier sa joignabilité, l'heure serveur, le décalage d'horloge et la latence aller-retour
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# Client NTP (Network Time Protocol)
+
+Interrogez n'importe quel serveur NTP pour vérifier sa joignabilité, mesurer le décalage d'horloge (ms) et le délai d'aller-retour (ms), et consulter l'adresse IP résolue.
+
+## Capture d'écran
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/1_screencap_ntp.png" alt="Écran Client NTP affichant les résultats de requête" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Utilisation
+
+1. Ouvrez l'onglet **NTP** dans la barre de navigation inférieure.
+2. Saisissez l'adresse et le port d'un serveur NTP (par défaut `pool.ntp.org:123`).
+3. Lancez la requête.
+4. Consultez la carte de résultat :
+   - ✅ / ❌ Statut de joignabilité
+   - Heure du serveur
+   - Décalage d'horloge (ms)
+   - Délai d'aller-retour (ms)
+   - Adresse IP résolue lors d'une requête par nom d'hôte
+5. Touchez l'une des **5 dernières requêtes** dans l'historique cliquable pour la relancer.
+
+## Options
+
+| Option / Fonction | Comportement |
+|---|---|
+| Serveur & port | N'importe quel nom d'hôte ou IPv4/IPv6 ; par défaut `pool.ntp.org:123`. |
+| **IPv6 dns resolution** (Paramètres) | Badge `IPv6` en haut à droite, résolution `AAAA` uniquement avec contournement DNS pour les IP littérales, et badge `IPv6` apposé sur les cartes de résultat et l'historique en mode IPv6 effectif. |
+| Historique | Persiste les 5 dernières requêtes entre les redémarrages, conservant côte à côte IPv4 et IPv6 et synchronisant le paramètre IPv6 global lors du rejeu d'un FQDN. |
+
+## Conseils & limites
+
+<Callout type="info">
+Les erreurs — échec DNS, absence d'enregistrement `AAAA` (`No AAAA record found`, journalisé en `ERROR`), aucun IPv6 routable, délai d'attente ou absence de réseau — sont gérées proprement sans plantage.
+</Callout>
+
+## Sous le capot
+
+- [NTP Client — Implementation Deep Dive (EN)](/en/developers/ntp-client)
+
+## Voir aussi
+
+- [Paramètres](/fr/available-features/settings)
+- [Google Time Sync](/fr/available-features/google-time-sync)
+- [Référence des Pseudo-Commandes (`ntp`)](/fr/bulk-actions/pseudo-commands#ntp)

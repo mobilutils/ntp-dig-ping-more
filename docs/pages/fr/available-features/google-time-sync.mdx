@@ -1,0 +1,52 @@
+---
+title: Google Time Sync
+description: Interroger le point de terminaison HTTP Google Time Sync et calculer RTT, décalage et heure corrigée
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# Google Time Sync
+
+Interrogez `http://clients2.google.com/time/1/current` via HTTP, supprimez le préfixe de protection XSSI `)]}'` avant l'analyse JSON, et calculez des métriques de synchronisation de type NTP (RTT, décalage d'horloge et heure du serveur corrigée).
+
+## Capture d'écran
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/10_screencap_ggtimesync.png" alt="Écran Google Time Sync affichant le RTT et le décalage d'horloge" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Utilisation
+
+1. Ouvrez **...Plus → Google Time Sync**.
+2. Conservez l'hôte par défaut (`clients2.google.com`) ou saisissez un hôte personnalisé.
+3. Lancez la requête pour afficher l'adresse IP résolue et les métriques calculées :
+   - 📡 **RTT** — temps aller-retour (`T4 − T1`)
+   - ⏱ **Décalage d'horloge** — `correctedServerTime − T4` (positif = horloge locale en retard, négatif = en avance), codé par couleur : 🟢 `< 100 ms` · 🟠 `< 500 ms` · 🔴 `≥ 500 ms`
+   - 🧮 **Heure du serveur corrigée** — `serverTime + RTT / 2`
+4. Appuyez sur **Copier le décalage** en un clic pour l'ajustement manuel d'horloge.
+
+## Options
+
+| Option / Fonction | Comportement |
+|---|---|
+| Hôte personnalisé | Par défaut `clients2.google.com`, avec affichage de l'adresse IP résolue. |
+| **Proxy PAC** (Paramètres) | Routage proxy optionnel lorsque Proxy PAC est activé ; affiche l'icône `Proxy` sur les cartes de résultat et l'historique lorsqu'un proxy a été utilisé. |
+| **IPv6 dns resolution** (Paramètres) | Badge `IPv6` en haut à droite, résolution `AAAA` explicite avec contournement des IP littérales ; badge `IPv6` sur les cartes de résultat et l'historique (variantes conservées côte à côte). |
+| Persistance d'état | Les états Inactif / Chargement / Succès / Erreur survivent aux rotations et changements de configuration. |
+
+## Conseils & limites
+
+<Callout type="warning">
+Google Time Sync est la **seule** fonctionnalité de l'application qui cible par défaut un service Internet externe (`clients2.google.com`), sauf surcharge d'hôte ou passage par un proxy d'entreprise.
+</Callout>
+
+## Sous le capot
+
+- [Google Time Sync — Implementation Deep Dive (EN)](/en/developers/google-time-sync)
+
+## Voir aussi
+
+- [Client NTP](/fr/available-features/ntp)
+- [Paramètres](/fr/available-features/settings)
+- [Référence des Pseudo-Commandes (`google-timesync`)](/fr/bulk-actions/pseudo-commands#google-timesync)

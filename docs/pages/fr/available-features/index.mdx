@@ -1,273 +1,80 @@
 ---
 title: Fonctionnalités Disponibles
-description: Voici le bout émergé de l'iceberg
+description: Présentation écran par écran de chaque outil de diagnostic et écran de paramètres dans NTP DIG PING MORE
 ---
 
-## Fonctionnalités disponibles
-Ci-dessous un aperçu écran par écran
-##
 import Img from '../../../components/Img'
 
-## Clients NTP (Network Time Protocol)
+# Fonctionnalités Disponibles
 
-<div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', marginBottom: '32px' }}>
-      <div style={{ flex: 1 }}>
-         - Saisissez l'adresse et le port de n'importe quel serveur NTP (défaut : pool.ntp.org:123)
-         - Affiche :
-           - ✅ / ❌ Statut de joignabilité
-           - Heure du serveur
-           - Décalage d'horloge (ms)
-           - Délai d'aller-retour (ms)
-           - Adresse IP résolue lors d'une requête par nom d'hôte
-         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA uniquement avec contournement DNS pour les IP littérales ; badge `IPv6` affiché sur les cartes de résultat et l'historique en mode IPv6 effectif)
-         - 5 dernières requêtes conservées en historique cliquable (persisté entre les redémarrages, conservant côte à côte les exécutions IPv4 et IPv6 et synchronisant le paramètre IPv6 global lors du rejeu d'un FQDN)
-         - Gestion gracieuse des erreurs : échec DNS, absence d'enregistrement AAAA (`No AAAA record found`, journalisé en `ERROR`) / aucun IPv6 routable, délai d'attente, aucun réseau
+Explorez chaque outil de diagnostic réseau, écran de paramètres et utilitaire de l'application. Choisissez un écran dans la galerie ci-dessous ou dans le menu latéral.
 
-      </div>
-      <div style={{ width: '50%' }}>
-         <Img src="/images/1_screencap_ntp.png" alt="NTP Check" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
-      </div>
+## Galerie des Écrans
+
+<div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '16px', margin: '24px 0' }}>
+  <div style={{ textAlign: 'center' }}>
+    [<Img src="/images/1_screencap_ntp.png" alt="Écran Client NTP" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />](/fr/available-features/ntp)
+    <div>[Client NTP](/fr/available-features/ntp)</div>
+  </div>
+  <div style={{ textAlign: 'center' }}>
+    [<Img src="/images/2_screencap_dig.png" alt="Écran DIG" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />](/fr/available-features/dig)
+    <div>[DIG](/fr/available-features/dig)</div>
+  </div>
+  <div style={{ textAlign: 'center' }}>
+    [<Img src="/images/3_screencap_ping.png" alt="Écran PING" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />](/fr/available-features/ping)
+    <div>[PING](/fr/available-features/ping)</div>
+  </div>
+  <div style={{ textAlign: 'center' }}>
+    [<Img src="/images/8_screencap_portscan.png" alt="Écran Scan de Ports" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />](/fr/available-features/port-scan)
+    <div>[Scan de Ports](/fr/available-features/port-scan)</div>
+  </div>
+  <div style={{ textAlign: 'center' }}>
+    [<Img src="/images/7_screencap_traceroute.png" alt="Écran Traceroute" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />](/fr/available-features/traceroute)
+    <div>[Traceroute](/fr/available-features/traceroute)</div>
+  </div>
+  <div style={{ textAlign: 'center' }}>
+    [<Img src="/images/9_screencap_lanscan.png" alt="Écran Scanner LAN" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />](/fr/available-features/lan-scan)
+    <div>[Scanner LAN](/fr/available-features/lan-scan)</div>
+  </div>
+  <div style={{ textAlign: 'center' }}>
+    [<Img src="/images/10_screencap_ggtimesync.png" alt="Écran Google Time Sync" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />](/fr/available-features/google-time-sync)
+    <div>[Google Time Sync](/fr/available-features/google-time-sync)</div>
+  </div>
+  <div style={{ textAlign: 'center' }}>
+    [<Img src="/images/11_screencap_checkcert.png" alt="Écran Inspecteur de Certificat HTTPS" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />](/fr/available-features/https-cert)
+    <div>[Certificat HTTPS](/fr/available-features/https-cert)</div>
+  </div>
+  <div style={{ textAlign: 'center' }}>
+    [<Img src="/images/12_screencap_deviceinfo.png" alt="Écran Informations Appareil" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />](/fr/available-features/device-info)
+    <div>[Informations Appareil](/fr/available-features/device-info)</div>
+  </div>
+  <div style={{ textAlign: 'center' }}>
+    [<Img src="/images/5_screencap_settings.png" alt="Écran Paramètres" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />](/fr/available-features/settings)
+    <div>[Paramètres](/fr/available-features/settings)</div>
+  </div>
+  <div style={{ textAlign: 'center' }}>
+    [<Img src="/images/4_screencap_more.png" alt="Écran Menu Plus" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />](/fr/available-features/more-menu)
+    <div>[Menu ...Plus](/fr/available-features/more-menu)</div>
+  </div>
+  <div style={{ textAlign: 'center' }}>
+    [<Img src="/images/6_screencap_bulkactions.png" alt="Écran Actions en Lots" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />](/fr/available-features/bulk-actions)
+    <div>[Actions en Lots](/fr/available-features/bulk-actions)</div>
+  </div>
 </div>
 
-## DIG (Domain Information Groper)
+## Tous les Écrans
 
-<div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', marginBottom: '32px' }}>
-      <div style={{ flex: 1 }}>
-         <Img src="/images/2_screencap_dig.png" alt="DIG" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
-      </div>
-      <div style={{ width: '50%' }}>
-         - Test DIG
-         - Saisissez un serveur DNS (IP ou FQDN, ex. `8.8.8.8`) et un nom à résoudre
-         - La requête va directement au serveur DNS spécifié (API 29+), pas au résolveur système
-         - Affiche une section de réponse au style `dig` avec colonnes alignées :
-         - Résolution complète de la chaîne CNAME incluse
-         - Gestion gracieuse des erreurs : NXDOMAIN, résolveur injoignable, aucun réseau
-      </div>
-</div>
-
-## PING (Packet INternet Groper)
-<div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', marginBottom: '32px' }}>
-      <div style={{ flex: 1 }}>
-         - Saisissez n'importe quel nom d'hôte ou adresse IP
-         - Appuyez sur **Ping** pour démarrer — le bouton devient rouge et indique **Arrêter** pendant l'exécution
-         - La sortie s'affiche en direct dans une carte terminal monospace avec défilement
-         - Envoie jusqu'à 100 paquets ICMP (`ping -c 100`, ou `ping6` / `ping -6` quand **IPv6 dns resolution** est activé) ; peut être arrêté à tout moment
-         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA explicite avec contournement des IP littérales et vérification du routage IPv6 ; badge `IPv6` sur la carte de statistiques et l'historique)
-         - L'icône d'historique reflète le résultat :
-           - ✅ Tous les paquets sont passés
-           - 🤷‍♂️ Au moins un a réussi mais certains ont été perdus
-           - ❌ Aucune réponse reçue
-         - 5 derniers hôtes pingés conservés en historique cliquable (persisté entre les redémarrages, conservant côte à côte les variantes IPv4/IPv6 et synchronisant le paramètre IPv6 global sur les FQDN)
-      </div>
-      <div style={{ width: '50%' }}>
-         <Img src="/images/3_screencap_ping.png" alt="Ping" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
-      </div>
-</div>
-
-## MORE (dans le nom de l'application ;))
-
-<div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', marginBottom: '32px' }}>
-      <div style={{ flex: 1 }}>
-         <Img src="/images/4_screencap_more.png" alt="DIG" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
-      </div>
-      <div style={{ width: '50%' }}>
-         <p><strong>PLUS</strong></p>
-         - Le nom est NTP DIG PING ..PLUS
-      </div>
-</div>
-
-## Paramètres
-
-<div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', marginBottom: '32px' }}>
-      <div style={{ flex: 1 }}>
-         - **Délai d'attente opérationnel** — délai global (1–60 s) appliqué à tous les outils réseau
-           - Modifications sauvegardées immédiatement sur entrée valide ; annulation au focus-perdu si invalide
-         - **IPv6 dns resolution** — force la résolution des FQDN via des enregistrements `AAAA` uniquement (sans fallback vers `A`) pour NTP, Ping, Scan de Ports, Google Time Sync, Certificat HTTPS, Traceroute et Proxy PAC
-           - Les adresses IPv4 ou IPv6 littérales contournent complètement la résolution DNS (les littérales IPv4 fonctionnent même sur un réseau IPv4 uniquement)
-           - Les FQDN et littérales IPv6 échouent explicitement avec `"Device has no routable IPv6 address"` si le réseau actif n'a pas d'adresse IPv6 routable, et Paramètres affiche un avertissement en ligne
-           - Affiche un badge `IPv6` en haut à droite sur les écrans des outils concernés lorsqu'activé ; les cartes de résultat et l'historique affichent également les badges `IPv6` (IPv6 effectif : littérales IPv6 incluses, littérales IPv4 exclues) et `Proxy` (uniquement lorsqu'un proxy PAC est utilisé ou échoue, pas pour `DIRECT`)
-           - Toucher une entrée d'historique restaure globalement son mode IPv6/Proxy (avec garde-fous pour IP littérales, PAC vide et `DIRECT` PAC) et affiche une notification Snackbar en cas de modification
-         - **Configuration Proxy PAC** — surcharge proxy au niveau application (indépendante du proxy système)
-           - Activer/désactiver le routage proxy
-           - Champ URL/Fichier PAC avec validation de format (http/https ou fichier local)
-           - Scripts PAC évalués avec AndroidX JavaScriptEngine (`AndroidXJsEngine`) ; respecte également **IPv6 dns resolution** pour le téléchargement PAC, `dnsResolve()`, la résolution de l'hôte proxy et **Tester Proxy/PAC**
-           - Résultats PAC mis en cache avec TTL de 5 minutes pour les performances
-           - Supporte les directives `PROXY`, `SOCKS`, et `DIRECT` avec chaînes de fallback
-           - Bouton **"Tester Proxy/PAC"** envoie une requête HEAD via le proxy résolu et rapporte la latence
-           - Dernier résultat et horodatage persistés entre les redémarrages
-           - Appliqué à Google Time Sync (HTTP), Inspecteur de Certificats HTTPS (tunnel SSL CONNECT) et Curl (`HTTP CONNECT`, forme absolue HTTP, SOCKS)
-           - Toutes les erreurs retombent silencieusement sur DIRECT — les problèmes proxy ne bloquent jamais l'utilisation normale
-         - **Diagnostics & Journalisation (`Diagnostics & Logging`)** — journalisation applicative locale centralisée et export assaini
-           - **Journalisation de l'app** (activée par défaut) : persiste les événements `INFO`/`WARN`/`ERROR` de tous les outils et du Proxy PAC dans un fichier glissant de 2 000 entrées (`filesDir/app-logs.log`) avec masquage automatique des secrets et capture des crashs non interceptés
-           - **Journalisation détaillée (`Verbose debug logging`)** (désactivée par défaut) : ajoute les traces `DEBUG`
-           - **Aperçu rapide des journaux (`Quick Log Peek`)** (`Smart`, `Always`, `Off` ; par défaut `Smart`) : contrôle l'icône conditionnelle dans la barre supérieure pour ouvrir la feuille modale d'aperçu
-           - **Inclure le logcat système à l'export** (activé par défaut) : joint les dernières lignes `logcat` du même PID (`-t 500`, hors lignes `ntp_dig/` redondantes) lors d'un partage ou d'une sauvegarde
-           - **Ouvrir les journaux (`Open App Logs`)** : accès direct à la vue complète (les journaux Proxy sont unifiés dans **App Logs** sous la catégorie `PROXY`)
-      </div>
-      <div style={{ width: '50%' }}>
-         <Img src="/images/5_screencap_settings.png" alt="Paramètres" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
-      </div>
-</div>
-
-## Actions en Lots
-<div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', marginBottom: '32px' }}>
-      <div style={{ flex: 1 }}>
-         <Img src="/images/6_screencap_bulkactions.png" alt="DIG" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
-      </div>
-      <div style={{ width: '50%' }}>
-         - Charger un fichier de configuration JSON définissant plusieurs commandes diagnostiques à exécuter en séquence
-         - Supporte les types de commandes intégrés : `ping`, `dig`, `ntp`, `port-scan`, `checkcert`, `curl`, `device-info`, `tracert`, `google-timesync`, `lan-scan`
-         - Supporte le paramètre par commande `--ipv6` sur `ping`, `ntp`, `port-scan`, `checkcert`, `curl`, `tracert` et `google-timesync` (affiche un badge `IPv6` sur les cartes de résultat et `( IPv6 )` dans les rapports texte)
-         - Les préfixes de commande inconnus retombent sur l'exécution shell brute
-         - Chaque commande s'exécute avec un délai de 30 secondes ; les erreurs et délais d'attente sont capturés par commande sans arrêter le lot
-         - Barre de progression en temps réel avec statut par commande (SUCCÈS / ERREUR / DÉLAI D'ATTENTE)
-         - Sortie style terminal avec résultats codés par couleur
-         - Sauvegarde automatique des résultats dans le chemin de `fichier-de-sortie` défini dans la config après exécution (avec validation d'accessibilité en écriture)
-         - Bouton **"Valider Config"** vérifie la structure JSON et l'accessibilité en écriture du chemin de sortie, suggère un chemin de fallback si besoin
-         - Bouton **"Écrire dans le fichier"** lance un sélecteur SAF pour sélectionner manuellement l'emplacement de sauvegarde
-         - Gestion gracieuse des erreurs : JSON invalide, chemins inaccessibles en écriture, échecs réseau — tous capturés et affichés sans planter
-      </div>
-</div>
-
-
-## Traceroute
-
-<div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', marginBottom: '32px' }}>
-      <div style={{ flex: 1 }}>
-         - Saisissez n'importe quel nom d'hôte ou adresse IP
-         - Appuyez sur **Traceroute** pour démarrer — le bouton devient rouge et indique **Arrêter** pendant l'exécution
-         - La sortie s'affiche saut par saut dans une carte terminal monospace avec défilement
-         - Implémenté via `ping -c 1 -t <TTL>` pour sonder (ou `ping6` / `ping -6` quand **IPv6 dns resolution** est activé ; aucun binaire `traceroute` requis)
-         - Affiche l'IP cible résolue et prend en charge **IPv6 dns resolution** (badge `IPv6` en haut à droite, résolution AAAA uniquement ; badge `IPv6` sur la carte de sortie et l'historique)
-         - Chaque saut qui répond avec Time Exceeded révèle son IP et son temps aller-retour
-         - Sonde jusqu'à 30 sauts ; s'arrête automatiquement quand la destination répond
-         - L'icône d'historique reflète le résultat :
-           - ✅ Destination atteinte (tous ou la plupart des sauts ont répondu)
-           - 🤷‍♂️ Certains sauts ont répondu mais la destination n'a pas été atteinte
-           - ❌ Aucun saut n'a répondu
-         - 5 derniers hôtes tracés conservés en historique cliquable (persisté entre les redémarrages, conservant côte à côte les variantes IPv4/IPv6)
-      </div>
-      <div style={{ width: '50%' }}>
-         <Img src="/images/7_screencap_traceroute.png" alt="Traceroute" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
-      </div>
-</div>
-
-## Scan de Ports
-<div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', marginBottom: '32px' }}>
-      <div style={{ flex: 1 }}>
-         <Img src="/images/8_screencap_portscan.png" alt="DIG" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
-      </div>
-      <div style={{ width: '50%' }}>
-         - Vérifier quels ports TCP ou UDP sont ouverts sur une IP ou un nom d'hôte spécifique
-         - Définir des plages de ports personnalisées (début et fin)
-         - Sélectionner entre les protocoles de scan TCP ou UDP
-         - Barre de progression en direct et liste mise à jour dynamiquement des ports ouverts découverts (incluant l'IP cible résolue)
-         - Scan concurrent de ports pour garantir de hautes performances
-         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA explicite avec contournement des IP littérales ; badge `IPv6` sur la carte de résultat et l'historique)
-         - 5 dernières scans conservés en historique cliquable (persisté entre les redémarrages, conservant côte à côte les variantes IPv4/IPv6)
-      </div>
-</div>
-
-## Scanner LAN
-<div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', marginBottom: '32px' }}>
-      <div style={{ flex: 1 }}>
-         - Découvrir les appareils actifs sur votre sous-réseau Wi-Fi ou Ethernet local
-         - Plages de scan personnalisées avec valeurs pré-remplies pour votre sous-réseau actuel
-         - Scan Rapide (IP courantes) ou Scan Complet (balayage de plage personnalisée)
-         - Liste mise à jour en direct avec IP, Nom d'hôte, Adresse MAC, et latence (ms) pour chaque appareil découvert
-         - Suit la progression du scan avec une capacité d'arrêt/annulation
-         - Historique des scans passés persisté entre les redémarrages
-      </div>
-      <div style={{ width: '50%' }}>
-         <Img src="/images/9_screencap_lanscan.png" alt="Scanner LAN" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
-      </div>
-</div>
-
-## Google Time Sync
-<div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', marginBottom: '32px' }}>
-      <div style={{ flex: 1 }}>
-         <Img src="/images/10_screencap_ggtimesync.png" alt="DIG" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
-      </div>
-      <div style={{ width: '50%' }}>
-         - Interroge `http://clients2.google.com/time/1/current` via HTTP et analyse la réponse de temps de Google
-         - Supprime le préfixe de protection XSSI `)]}'` avant l'analyse JSON
-         - Calcule les métriques complètes de synchronisation de type NTP :
-           - 📡 **RTT** — temps aller-retour (T4 − T1)
-           - ⏱ **Décalage d'horloge** — `correctedServerTime − T4` (positif = horloge locale en retard, négatif = en avance)
-           - 🧮 **Heure du serveur corrigée** — `serverTime + RTT / 2`
-         - Indicateur de décalage codé par couleur : 🟢 < 100 ms · 🟠 < 500 ms · 🔴 ≥ 500 ms
-         - Champ hôte personnalisé (défaut : `clients2.google.com`), affichant l'adresse IP résolue
-         - Bouton **Copier le décalage** en un clic pour les workflows d'ajustement manuel d'horloge
-         - États Inactif / Chargement / Succès / Erreur survivant aux rotations et changements de configuration
-         - Supporte le routage proxy optionnel quand Proxy PAC est activé dans Paramètres (affiche l'icône `Proxy` sur les cartes de résultat et l'historique lorsqu'un proxy a été utilisé)
-         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA explicite avec contournement des IP littérales ; badge `IPv6` sur les cartes de résultat et l'historique avec conservation côte à côte des variantes)
-      </div>
-</div>
-
-## Certificat HTTPS
-<div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', marginBottom: '32px' }}>
-      <div style={{ flex: 1 }}>
-         - Saisissez n'importe quel nom d'hôte et port (défaut : `google.com:443`)
-         - Effectue un véritable échange de certificats TLS et extrait la chaîne de certificats de l'homologue
-         - Affiche :
-            - Noms distingués Sujet / Émetteur (CN, O, OU, C) pour chaque certificat de la chaîne
-            - Période de validité (Non avant / Non après) avec jours avant expiration
-            - Statut de validité : ✅ Valide · ⚠️ Expiration Proche · ❌ Expiré · ⚠️ Non Approuvé
-            - Numéro de série, empreintes SHA-256 et SHA-1 (cliquer pour copier)
-            - Noms Alternatifs de Sujet (SANs)
-            - Algorithme de clé, taille de clé, algorithme de signature, profondeur de chaîne
-         - Pour les certificats **non approuvés** ou **expirés**, affiche la **chaîne complète** — feuille → intermédiaire(s) → racine — avec marqueurs `[Feuille]`, `[Intermédiaire N]`, et `[Racine]` pour inspecter les détails de chaque certificat même quand la validation de confiance échoue
-         - 5 derniers hôtes inspectés conservés en historique cliquable (persisté entre les redémarrages, conservant côte à côte les variantes IPv4/IPv6 et Direct/Proxy)
-         - Affiche l'IP résolue et supporte le tunneling SSL via HTTP CONNECT quand Proxy PAC est activé (icône `Proxy` affichée lorsqu'un proxy est réellement utilisé)
-         - Prend en charge **IPv6 dns resolution** dans les Paramètres (badge `IPv6` en haut à droite, résolution AAAA explicite avec contournement des IP littérales et préservation du SNI — l'absence d'enregistrement AAAA échoue avec `No AAAA record found` journalisé en `ERROR` ; badge `IPv6` sur les cartes de résultat et l'historique)
-      </div>
-      <div style={{ width: '50%' }}>
-         <Img src="/images/11_screencap_checkcert.png" alt="Vérifier Certificat" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
-      </div>
-</div>
-
-## Informations Appareil
-<div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', marginBottom: '32px' }}>
-      <div style={{ flex: 1 }}>
-         <Img src="/images/12_screencap_deviceinfo.png" alt="DIG" style={{ maxWidth: '100%', width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
-      </div>
-      <div style={{ width: '50%' }}>
-         <p><strong>Informations Appareil</strong></p>
-         - Vue complète en lecture seule de l'identité, du réseau, de la batterie et de la sécurité de l'appareil
-         - Affiche : Nom de l'Appareil, IMEI, Numéro de Série, ICCID, Version Android, Niveau API, Architecture CPU
-         - Heure Actuelle de l'Appareil (mise à jour auto), Temps depuis Démarrage, Temps depuis Extinction de l'Écran
-         - Réseau : IPv4/IPv6, Masque de Sous-Réseau, Passerelle par Défaut, Serveurs DNS, Serveur NTP, Type de Réseau Actif
-         - SSID Wi-Fi (au mieux sur Android 8–9 sans autorisation de localisation ; affiche une note de restriction Android 10+ sinon), Nom de l'Opérateur Mobile
-         - Niveau de Batterie, Statut de Charge, Santé
-         - RAM Totale/Disponible & Stockage Interne
-         - Statut MDM/Politique d'Appareil (Propriétaire du Périphérique, Propriétaire du Profil, Profil Géré, ou Aucun)
-         - Certificats CA Système et Utilisateur Installés (sujet, dates de validité, type)
-         - Gère les restrictions API d'Android 10+ avec des messages de fallback clairs (ex. "Restreint par Android 10+")
-         - Autorisation Téléphone optionnelle (`READ_PHONE_STATE`) via `ActivityResultContracts` — un refus ne bloque jamais l'écran et affiche une note en ligne (« Permission Téléphone refusée ») à la place des champs de téléphonie concernés
-      </div>
-</div>
-
-## Curl
-<div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', marginBottom: '32px' }}>
-      <div style={{ flex: 1 }}>
-         - Client de diagnostic HTTP/1.1 & HTTPS intégré (cible par défaut : `notes.phttp.com` avec `https (--secure)` coché)
-         - Coller ou saisir `http://` / `https://` supprime automatiquement le schéma et met à jour la case `https (--secure)`
-         - Ligne de contrôles compacte : interrupteur `https` + menu déroulant **Options** à sélection multiple (`Tout effacer`, `-v`, `-I`, `-i`, `-L`, `-k`, `-w`, `--compressed`) affichant les options actives sur une ligne
-         - Section **Avancé** repliable : en-têtes personnalisés (`Nom: valeur`) et `User-Agent` modifiable (le délai d'attente suit les Paramètres globaux)
-         - Prend en charge **IPv6 dns resolution** (badge `IPv6` en haut à droite, résolution AAAA uniquement ; badge `IPv6` sur la carte de sortie et l'historique) et **Proxy PAC** (icône proxy en haut à droite ainsi que sur les résultats/historique lorsqu'un proxy est utilisé ; `HTTP CONNECT` pour HTTPS, forme absolue pour HTTP, SOCKS)
-         - Sortie monospace sélectionnable avec préfixes colorés (`*`, `>`, `<`, erreurs), boutons Copier & Partager, limite de 256 Ko et historique cliquable des 5 dernières exécutions avec pastille de statut colorée et variantes IPv6/Proxy côte à côte
-      </div>
-</div>
-
-## App Logs (Journaux d'Application)
-<div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', marginBottom: '32px' }}>
-      <div style={{ flex: 1 }}>
-         - **Trois points d'accès intégrés** pour diagnostiquer sans interrompre vos tests :
-           - **Aperçu rapide dans la TopAppBar** — appuyez sur l'icône journal (`Smart` / `Always` / `Off` dans Paramètres) depuis n'importe quel outil pour consulter `All`, `Errors` ou `Current Tool` dans une `ModalBottomSheet`, partager en un geste ou ouvrir la vue complète
-           - **Écran complet App Logs** (`...Plus → App Logs`, juste sous Paramètres) — recherche textuelle, filtres par gravité (`All`, `Info+`, `Warn+`, `Errors`) et par catégorie (`APP`, `NTP`, `DNS`, `PING`, `TRACEROUTE`, `PORT_SCAN`, `LAN_SCAN`, `TIME_SYNC`, `HTTPS_CERT`, `CURL`, `PROXY`, `BULK`, `MDM`), retour à la ligne activable, détails dépliables + copie unitaire, et bouton flottant `Latest`
-           - **Paramètres → Diagnostics & Logging** — gestion de la journalisation persistante, du mode verbeux `DEBUG`, du mode d'aperçu rapide et de l'inclusion `logcat`
-         - **Export sécurisé (Partager / Enregistrer / Copier) :** propose `Filtered` ou `All` lorsque des filtres sont actifs, inclut les métadonnées techniques sans PII (version/code app, version Android, transport actif, indicateurs IPv6/Proxy/MDM) et le `logcat` du même PID en option, via `FileProvider` ou Android SAF
-         - **Confidentialité & robustesse :** masque automatiquement `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, `X-Auth-Token` et jetons en ligne ; fichier limité à 2 000 entrées ; capture des crashs non gérés (`logFatalCrashSync`) ; effacement avec annulation (`Undo`)
-      </div>
-</div>
-
+- [Client NTP](/fr/available-features/ntp) — interroger un serveur NTP (heure, décalage d'horloge, latence aller-retour)
+- [DIG](/fr/available-features/dig) — interroger directement un serveur DNS avec résolution complète de la chaîne CNAME
+- [PING](/fr/available-features/ping) — tests ICMP / ICMPv6 en direct avec historique de perte de paquets
+- [Scan de Ports](/fr/available-features/port-scan) — scanner TCP/UDP concurrent sur des plages de ports personnalisées
+- [Traceroute](/fr/available-features/traceroute) — sondage saut par saut par TTL sans binaire `traceroute` requis
+- [Scanner LAN](/fr/available-features/lan-scan) — découverte des appareils sur votre sous-réseau Wi-Fi ou Ethernet (IP, nom, MAC, latence)
+- [Google Time Sync](/fr/available-features/google-time-sync) — vérification de l'heure HTTP via Google avec calcul de RTT et de décalage
+- [Certificat HTTPS](/fr/available-features/https-cert) — échange TLS, chaîne complète de certificats, empreintes et SANs
+- [Curl](/fr/available-features/curl) — client HTTP/1.1 & HTTPS avec en-têtes, redirections, chronométrage et support Proxy PAC
+- [Informations Appareil](/fr/available-features/device-info) — identité, réseau, batterie, stockage, statut MDM et certificats CA en lecture seule
+- [Journaux (App Logs)](/fr/available-features/app-logs) — aperçu rapide, lecteur complet, masquage des secrets et export assaini
+- [Paramètres](/fr/available-features/settings) — délai global, résolution DNS IPv6, Proxy PAC et diagnostics/journalisation
+- [Menu ...Plus](/fr/available-features/more-menu) — point d'accès aux outils supplémentaires, paramètres et utilitaires
+- [Actions en Lots](/fr/available-features/bulk-actions) — exécution par lot depuis un fichier JSON dans l'interface ou via ADB

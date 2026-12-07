@@ -1,0 +1,51 @@
+---
+title: Curl
+description: Client de diagnostic HTTP/1.1 et HTTPS intégré avec en-têtes, redirections, chronométrage, IPv6 et support Proxy PAC
+---
+
+import { Callout } from 'nextra/components'
+
+# Curl
+
+Client de diagnostic HTTP/1.1 & HTTPS intégré permettant d'inspecter codes HTTP, en-têtes, redirections, avertissements TLS, temps de réponse et corps de réponse directement depuis l'appareil.
+
+## Capture d'écran
+
+<Callout type="info">
+Capture d'écran à venir.
+</Callout>
+
+## Utilisation
+
+1. Ouvrez **...Plus → Curl** (cible par défaut : `notes.phttp.com` avec `https (--secure)` coché).
+2. Saisissez ou collez une URL ou un nom d'hôte — coller `http://` ou `https://` supprime automatiquement le schéma et met à jour la case `https (--secure)`.
+3. Sélectionnez vos options dans la ligne de contrôles compacte (interrupteur `https` + menu déroulant **Options**) et dépliez **Avancé** si vous souhaitez ajouter des en-têtes personnalisés ou changer le `User-Agent`.
+4. Lancez la requête, consultez la sortie monospace sélectionnable avec préfixes colorés (`*`, `>`, `<`, erreurs), puis utilisez **Copier** ou **Partager**.
+5. Touchez une entrée dans l'**historique des 5 dernières exécutions** (pastilles de statut colorées) pour la rejouer.
+
+## Options
+
+| Contrôle | Comportement |
+|---|---|
+| `https (--secure)` | Bascule entre HTTP (port 80) et HTTPS (port 443) ; synchronisé automatiquement à la saisie d'une URL avec schéma. |
+| Menu **Options** | Sélection multiple (`Tout effacer`, `-v`, `-I`, `-i`, `-L`, `-k`, `-w`, `--compressed`), avec affichage en ligne des options actives. |
+| Section **Avancé** | Panneau repliable pour en-têtes personnalisés (`Nom: valeur`) et `User-Agent` modifiable (le délai d'attente suit les Paramètres globaux). |
+| **IPv6 dns resolution** (Paramètres) | Badge `IPv6` en haut à droite et résolution `AAAA` uniquement ; badge `IPv6` sur la carte de sortie et l'historique. |
+| **Proxy PAC** (Paramètres) | Icône proxy en haut à droite ainsi que sur les résultats/historique lorsqu'un proxy est utilisé (`HTTP CONNECT` pour HTTPS, forme absolue pour HTTP, SOCKS). |
+| Historique | Persiste les 5 dernières exécutions avec pastille de statut colorée et variantes IPv6/Proxy côte à côte. |
+
+## Conseils & limites
+
+<Callout type="info">
+Les corps de réponse sont limités à **256 Ko** dans l'écran interactif (et à **2 Ko** dans les rapports Actions en Lots).
+</Callout>
+
+## Sous le capot
+
+- [Curl — Implementation Deep Dive (EN)](/en/developers/curl)
+
+## Voir aussi
+
+- [Certificat HTTPS](/fr/available-features/https-cert)
+- [Paramètres](/fr/available-features/settings)
+- [Référence des Pseudo-Commandes (`curl`)](/fr/bulk-actions/pseudo-commands#curl)

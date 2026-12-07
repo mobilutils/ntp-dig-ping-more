@@ -1,0 +1,46 @@
+---
+title: DIG
+description: Query any chosen DNS server directly with dig-style aligned output and full CNAME chain resolution
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# DIG (Domain Information Groper)
+
+Query a specific DNS server directly (bypassing the Android system resolver on API 29+) and inspect the aligned `dig`-style answer section, including full CNAME chain resolution.
+
+## Screenshot
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/2_screencap_dig.png" alt="DIG DNS lookup screen showing aligned answer records" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Walkthrough
+
+1. Open the **DIG** tab in the bottom navigation bar.
+2. Enter a DNS server IP or FQDN (for example `8.8.8.8`).
+3. Enter the domain name (FQDN) you want to resolve.
+4. Run the lookup and review the `dig`-style answer section with aligned columns and resolved CNAME chain.
+
+## Options
+
+| Field | Description |
+|---|---|
+| DNS server | IP address or hostname of the resolver to query directly (for example `8.8.8.8` or `1.1.1.1`). |
+| Domain name | Fully qualified domain name to resolve. |
+
+## Tips & Limits
+
+<Callout type="info">
+Queries go directly to the specified DNS server on Android API 29+, rather than through the device's system resolver. Common failures (`NXDOMAIN`, resolver unreachable, no network) are reported cleanly inline.
+</Callout>
+
+## Under the Hood
+
+- [Dig — Implementation Deep Dive](/en/developers/dig)
+
+## See Also
+
+- [PING](/en/available-features/ping)
+- [Pseudo-Commands Reference (`dig`)](/en/bulk-actions/pseudo-commands#dig)

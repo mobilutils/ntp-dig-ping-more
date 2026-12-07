@@ -1,6 +1,6 @@
 ---
 title: Home
-description: Welcome home
+description: Ad-free Android network diagnostics toolbox (NTP, DIG, PING, Port Scan, Traceroute, HTTPS Cert, Curl, Bulk Actions, MDM) designed for closed and enterprise networks
 ---
 
 # NTP DIG PING MORE
@@ -11,38 +11,52 @@ This project started because I couldn't find a reliable NTP client.
 This app is intended for ALL public.
 My intent is to provide an easy to use, yet powerful tool to make simple network tests.
 
-
 The aim is to have a versatile network toolbox that respects Android standards.
 As far as I see, it is quite easy to get a rooted device and move on with it.
 Nevertheless, a tool respecting Android standards, working on non-rooted devices, that can be run simply felt more perennial.
-Here I went for "let's do it by the book"
+Here I went for "let's do it by the book".
 
-
-To be frank, I was really fed with all the apps out there containing ads.
-When you are doing network checks, those ads add
-noise and are ideal to bias tests we intend to do.
+To be frank, I was really fed up with all the apps out there containing ads.
+When you are doing network checks, those ads add noise and are ideal to bias tests we intend to do.
 
 The app is intended to work on closed networks so it doesn't need internet access.
-The only feature that does is GoogleTimeSync, I'll come back to that later.
+The only feature that does by default is Google Time Sync.
 
-## Main takeaway
+---
+
+## Start Here
+
+Choose the path that matches what you need:
+
+| Audience | Where to start | What you'll find |
+|---|---|---|
+| **Casual user** | [Getting Started](/en/getting-started) | Install the APK, run your first NTP check, and explore the [Available Features](/en/available-features) |
+| **Power user** | [Bulk Actions & Pseudo-Commands](/en/bulk-actions) | Batch JSON configs, all 12 command keywords, ADB `run-as` automation, and bundled sample files |
+| **Developer** | [Developers (EN)](/en/developers) | Kotlin architecture, repository/ViewModel internals, unit tests, and Work Profile walkthroughs |
+| **IT administrator** | [MDM Guide (EN)](/en/mdm-managed-configuration-explained) | Remote Android Enterprise Managed Configuration keys, zero-touch Bulk Actions, and [TestDPC](/en/try-managed-configuration-via-android-test-dpc) |
+
+---
+
+## Main Takeaway
 
 - [x] Free app (no ads)
-- [x] Works in closed network
-- [x] Bulk actions available
+- [x] Works in closed networks (no root required)
+- [x] Bulk actions & ADB automation available
 
 ## Tools
 
-- NTP
-- DIG
-- PING
-- PORT SCANNER
-- TRACEROUTE
-- GOOGLE TIMESYNC (Supports ProxyPAC)
-- HTTPS CERTIFICATE INSPECTOR (Supports ProxyPAC)
-- CURL (HTTP/1.1 & HTTPS, supports ProxyPAC)
-- DEVICE INFOS
-- APP LOGS (In-app diagnostics viewer & export)
+- [NTP](/en/available-features/ntp)
+- [DIG](/en/available-features/dig)
+- [PING](/en/available-features/ping)
+- [PORT SCANNER](/en/available-features/port-scan)
+- [TRACEROUTE](/en/available-features/traceroute)
+- [LAN SCANNER](/en/available-features/lan-scan)
+- [GOOGLE TIMESYNC](/en/available-features/google-time-sync) (Supports ProxyPAC)
+- [HTTPS CERTIFICATE INSPECTOR](/en/available-features/https-cert) (Supports ProxyPAC)
+- [CURL](/en/available-features/curl) (HTTP/1.1 & HTTPS, supports ProxyPAC)
+- [DEVICE INFOS](/en/available-features/device-info)
+- [APP LOGS](/en/available-features/app-logs) (In-app diagnostics viewer & export)
+- [BULK ACTIONS](/en/bulk-actions) (Batch JSON execution)
 
 ---
 

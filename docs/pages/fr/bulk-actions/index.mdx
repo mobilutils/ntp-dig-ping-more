@@ -1,0 +1,45 @@
+---
+title: Actions en Lots & Pseudo-Commandes
+description: Exécutez plusieurs commandes de diagnostic réseau en un seul lot — depuis l'interface, ADB ou des scripts CI
+---
+
+# Actions en Lots & Pseudo-Commandes
+
+Exécutez plusieurs commandes de diagnostic réseau en un seul lot, sans toucher à l'appareil.
+
+Écrivez un fichier de configuration JSON, chargez-le dans l'application ou poussez-le via ADB, et l'application exécute chaque commande dans l'ordre — ping, dig, NTP, scan de ports, traceroute, vérification de certificat HTTPS, curl, etc. — en rassemblant les résultats dans un rapport texte ou CSV.
+
+---
+
+## Pourquoi les Actions en Lots ?
+
+C'est la fonctionnalité autour de laquelle l'application a été conçue. En environnement d'entreprise, diagnostiquer un problème réseau implique souvent d'enchaîner plusieurs outils — vérifier la résolution DNS, contrôler la synchronisation NTP, sonder des ports, tracer une route, inspecter un certificat TLS — dont chaque résultat éclaire le suivant. Les Actions en Lots permettent d'écrire une configuration une fois pour toutes et de la rejouer sur n'importe quel appareil, émulateur ou pipeline CI.
+
+C'est aussi la façon dont l'application elle-même est testée : chaque nouvel outil, chaque cas limite et chaque scénario de timeout passe par ces mêmes fichiers JSON.
+
+---
+
+## Démarrage rapide
+
+1. **Écrire une configuration** — suivez le [Démarrage rapide Actions en Lots](/fr/bulk-actions/bulk-actions-create-use-jsonconfig)
+2. **Choisir vos commandes** — consultez les 12 mots-clés dans la [Référence des Pseudo-Commandes](/fr/bulk-actions/pseudo-commands)
+3. **Exécuter dans l'app ou via ADB** — interface interactive, `adb shell run-as` manuel ou script d'automatisation fourni
+4. **Récupérer les résultats** — rapport texte récapitulatif ou export CSV
+
+---
+
+## Fonctionne aussi dans l'application
+
+Les Actions en Lots ne sont pas réservées à ADB. Ouvrez **Plus → Bulk Actions**, chargez un fichier JSON via le sélecteur de fichiers, vérifiez le nombre de commandes et le timeout détectés, puis lancez l'exécution avec suivi en direct. Activez **CSV output** ou appuyez sur **Write to File** pour enregistrer le rapport où vous le souhaitez.
+
+---
+
+## Pour aller plus loin
+
+| Sujet | Lien |
+|---|---|
+| Créer et utiliser un fichier JSON (UI, ADB, script) | [Démarrage rapide Actions en Lots](/fr/bulk-actions/bulk-actions-create-use-jsonconfig) |
+| Les 12 pseudo-commandes, options et statuts | [Référence des Pseudo-Commandes](/fr/bulk-actions/pseudo-commands) |
+| Schéma JSON, champs, chemins et exemples | [Référence du Fichier JSON (EN)](/fr/bulk-actions/bulk-file-reference) |
+| Fichiers d'exemple et couverture de tests | [Fichiers Exemples & Couverture (EN)](/fr/bulk-actions/sample-files-and-coverage) |
+| Architecture et détails Kotlin (EN) | [Bulk Actions — Implementation Deep Dive](/en/developers/bulk-actions) |

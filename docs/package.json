@@ -1,6 +1,10 @@
 {
     "scripts": {
+        "gen": "node scripts/gen-docs-data.mjs",
+        "check": "node scripts/gen-docs-data.mjs --check",
+        "predev": "node scripts/gen-docs-data.mjs",
         "dev": "next dev",
+        "prebuild": "node scripts/gen-docs-data.mjs",
         "build": "next build",
         "start": "next start"
     },

@@ -1,0 +1,44 @@
+---
+title: Device Information
+description: Read-only view of device identity, network configuration, battery, storage, MDM policy status, and installed CA certificates
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# Device Information
+
+Comprehensive read-only view of device identity, active network settings, battery health, hardware storage, MDM/device policy status, and installed system and user CA certificates.
+
+## Screenshot
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/12_screencap_deviceinfo.png" alt="Device Information screen showing hardware, network, and MDM status" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Walkthrough
+
+1. Open **...More → Device Info**.
+2. Optionally grant or refuse the Phone permission (`READ_PHONE_STATE`) when prompted — refusing never blocks the screen.
+3. Scroll through the grouped diagnostic sections:
+   - **Device identity & OS:** Device Name, IMEI, Serial Number, ICCID, Android Version, API Level, CPU Architecture
+   - **Time & uptime:** Current Device Time (auto-updating), Time Since Boot, Time Since Screen-Off
+   - **Network:** IPv4/IPv6 addresses, Subnet Mask, Default Gateway, DNS Servers, NTP Server, Active Network Type
+   - **Wireless & carrier:** Wi-Fi SSID (best-effort on Android 8–9 without Location permissions; shows Android 10+ restriction note otherwise), Mobile Carrier / Operator name
+   - **Battery & memory:** Battery Level, Charging Status, Health, Total/Available RAM & Internal Storage
+   - **Security & MDM:** MDM / Device Policy Status (Device Owner, Profile Owner, Managed Profile, or None), plus Installed System & User CA Certificates (subject, validity dates, type)
+
+## Tips & Limits
+
+<Callout type="info">
+Restricted identifiers on Android 10+ display clear fallback messages (such as `"Restricted by Android 10+"`). If you deny the optional Phone permission, affected telephony fields display an inline note (`"Phone permission denied"`) while all other sections remain available.
+</Callout>
+
+## Under the Hood
+
+- [Device Info — Implementation Deep Dive](/en/developers/device-info)
+
+## See Also
+
+- [MDM Guide](/en/mdm-managed-configuration-explained)
+- [Pseudo-Commands Reference (`device-info`)](/en/bulk-actions/pseudo-commands#device-info)

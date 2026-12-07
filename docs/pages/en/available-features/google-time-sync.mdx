@@ -1,0 +1,52 @@
+---
+title: Google Time Sync
+description: Query Google's HTTP time endpoint and compute RTT, clock offset, and corrected server time
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# Google Time Sync
+
+Query Google's HTTP time endpoint (`http://clients2.google.com/time/1/current`), strip the `)]}'` XSSI protection prefix, and compute NTP-style synchronization metrics (RTT, clock offset, and corrected server time).
+
+## Screenshot
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/10_screencap_ggtimesync.png" alt="Google Time Sync screen showing RTT and clock offset" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Walkthrough
+
+1. Open **...More → Google Time Sync**.
+2. Keep the default host (`clients2.google.com`) or enter a custom host/URL.
+3. Run the sync check and inspect the resolved IP address plus the computed metrics:
+   - 📡 **RTT** — round-trip time (`T4 − T1`)
+   - ⏱ **Clock Offset** — `correctedServerTime − T4` (positive = local clock behind, negative = ahead), color-coded: 🟢 `< 100 ms` · 🟠 `< 500 ms` · 🔴 `≥ 500 ms`
+   - 🧮 **Corrected Server Time** — `serverTime + RTT / 2`
+4. Tap **Copy Offset** to copy the offset for manual clock-adjustment workflows.
+
+## Options
+
+| Setting / Feature | Behavior |
+|---|---|
+| Custom host | Defaults to `clients2.google.com` and displays the resolved IP address. |
+| **Proxy PAC** (Settings) | Supports optional proxy routing when Proxy PAC is enabled; shows a `Proxy` icon on result cards and history entries when routed via a proxy. |
+| **IPv6 dns resolution** (Settings) | Shows a top-right `IPv6` badge, performs explicit `AAAA` lookup with literal-IP bypass, and stamps `IPv6` on result cards and history entries (keeping variants side-by-side). |
+| State persistence | Idle / Loading / Success / Error states survive screen rotation and configuration changes. |
+
+## Tips & Limits
+
+<Callout type="warning">
+Google Time Sync is the **only** tool in the app that targets an external internet service by default (`clients2.google.com`), unless you override the host or route through a corporate proxy.
+</Callout>
+
+## Under the Hood
+
+- [Google Time Sync — Implementation Deep Dive](/en/developers/google-time-sync)
+
+## See Also
+
+- [NTP Client](/en/available-features/ntp)
+- [Settings](/en/available-features/settings)
+- [Pseudo-Commands Reference (`google-timesync`)](/en/bulk-actions/pseudo-commands#google-timesync)

@@ -2,8 +2,8 @@
 export default {
     'automated-testing-guide': 'Automated Testing Guide',
     'jacoco-setup': 'JaCoCo Setup',
-    'test-managed-configuration-(mdm)': 'Test Managed Config (MDM)',
-    'working-within-workprofile-(mdm)': 'Working within WorkProfile (MDM)',
+    'test-managed-configuration-mdm': 'Test Managed Config (MDM)',
+    'working-within-workprofile-mdm': 'Working within WorkProfile (MDM)',
     'walkthrough-android-7-realdevice-samsung-xcover4-workprofile-setup-run': 'Samsung Android 7 Walkthrough',
     'walkthrough-android-9-workprofile-setup-run': 'Android 9 WorkProfile Walkthrough',
     'walkthrough-android-9-realdevice-samsung-workprofile-setup-run': 'Samsung Android 9 Walkthrough',

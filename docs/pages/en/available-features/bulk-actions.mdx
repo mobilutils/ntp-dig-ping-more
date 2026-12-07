@@ -1,0 +1,56 @@
+---
+title: Bulk Actions (Screen)
+description: Run a JSON sequence of diagnostic commands in the app UI with live progress, validation, CSV toggle, and auto-save
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# Bulk Actions (Screen)
+
+Load a JSON configuration file in the app UI (or launch it via ADB) to execute a sequence of diagnostic commands (`ping`, `dig`, `ntp`, `port-scan`, `checkcert`, `curl`, `device-info`, `tracert`, `google-timesync`, `lan-scan`, plus `sleep` and `comment`) with live progress and plain-text or CSV export.
+
+<Callout type="info">
+Looking for JSON schemas, all 12 pseudo-commands, ADB automation, or bundled sample files? Go to the dedicated **[Bulk Actions & Pseudo-Commands](/en/bulk-actions)** section.
+</Callout>
+
+## Screenshot
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/6_screencap_bulkactions.png" alt="Bulk Actions screen running commands with status badges" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Walkthrough
+
+1. Open **...More → Bulk Actions**.
+2. Tap **Load JSON Config** and pick a `.json` file from the system file picker (or tap **Validate Config** to verify JSON structure and `output-file` writability — if unwritable, a fallback path is suggested).
+3. Tap **Run All Commands** to execute each entry sequentially with a real-time progress bar and color-coded terminal output (`SUCCESS` / `WARNING` / `ERROR` / `TIMEOUT` / `CLOSED` / `COMMENT`).
+4. Results auto-save to `"output-file"` if configured, or tap **Write to File** to pick a destination manually via the system file picker.
+
+## Options
+
+| Control / Behavior | Details |
+|---|---|
+| **Validate Config** | Checks JSON structure and `output-file` writability, suggesting a fallback path if needed. |
+| **CSV output** toggle | Exports results as CSV instead of plain text (persisted preference; also activated by `"output-as-csv": true` in the JSON header). |
+| **Write to File** | Launches the system file picker for manual save location selection. |
+| Timeouts & failures | Each command defaults to 30 s (overridable via `"timeout"` or inline `-t` / `-m`); failures and timeouts are captured per command without stopping the batch. |
+| Per-command `--ipv6` | Supported on `ping`, `ntp`, `port-scan`, `checkcert`, `curl`, `tracert`, and `google-timesync` (shows an `IPv6` badge in UI and `( IPv6 )` in exported text reports). |
+| Unknown keywords | Unrecognized command prefixes fall back to raw shell execution. |
+
+## Tips & Limits
+
+<Callout type="warning">
+Invalid JSON, unwritable output paths, and network errors are captured cleanly on screen without crashing the batch. See [Pseudo-Commands Reference](/en/bulk-actions/pseudo-commands) for the raw-shell fallback caveat.
+</Callout>
+
+## Under the Hood
+
+- [Bulk Actions — Implementation Deep Dive](/en/developers/bulk-actions)
+
+## See Also
+
+- [Bulk Actions & Pseudo-Commands Overview](/en/bulk-actions)
+- [Bulk Actions Quickstart](/en/bulk-actions/bulk-actions-create-use-jsonconfig)
+- [Pseudo-Commands Reference](/en/bulk-actions/pseudo-commands)
+- [Bulk File Reference](/en/bulk-actions/bulk-file-reference)

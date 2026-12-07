@@ -3,7 +3,10 @@ name: Deploy Docs to GitHub Pages
 on:
   push:
     branches: [ghpages/*]
-    paths: ['docs/**']
+    paths:
+      - 'docs/**'
+      - 'scripts/config-files_bulk-actions/**'
+      - '.github/workflows/deploy-docs-to-github-pages.yml'
   workflow_dispatch:
 
 permissions:
@@ -29,9 +32,27 @@ jobs:
           cache: 'npm'
           cache-dependency-path: docs/package-lock.json
       - run: npm ci || npm install
+      - name: Verify generated docs data & _meta integrity
+        run: npm run check
       - run: npm run build
         env:
           BASE_PATH: /${{ github.event.repository.name }}
+      - name: Link-check built site (EN & FR)
+        env:
+          BASE_PATH: /${{ github.event.repository.name }}
+        run: |
+          mkdir -p /tmp/site && ln -sfn "$PWD/out" "/tmp/site${BASE_PATH}"
+          npx --yes serve@14.2.6 /tmp/site -l 8080 >/tmp/serve.log 2>&1 &
+          SRV_PID=$!
+          trap 'kill $SRV_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS "http://127.0.0.1:8080${BASE_PATH}/en/" >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.5
+          done
+          npx --yes linkinator@8.1.0 "http://127.0.0.1:8080${BASE_PATH}/en/" --recurse --skip '^(?!http://127\.0\.0\.1:8080)'
+          npx --yes linkinator@8.1.0 "http://127.0.0.1:8080${BASE_PATH}/fr/" --recurse --skip '^(?!http://127\.0\.0\.1:8080)'
       - uses: actions/upload-pages-artifact@v3
         with:
           path: docs/out

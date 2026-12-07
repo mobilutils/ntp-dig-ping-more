@@ -1,0 +1,48 @@
+---
+title: Traceroute
+description: Sondage saut par saut par TTL via ping sans binaire traceroute requis
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# Traceroute
+
+Tracez le chemin réseau vers n'importe quel nom d'hôte ou adresse IP saut par saut, en affichant les IP intermédiaires et temps aller-retour en direct sans nécessiter de binaire `traceroute`.
+
+## Capture d'écran
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/7_screencap_traceroute.png" alt="Écran Traceroute affichant les sauts TTL en direct" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Utilisation
+
+1. Ouvrez **...Plus → Traceroute**.
+2. Saisissez un nom d'hôte ou une adresse IP.
+3. Appuyez sur **Traceroute** pour démarrer — le bouton devient rouge et indique **Arrêter** pendant l'exécution.
+4. Suivez la sortie saut par saut dans la carte terminal monospace : chaque saut qui répond avec Time Exceeded révèle son IP et son RTT.
+5. Le tracé s'arrête automatiquement lorsque la destination répond (ou après 30 sauts), ou manuellement avec **Arrêter**.
+
+## Options
+
+| Option / Comportement | Détails |
+|---|---|
+| Méthode de sondage | Implémenté via `ping -c 1 -t <TTL>` (ou `ping6` / `ping -6` quand **IPv6 dns resolution** est activé), jusqu'à 30 sauts. |
+| **IPv6 dns resolution** (Paramètres) | Badge `IPv6` en haut à droite, résolution `AAAA` uniquement ; affiche l'IP cible résolue et appose un badge `IPv6` sur la carte de sortie et l'historique. |
+| Historique & statuts | 5 derniers hôtes tracés persistés entre redémarrages (IPv4/IPv6 côte à côte). Icônes : ✅ destination atteinte · 🤷‍♂️ certains sauts ont répondu · ❌ aucun saut n'a répondu. |
+
+## Conseils & limites
+
+<Callout type="info">
+Comme les appareils Android embarquent rarement un exécutable `traceroute`, le sondage s'appuie sur `ping` avec TTL incrémental. Les pare-feux filtrant ICMP Time Exceeded apparaissent comme sauts muets (`* * *`).
+</Callout>
+
+## Sous le capot
+
+- [Traceroute — Implementation Deep Dive (EN)](/en/developers/traceroute)
+
+## Voir aussi
+
+- [PING](/fr/available-features/ping)
+- [Référence des Pseudo-Commandes (`tracert`)](/fr/bulk-actions/pseudo-commands#tracert)

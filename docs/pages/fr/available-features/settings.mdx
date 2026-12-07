@@ -1,0 +1,49 @@
+---
+title: Paramètres
+description: Configurer le délai d'attente global, la résolution DNS IPv6 uniquement, le Proxy PAC et les journaux de diagnostic
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# Paramètres
+
+Configurez le comportement réseau global de l'application : **Délai d'attente opérationnel**, **IPv6 dns resolution**, **Configuration Proxy PAC** et **Diagnostics & Journalisation**.
+
+## Capture d'écran
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/5_screencap_settings.png" alt="Écran Paramètres montrant délai, IPv6, Proxy PAC et journalisation" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Utilisation
+
+1. Ouvrez **...Plus → Paramètres**.
+2. Réglez le **Délai d'attente opérationnel** (`1–60` s) : sauvegardé immédiatement sur entrée valide, annulé à la perte de focus si invalide.
+3. Activez **IPv6 dns resolution** pour forcer la résolution des FQDN via des enregistrements `AAAA` uniquement.
+4. Configurez le **Proxy PAC** (activation, URL `http`/`https` ou chemin de fichier local, puis bouton **Tester Proxy/PAC** pour vérifier la latence).
+5. Ajustez les interrupteurs **Diagnostics & Journalisation** ou ouvrez directement **App Logs**.
+
+## Options
+
+| Section | Options & Comportement |
+|---|---|
+| **Délai d'attente opérationnel** | Délai global (`1–60` s) appliqué à tous les outils réseau ; sauvegardé dès qu'il est valide, annulé à la perte de focus sinon. |
+| **IPv6 dns resolution** | Force la résolution des FQDN via des enregistrements `AAAA` uniquement (sans fallback `A`) pour NTP, Ping, Scan de Ports, Google Time Sync, Certificat HTTPS, Traceroute, Curl et Proxy PAC (téléchargement PAC, `dnsResolve()`, résolution d'hôte proxy et **Tester Proxy/PAC**). Les IPv4/IPv6 littérales contournent la résolution DNS (les littérales IPv4 fonctionnent même sur un réseau IPv4 uniquement). Les FQDN et littérales IPv6 échouent explicitement avec `"Device has no routable IPv6 address"` sans adresse IPv6 routable (avec avertissement en ligne dans Paramètres). Affiche un badge `IPv6` en haut à droite, appose les badges `IPv6` (effectif) et `Proxy` sur les résultats/historique, et restaure le mode IPv6/Proxy lors du toucher d'une entrée d'historique (avec notification Snackbar et garde-fous pour IP littérales, PAC vide et `DIRECT`). |
+| **Configuration Proxy PAC** | Surcharge proxy applicative indépendante du proxy système. Évalue les scripts PAC avec AndroidX JavaScriptEngine (cache TTL de 5 minutes) ; supporte `PROXY`, `SOCKS` et `DIRECT` avec chaînes de fallback. **Tester Proxy/PAC** envoie une requête `HEAD` via le proxy résolu et persiste le dernier résultat et horodatage. Appliqué à **Google Time Sync** (HTTP), **Certificat HTTPS** (tunnel SSL CONNECT) et **Curl** (`HTTP CONNECT`, forme absolue HTTP, `SOCKS`). Toutes les erreurs retombent silencieusement sur `DIRECT` sans bloquer l'utilisation normale. |
+| **Diagnostics & Journalisation** | **Journalisation de l'app** (activée par défaut, 2 000 entrées avec masquage des secrets et capture des crashs) ; **Journalisation détaillée (`Verbose debug logging`)** (désactivée par défaut, traces `DEBUG`) ; **Aperçu rapide (`Quick Log Peek`)** (`Smart`, `Always`, `Off` ; défaut `Smart`) ; **Inclure le logcat système à l'export** (activée par défaut, `-t 500` du même PID) ; bouton **Ouvrir les journaux (`Open App Logs`)** (les journaux Proxy sont unifiés dans App Logs sous `PROXY`). |
+
+## Conseils & limites
+
+<Callout type="info">
+Tous ces réglages peuvent aussi être poussés à distance par un administrateur IT via Android Enterprise Managed Configuration — consultez le [MDM Guide (EN)](/en/mdm-managed-configuration-explained).
+</Callout>
+
+## Sous le capot
+
+- [Settings — Implementation Deep Dive (EN)](/en/developers/settings)
+
+## Voir aussi
+
+- [Journaux (App Logs)](/fr/available-features/app-logs)
+- [MDM Guide (EN)](/en/mdm-managed-configuration-explained)

@@ -1,0 +1,56 @@
+---
+title: Actions en Lots (Écran)
+description: Exécuter une séquence JSON de commandes de diagnostic dans l'interface avec progression en direct, validation, export CSV et sauvegarde auto
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# Actions en Lots (Écran)
+
+Chargez un fichier de configuration JSON dans l'interface (ou lancez-le via ADB) pour exécuter séquentiellement une liste de commandes (`ping`, `dig`, `ntp`, `port-scan`, `checkcert`, `curl`, `device-info`, `tracert`, `google-timesync`, `lan-scan`, plus `sleep` et `comment`) avec suivi en direct et export texte ou CSV.
+
+<Callout type="info">
+Vous cherchez le schéma JSON, les 12 pseudo-commandes, l'automatisation ADB ou les fichiers d'exemple ? Rendez-vous dans la section dédiée **[Actions en Lots & Pseudo-Commandes](/fr/bulk-actions)**.
+</Callout>
+
+## Capture d'écran
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/6_screencap_bulkactions.png" alt="Écran Actions en Lots affichant la progression et les statuts des commandes" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Utilisation
+
+1. Ouvrez **...Plus → Bulk Actions**.
+2. Appuyez sur **Load JSON Config** et sélectionnez votre fichier `.json` dans le sélecteur système (ou **Valider Config** pour vérifier la structure JSON et les droits en écriture de `output-file`, avec suggestion d'un chemin de repli si besoin).
+3. Appuyez sur **Run All Commands** pour exécuter chaque commande séquentiellement avec barre de progression en temps réel et sortie terminal codée par couleur (`SUCCESS` / `WARNING` / `ERROR` / `TIMEOUT` / `CLOSED` / `COMMENT`).
+4. Les résultats sont automatiquement enregistrés dans `"output-file"` s'il est défini, ou utilisez **Écrire dans le fichier** pour choisir manuellement l'emplacement via le sélecteur SAF.
+
+## Options
+
+| Contrôle / Comportement | Détails |
+|---|---|
+| **Valider Config** | Vérifie la structure JSON et l'accessibilité en écriture du chemin de sortie, en proposant un chemin de repli si nécessaire. |
+| Interrupteur **CSV output** | Exporte au format CSV plutôt qu'en rapport texte (préférence mémorisée ; également activable via `"output-as-csv": true` dans l'en-tête JSON). |
+| **Écrire dans le fichier** | Lance le sélecteur SAF pour enregistrer manuellement le rapport. |
+| Timeouts & erreurs | Chaque commande dispose par défaut de 30 s (surchargeable par `"timeout"` ou `-t` / `-m`) ; les erreurs et dépassements sont capturés par commande sans interrompre le lot. |
+| `--ipv6` par commande | Supporté sur `ping`, `ntp`, `port-scan`, `checkcert`, `curl`, `tracert` et `google-timesync` (badge `IPv6` à l'écran et `( IPv6 )` dans les rapports texte). |
+| Mots-clés inconnus | Les préfixes non reconnus retombent sur l'exécution shell brute. |
+
+## Conseils & limites
+
+<Callout type="warning">
+Les JSON invalides, chemins non inscriptibles et échecs réseau sont capturés proprement à l'écran sans planter l'application. Consultez la [Référence des Pseudo-Commandes](/fr/bulk-actions/pseudo-commands) concernant l'avertissement sur le repli shell brut.
+</Callout>
+
+## Sous le capot
+
+- [Bulk Actions — Implementation Deep Dive (EN)](/en/developers/bulk-actions)
+
+## Voir aussi
+
+- [Présentation Actions en Lots & Pseudo-Commandes](/fr/bulk-actions)
+- [Démarrage rapide Actions en Lots](/fr/bulk-actions/bulk-actions-create-use-jsonconfig)
+- [Référence des Pseudo-Commandes](/fr/bulk-actions/pseudo-commands)
+- [Référence du Fichier JSON (EN)](/fr/bulk-actions/bulk-file-reference)

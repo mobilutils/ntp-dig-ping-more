@@ -1,0 +1,49 @@
+---
+title: PING
+description: Run live-streaming ICMP or ICMPv6 echo tests with stop control and packet loss history
+---
+
+import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
+
+# PING (Packet INternet Groper)
+
+Send ICMP (or ICMPv6) echo requests to any hostname or IP address, watch live monospace output stream in real time, and review summary statistics.
+
+## Screenshot
+
+<div style={{ maxWidth: '320px', margin: '16px 0' }}>
+  <Img src="/images/3_screencap_ping.png" alt="PING screen streaming ICMP output" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+</div>
+
+## Walkthrough
+
+1. Open the **PING** tab in the bottom navigation bar.
+2. Enter any hostname or IP address.
+3. Tap **Ping** to start — the button turns red and becomes **Stop** while running.
+4. Watch the output stream live in a scrolling monospace terminal card; tap **Stop** at any time to end early.
+5. Tap any of the last **5 pinged hosts** in history to replay it.
+
+## Options
+
+| Setting / Behavior | Details |
+|---|---|
+| Packet count | Sends up to 100 ICMP packets (`ping -c 100`, or `ping6` / `ping -6` when **IPv6 dns resolution** is enabled). |
+| **IPv6 dns resolution** (Settings) | Shows a top-right `IPv6` badge, performs explicit `AAAA` resolution with literal-IP bypass and IPv6 routing check, and stamps an `IPv6` badge on the stats card and history entries. |
+| History & outcomes | Last 5 hosts persisted across restarts (IPv4 and IPv6 kept side-by-side; replaying an FQDN syncs global IPv6). Icons reflect the result: ✅ all packets went through · 🤷‍♂️ partial packet loss · ❌ no reply received. |
+
+## Tips & Limits
+
+<Callout type="info">
+If **IPv6 dns resolution** is enabled on an IPv4-only network, hostname queries fail explicitly rather than falling back to IPv4, while literal IPv4 addresses still bypass DNS.
+</Callout>
+
+## Under the Hood
+
+- [Ping — Implementation Deep Dive](/en/developers/ping)
+
+## See Also
+
+- [Traceroute](/en/available-features/traceroute)
+- [Settings](/en/available-features/settings)
+- [Pseudo-Commands Reference (`ping`)](/en/bulk-actions/pseudo-commands#ping)

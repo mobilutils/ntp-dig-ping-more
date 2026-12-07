@@ -1,0 +1,35 @@
+---
+title: Try MDM with TestDPC
+description: Try Android Enterprise Managed Configuration locally using Google's TestDPC app before deploying via an MDM console
+---
+
+import { Callout } from 'nextra/components'
+
+# Try Managed Configuration via Android TestDPC
+
+<Callout type="info">
+This page is a user-facing overview stub. For the complete, device-verified setup steps, follow the developer testing guide and real-device walkthroughs linked below.
+</Callout>
+
+## What is TestDPC?
+
+**TestDPC** (Device Policy Controller) is Google's official open-source sample app for testing Android Enterprise policies and **Managed Configurations** (App Restrictions) locally on an emulator or physical test device — without needing a full corporate MDM/EMM server (such as Intune, Workspace ONE, or Jamf).
+
+Using TestDPC, you can:
+
+- Provision a **Work Profile** or set **Device Owner** on a test device.
+- Push any of **NTP DIG PING MORE**'s managed configuration keys (default NTP/DNS/Ping/Port-Scan/HTTPS-Cert hosts, IPv6 mode, Proxy PAC URL, logging flags, or zero-touch Bulk Actions JSON payloads).
+- Verify live updates in the app immediately.
+
+---
+
+## Step-by-Step Guides
+
+- **IT Administrator Reference (all keys & examples):** [MDM Managed Configuration Explained](/en/mdm-managed-configuration-explained)
+- **Full TestDPC Setup & Testing Guide (EN):** [Testing Managed Configuration (MDM)](/en/developers/tests/test-managed-configuration-mdm)
+- **Work Profile Notes & Device Walkthroughs (EN):**
+  - [Working within WorkProfile (MDM)](/en/developers/tests/working-within-workprofile-mdm)
+  - [Android 15 WorkProfile Walkthrough](/en/developers/tests/walkthrough-android-15-workprofile-setup-run)
+  - [Android 16 WorkProfile Walkthrough](/en/developers/tests/walkthrough-android-16-workprofile-setup-run)
+
+{/* TODO: Add condensed end-user screenshots and quick TestDPC checklist directly on this page. */}

@@ -1,0 +1,248 @@
+---
+title: Pseudo-Commands Reference
+description: Complete reference for all 12 Bulk Actions pseudo-commands — syntax, flags, IPv6 rules, examples, and result statuses
+---
+
+import { Callout } from 'nextra/components'
+
+# Pseudo-Commands Reference
+
+A **pseudo-command** is a built-in keyword recognized by Bulk Actions inside the `"run"` object of a JSON configuration file. Instead of launching an arbitrary shell binary, recognized keywords invoke the app's built-in diagnostic tools directly and return structured status badges (`SUCCESS`, `WARNING`, `ERROR`, `TIMEOUT`, `CLOSED`, `COMMENT`) for both the interactive UI and plain-text / CSV reports.
+
+There are **12 pseudo-commands** in total: **10 tool commands + 2 control keywords (`sleep`, `comment`)**.
+
+---
+
+## Supported Keywords
+
+{/* CANONICAL: link here, do not copy */}
+{/* BEGIN GENERATED: keywords */}
+| Keyword | Purpose |
+|---|---|
+| `ping` | ICMP / ICMPv6 echo ping |
+| `dig` | DNS resolution against a chosen server |
+| `ntp` | NTP server time query |
+| `port-scan` | TCP port scan (no `portscan` alias) |
+| `checkcert` | HTTPS TLS certificate inspection |
+| `curl` | HTTP/1.1 & HTTPS request inspection |
+| `device-info` | Device network, hardware, and identity report |
+| `tracert` | Traceroute via TTL probing |
+| `google-timesync` | Google Time Sync HTTP date/offset check |
+| `lan-scan` | Local Wi-Fi subnet ping & ARP discovery |
+| `sleep` | Pause batch execution for N seconds |
+| `comment` | Add an annotation to reports (not counted as an action) |
+{/* END GENERATED: keywords */}
+
+---
+
+## Cross-Cutting Rules
+
+### Forced IPv6 (`--ipv6`)
+
+The commands **`ping`**, **`ntp`**, **`port-scan`**, **`checkcert`**, **`curl`**, **`tracert`**, and **`google-timesync`** accept `--ipv6`:
+
+- **Pre-check:** verifies that the device currently has a routable IPv6 address; fails fast with `ERROR` on IPv4-only networks.
+- **Literal IPs:** literal IPv4/IPv6 addresses bypass DNS lookup.
+- **Hostnames:** resolved via `AAAA` records only (no IPv4 fallback); fails explicitly if no `AAAA` record exists.
+- **Reporting:** UI shows an `IPv6` badge and text reports tag the entry with `( IPv6 )`.
+
+### Raw Shell Fallback
+
+<Callout type="warning">
+Unrecognized command prefixes fall through to a raw system shell command. The exit code is printed in the output, **not** interpreted — a failing shell command still reports `SUCCESS` unless it throws an error or times out. Always double-check keyword spelling (for example `port-scan`, not `portscan`).
+</Callout>
+
+---
+
+## Tool Commands
+
+### `ping`
+
+Send ICMP (or ICMPv6 with `--ipv6`) echo requests using the device's `ping` / `ping6` binary.
+
+- **Syntax:** `ping [-c N] [-t N] [--ipv6] <host>`
+- **Flags:**
+  - `-c N` — packet count (default `4`)
+  - `-t N` — per-packet wait timeout in seconds (`-W N` passed to `ping`) **and** per-command timeout override
+  - `--ipv6` — force AAAA resolution / ICMPv6
+  - Other standard `ping` flags (such as `-s`, `-i`, `-W`) placed before `<host>` are accepted.
+- **Example:** `ping -c 4 -t 10 --ipv6 google.com`
+- **Statuses:** `SUCCESS` (exit code 0), `ERROR` (non-zero exit code, unknown host, or missing IPv6), `TIMEOUT` (exceeded command timeout).
+
+### `dig`
+
+Perform a DNS lookup (A/AAAA/CNAME depending on resolver query) against a specified DNS server.
+
+- **Syntax:**
+  - `dig [@server] [-t N] <fqdn>`
+  - `dig <fqdn> @<server> [-t N]` (both parameter orders are supported)
+- **Flags & defaults:**
+  - `@server` — DNS server IP or hostname (default `8.8.8.8` when omitted)
+  - `-t N` — per-command timeout override in seconds
+- **Examples:**
+  - `dig @1.1.1.1 example.com`
+  - `dig google.com @8.8.8.8 -t 5`
+- **Statuses:** `SUCCESS`, `ERROR` (NXDOMAIN, DNS error, no network, or failure), `TIMEOUT`.
+
+### `ntp`
+
+Query an NTP server over UDP port 123 for server time, clock offset, and round-trip delay.
+
+- **Syntax:** `ntp [--ipv6] [server] [-t N]`
+- **Flags & defaults:**
+  - `server` — NTP host (default `pool.ntp.org`; place `-t N` **after** `server` if specifying both)
+  - `-t N` — per-command timeout override in seconds
+  - `--ipv6` — force AAAA lookup
+- **Example:** `ntp --ipv6 time.cloudflare.com`
+- **Statuses:** `SUCCESS`, `ERROR` (DNS failure, socket timeout, no network, or error), `TIMEOUT`.
+
+### `port-scan`
+
+Probe TCP ports concurrently (batches of 50 sockets) on a target host.
+
+<Callout type="info">
+The keyword is strictly `port-scan` — there is no `portscan` alias.
+</Callout>
+
+- **Syntax:**
+  - `port-scan -p <ports> [-t N] [--ipv6] <host>`
+  - `port-scan <ports> [-t N] [--ipv6] <host>` (positional ports)
+- **Flags & defaults:**
+  - `-p <ports>` or positional `<ports>` — comma-separated ports and/or `start-end` ranges (default `22`), e.g. `80,443,8000-8010`
+  - `-t N` — per-port TCP connect timeout in seconds (default `2` s) **and** outer per-command timeout override
+  - `--ipv6` — force AAAA resolution
+- **Examples:**
+  - `port-scan -p 80,443 google.com`
+  - `port-scan 80-82 -t 5 --ipv6 example.com`
+- **Statuses:** `SUCCESS` (at least one open port found), `CLOSED` (scan finished with zero open ports), `ERROR` (unknown host or error), `TIMEOUT`.
+
+### `checkcert`
+
+Connect over TLS and inspect the server certificate chain (subject, issuer, validity window, days until expiry, serial, SHA-256 fingerprint). Uses the batch PAC proxy when `url-proxypac` or `file-proxypac` is set in the config header.
+
+- **Syntax:** `checkcert [-p port] [-t N] [--ipv6] <host>`
+- **Flags & defaults:**
+  - `-p port` — TCP port (default `443`)
+  - `-t N` — per-command timeout override in seconds
+  - `--ipv6` — force AAAA resolution
+- **Example:** `checkcert -p 443 --ipv6 google.com`
+- **Statuses:** `SUCCESS` (valid, trusted chain), `WARNING` (expired certificate or untrusted chain), `ERROR` (no network, unresolved host, timeout, proxy error, or missing IPv6), `TIMEOUT`.
+
+### `curl`
+
+Execute an HTTP/1.1 or HTTPS request with optional headers, method, redirects, timing, and TLS inspection. Uses the batch PAC proxy when configured. Response bodies are truncated at **2 KB** in Bulk Actions reports.
+
+- **Syntax:** `curl [options] <url-or-host>`
+- **Flags:**
+  - `--secure` — app-specific flag: forces `https://` for bare hostnames (if an explicit `http://` URL is also given, `http://` wins and emits a `WARNING`)
+  - `-v` / `--verbose` — verbose trace output
+  - `-I` / `--head` — HTTP `HEAD` request (headers only)
+  - `-i` / `--include` — include response headers in output
+  - `-L` / `--location` — follow HTTP redirects
+  - `-k` / `--insecure` — bypass TLS certificate/hostname verification (produces `WARNING`)
+  - `-w` — append timing summary
+  - `--compressed` — request compressed response (`Accept-Encoding`)
+  - `--ipv6` — force AAAA resolution
+  - `-m N` / `--max-time N` (or `--max-time=N`) — max transfer time in seconds (also overrides the config timeout, with a 1.5 s outer grace margin so curl reports its own timeout error)
+  - `-X <method>` / `--request <method>` — HTTP method (e.g. `GET`, `HEAD`, `POST`)
+  - `-H "Name: value"` / `--header "Name: value"` — custom request header (repeatable)
+  - `-A <ua>` / `--user-agent <ua>` — custom `User-Agent`
+  - Combined short boolean flags (such as `-vikL`) are supported. Unsupported flags (including `-4`, `-d`, `-u`, `-x`) fail fast with `ERROR`.
+- **Scheme rules:** bare host → `http` (port 80); bare host + `--secure` → `https` (port 443); explicit `http://` or `https://` → used as given.
+- **Examples:**
+  - `curl -IL --secure example.com`
+  - `curl -m 10 -H "Accept: application/json" https://httpbin.org/get`
+- **Statuses:** `SUCCESS` (HTTP `< 400` without warnings), `WARNING` (HTTP `≥ 400`, TLS bypassed with `-k`, or `--secure` + `http://` conflict), `ERROR` (DNS, transport, proxy, TLS, timeout, or unsupported flag).
+
+### `device-info`
+
+Collect device identity, Android version/API, IPv4/IPv6 addresses, subnet/gateway/NTP/DNS, carrier/Wi-Fi SSID, battery health/level, uptime, RAM/storage, CPU ABI, and active network type.
+
+- **Syntax:** `device-info` (no options)
+- **Example:** `device-info`
+- **Statuses:** `SUCCESS`, `ERROR`.
+
+### `tracert`
+
+Probe the network path to a host using ICMP pings with incrementing TTL from `1` up to `maxHops`.
+
+- **Syntax:** `tracert [-t maxHops] [--ipv6] <host>`
+- **Flags & defaults:**
+  - `-t maxHops` — maximum TTL hops (default `30` when omitted) **and** per-command timeout override in seconds
+  - `--ipv6` — force AAAA resolution
+- **Example:** `tracert -t 20 google.com`
+- **Statuses:** `SUCCESS` (`COMPLETE`), `ERROR` (missing host, unknown host, or error), `TIMEOUT`.
+
+### `google-timesync`
+
+Fetch Google's HTTP time endpoint (`Date` header) and compute round-trip time, offset, and corrected time. Uses the batch PAC proxy when configured.
+
+- **Syntax:** `google-timesync [--ipv6] [url] [-t N]`
+- **Flags & defaults:**
+  - `url` — custom `http://` or `https://` URL (default `http://clients2.google.com/time/1/current`)
+  - `-t N` — per-command timeout override in seconds (place after `url` when specifying a custom URL)
+  - `--ipv6` — force AAAA resolution
+- **Example:** `google-timesync --ipv6`
+- **Statuses:** `SUCCESS`, `ERROR` (no network, HTTP error, parse error, proxy error, or timeout), `TIMEOUT`.
+
+### `lan-scan`
+
+Discover live hosts on the active Wi-Fi IPv4 subnet (up to 256 addresses) via ping sweep, ARP MAC lookup, and reverse hostname lookup. Requires an active Wi-Fi connection.
+
+- **Syntax:** `lan-scan [-t N]`
+- **Flags:** `-t N` — per-command timeout override in seconds
+- **Example:** `lan-scan -t 60`
+- **Statuses:** `SUCCESS` (`COMPLETE`), `ERROR` (e.g., no active Wi-Fi network), `TIMEOUT`.
+
+---
+
+## Control Keywords
+
+### `sleep`
+
+Pause batch execution for a given number of seconds before moving to the next command.
+
+- **Syntax:** `sleep <seconds>`
+- **Rules:**
+  - Accepts integers from `1` to `3600` seconds. Values above `3600` are clamped to `3600`; values `< 1` or non-integers fail with `ERROR`.
+  - Runs under the config-level `"timeout"` budget (default **30 s**): if you sleep longer than 30 s, set `"timeout"` in the JSON header above the sleep duration or the command will time out.
+- **Example:** `sleep 5`
+- **Statuses:** `SUCCESS`, `TIMEOUT`, `CLOSED` (if manually stopped), `ERROR` (invalid duration).
+
+### `comment`
+
+Insert a human-readable note into the UI result list, plain-text report, and CSV export.
+
+- **Syntax:** `comment <text>` (matching surrounding `'` or `"` quotes are stripped)
+- **Semantics:** comments are rendered inline in execution order and are **not counted as actions** in summary totals (e.g., `Total actions` excludes `comment` entries).
+- **Examples:**
+  - `comment '--- Phase 2: TLS & HTTP checks ---'`
+  - `comment "Checking corporate proxy reachability"`
+- **Statuses:** `COMMENT`.
+
+---
+
+## Result Status Legend
+
+{/* CANONICAL: link here, do not copy */}
+Every command in a batch ends with one of six statuses, displayed with matching icons in the UI and recorded in plain-text and CSV reports:
+
+| Status | UI Icon & Color | Meaning |
+|---|---|---|
+| `SUCCESS` | Green check circle | Command completed with a healthy result (or raw shell fallback exited — see caveat above). |
+| `WARNING` | Amber warning triangle | Completed, but flagged a condition (`checkcert` expired or untrusted chain; `curl` HTTP `≥ 400`, `-k` TLS bypass, or `--secure` + `http://` conflict). |
+| `ERROR` | Red error circle | Failed due to bad arguments, DNS failure, unreachable host, unsupported flag, proxy error, or missing IPv6 connectivity. |
+| `TIMEOUT` | Amber close (`×`) | Exceeded the command's timeout budget (inline `-t`/`-m`, config `timeout`, or default 30 s) or was aborted on batch stop. |
+| `CLOSED` | Red warning triangle | `port-scan` finished with no open ports, or `sleep` was cancelled mid-wait. |
+| `COMMENT` | Neutral comment bubble | Annotation added via `comment`; not counted in action totals. |
+
+In addition, results carry a blue **`IPv6`** badge (reported as `( IPv6 )` in text output) when `--ipv6` was used, and a **`PROXY`** badge (`( PROXYFIED )` in text output) when routed through a PAC proxy.
+
+---
+
+## See Also
+
+- [Bulk File Reference](/en/bulk-actions/bulk-file-reference) — JSON header fields, output paths, and annotated examples
+- [Bulk Actions Quickstart](/en/bulk-actions/bulk-actions-create-use-jsonconfig) — UI, ADB, and automation script workflows
+- [Sample Files & Coverage](/en/bulk-actions/sample-files-and-coverage) — bundled test configurations
+- [Bulk Actions — Implementation Deep Dive](/en/developers/bulk-actions) — dispatch internals and Kotlin architecture

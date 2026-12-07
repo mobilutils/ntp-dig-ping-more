@@ -1,0 +1,17 @@
+export default {
+  index: 'Overview',
+  ntp: 'NTP Client',
+  dig: 'DIG',
+  ping: 'PING',
+  'port-scan': 'Port Scan',
+  traceroute: 'Traceroute',
+  'lan-scan': 'LAN Scanner',
+  'google-time-sync': 'Google Time Sync',
+  'https-cert': 'HTTPS Cert',
+  curl: 'Curl',
+  'device-info': 'Device Information',
+  'app-logs': 'App Logs',
+  settings: 'Settings',
+  'more-menu': '...More Menu',
+  'bulk-actions': 'Bulk Actions',
+}

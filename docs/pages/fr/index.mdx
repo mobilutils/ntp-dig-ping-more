@@ -1,6 +1,6 @@
 ---
 title: Accueil
-description: Bienvenue
+description: Boîte à outils réseau Android sans publicité (NTP, DIG, PING, Scan de Ports, Traceroute, Certificat HTTPS, Curl, Actions en Lots, MDM) conçue pour les réseaux fermés et d'entreprise
 ---
 
 # NTP DIG PING MORE
@@ -11,35 +11,52 @@ Mon intention est de proposer un outil facile à utiliser, mais puissant, pour e
 
 L'objectif est d'avoir une boîte à outils réseau polyvalente qui respecte les normes Android.
 Dans la mesure où je vois les choses, il est assez aisé de rooter un appareil et de procéder ainsi.
-Néanmoins, un outil respectant les normes Android, fonctionnant sur les appareils non rootés, 
+Néanmoins, un outil respectant les normes Android, fonctionnant sur les appareils non rootés,
 qui peut être exécuté simplement m'a semblé plus pérenne.
 Je suis parti sur une approche "respectons le cahier des charges".
 
-Pour être franc, j'étais vraiment las de toutes les applications contenant des publicités. 
+Pour être franc, j'étais vraiment las de toutes les applications contenant des publicités.
 Sans compter que cela rajoute du bruit quand on fait des tests réseau,
 en réseau fermé de surcroît.
 
 L'application est conçue pour fonctionner sur des réseaux fermés, elle n'a donc pas besoin d'accès Internet.
-La seule fonctionnalité qui en a besoin est GoogleTimeSync, j'y reviendrai plus loin.
+La seule fonctionnalité qui en a besoin par défaut est Google Time Sync.
+
+---
+
+## Par où commencer
+
+Choisissez le parcours adapté à votre besoin :
+
+| Profil | Point d'entrée | Ce que vous y trouverez |
+|---|---|---|
+| **Utilisateur ponctuel** | [Démarrage](/fr/getting-started) | Installer l'APK, lancer votre premier test NTP et parcourir les [Fonctionnalités Disponibles](/fr/available-features) |
+| **Utilisateur avancé** | [Actions en Lots & Pseudo-Commandes](/fr/bulk-actions) | Configurations JSON, les 12 mots-clés, automatisation ADB `run-as` et fichiers d'exemple |
+| **Développeur** | [Développeurs (EN)](/en/developers) | Architecture Kotlin, internals ViewModel/Repository, tests unitaires et guides Work Profile (en anglais) |
+| **Administrateur IT** | [Guide MDM (EN)](/en/mdm-managed-configuration-explained) | Clés Managed Configuration Android Enterprise, Actions en Lots zéro-contact et [TestDPC (EN)](/en/try-managed-configuration-via-android-test-dpc) |
+
+---
 
 ## Points principaux
 
 - [x] Application gratuite (pas de publicités)
-- [x] Fonctionne en réseau fermé
-- [x] Actions en lots disponibles
+- [x] Fonctionne en réseau fermé (sans root)
+- [x] Actions en lots et automatisation ADB disponibles
 
 ## Outils
 
-- NTP
-- DIG
-- PING
-- SCANNER DE PORTS
-- TRACEROUTE
-- GOOGLE TIMESYNC (Supporte ProxyPAC)
-- INSPECTEUR DE CERTIFICATS HTTPS (Supporte ProxyPAC)
-- CURL (HTTP/1.1 & HTTPS, supporte ProxyPAC)
-- INFOS APPAREIL
-- JOURNAUX D'APPLICATION (App Logs — consultation et export sur l'appareil)
+- [NTP](/fr/available-features/ntp)
+- [DIG](/fr/available-features/dig)
+- [PING](/fr/available-features/ping)
+- [SCANNER DE PORTS](/fr/available-features/port-scan)
+- [TRACEROUTE](/fr/available-features/traceroute)
+- [SCANNER LAN](/fr/available-features/lan-scan)
+- [GOOGLE TIMESYNC](/fr/available-features/google-time-sync) (Supporte ProxyPAC)
+- [INSPECTEUR DE CERTIFICATS HTTPS](/fr/available-features/https-cert) (Supporte ProxyPAC)
+- [CURL](/fr/available-features/curl) (HTTP/1.1 & HTTPS, supporte ProxyPAC)
+- [INFOS APPAREIL](/fr/available-features/device-info)
+- [JOURNAUX D'APPLICATION](/fr/available-features/app-logs) (App Logs — consultation et export sur l'appareil)
+- [ACTIONS EN LOTS](/fr/bulk-actions) (Exécution par lot JSON)
 
 ---
 

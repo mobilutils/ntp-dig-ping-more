@@ -1,0 +1,46 @@
+---
+title: Working within WorkProfile (MDM)
+description: Notes and walkthrough index for running and testing NTP DIG PING MORE inside an Android Work Profile (stub)
+---
+
+import { Callout } from 'nextra/components'
+
+# Working within WorkProfile (MDM)
+
+<Callout type="info">
+This developer testing note is a stub linking to the verified emulator and real-device Work Profile walkthroughs.
+</Callout>
+
+When testing Managed Configurations via **TestDPC** in **Work Profile** mode (BYOD), Android runs a separate managed user profile (`user 10` or similar) alongside the personal profile (`user 0`). App restrictions pushed in TestDPC only apply to the managed instance of **NTP DIG PING MORE** installed inside the Work Profile.
+
+---
+
+## Key Points for ADB & Testing
+
+- **Target the Work Profile user ID** when installing, launching, or inspecting logs via `adb` (e.g. `adb shell pm list users` to find the Work Profile user ID, then `--user <id>`).
+- **Separate app private storage:** `filesDir` and DataStore preferences inside the Work Profile are isolated from the personal profile.
+- **ADB `dpm` restriction commands do not exist on AOSP/vendor builds:** restrictions must be configured through the TestDPC UI (see [Testing Managed Configuration (MDM)](/en/developers/tests/test-managed-configuration-mdm)).
+
+{/* TODO: Consolidate cross-OS-version differences (OEM work-profile provisioning quirks, `run-as --user`, and network isolation) from the walkthroughs below. */}
+
+---
+
+## Verified Device & Emulator Walkthroughs
+
+- [Samsung Android 7 Walkthrough](/en/developers/tests/walkthrough-android-7-realdevice-samsung-xcover4-workprofile-setup-run)
+- [Android 9 WorkProfile Walkthrough](/en/developers/tests/walkthrough-android-9-workprofile-setup-run)
+- [Samsung Android 9 Walkthrough](/en/developers/tests/walkthrough-android-9-realdevice-samsung-workprofile-setup-run)
+- [Android 11 WorkProfile Walkthrough](/en/developers/tests/walkthrough-android-11-workprofile-setup-run)
+- [Zebra Android 11 Walkthrough](/en/developers/tests/walkthrough-android-11-realdevice-zebra-tc57-workprofile-setup-run)
+- [Android 13 WorkProfile Walkthrough](/en/developers/tests/walkthrough-android-13-workprofile-setup-run)
+- [Android 15 WorkProfile Walkthrough](/en/developers/tests/walkthrough-android-15-workprofile-setup-run)
+- [Android 16 WorkProfile Walkthrough](/en/developers/tests/walkthrough-android-16-workprofile-setup-run)
+- [Samsung Android 16 Walkthrough](/en/developers/tests/walkthrough-android-16-realdevice-samsung-workprofile-setup-run)
+
+---
+
+## See Also
+
+- [Testing Managed Configuration (MDM)](/en/developers/tests/test-managed-configuration-mdm)
+- [Managed Configuration (MDM)](/en/developers/managed-configuration-mdm)
+- [Try MDM with TestDPC](/en/try-managed-configuration-via-android-test-dpc)

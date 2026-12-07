@@ -1,0 +1,138 @@
+---
+title: Bulk File Reference
+description: Canonical JSON schema for Bulk Actions configuration files — header fields, output paths, proxy PAC rules, validation errors, and annotated examples
+---
+
+import { Callout } from 'nextra/components'
+
+# Bulk File Reference
+
+Canonical specification for Bulk Actions `.json` configuration files.
+
+---
+
+## Purpose
+
+A Bulk Actions configuration describes an ordered batch of commands (`"run"`) along with optional batch-wide settings (output file path, CSV export, default timeout, PAC proxy, proxy logging).
+
+---
+
+## JSON Schema
+
+```json
+{
+  "output-file": "~/output.txt",
+  "output-as-csv": false,
+  "timeout": 30,
+  "url-proxypac": "http://proxy.example.com/proxy.pac",
+  "log-proxy": false,
+  "run": {
+    "<command-label>": "<pseudo-command-string>"
+  }
+}
+```
+
+### Top-level Fields
+
+{/* CANONICAL: link here, do not copy */}
+| Field | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `output-file` | string | No | — | Path where results are automatically saved after execution. See [Output File Paths](#output-file-paths) for `~/` expansion and storage rules. |
+| `output-as-csv` | boolean (or `"true"` / `"false"`) | No | `false` | When `true`, writes results in CSV format instead of the plain-text summary report. The legacy camelCase key `outputAsCsv` is also accepted as a fallback (`output-as-csv` wins if both are present). Note: in the app UI, this flag is OR'd with the persisted **CSV output** toggle. |
+| `timeout` | integer (seconds) | No | `30` | Default per-command timeout in seconds. Values `<= 0` fall back to `30` s. Overridden per command by inline `-t N` (or `-m N` / `--max-time N` on `curl`). |
+| `url-proxypac` | string | No | — | HTTP/HTTPS URL of a PAC script used to route `checkcert`, `curl`, and `google-timesync` commands for this batch. **Mutually exclusive** with `file-proxypac`. |
+| `file-proxypac` | string | No | — | Local file path to a `.pac` file on the device (`~/` supported). **Mutually exclusive** with `url-proxypac`. Validated at parse time: the file must exist and be readable by the app. |
+| `log-proxy` | boolean | No | global setting | When `true`, forces proxy PAC event logging for this batch regardless of the global Settings toggle. When omitted, the global setting applies. |
+| `run` | object | **Yes** | — | Ordered map of `<command-label>` → `<command-string>`. An empty object `{}` is valid (0 commands). Blank/whitespace-only command strings are skipped; leading/trailing spaces are trimmed. |
+
+<Callout type="info">
+For the 12 supported command keywords, flags, `--ipv6` behavior, and status badges inside `"run"`, see the [Pseudo-Commands Reference](/en/bulk-actions/pseudo-commands).
+</Callout>
+
+---
+
+## Timeout Precedence
+
+Resolved per command from highest priority to lowest:
+
+1. **Inline flag** — `-t N` in the command string (or `-m N` / `--max-time N` for `curl`, which adds a 1.5 s outer grace margin so `curl` emits its own timeout trace)
+2. **Config header** — `"timeout"` integer in the JSON root (if `> 0`)
+3. **Default** — **30 seconds**
+
+---
+
+## Output File Paths
+
+| Path format | Example | Expands to |
+|---|---|---|
+| `~/filename` | `~/blkacts_output.txt` | App private files directory: `/data/user/0/io.github.mobilutils.ntp_dig_ping_more/files/blkacts_output.txt` (no runtime storage permissions required) |
+| `~/subdir/filename` | `~/files/output.txt` | Nested path inside the app's private files directory: `/data/user/0/.../files/files/output.txt` |
+| `/abs/path/filename` | `/sdcard/Download/out.txt` | Absolute path on device storage (on Android 11+, scoped storage may block direct writes outside app-private storage; the UI warns and suggests a fallback path) |
+
+If `output-file` is omitted, results remain in memory and can still be exported manually via **Write to File** in the app UI.
+
+---
+
+## Examples
+
+### Minimal Example
+
+```json
+{
+  "output-file": "~/minimal_check.txt",
+  "run": {
+    "ping_dns": "ping -c 2 1.1.1.1"
+  }
+}
+```
+
+### Full Annotated Example
+
+```json
+{
+  "output-file": "~/corp_network_audit.txt",
+  "output-as-csv": false,
+  "timeout": 20,
+  "url-proxypac": "http://pac.corp.local/proxy.pac",
+  "log-proxy": true,
+  "run": {
+    "note_start":       "comment '--- Phase 1: Core Connectivity ---'",
+    "dns_lookup":       "dig @1.1.1.1 example.com",
+    "ntp_check":        "ntp pool.ntp.org",
+    "ping_v6":          "ping -c 3 --ipv6 google.com",
+    "web_ports":        "port-scan -p 80,443 -t 3 example.com",
+    "pause_briefly":    "sleep 2",
+    "note_http":        "comment '--- Phase 2: TLS & HTTP (via PAC) ---'",
+    "tls_cert":         "checkcert -p 443 google.com",
+    "http_head":        "curl -IL --secure -m 10 example.com",
+    "timesync":         "google-timesync",
+    "route_trace":      "tracert -t 15 example.com",
+    "lan_devices":      "lan-scan -t 45",
+    "device_snapshot":  "device-info"
+  }
+}
+```
+
+> **Note:** `url-proxypac` and `file-proxypac` cannot appear together in the same config — remove one if you switch between a PAC URL and a local PAC file.
+
+---
+
+## Validation & Errors
+
+When loading a file, the parser rejects the config with an error banner (or exception in tests) if:
+
+- The file is empty or contains malformed JSON.
+- The required `"run"` object is missing, `null`, or an array instead of a JSON object.
+- Both `"url-proxypac"` and `"file-proxypac"` are specified at the same time.
+- `"file-proxypac"` points to a file that does not exist or cannot be read by the app. (Copy the `.pac` file into the app's private directory via `adb shell run-as` or use the automation script, which stages it automatically.)
+
+For per-command runtime outcomes (`SUCCESS`, `WARNING`, `ERROR`, `TIMEOUT`, `CLOSED`, `COMMENT`), see the [Result Status Legend](/en/bulk-actions/pseudo-commands#result-status-legend).
+
+---
+
+## See Also
+
+- [Pseudo-Commands Reference](/en/bulk-actions/pseudo-commands)
+- [Bulk Actions Quickstart](/en/bulk-actions/bulk-actions-create-use-jsonconfig)
+- [Sample Files & Coverage](/en/bulk-actions/sample-files-and-coverage)
+- [Bulk Actions — Implementation Deep Dive](/en/developers/bulk-actions)

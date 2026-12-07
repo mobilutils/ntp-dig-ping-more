@@ -34,6 +34,82 @@ The feature is implemented across **four files** (the most complex feature in th
 | `BulkActionsHistoryStore.kt` | Persistence — DataStore-backed config URI history (last 5 entries) |
 | `BulkActionsScreen.kt` | UI — Jetpack Compose screen with config loading, progress bar, result list, file writing |
 
+## Pipeline at a glance
+
+From config file to reports. For the code-level walkthrough see the sections below and the [Data flow summary](#data-flow-summary) at the end of this page.
+
+```
+JSON config file
+   "run": {
+     "ping_google":       "ping -c 5 google.com",
+     "note_sync":         "comment 'sync completed'",
+     "dig_example":       "dig example.com",
+     "checkcert_google":  "checkcert https://google.com"
+   }
+        │
+        ▼
+BulkConfigParser.parse(json)          ← parses JSON into BulkConfig(commands = Map<String, String>)
+        │
+        ▼
+BulkActionsViewModel.onLoadAndRun()   ← reads config, stores in UI state
+        │
+        ▼
+BulkActionsRepository.executeCommands(config)
+        │
+        ├── For each (name, cmd) pair:
+        │    executeSingleCommand(name, cmd, timeoutMs)
+        │       │
+        │       └── Parse first word (lower-cased) → dispatch via `when`:
+        │            "ping"            → executePing()          → ProcessBuilder("ping" / "ping6")
+        │            "dig"             → executeDig()           → DigRepository.resolve()
+        │            "ntp"             → executeNtp()           → NtpRepository.query()
+        │            "port-scan"       → executePortScan()      → Socket.connect(port, timeout) × N
+        │            "checkcert"       → executeCheckcert()     → HttpsCertRepository.fetchCertificate()
+        │            "curl"            → executeCurl()          → CurlRepository.execute()
+        │            "device-info"     → executeDeviceInfo()    → SystemInfoRepository.getDeviceInfo()
+        │            "tracert"         → executeTracert()       → ping with increasing TTL (1 probe per hop)
+        │            "google-timesync" → executeGoogleTimeSync() → GoogleTimeSyncRepository.fetchGoogleTime()
+        │            "lan-scan"        → executeLanScan()       → LanScannerRepository (ping sweep + ARP)
+        │            "sleep"           → executeSleep()         → delay() loop
+        │            "comment"         → executeComment()       → BulkCommandComment (unquoted text)
+        │            else              → executeRaw()           → Runtime.exec(command split on whitespace)
+        │
+        ▼
+BulkCommandResult   (sealed hierarchy — carries isProxyfied and isIpv6 flags)
+   ├── BulkCommandSuccess    — succeeded with output lines
+   ├── BulkCommandError      — failed with error message
+   ├── BulkCommandTimeout    — timed out
+   ├── BulkCommandClosed     — nothing found / manually stopped
+   ├── BulkCommandWarning    — succeeded but with a warning (e.g. expired cert)
+   └── BulkCommandComment    — comment annotation (not accounted for as action in summaries)
+        │
+        ├──→ BulkActionsViewModel.generateOutputContent()   → text report with summary table & ( IPv6 ) / ( PROXYFIED ) tags
+        ├──→ BulkActionsViewModel.generateCsvContent()       → CSV export
+        └──→ BulkActionsScreen.ResultItem()                  → Compose UI display (icon + IPv6/PROXY badges + lines)
+```
+
+## Key classes
+
+| Class | Role |
+|---|---|
+| `BulkConfigParser` | Parses the JSON config into the `BulkConfig` data class |
+| `BulkActionsRepository.executeSingleCommand()` | Dispatches each command keyword to the correct executor |
+| `executePing()` … `executeCurl()` | 12 private executors — invoke repositories or system binaries |
+| `BulkCommandResult` (+ subclasses) | Sealed hierarchy representing execution outcomes |
+| `BulkActionsViewModel.generateOutputContent()` | Formats results into a text report with summary table |
+| `BulkActionsViewModel.generateCsvContent()` | Formats results as CSV |
+| `BulkActionsScreen.ResultItem()` | Renders each result in the Compose UI (icon + status + output lines) |
+
+### Behaviours worth knowing when changing executors
+
+These are what users see documented as caveats on the [pseudo-commands page](/en/bulk-actions/pseudo-commands); they come from the code paths above.
+
+- **Raw fallback** — `executeRaw()` always returns `BulkCommandSuccess` with the exit code printed in the output. The exit code is never interpreted, so a failing shell command still shows as `SUCCESS`.
+- **`sleep` vs timeout** — `executeSleep()` runs inside the same `withTimeoutOrNull` wrapper as every other command. The wrapper budget is the config-level `timeout` (default 30 s), so `sleep 60` without a larger `timeout` ends as `BulkCommandTimeout`. Values above 3600 are clamped to 3600; values below 1 return `BulkCommandError`.
+- **`-t N` is parsed twice** — `extractCommandTimeout()` reads `-t N` for every non-`curl` command as the command timeout. Some executors additionally give it a command-specific meaning: `ping` (per-packet `-W`), `port-scan` (per-port connect timeout), `tracert` (max hops).
+- **`tracert` hop limit without `-t`** — when `-t` is absent, `executeTracert()` falls back to `timeoutMs` (a millisecond value) as the hop limit instead of a hop count. The loop stops early when the destination answers, but an unreachable destination can probe far more TTLs than intended. Worth fixing; documented here so the user pages can stay silent about it.
+- **`NtpResult.Timeout` vs `BulkCommandTimeout`** — an NTP/Google Time Sync network timeout is reported as `BulkCommandError` with a `Status: TIMEOUT` line. Only the outer wrapper produces the user-visible `TIMEOUT` status.
+
 ## BulkConfigParser — JSON Parsing
 
 **File:** `app/src/main/java/.../BulkActionsRepository.kt` (object `BulkConfigParser`)
@@ -44,7 +120,7 @@ The feature is implemented across **four files** (the most complex feature in th
 {
   "output-file": "~/BulkActions/output.txt",
   "timeout": 300,
-  "outputAsCsv": false,
+  "output-as-csv": false,
   "url-proxypac": "http://proxy.example.com/proxy.pac",
   "log-proxy": true,
   "run": {
@@ -90,7 +166,9 @@ object BulkConfigParser {
         }.getOrNull()
 
         val outputAsCsv = runCatching {
-            root.optBoolean("outputAsCsv", false)
+            resolveOutputAsCsv { key ->
+                if (root.has(key)) root.optBoolean(key, false) else null
+            }
         }.getOrDefault(false)
 
         val urlProxyPac = runCatching {
@@ -160,6 +238,8 @@ object BulkConfigParser {
 6. **Command map iteration** — `runObj.keys()` returns keys in **undefined order** (JSONObject uses `JSONArray` internally, which preserves insertion order, but the spec doesn't guarantee this). Commands are executed in the order they appear in the JSON file, which `JSONObject` preserves on Android.
 
 7. **Blank command filtering** — `if (value.isNotBlank())` skips empty or whitespace-only commands.
+
+8. **CSV flag spelling** — `resolveOutputAsCsv()` reads `output-as-csv` first and falls back to the legacy `outputAsCsv` spelling. Each is read with `optBoolean`, so both JSON `true` and the string `"true"` are accepted. Before this helper existed only `outputAsCsv` was read, and `output-as-csv` was silently ignored.
 
 ### Tilde expansion
 
@@ -254,7 +334,7 @@ fun clearProxyResolver() {
 }
 ```
 
-The `bulkProxyResolver` is set **once** at the start of bulk execution (from the config's `url-proxypac` or `file-proxypac`) and cleared **once** at the end. All proxy-aware commands (`checkcert`, `google-timesync`) use this resolver for the lifetime of the batch.
+The `bulkProxyResolver` is set **once** at the start of bulk execution (from the config's `url-proxypac` or `file-proxypac`) and cleared **once** at the end. All proxy-aware commands (`checkcert`, `curl`, and `google-timesync`) use this resolver for the lifetime of the batch.
 
 ### Command dispatch
 
@@ -270,6 +350,7 @@ suspend fun executeSingleCommand(name: String, cmd: String, timeoutMs: Long? = n
         prefix == "ntp"               -> executeNtp(name, trimmed, timeoutMs)
         prefix == "port-scan"         -> executePortScan(name, trimmed, timeoutMs)
         prefix == "checkcert"         -> executeCheckcert(name, trimmed, timeoutMs)
+        prefix == "curl"              -> executeCurl(name, trimmed, timeoutMs)
         prefix == "device-info"       -> executeDeviceInfo(name, trimmed)
         prefix == "tracert"           -> executeTracert(name, trimmed, timeoutMs)
         prefix == "google-timesync"   -> executeGoogleTimeSync(name, trimmed, timeoutMs)
@@ -1213,7 +1294,7 @@ fun toggleCsvOutput() {
 }
 ```
 
-The CSV preference is stored in a **separate DataStore** (`bulk_actions_csv`) from the history (`bulk_actions_history`). It's also loaded from JSON (`outputAsCsv`) and OR'd with the persisted preference: `csvOutputEnabled = config.outputAsCsv || csvFromStore`.
+The CSV preference is stored in a **separate DataStore** (`bulk_actions_csv`) from the history (`bulk_actions_history`). It's also loaded from JSON (`output-as-csv`, with `outputAsCsv` accepted as a legacy alias) and OR'd with the persisted preference: `csvOutputEnabled = config.outputAsCsv || csvFromStore`.
 
 ### Factory delegate
 
@@ -1445,7 +1526,7 @@ User selects JSON config (or ADB intent triggers onLoadAndRun)
          ├─ Decode: decodeToString()
          ├─ Parse: BulkConfigParser.parse(json)
          │      │
-         │      ├─ Extract: output-file, timeout, outputAsCsv
+         │      ├─ Extract: output-file, timeout, output-as-csv (alias: outputAsCsv)
          │      ├─ Extract: url-proxypac / file-proxypac (mutually exclusive)
          │      ├─ Expand tilde: ~/ → filesDir
          │      ├─ Validate output-file: create dirs, test write
