@@ -10,10 +10,17 @@ import Img from '../../../components/Img'
 
 Perform a real TLS handshake against any hostname and port (defaults to `google.com:443`) to inspect the peer certificate chain, validity status, fingerprints, and Subject Alternative Names (SANs).
 
-## Screenshot
+## Screenshots
 
-<div style={{ maxWidth: '320px', margin: '16px 0' }}>
-  <Img src="/images/11_screencap_checkcert.png" alt="HTTPS Certificate Inspector screen showing TLS chain details" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+<div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px', margin: '16px 0' }}>
+  <div>
+    <Img src="/images/11_screencap_checkcert_expired.jpg" alt="HTTPS Certificate Inspector showing expired certificate warning, Subject, Issuer, and Validity period for expired.badssl.com" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Expired certificate warning banner with Subject, Issuer, and Validity dates (`expired.badssl.com`)</div>
+  </div>
+  <div>
+    <Img src="/images/11_screencap_checkcert_chain.jpg" alt="HTTPS Certificate Inspector showing full intermediate and root certificate chain plus recent inspection history" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Full intermediate/root chain breakdown with SHA-256 copy and recent search history</div>
+  </div>
 </div>
 
 ## Walkthrough

@@ -4,16 +4,28 @@ description: Built-in HTTP/1.1 and HTTPS diagnostic client with headers, redirec
 ---
 
 import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
 
 # Curl
 
 Built-in HTTP/1.1 and HTTPS diagnostic client for inspecting status codes, headers, redirects, TLS warnings, response timing, and bodies directly from the device.
 
-## Screenshot
+## Screenshots
 
-<Callout type="info">
-Screenshot coming soon.
-</Callout>
+<div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', margin: '16px 0' }}>
+  <div>
+    <Img src="/images/13_screencap_curl_good.jpg" alt="Curl screen showing HTTP 200 response headers and HTML body for notes.phttp.com" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>HTTPS `HTTP 200` response with `-i`, `-w`, and `--compressed`</div>
+  </div>
+  <div>
+    <Img src="/images/13_screencap_curl_badcert.jpg" alt="Curl screen showing HTTP 200 with -k TLS verification bypass warning on expired.badssl.com" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Expired certificate (`expired.badssl.com`) bypassed explicitly with `-k` warning</div>
+  </div>
+  <div>
+    <Img src="/images/13_screencap_curl_options.jpg" alt="Curl screen showing multi-select Options dropdown and 5-entry execution history" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Multi-select **Options** menu (`-v`, `-I`, `-i`, `-L`, `-k`, `-w`, `--compressed`) and history</div>
+  </div>
+</div>
 
 ## Walkthrough
 

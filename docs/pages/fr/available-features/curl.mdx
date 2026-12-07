@@ -4,16 +4,28 @@ description: Client de diagnostic HTTP/1.1 et HTTPS intégré avec en-têtes, re
 ---
 
 import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
 
 # Curl
 
 Client de diagnostic HTTP/1.1 & HTTPS intégré permettant d'inspecter codes HTTP, en-têtes, redirections, avertissements TLS, temps de réponse et corps de réponse directement depuis l'appareil.
 
-## Capture d'écran
+## Captures d'écran
 
-<Callout type="info">
-Capture d'écran à venir.
-</Callout>
+<div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', margin: '16px 0' }}>
+  <div>
+    <Img src="/images/13_screencap_curl_good.jpg" alt="Écran Curl affichant HTTP 200, les en-têtes et le corps HTML pour notes.phttp.com" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Réponse HTTPS `HTTP 200` avec `-i`, `-w` et `--compressed`</div>
+  </div>
+  <div>
+    <Img src="/images/13_screencap_curl_badcert.jpg" alt="Écran Curl affichant HTTP 200 avec avertissement de contournement TLS -k sur expired.badssl.com" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Certificat expiré (`expired.badssl.com`) contourné avec avertissement `-k`</div>
+  </div>
+  <div>
+    <Img src="/images/13_screencap_curl_options.jpg" alt="Écran Curl affichant le menu déroulant Options et l'historique des 5 exécutions" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Menu **Options** (`-v`, `-I`, `-i`, `-L`, `-k`, `-w`, `--compressed`) et historique</div>
+  </div>
+</div>
 
 ## Utilisation
 

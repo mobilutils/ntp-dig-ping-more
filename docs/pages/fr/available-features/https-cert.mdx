@@ -10,10 +10,17 @@ import Img from '../../../components/Img'
 
 Effectuez un véritable échange TLS vers n'importe quel nom d'hôte et port (par défaut `google.com:443`) afin d'extraire et d'analyser la chaîne de certificats du serveur, sa validité, ses empreintes et ses SANs.
 
-## Capture d'écran
+## Captures d'écran
 
-<div style={{ maxWidth: '320px', margin: '16px 0' }}>
-  <Img src="/images/11_screencap_checkcert.png" alt="Écran Inspecteur de Certificat HTTPS affichant les détails de la chaîne TLS" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+<div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px', margin: '16px 0' }}>
+  <div>
+    <Img src="/images/11_screencap_checkcert_expired.jpg" alt="Inspecteur de Certificat HTTPS affichant l'alerte certificat expiré, Sujet, Émetteur et période de validité pour expired.badssl.com" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Bandeau certificat expiré avec Sujet, Émetteur et période de validité (`expired.badssl.com`)</div>
+  </div>
+  <div>
+    <Img src="/images/11_screencap_checkcert_chain.jpg" alt="Inspecteur de Certificat HTTPS affichant la chaîne intermédiaire et racine ainsi que l'historique récent" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Chaîne complète (intermédiaire et racine), empreintes SHA-256 copiables et recherches récentes</div>
+  </div>
 </div>
 
 ## Utilisation
