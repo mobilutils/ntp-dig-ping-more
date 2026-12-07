@@ -7,9 +7,15 @@
 //   node scripts/gen-docs-data.mjs --check   → write nothing; exit 1 if a generated file is stale
 //                                              or any `_meta.js` key has no matching page/folder
 //
-// Currently generates:
+// Generates:
 //   docs/locales.ts  — existing routes per locale, used by LocaleSwitcher to disable the
 //                      language button when the target page does not exist.
+//   GENERATED blocks in pages/en/bulk-actions/sample-files-and-coverage.mdx
+//                    — inventory, coverage and directory tree, computed from
+//                      scripts/config-files_bulk-actions/*.json (corpus) plus
+//                      docs/data/sample-files.json (hand-written scenario/outcome text).
+// Note: MDX 2 rejects HTML comments (`<!-- ... -->`), so markers use JSX comments
+// `{/* BEGIN GENERATED: name */}` / `{/* END GENERATED: name */}`.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,6 +24,9 @@ const DOCS = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const PAGES = join(DOCS, 'pages')
 const LOCALES = ['en', 'fr']
 const PAGE_EXT = /\.(mdx|md|jsx|tsx)$/
+const REPO = resolve(DOCS, '..')
+const CORPUS = join(REPO, 'scripts', 'config-files_bulk-actions')
+const GITHUB_BLOB = 'https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/'
 
 const checkMode = process.argv.includes('--check')
 const errors = []
@@ -105,9 +114,122 @@ function emit(path, content) {
   else writeFileSync(path, content)
 }
 
+/** Replaces the content between `{/* BEGIN GENERATED: name * /}` and `{/* END GENERATED: name * /}`. */
+function replaceBlock(text, name, body, file) {
+  const re = new RegExp(`(\\{/\\* BEGIN GENERATED: ${name} \\*/\\})[\\s\\S]*?(\\{/\\* END GENERATED: ${name} \\*/\\})`)
+  if (!re.test(text)) {
+    errors.push(`${relative(DOCS, file)} has no "{/* BEGIN/END GENERATED: ${name} */}" markers`)
+    return text
+  }
+  return text.replace(re, (_, begin, end) => `${begin}\n${body.trimEnd()}\n${end}`)
+}
+
+function emitBlocks(file, blocks) {
+  if (!existsSync(file)) {
+    errors.push(`${relative(DOCS, file)} is missing`)
+    return
+  }
+  let text = readFileSync(file, 'utf8')
+  for (const [name, body] of Object.entries(blocks)) text = replaceBlock(text, name, body, file)
+  emit(file, text)
+}
+
+// ── 3. sample-file inventory / coverage / tree ────────────────────────────
+
+// Keyword order = order of the canonical command table (see pseudo-commands page).
+const KEYWORDS = [
+  'ping', 'dig', 'ntp', 'port-scan', 'checkcert', 'curl',
+  'device-info', 'tracert', 'google-timesync', 'lan-scan', 'sleep', 'comment',
+]
+
+function loadSamples() {
+  const meta = JSON.parse(readFileSync(join(DOCS, 'data', 'sample-files.json'), 'utf8'))
+  const onDisk = readdirSync(CORPUS).filter((f) => f.endsWith('.json')).sort()
+  const known = new Set(meta.files.map((f) => f.file))
+  const cats = new Set(meta.categories.map((c) => c.id))
+  for (const f of onDisk) if (!known.has(f)) errors.push(`sample file ${f} is not described in docs/data/sample-files.json`)
+  for (const f of meta.files) {
+    if (!onDisk.includes(f.file)) errors.push(`docs/data/sample-files.json lists ${f.file}, which is not in scripts/config-files_bulk-actions/`)
+    if (!cats.has(f.category)) errors.push(`docs/data/sample-files.json: ${f.file} has unknown category "${f.category}"`)
+  }
+  // keywords used by each file (invalid/malformed files simply yield none)
+  for (const f of meta.files) {
+    f.keywords = new Set()
+    try {
+      const json = JSON.parse(readFileSync(join(CORPUS, f.file), 'utf8'))
+      for (const v of Object.values(json.run ?? {})) {
+        if (typeof v === 'string' && v.trim()) f.keywords.add(v.trim().split(/\s+/)[0].toLowerCase())
+      }
+    } catch { /* malformed on purpose */ }
+  }
+  return { cats: meta.categories, files: meta.files.filter((f) => onDisk.includes(f.file)) }
+}
+
+const esc = (s) => s.replace(/\|/g, '\\|')
+
+function renderInventory({ cats, files }) {
+  const out = []
+  for (const c of cats) {
+    const rows = files.filter((f) => f.category === c.id)
+    if (!rows.length) continue
+    out.push(`### ${c.title} (${rows.length} ${rows.length === 1 ? 'file' : 'files'})`, '')
+    out.push('| File | Scenario | Expected outcome |', '|---|---|---|')
+    for (const f of rows) {
+      out.push(`| [\`${f.file}\`](${GITHUB_BLOB}${f.file}) | ${esc(f.scenario)} | ${esc(f.expected)} |`)
+    }
+    out.push('')
+  }
+  return out.join('\n')
+}
+
+function renderCoverage({ cats, files }) {
+  const out = ['### By category', '', '| Category | Files | What it validates |', '|---|---|---|']
+  for (const c of cats) {
+    const n = files.filter((f) => f.category === c.id).length
+    if (n) out.push(`| **${c.title}** | ${n} | ${esc(c.validates)} |`)
+  }
+  out.push(`| **Total** | **${files.length}** | |`, '')
+  out.push('### By command keyword', '')
+  out.push('Number of sample files that use each keyword at least once (malformed files count for nothing).', '')
+  out.push('| Keyword | Files using it |', '|---|---|')
+  const known = new Set(KEYWORDS)
+  for (const k of KEYWORDS) {
+    const n = files.filter((f) => f.keywords.has(k)).length
+    out.push(`| \`${k}\` | ${n === 0 ? '0 (no sample yet)' : n} |`)
+  }
+  const other = files.filter((f) => [...f.keywords].some((k) => !known.has(k))).length
+  out.push(`| other (raw shell fallback) | ${other} |`)
+  return out.join('\n')
+}
+
+function renderTree({ files }) {
+  const prefix = (f) => f.file.replace(/^blkacts_/, '').split('_')[0].replace(/\.json$/, '')
+  const groups = new Map()
+  for (const f of files) groups.set(prefix(f), (groups.get(prefix(f)) ?? 0) + 1)
+  const entries = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+  const lines = ['```text', 'scripts/config-files_bulk-actions/']
+  entries.forEach(([p, n], i) => {
+    const branch = i === entries.length - 1 ? '└──' : '├──'
+    const name = n === 1 ? files.find((f) => prefix(f) === p).file : `blkacts_${p}_*.json`
+    lines.push(`${branch} ${name.padEnd(40)} ← ${n} ${n === 1 ? 'file' : 'files'}`)
+  })
+  lines.push('```')
+  return lines.join('\n')
+}
+
+function generateSampleDocs() {
+  const samples = loadSamples()
+  emitBlocks(join(PAGES, 'en', 'bulk-actions', 'sample-files-and-coverage.mdx'), {
+    inventory: renderInventory(samples),
+    coverage: renderCoverage(samples),
+    tree: renderTree(samples),
+  })
+}
+
 // ── run ───────────────────────────────────────────────────────────────────
 
 checkMetaKeys()
+generateSampleDocs()
 emit(join(DOCS, 'locales.ts'), renderLocales())
 
 if (errors.length) {

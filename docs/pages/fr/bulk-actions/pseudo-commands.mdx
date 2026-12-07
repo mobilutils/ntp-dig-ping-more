@@ -1,0 +1,248 @@
+---
+title: Référence des Pseudo-Commandes
+description: Référence complète des 12 pseudo-commandes Actions en Lots — syntaxe, options, règles IPv6, exemples et statuts de résultat
+---
+
+import { Callout } from 'nextra/components'
+
+# Référence des Pseudo-Commandes
+
+Une **pseudo-commande** est un mot-clé intégré reconnu par la fonctionnalité Actions en Lots dans l'objet `"run"` d'un fichier JSON. Plutôt que de lancer un binaire shell quelconque, les mots-clés reconnus appellent directement les outils de diagnostic intégrés à l'application et produisent des badges de statut structurés (`SUCCESS`, `WARNING`, `ERROR`, `TIMEOUT`, `CLOSED`, `COMMENT`) dans l'interface comme dans les rapports texte et CSV.
+
+Il existe **12 pseudo-commandes** au total : **10 commandes d'outils + 2 mots-clés de contrôle (`sleep`, `comment`)**.
+
+---
+
+## Mots-clés supportés
+
+{/* CANONICAL: link here, do not copy */}
+{/* BEGIN GENERATED: keywords */}
+| Mot-clé | Objectif |
+|---|---|
+| `ping` | Ping ICMP / ICMPv6 |
+| `dig` | Résolution DNS sur un serveur choisi |
+| `ntp` | Requête de temps sur un serveur NTP |
+| `port-scan` | Scan de ports TCP (sans alias `portscan`) |
+| `checkcert` | Inspection de certificat TLS HTTPS |
+| `curl` | Inspection de requêtes HTTP/1.1 & HTTPS |
+| `device-info` | Rapport d'identité, réseau et matériel de l'appareil |
+| `tracert` | Traceroute par sondage TTL |
+| `google-timesync` | Vérification de l'heure HTTP Google Time Sync |
+| `lan-scan` | Découverte d'hôtes sur le sous-réseau Wi-Fi local |
+| `sleep` | Pause de l'exécution pendant N secondes |
+| `comment` | Ajout d'annotation dans les rapports (non comptabilisé comme action) |
+{/* END GENERATED: keywords */}
+
+---
+
+## Règles transversales
+
+### IPv6 forcé (`--ipv6`)
+
+Les commandes **`ping`**, **`ntp`**, **`port-scan`**, **`checkcert`**, **`curl`**, **`tracert`** et **`google-timesync`** acceptent l'option `--ipv6` :
+
+- **Pré-vérification :** vérifie que l'appareil dispose d'une adresse IPv6 routable ; échoue immédiatement avec `ERROR` sur un réseau IPv4 uniquement.
+- **IP littérales :** les adresses IPv4/IPv6 littérales contournent la résolution DNS.
+- **Noms d'hôte :** résolution `AAAA` uniquement (sans repli IPv4) ; échoue explicitement si aucun enregistrement `AAAA` n'existe.
+- **Rapports :** badge `IPv6` dans l'interface et marqueur `( IPv6 )` dans les rapports texte.
+
+### Repli shell brut (fallback)
+
+<Callout type="warning">
+Tout mot-clé non reconnu est exécuté via le shell système brut. Le code de sortie est affiché dans la sortie mais **n'est pas** interprété — une commande shell qui échoue affiche tout de même `SUCCESS` tant qu'elle ne lève pas d'exception ni ne dépasse le timeout. Vérifiez toujours l'orthographe (par exemple `port-scan`, et non `portscan`).
+</Callout>
+
+---
+
+## Commandes d'outils
+
+### `ping`
+
+Envoie des requêtes ICMP (ou ICMPv6 avec `--ipv6`) via le binaire `ping` / `ping6` de l'appareil.
+
+- **Syntaxe :** `ping [-c N] [-t N] [--ipv6] <hôte>`
+- **Options :**
+  - `-c N` — nombre de paquets (par défaut `4`)
+  - `-t N` — délai d'attente par paquet en secondes (`-W N` passé à `ping`) **et** surcharge du timeout de la commande
+  - `--ipv6` — force la résolution `AAAA` / ICMPv6
+  - Les autres options `ping` standards (`-s`, `-i`, `-W`, etc.) placées avant `<hôte>` sont acceptées.
+- **Exemple :** `ping -c 4 -t 10 --ipv6 google.com`
+- **Statuts :** `SUCCESS` (code retour 0), `ERROR` (échec, hôte inconnu ou absence d'IPv6), `TIMEOUT`.
+
+### `dig`
+
+Effectue une résolution DNS sur un serveur DNS choisi.
+
+- **Syntaxe :**
+  - `dig [@serveur] [-t N] <fqdn>`
+  - `dig <fqdn> @<serveur> [-t N]` (les deux ordres de paramètres sont acceptés)
+- **Options & défauts :**
+  - `@serveur` — adresse IP ou nom du serveur DNS (par défaut `8.8.8.8`)
+  - `-t N` — surcharge du timeout de commande en secondes
+- **Exemples :**
+  - `dig @1.1.1.1 example.com`
+  - `dig google.com @8.8.8.8 -t 5`
+- **Statuts :** `SUCCESS`, `ERROR` (NXDOMAIN, erreur DNS, pas de réseau ou échec), `TIMEOUT`.
+
+### `ntp`
+
+Interroge un serveur NTP sur le port UDP 123 (heure serveur, décalage d'horloge et latence aller-retour).
+
+- **Syntaxe :** `ntp [--ipv6] [serveur] [-t N]`
+- **Options & défauts :**
+  - `serveur` — hôte NTP (par défaut `pool.ntp.org` ; placez `-t N` **après** `serveur` si vous précisez les deux)
+  - `-t N` — surcharge du timeout de commande en secondes
+  - `--ipv6` — force la résolution `AAAA`
+- **Exemple :** `ntp --ipv6 time.cloudflare.com`
+- **Statuts :** `SUCCESS`, `ERROR` (échec DNS, timeout socket, pas de réseau ou erreur), `TIMEOUT`.
+
+### `port-scan`
+
+Sonde des ports TCP en parallèle (par lots de 50 sockets) sur un hôte cible.
+
+<Callout type="info">
+Le mot-clé est strictement `port-scan` — il n'existe pas d'alias `portscan`.
+</Callout>
+
+- **Syntaxe :**
+  - `port-scan -p <ports> [-t N] [--ipv6] <hôte>`
+  - `port-scan <ports> [-t N] [--ipv6] <hôte>` (ports positionnels)
+- **Options & défauts :**
+  - `-p <ports>` ou `<ports>` positionnel — ports séparés par des virgules et/ou plages `début-fin` (par défaut `22`), ex. `80,443,8000-8010`
+  - `-t N` — timeout de connexion TCP par port en secondes (par défaut `2` s) **et** surcharge du timeout global de la commande
+  - `--ipv6` — force la résolution `AAAA`
+- **Exemples :**
+  - `port-scan -p 80,443 google.com`
+  - `port-scan 80-82 -t 5 --ipv6 example.com`
+- **Statuts :** `SUCCESS` (au moins un port ouvert), `CLOSED` (scan terminé sans aucun port ouvert), `ERROR` (hôte inconnu ou erreur), `TIMEOUT`.
+
+### `checkcert`
+
+Établit une connexion TLS et inspecte la chaîne de certificats du serveur (sujet, émetteur, validité, jours restants, numéro de série, empreinte SHA-256). Utilise le proxy PAC du lot si `url-proxypac` ou `file-proxypac` est configuré dans l'en-tête.
+
+- **Syntaxe :** `checkcert [-p port] [-t N] [--ipv6] <hôte>`
+- **Options & défauts :**
+  - `-p port` — port TCP (par défaut `443`)
+  - `-t N` — surcharge du timeout de commande en secondes
+  - `--ipv6` — force la résolution `AAAA`
+- **Exemple :** `checkcert -p 443 --ipv6 google.com`
+- **Statuts :** `SUCCESS` (chaîne valide et approuvée), `WARNING` (certificat expiré ou chaîne non approuvée), `ERROR` (pas de réseau, hôte non résolu, timeout, erreur proxy ou absence d'IPv6), `TIMEOUT`.
+
+### `curl`
+
+Exécute une requête HTTP/1.1 ou HTTPS avec en-têtes, méthode, redirections, chronométrage et contrôle TLS. Utilise le proxy PAC du lot si configuré. Les corps de réponse sont tronqués à **2 Ko** dans les rapports Actions en Lots.
+
+- **Syntaxe :** `curl [options] <url-ou-hôte>`
+- **Options :**
+  - `--secure` — option propre à l'application : force `https://` pour un hôte nu (si un `http://` explicite est aussi fourni, `http://` l'emporte avec un `WARNING`)
+  - `-v` / `--verbose` — trace détaillée
+  - `-I` / `--head` — requête HTTP `HEAD` (en-têtes uniquement)
+  - `-i` / `--include` — inclut les en-têtes de réponse dans la sortie
+  - `-L` / `--location` — suit les redirections HTTP
+  - `-k` / `--insecure` — ignore la vérification du certificat / nom d'hôte TLS (produit un `WARNING`)
+  - `-w` — ajoute un résumé des temps de réponse
+  - `--compressed` — demande une réponse compressée (`Accept-Encoding`)
+  - `--ipv6` — force la résolution `AAAA`
+  - `-m N` / `--max-time N` (ou `--max-time=N`) — durée maximale en secondes (surcharge aussi le timeout de la config, avec une marge de grâce de 1,5 s)
+  - `-X <méthode>` / `--request <méthode>` — méthode HTTP (`GET`, `HEAD`, `POST`, etc.)
+  - `-H "Nom: valeur"` / `--header "Nom: valeur"` — en-tête personnalisé (répétable)
+  - `-A <ua>` / `--user-agent <ua>` — `User-Agent` personnalisé
+  - Les options courtes combinées (ex. `-vikL`) sont supportées ; les options non supportées (dont `-4`, `-d`, `-u`, `-x`) échouent immédiatement avec `ERROR`.
+- **Règles de schéma :** hôte nu → `http` (port 80) ; hôte nu + `--secure` → `https` (port 443) ; `http://` ou `https://` explicite → conservé tel quel.
+- **Exemples :**
+  - `curl -IL --secure example.com`
+  - `curl -m 10 -H "Accept: application/json" https://httpbin.org/get`
+- **Statuts :** `SUCCESS` (HTTP `< 400` sans avertissement), `WARNING` (HTTP `≥ 400`, contournement TLS `-k`, ou conflit `--secure` + `http://`), `ERROR` (DNS, transport, proxy, TLS, timeout ou option non supportée).
+
+### `device-info`
+
+Collecte les informations de l'appareil : nom, version Android/API, IPv4/IPv6, masque/passerelle/NTP/DNS, opérateur/SSID Wi-Fi, batterie, durée depuis le redémarrage, RAM/stockage, ABI CPU et réseau actif.
+
+- **Syntaxe :** `device-info` (sans option)
+- **Exemple :** `device-info`
+- **Statuts :** `SUCCESS`, `ERROR`.
+
+### `tracert`
+
+Trace le chemin réseau vers un hôte via des pings ICMP à TTL croissant de `1` jusqu'à `maxHops`.
+
+- **Syntaxe :** `tracert [-t maxHops] [--ipv6] <hôte>`
+- **Options & défauts :**
+  - `-t maxHops` — nombre maximal de sauts TTL (par défaut `30`) **et** surcharge du timeout de commande en secondes
+  - `--ipv6` — force la résolution `AAAA`
+- **Exemple :** `tracert -t 20 google.com`
+- **Statuts :** `SUCCESS` (`COMPLETE`), `ERROR` (hôte manquant, inconnu ou erreur), `TIMEOUT`.
+
+### `google-timesync`
+
+Interroge le point de terminaison HTTP Google Time Sync (en-tête `Date`) et calcule la latence, le décalage et l'heure corrigée. Utilise le proxy PAC du lot si configuré.
+
+- **Syntaxe :** `google-timesync [--ipv6] [url] [-t N]`
+- **Options & défauts :**
+  - `url` — URL `http://` ou `https://` personnalisée (par défaut `http://clients2.google.com/time/1/current`)
+  - `-t N` — surcharge du timeout en secondes (placez-le après `url` si vous indiquez une URL personnalisée)
+  - `--ipv6` — force la résolution `AAAA`
+- **Exemple :** `google-timesync --ipv6`
+- **Statuts :** `SUCCESS`, `ERROR` (pas de réseau, erreur HTTP, erreur d'analyse, erreur proxy ou timeout), `TIMEOUT`.
+
+### `lan-scan`
+
+Découvre les hôtes actifs sur le sous-réseau Wi-Fi IPv4 (jusqu'à 256 adresses) via balayage ping, table ARP (MAC) et résolution inverse de nom d'hôte. Nécessite une connexion Wi-Fi active.
+
+- **Syntaxe :** `lan-scan [-t N]`
+- **Options :** `-t N` — surcharge du timeout de commande en secondes
+- **Exemple :** `lan-scan -t 60`
+- **Statuts :** `SUCCESS` (`COMPLETE`), `ERROR` (ex. aucun réseau Wi-Fi actif), `TIMEOUT`.
+
+---
+
+## Mots-clés de contrôle
+
+### `sleep`
+
+Met en pause l'exécution du lot pendant un nombre donné de secondes avant la commande suivante.
+
+- **Syntaxe :** `sleep <secondes>`
+- **Règles :**
+  - Entier compris entre `1` et `3600` secondes. Au-delà de `3600`, la durée est bornée à `3600` ; en dessous de `1` ou non entier → `ERROR`.
+  - Soumis au budget `"timeout"` de la configuration (par défaut **30 s**) : pour une pause supérieure à 30 s, augmentez `"timeout"` dans l'en-tête JSON sous peine de `TIMEOUT`.
+- **Exemple :** `sleep 5`
+- **Statuts :** `SUCCESS`, `TIMEOUT`, `CLOSED` (si arrêté manuellement), `ERROR` (durée invalide).
+
+### `comment`
+
+Insère une note lisible dans la liste des résultats de l'interface, le rapport texte et l'export CSV.
+
+- **Syntaxe :** `comment <texte>` (les guillemets `'` ou `"` appariés qui entourent le texte sont retirés)
+- **Sémantique :** les commentaires s'affichent dans l'ordre d'exécution et **ne sont pas comptabilisés comme des actions** dans les totaux récapitulatifs.
+- **Exemples :**
+  - `comment '--- Phase 2 : contrôles TLS & HTTP ---'`
+  - `comment "Vérification de l'accès via proxy d'entreprise"`
+- **Statuts :** `COMMENT`.
+
+---
+
+## Légende des statuts de résultat
+
+{/* CANONICAL: link here, do not copy */}
+Chaque commande d'un lot se termine avec l'un de ces six statuts, représentés par des icônes dans l'interface et consignés dans les rapports texte et CSV :
+
+| Statut | Icône & couleur | Signification |
+|---|---|---|
+| `SUCCESS` | Coche verte | La commande s'est terminée avec un résultat nominal (ou le fallback shell brut a terminé — voir l'avertissement ci-dessus). |
+| `WARNING` | Triangle orange | Exécution terminée avec avertissement (`checkcert` expiré ou non approuvé ; `curl` HTTP `≥ 400`, `-k` ou conflit `--secure` + `http://`). |
+| `ERROR` | Erreur rouge | Échec (paramètres invalides, erreur DNS, hôte inaccessible, option non supportée, erreur proxy ou absence d'IPv6). |
+| `TIMEOUT` | Croix orange | Délai maximal dépassé (`-t`/`-m`, `timeout` de config ou 30 s par défaut) ou interruption sur arrêt du lot. |
+| `CLOSED` | Triangle rouge | `port-scan` terminé sans aucun port ouvert, ou `sleep` annulé en cours d'attente. |
+| `COMMENT` | Bulle neutre | Annotation ajoutée via `comment` ; exclue du total d'actions. |
+
+Les résultats affichent également un badge bleu **`IPv6`** (`( IPv6 )` dans le rapport texte) lorsque `--ipv6` est utilisé, et un badge **`PROXY`** (`( PROXYFIED )`) en cas de passage par un proxy PAC.
+
+---
+
+## Voir aussi
+
+- [Référence du Fichier JSON (EN)](/en/bulk-actions/bulk-file-reference) — champs d'en-tête JSON, chemins de sortie et exemples annotés
+- [Démarrage rapide Actions en Lots](/fr/bulk-actions/bulk-actions-create-use-jsonconfig) — utilisation via l'interface, ADB et le script
+- [Fichiers Exemples & Couverture (EN)](/en/bulk-actions/sample-files-and-coverage) — configurations de test fournies
+- [Bulk Actions — Implementation Deep Dive (EN)](/en/developers/bulk-actions) — détails d'implémentation Kotlin

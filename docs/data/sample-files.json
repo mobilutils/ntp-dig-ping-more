@@ -1,0 +1,510 @@
+{
+  "categories": [
+    {
+      "id": "single",
+      "title": "Single-command smoke tests",
+      "validates": "Each tool command on its own, plus success, error, closed and warning states"
+    },
+    {
+      "id": "multi",
+      "title": "Multi-command combos",
+      "validates": "Sequential execution, mixed outcomes, parameter order variants"
+    },
+    {
+      "id": "timeout",
+      "title": "Timeout scenarios",
+      "validates": "Config-level vs. command-level timeout, mixed success/timeout"
+    },
+    {
+      "id": "csv",
+      "title": "CSV output",
+      "validates": "CSV report generation for single, multi, mixed, full and HTTPS-cert suites"
+    },
+    {
+      "id": "edge",
+      "title": "Edge cases",
+      "validates": "Empty run, missing output file, tilde/absolute/SAF paths, zero/negative timeout, blank commands, whitespace trimming, single command, large maps"
+    },
+    {
+      "id": "no-output",
+      "title": "No output file",
+      "validates": "Config without `output-file`: results stay in memory"
+    },
+    {
+      "id": "invalid",
+      "title": "Invalid / malformed",
+      "validates": "Missing run key, non-JSON, broken JSON, empty file, null run, array-based run"
+    },
+    {
+      "id": "full",
+      "title": "Full suite",
+      "validates": "Long configs covering every original tool, with success and mixed outcomes"
+    },
+    {
+      "id": "control",
+      "title": "Control keywords",
+      "validates": "`sleep` interleaved with real tools; `comment` annotations in the report"
+    },
+    {
+      "id": "https-proxy",
+      "title": "HTTPS certificate & proxy",
+      "validates": "HTTPS certificate batch testing and proxy routing with a PAC URL"
+    },
+    {
+      "id": "small",
+      "title": "Small configs",
+      "validates": "Minimal valid configs with and without an output file"
+    },
+    {
+      "id": "legacy",
+      "title": "Legacy",
+      "validates": "Early configs kept as regression samples (first Bulk Actions format, former `nmap` naming)"
+    }
+  ],
+  "files": [
+    {
+      "file": "blkacts_comment_demo.json",
+      "category": "control",
+      "scenario": "`google-timesync` + two `comment` lines + `device-info` (config `timeout` given as a string)",
+      "expected": "Comments appear as annotations in the report and are not counted as actions"
+    },
+    {
+      "file": "blkacts_csv_full_all9.json",
+      "category": "csv",
+      "scenario": "One command per original tool (9 tools, no `curl`)",
+      "expected": "CSV report (`output-as-csv`)"
+    },
+    {
+      "file": "blkacts_csv_https_cert.json",
+      "category": "csv",
+      "scenario": "5 checkcert variants (good + bad certs)",
+      "expected": "CSV report (`output-as-csv`)"
+    },
+    {
+      "file": "blkacts_csv_mixed_results.json",
+      "category": "csv",
+      "scenario": "ping (good) + dig (bad)",
+      "expected": "CSV report (`output-as-csv`)"
+    },
+    {
+      "file": "blkacts_csv_multi_commands.json",
+      "category": "csv",
+      "scenario": "ping + dig + ntp",
+      "expected": "CSV report (`output-as-csv`)"
+    },
+    {
+      "file": "blkacts_csv_single_ping.json",
+      "category": "csv",
+      "scenario": "ping",
+      "expected": "CSV report (`output-as-csv`)"
+    },
+    {
+      "file": "blkacts_edge_absolute_path.json",
+      "category": "edge",
+      "scenario": "`output-file: \"/tmp/…\"`",
+      "expected": "Absolute path handling"
+    },
+    {
+      "file": "blkacts_edge_blank_commands.json",
+      "category": "edge",
+      "scenario": "Commands with `\"\"` and `\"   \"` values",
+      "expected": "Blank commands are filtered out"
+    },
+    {
+      "file": "blkacts_edge_empty_run.json",
+      "category": "edge",
+      "scenario": "`\"run\": {}`",
+      "expected": "Empty command map — no commands to execute"
+    },
+    {
+      "file": "blkacts_edge_many_commands.json",
+      "category": "edge",
+      "scenario": "21 ping commands",
+      "expected": "Large command map parsing"
+    },
+    {
+      "file": "blkacts_edge_negative_timeout.json",
+      "category": "edge",
+      "scenario": "`\"timeout\": -5`",
+      "expected": "Treated as no timeout (ignored)"
+    },
+    {
+      "file": "blkacts_edge_no_output_file.json",
+      "category": "edge",
+      "scenario": "No `output-file` key",
+      "expected": "In-memory results only, no file write"
+    },
+    {
+      "file": "blkacts_edge_saf_path.json",
+      "category": "edge",
+      "scenario": "`output-file: \"/sdcard/Download/…\"`",
+      "expected": "SAF (Storage Access Framework) path"
+    },
+    {
+      "file": "blkacts_edge_single_command.json",
+      "category": "edge",
+      "scenario": "One command, no numbering",
+      "expected": "Minimal valid config"
+    },
+    {
+      "file": "blkacts_edge_tilde_path.json",
+      "category": "edge",
+      "scenario": "`output-file: \"~/Downloads/…\"`",
+      "expected": "Tilde expansion to app private directory"
+    },
+    {
+      "file": "blkacts_edge_whitespace_trimmed.json",
+      "category": "edge",
+      "scenario": "Command with leading/trailing spaces",
+      "expected": "Values are trimmed"
+    },
+    {
+      "file": "blkacts_edge_zero_timeout.json",
+      "category": "edge",
+      "scenario": "`\"timeout\": 0`",
+      "expected": "Treated as no timeout (defaults to 30s)"
+    },
+    {
+      "file": "blkacts_full_example.json",
+      "category": "full",
+      "scenario": "16 commands covering the 9 original tools (no `curl`)",
+      "expected": "No timeout; covers every original tool; writes to `/sdcard/Download/`"
+    },
+    {
+      "file": "blkacts_full_timeout.json",
+      "category": "full",
+      "scenario": "18 commands covering the 9 original tools (no `curl`)",
+      "expected": "Config-level `timeout: 60`; inline `-t N` overrides per command"
+    },
+    {
+      "file": "blkacts_https_cert_adbpath.json",
+      "category": "https-proxy",
+      "scenario": "5 checkcert variants (good + bad certs)",
+      "expected": "Writes to `~/` (app private dir); includes expired, self-signed, untrusted-root"
+    },
+    {
+      "file": "blkacts_invalid_broken_json.json",
+      "category": "invalid",
+      "scenario": "Missing closing `}`",
+      "expected": "JSON syntax error"
+    },
+    {
+      "file": "blkacts_invalid_empty_file.json",
+      "category": "invalid",
+      "scenario": "Empty file",
+      "expected": "Parse failure"
+    },
+    {
+      "file": "blkacts_invalid_missing_run.json",
+      "category": "invalid",
+      "scenario": "No `run` key",
+      "expected": "`IllegalArgumentException: Missing required 'run' object`"
+    },
+    {
+      "file": "blkacts_invalid_no_commands.json",
+      "category": "invalid",
+      "scenario": "`\"run\": null`",
+      "expected": "Parse failure"
+    },
+    {
+      "file": "blkacts_invalid_not_json.json",
+      "category": "invalid",
+      "scenario": "Plain text, not JSON",
+      "expected": "Parse failure"
+    },
+    {
+      "file": "blkacts_invalid_toocomplexe.json",
+      "category": "invalid",
+      "scenario": "Array-based `run` (old format)",
+      "expected": "Parse failure — only object-based `run` is supported"
+    },
+    {
+      "file": "blkacts_legacy_bulkactions1.json",
+      "category": "legacy",
+      "scenario": "10 commands: ping, dig, ntp, port-scan, checkcert (early example config)",
+      "expected": "Mixed (kept as a regression sample from the first Bulk Actions version)"
+    },
+    {
+      "file": "blkacts_legacy_nmap_one.json",
+      "category": "legacy",
+      "scenario": "One `port-scan` with a mixed port list and range, no `output-file`",
+      "expected": "SUCCESS or CLOSED (kept from the former `nmap` naming)"
+    },
+    {
+      "file": "blkacts_multi_all9_mixed.json",
+      "category": "multi",
+      "scenario": "One command per original tool (9 tools, no `curl`), with bad hosts",
+      "expected": "Mixed success/error"
+    },
+    {
+      "file": "blkacts_multi_all9_success.json",
+      "category": "multi",
+      "scenario": "One command per original tool (9 tools, no `curl`)",
+      "expected": "Mostly SUCCESS"
+    },
+    {
+      "file": "blkacts_multi_devinfo_portscan_csv.json",
+      "category": "multi",
+      "scenario": "`device-info` + 4 `port-scan` variants, config `timeout: 42`",
+      "expected": "CSV report (`output-as-csv`), mixed success/error"
+    },
+    {
+      "file": "blkacts_multi_devinfo_portscan_success.json",
+      "category": "multi",
+      "scenario": "device-info + port-scan",
+      "expected": "Both SUCCESS"
+    },
+    {
+      "file": "blkacts_multi_dig_ntp_success.json",
+      "category": "multi",
+      "scenario": "dig + ntp",
+      "expected": "Both SUCCESS"
+    },
+    {
+      "file": "blkacts_multi_dig_param-inverted_success.json",
+      "category": "multi",
+      "scenario": "`dig @8.8.8.8 google.com` + `dig google.com @8.8.8.8`",
+      "expected": "Both SUCCESS (parameter order variants)"
+    },
+    {
+      "file": "blkacts_multi_dig_portscan_mixed.json",
+      "category": "multi",
+      "scenario": "dig (success) + port-scan (bad host)",
+      "expected": "Mixed success/error"
+    },
+    {
+      "file": "blkacts_multi_ping_checkcert_success.json",
+      "category": "multi",
+      "scenario": "ping + checkcert",
+      "expected": "Both SUCCESS"
+    },
+    {
+      "file": "blkacts_multi_ping_dig_success.json",
+      "category": "multi",
+      "scenario": "ping + dig",
+      "expected": "Both SUCCESS"
+    },
+    {
+      "file": "blkacts_multi_ping_ntp_success.json",
+      "category": "multi",
+      "scenario": "ping + ntp",
+      "expected": "Both SUCCESS"
+    },
+    {
+      "file": "blkacts_multi_ping_portscan_success.json",
+      "category": "multi",
+      "scenario": "ping + port-scan",
+      "expected": "Both SUCCESS"
+    },
+    {
+      "file": "blkacts_multi_ping_tracert_success.json",
+      "category": "multi",
+      "scenario": "ping + tracert",
+      "expected": "Both SUCCESS"
+    },
+    {
+      "file": "blkacts_multi_portscan_range.json",
+      "category": "multi",
+      "scenario": "Multiple port range scans",
+      "expected": "Mixed (success/error)"
+    },
+    {
+      "file": "blkacts_multi_timeout.json",
+      "category": "timeout",
+      "scenario": "Config-level `timeout: 42` + inline `-t 10`",
+      "expected": "Mixed (success/timeout)"
+    },
+    {
+      "file": "blkacts_no_output_file.json",
+      "category": "no-output",
+      "scenario": "No `output-file` key, 10 commands",
+      "expected": "Results stay in-memory only — no file write. Tests the config without any output path defined."
+    },
+    {
+      "file": "blkacts_proxy_checkcert_timesync.json",
+      "category": "https-proxy",
+      "scenario": "2 checkcert + `google-timesync`",
+      "expected": "Includes `url-proxypac` field for proxy routing test"
+    },
+    {
+      "file": "blkacts_single_checkcert_badhost.json",
+      "category": "single",
+      "scenario": "`checkcert -p 443 nonexistent.invalid`",
+      "expected": "ERROR"
+    },
+    {
+      "file": "blkacts_single_checkcert_success.json",
+      "category": "single",
+      "scenario": "`checkcert -p 443 google.com`",
+      "expected": "SUCCESS"
+    },
+    {
+      "file": "blkacts_single_devinfo_outfile.json",
+      "category": "single",
+      "scenario": "`device-info` + `port-scan`",
+      "expected": "SUCCESS (with output file)"
+    },
+    {
+      "file": "blkacts_single_devinfo_success.json",
+      "category": "single",
+      "scenario": "`device-info`",
+      "expected": "SUCCESS"
+    },
+    {
+      "file": "blkacts_single_dig_nxdomain.json",
+      "category": "single",
+      "scenario": "`dig @8.8.8.8 nonexistent.invalid`",
+      "expected": "ERROR (NXDOMAIN)"
+    },
+    {
+      "file": "blkacts_single_dig_success.json",
+      "category": "single",
+      "scenario": "`dig @8.8.8.8 google.com`",
+      "expected": "SUCCESS"
+    },
+    {
+      "file": "blkacts_single_googletimesync_success.json",
+      "category": "single",
+      "scenario": "`google-timesync`",
+      "expected": "SUCCESS"
+    },
+    {
+      "file": "blkacts_single_lanscan_success.json",
+      "category": "single",
+      "scenario": "`lan-scan`",
+      "expected": "SUCCESS or ERROR (no WiFi)"
+    },
+    {
+      "file": "blkacts_single_ntp_success.json",
+      "category": "single",
+      "scenario": "`ntp pool.ntp.org`",
+      "expected": "SUCCESS"
+    },
+    {
+      "file": "blkacts_single_ping_only.json",
+      "category": "single",
+      "scenario": "5 ping commands",
+      "expected": "SUCCESS (multi-ping suite)"
+    },
+    {
+      "file": "blkacts_single_ping_only_adbpath.json",
+      "category": "single",
+      "scenario": "5 ping commands",
+      "expected": "SUCCESS (ADB path variant)"
+    },
+    {
+      "file": "blkacts_single_ping_success.json",
+      "category": "single",
+      "scenario": "`ping -c 2 google.com`",
+      "expected": "SUCCESS"
+    },
+    {
+      "file": "blkacts_single_ping_success_adbpath.json",
+      "category": "single",
+      "scenario": "`ping -c 2 google.com`",
+      "expected": "SUCCESS (ADB path variant)"
+    },
+    {
+      "file": "blkacts_single_portscan_closed.json",
+      "category": "single",
+      "scenario": "`port-scan -p 1-10 127.0.0.1`",
+      "expected": "CLOSED (no open ports)"
+    },
+    {
+      "file": "blkacts_single_portscan_csv.json",
+      "category": "single",
+      "scenario": "4 port-scan commands",
+      "expected": "CSV output"
+    },
+    {
+      "file": "blkacts_single_portscan_fullrange.json",
+      "category": "single",
+      "scenario": "`port-scan 1-65534 google.com`",
+      "expected": "Full port range scan"
+    },
+    {
+      "file": "blkacts_single_portscan_nxdomain.json",
+      "category": "single",
+      "scenario": "`port-scan 80 nonexistent.invalid`",
+      "expected": "ERROR (host not found)"
+    },
+    {
+      "file": "blkacts_single_portscan_only.json",
+      "category": "single",
+      "scenario": "9 port-scan variants",
+      "expected": "Mixed (success/error/closed)"
+    },
+    {
+      "file": "blkacts_single_portscan_only_adbpath.json",
+      "category": "single",
+      "scenario": "9 port-scan variants",
+      "expected": "Mixed (ADB path variant)"
+    },
+    {
+      "file": "blkacts_single_portscan_open.json",
+      "category": "single",
+      "scenario": "`port-scan -p 80 google.com`",
+      "expected": "SUCCESS (port 80 open)"
+    },
+    {
+      "file": "blkacts_single_tracert_badhost.json",
+      "category": "single",
+      "scenario": "`tracert -t 5 nonexistent.invalid`",
+      "expected": "ERROR"
+    },
+    {
+      "file": "blkacts_single_tracert_success.json",
+      "category": "single",
+      "scenario": "`tracert -t 5 google.com`",
+      "expected": "SUCCESS"
+    },
+    {
+      "file": "blkacts_sleep_andothers.json",
+      "category": "control",
+      "scenario": "`ntp` + `sleep 5` + `dig` + `sleep 1` + `ping`",
+      "expected": "Demonstrates `sleep` pseudo-command interleaved with real tools"
+    },
+    {
+      "file": "blkacts_small_nooutput_saf.json",
+      "category": "small",
+      "scenario": "3 commands, no `output-file`",
+      "expected": "Writes to `/sdcard/Download/` via SAF"
+    },
+    {
+      "file": "blkacts_small_output_file.json",
+      "category": "small",
+      "scenario": "3 commands with `output-file`",
+      "expected": "Minimal config with output path"
+    },
+    {
+      "file": "blkacts_timeout_command_level.json",
+      "category": "timeout",
+      "scenario": "Inline `-t 1` on one command",
+      "expected": "First SUCCESS, second TIMEOUT"
+    },
+    {
+      "file": "blkacts_timeout_config_level.json",
+      "category": "timeout",
+      "scenario": "Config-level `timeout: 1`",
+      "expected": "TIMEOUT on both commands"
+    },
+    {
+      "file": "blkacts_timeout_dig_slow.json",
+      "category": "timeout",
+      "scenario": "`-t 1` on unreachable DNS server",
+      "expected": "TIMEOUT"
+    },
+    {
+      "file": "blkacts_timeout_mixed.json",
+      "category": "timeout",
+      "scenario": "Inline `-t 1` on tracert",
+      "expected": "ping SUCCESS, tracert TIMEOUT"
+    },
+    {
+      "file": "blkacts_timeout_portscan_slow.json",
+      "category": "timeout",
+      "scenario": "`-t 1` on slow port range",
+      "expected": "TIMEOUT (unreachable host)"
+    }
+  ]
+}

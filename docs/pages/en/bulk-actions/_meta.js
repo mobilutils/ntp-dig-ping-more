@@ -1,6 +1,8 @@
 // docs/pages/en/bulk-actions/_meta.js
 export default {
-    'index': 'Intro',
-    'bulk-actions-create-use-jsonconfig': 'Using JSON Config.',
-    'bulk-actions-jsonconfig': 'JSON Plenty of Configs',
+  index: 'Overview',
+  'bulk-actions-create-use-jsonconfig': 'Quickstart',
+  'pseudo-commands': 'Pseudo-Commands Reference',
+  'bulk-file-reference': 'Bulk File Reference',
+  'sample-files-and-coverage': 'Sample Files & Coverage',
 }

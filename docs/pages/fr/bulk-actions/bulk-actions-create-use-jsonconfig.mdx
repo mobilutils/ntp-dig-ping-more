@@ -1,0 +1,120 @@
+---
+title: Démarrage rapide — Actions en Lots
+description: Créer une configuration JSON Actions en Lots, la charger dans l'application, l'exécuter via ADB ou avec le script fourni
+---
+
+# Démarrage rapide — Actions en Lots
+
+Comment créer une configuration JSON Actions en Lots, la charger dans l'application et l'exécuter sans intervention via ADB.
+
+---
+
+## Créer une configuration JSON
+
+Une configuration Actions en Lots est un fichier JSON composé d'un **en-tête** optionnel et d'un objet **`run`** obligatoire associant des libellés à des chaînes de commande.
+
+### Configuration minimale
+
+```json
+{
+    "output-file": "~/blkacts_single_ping_success.txt",
+    "run": {
+        "ping_google": "ping -c 2 google.com"
+    }
+}
+```
+
+Pour la liste complète des champs d'en-tête (`output-file`, `output-as-csv`, `timeout`, `url-proxypac`, `file-proxypac`, `log-proxy`), les règles d'expansion des chemins et un exemple annoté complet, consultez la [Référence du Fichier JSON (EN)](/en/bulk-actions/bulk-file-reference).
+
+Pour les 12 mots-clés intégrés (10 outils + `sleep` + `comment`), leurs options, les règles `--ipv6` et la légende des statuts, consultez la [Référence des Pseudo-Commandes](/fr/bulk-actions/pseudo-commands).
+
+### Priorité des timeouts
+
+Les timeouts sont résolus du plus prioritaire au moins prioritaire :
+
+1. Option en ligne `-t N` (ou `-m N` / `--max-time N` pour `curl`) dans la commande
+2. Champ `"timeout"` au niveau du fichier JSON
+3. Valeur par défaut : **30 secondes**
+
+---
+
+## Utiliser dans l'interface de l'application
+
+Ouvrez l'application → allez dans **Bulk Actions** (sous **Plus / More**) :
+
+1. Appuyez sur **Load JSON Config** → sélectionnez votre fichier `.json` dans le sélecteur système
+2. La configuration est analysée et validée — le nombre de commandes, le timeout et l'état du fichier de sortie s'affichent
+3. Appuyez sur **Run All Commands** → les commandes s'exécutent séquentiellement avec progression en direct
+4. Les résultats sont automatiquement enregistrés dans `output-file` s'il est défini (un encart vert indique le chemin)
+
+**En option :**
+- Activez **CSV output** pour exporter au format CSV (préférence mémorisée ; ou ajoutez `"output-as-csv": true` dans l'en-tête JSON)
+- Appuyez sur **Write to File** pour enregistrer manuellement le rapport à un emplacement personnalisé
+
+---
+
+## Utiliser via ADB (manuel)
+
+Schéma en trois étapes pour une exécution sans interface sur émulateur ou appareil débogable :
+
+### Étape — Pousser la configuration
+
+```bash
+APP_ID="io.github.mobilutils.ntp_dig_ping_more"
+PRIVATE_DIR="/data/user/0/$APP_ID/files"
+
+cat blkacts_single_ping_success.json \
+    | adb shell "run-as $APP_ID sh -c 'cat > $PRIVATE_DIR/blkacts_single_ping_success.json'"
+```
+
+### Étape — Lancer avec exécution automatique
+
+```bash
+# IMPORTANT : utilisez --ez (booléen), PAS --es (chaîne)
+adb shell am force-stop "$APP_ID"
+adb shell am start \
+       -n "$APP_ID/.MainActivity" \
+       -d "file://$PRIVATE_DIR/blkacts_single_ping_success.json" \
+       --ez auto_run true
+```
+
+### Étape — Récupérer les résultats
+
+```bash
+sleep 60  # ajustez selon le timeout de votre configuration
+
+adb shell "run-as $APP_ID cat $PRIVATE_DIR/blkacts_single_ping_success.txt" \
+    > ./test-results/output.txt
+```
+
+**Règles essentielles :**
+- Passez par un pipe `run-as` (`cat fichier | adb shell "run-as ... sh -c 'cat > chemin'"`) — `adb push` ne peut pas écrire dans le répertoire privé de l'application.
+- Utilisez `--ez auto_run true` (extra booléen) — `--es auto_run true` passe une chaîne et ne déclenche pas l'exécution automatique.
+- Utilisez `run-as cat` pour récupérer les résultats — `adb pull` ne peut pas lire dans le répertoire privé de l'application.
+
+---
+
+## Utiliser via le script d'automatisation
+
+Pour des lots complets ou l'intégration CI, utilisez le script fourni (`.sh`, `.ps1` ou `.bat` dans `scripts/`) :
+
+```bash
+# Configuration simple (émulateur par défaut)
+./scripts/BULKACTIONS-ADB-SCRIPT.sh -f blkacts_single_ping_success.json
+
+# Mode appareil réel (sans émulateur)
+./scripts/BULKACTIONS-ADB-SCRIPT.sh -f blkacts_multi_all9_success.json --real-device --no-interact
+
+# Chemin absolu vers la configuration
+./scripts/BULKACTIONS-ADB-SCRIPT.sh -f ~/Downloads/my-config.json --no-interact
+```
+
+Le script gère automatiquement le démarrage de l'émulateur (hors `--real-device`), l'envoi de la configuration, la copie éventuelle des fichiers PAC, l'attente de fin d'exécution et la récupération du rapport.
+
+---
+
+## Voir aussi
+
+- [Référence des Pseudo-Commandes](/fr/bulk-actions/pseudo-commands)
+- [Référence du Fichier JSON (EN)](/fr/bulk-actions/bulk-file-reference)
+- [Fichiers Exemples & Couverture (EN)](/fr/bulk-actions/sample-files-and-coverage)

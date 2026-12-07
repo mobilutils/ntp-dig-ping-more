@@ -1,35 +1,36 @@
 ---
-title: Bulk Actions
-description: Run multiple network diagnostic commands in a single batch — the heart of ntp_dig_ping_more for rapid corporate environment testing
+title: Bulk Actions & Pseudo-Commands
+description: Run multiple network diagnostic commands in a single batch — from the app UI, ADB, or CI scripts
 ---
 
-# Bulk Actions
+# Bulk Actions & Pseudo-Commands
 
 Run multiple network diagnostic commands in a single batch, without touching the device.
 
-Write a JSON config, push it via ADB, and the app executes every command — ping, dig, NTP, port-scan, traceroute, certificate check, and more — collecting results into a single output file. No UI interaction required.
+Write a JSON configuration file, load it in the app or push it via ADB, and the app executes every command in order — ping, dig, NTP, port-scan, traceroute, HTTPS certificate check, curl, and more — collecting results into a plain-text or CSV report.
 
 ---
 
 ## Why Bulk Actions?
 
-This is the feature the app was built around. In corporate environments, diagnosing network issues often means running a sequence of tools — check DNS resolution, verify NTP sync, probe ports, trace routes — and the result of each depends on the previous. Bulk Actions lets you author a config once and re-run the entire test suite against any device, emulator, or CI pipeline.
+This is the feature the app was built around. In corporate environments, diagnosing network issues often means running a sequence of tools — check DNS resolution, verify NTP sync, probe ports, trace routes, inspect TLS certificates — and the result of each depends on the previous. Bulk Actions lets you author a configuration once and re-run the entire test suite against any device, emulator, or CI pipeline.
 
-It's how I test the app itself: every new tool, every edge case, every timeout scenario runs through the same JSON configs that you use to validate your network. That's not a side effect — it's the reason this feature exists.
+It is also how the app itself is tested: every new tool, edge case, and timeout scenario runs through the same JSON configs that you use to validate your network.
 
 ---
 
 ## Quick Start
 
-1. **Write a config** — see [Create & Use JSON Configs](/en/bulk-actions/bulk-actions-create-use-jsonconfig)
-2. **Push & run** — via ADB script or manual commands
-3. **Check results** — plain text or CSV output
+1. **Write a config** — follow the [Bulk Actions Quickstart](/en/bulk-actions/bulk-actions-create-use-jsonconfig)
+2. **Pick your commands** — browse the 12 keywords in the [Pseudo-Commands Reference](/en/bulk-actions/pseudo-commands)
+3. **Run in the app or via ADB** — interactive UI, manual ADB `run-as`, or the bundled automation script
+4. **Collect results** — plain-text summary report or CSV export
 
 ---
 
 ## Also Works in the App
 
-Bulk Actions isn't just for ADB. Load a JSON config directly from the app's UI via the file picker, review it, and run commands interactively with live progress. Toggle CSV output, write results to a custom location, or test a config before automating it.
+Bulk Actions isn't just for ADB. Open **More → Bulk Actions**, load a JSON config from the file picker, inspect the parsed command count and timeout, and run commands interactively with live progress. Toggle **CSV output**, or tap **Write to File** to export results to any location via the system file picker.
 
 ---
 
@@ -37,6 +38,8 @@ Bulk Actions isn't just for ADB. Load a JSON config directly from the app's UI v
 
 | Topic | Link |
 |---|---|
-| Create & use JSON configs | [Bulk Actions — Create & Use JSON Configs](/en/developers/bulk-actions-create-use-jsonconfig) |
-| JSON config reference | [Bulk Actions — JSON Config Reference](/en/developers/bulk-actions-jsonconfig) |
-| Implementation details | [Bulk Actions — Implementation Deep Dive](/en/developers/bulk-actions) |
+| Create & use JSON configs (UI, ADB, script) | [Bulk Actions Quickstart](/en/bulk-actions/bulk-actions-create-use-jsonconfig) |
+| All 12 command keywords, flags & statuses | [Pseudo-Commands Reference](/en/bulk-actions/pseudo-commands) |
+| JSON schema, fields, paths & examples | [Bulk File Reference](/en/bulk-actions/bulk-file-reference) |
+| Bundled sample configs & test coverage | [Sample Files & Coverage](/en/bulk-actions/sample-files-and-coverage) |
+| Architecture & Kotlin internals | [Bulk Actions — Implementation Deep Dive](/en/developers/bulk-actions) |

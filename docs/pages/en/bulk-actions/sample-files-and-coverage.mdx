@@ -1,0 +1,250 @@
+---
+title: Sample Files & Coverage
+description: Naming convention, directory layout, test coverage summary, and generated inventory of all bundled Bulk Actions JSON sample configs
+---
+
+# Sample Files & Coverage
+
+> Directory: [`scripts/config-files_bulk-actions/`](https://github.com/mobilutils/ntp-dig-ping-more/tree/main/scripts/config-files_bulk-actions)
+
+This repository ships a corpus of sample JSON configs used for smoke tests, ADB automation, edge-case validation, and regressions. The inventory, coverage counts, and directory tree below are generated directly from the repository directory.
+
+---
+
+## Naming Convention
+
+New sample files follow the pattern:
+
+```text
+blkacts_<scope>_<commands>_<outcome>[-<variant>].json
+```
+
+| Segment | Typical values |
+|---|---|
+| `<scope>` | `single` (one tool), `multi` (two or more), `full` (full suite), `csv`, `timeout`, `edge`, `invalid`, `small`, `legacy` |
+| `<commands>` | `ping`, `dig`, `ntp`, `portscan`, `checkcert`, `devinfo`, `tracert`, `googletimesync`, `lanscan` |
+| `<outcome>` | `success`, `error`, `timeout`, `nxdomain`, `closed`, `mixed`, `partial` |
+| `<variant>` | `csv`, `adbpath`, `fullrange`, `range`, `tilde`, `saf`, `nooutput`, etc. |
+
+- **`adbpath` variant** — configs writing `output-file` to `~/` for ADB `run-as` push/pull workflows.
+- **Legacy filenames** — `blkacts_legacy_*` and `blkacts_*_all9_*` keep their historical filenames (dating back to when the app had 9 tools before `curl`, `sleep`, and `comment` were added).
+
+---
+
+## Directory Structure
+
+{/* BEGIN GENERATED: tree */}
+```text
+scripts/config-files_bulk-actions/
+├── blkacts_comment_demo.json                ← 1 file
+├── blkacts_csv_*.json                       ← 5 files
+├── blkacts_edge_*.json                      ← 11 files
+├── blkacts_full_*.json                      ← 2 files
+├── blkacts_https_cert_adbpath.json          ← 1 file
+├── blkacts_invalid_*.json                   ← 6 files
+├── blkacts_legacy_*.json                    ← 2 files
+├── blkacts_multi_*.json                     ← 14 files
+├── blkacts_no_output_file.json              ← 1 file
+├── blkacts_proxy_checkcert_timesync.json    ← 1 file
+├── blkacts_single_*.json                    ← 22 files
+├── blkacts_sleep_andothers.json             ← 1 file
+├── blkacts_small_*.json                     ← 2 files
+└── blkacts_timeout_*.json                   ← 5 files
+```
+{/* END GENERATED: tree */}
+
+---
+
+## Coverage Summary
+
+{/* BEGIN GENERATED: coverage */}
+### By category
+
+| Category | Files | What it validates |
+|---|---|---|
+| **Single-command smoke tests** | 22 | Each tool command on its own, plus success, error, closed and warning states |
+| **Multi-command combos** | 13 | Sequential execution, mixed outcomes, parameter order variants |
+| **Timeout scenarios** | 6 | Config-level vs. command-level timeout, mixed success/timeout |
+| **CSV output** | 5 | CSV report generation for single, multi, mixed, full and HTTPS-cert suites |
+| **Edge cases** | 11 | Empty run, missing output file, tilde/absolute/SAF paths, zero/negative timeout, blank commands, whitespace trimming, single command, large maps |
+| **No output file** | 1 | Config without `output-file`: results stay in memory |
+| **Invalid / malformed** | 6 | Missing run key, non-JSON, broken JSON, empty file, null run, array-based run |
+| **Full suite** | 2 | Long configs covering every original tool, with success and mixed outcomes |
+| **Control keywords** | 2 | `sleep` interleaved with real tools; `comment` annotations in the report |
+| **HTTPS certificate & proxy** | 2 | HTTPS certificate batch testing and proxy routing with a PAC URL |
+| **Small configs** | 2 | Minimal valid configs with and without an output file |
+| **Legacy** | 2 | Early configs kept as regression samples (first Bulk Actions format, former `nmap` naming) |
+| **Total** | **74** | |
+
+### By command keyword
+
+Number of sample files that use each keyword at least once (malformed files count for nothing).
+
+| Keyword | Files using it |
+|---|---|
+| `ping` | 36 |
+| `dig` | 21 |
+| `ntp` | 15 |
+| `port-scan` | 25 |
+| `checkcert` | 15 |
+| `curl` | 0 (no sample yet) |
+| `device-info` | 10 |
+| `tracert` | 10 |
+| `google-timesync` | 8 |
+| `lan-scan` | 6 |
+| `sleep` | 3 |
+| `comment` | 1 |
+| other (raw shell fallback) | 0 |
+{/* END GENERATED: coverage */}
+
+For unit-test coverage of the Bulk Actions engine itself, see [Bulk Actions — Test Coverage](/en/developers/bulk-actions#test-coverage).
+
+---
+
+## File Inventory
+
+Each file name links to its source in the repository.
+
+{/* BEGIN GENERATED: inventory */}
+### Single-command smoke tests (22 files)
+
+| File | Scenario | Expected outcome |
+|---|---|---|
+| [`blkacts_single_checkcert_badhost.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_checkcert_badhost.json) | `checkcert -p 443 nonexistent.invalid` | ERROR |
+| [`blkacts_single_checkcert_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_checkcert_success.json) | `checkcert -p 443 google.com` | SUCCESS |
+| [`blkacts_single_devinfo_outfile.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_devinfo_outfile.json) | `device-info` + `port-scan` | SUCCESS (with output file) |
+| [`blkacts_single_devinfo_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_devinfo_success.json) | `device-info` | SUCCESS |
+| [`blkacts_single_dig_nxdomain.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_dig_nxdomain.json) | `dig @8.8.8.8 nonexistent.invalid` | ERROR (NXDOMAIN) |
+| [`blkacts_single_dig_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_dig_success.json) | `dig @8.8.8.8 google.com` | SUCCESS |
+| [`blkacts_single_googletimesync_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_googletimesync_success.json) | `google-timesync` | SUCCESS |
+| [`blkacts_single_lanscan_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_lanscan_success.json) | `lan-scan` | SUCCESS or ERROR (no WiFi) |
+| [`blkacts_single_ntp_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_ntp_success.json) | `ntp pool.ntp.org` | SUCCESS |
+| [`blkacts_single_ping_only.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_ping_only.json) | 5 ping commands | SUCCESS (multi-ping suite) |
+| [`blkacts_single_ping_only_adbpath.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_ping_only_adbpath.json) | 5 ping commands | SUCCESS (ADB path variant) |
+| [`blkacts_single_ping_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_ping_success.json) | `ping -c 2 google.com` | SUCCESS |
+| [`blkacts_single_ping_success_adbpath.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_ping_success_adbpath.json) | `ping -c 2 google.com` | SUCCESS (ADB path variant) |
+| [`blkacts_single_portscan_closed.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_portscan_closed.json) | `port-scan -p 1-10 127.0.0.1` | CLOSED (no open ports) |
+| [`blkacts_single_portscan_csv.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_portscan_csv.json) | 4 port-scan commands | CSV output |
+| [`blkacts_single_portscan_fullrange.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_portscan_fullrange.json) | `port-scan 1-65534 google.com` | Full port range scan |
+| [`blkacts_single_portscan_nxdomain.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_portscan_nxdomain.json) | `port-scan 80 nonexistent.invalid` | ERROR (host not found) |
+| [`blkacts_single_portscan_only.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_portscan_only.json) | 9 port-scan variants | Mixed (success/error/closed) |
+| [`blkacts_single_portscan_only_adbpath.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_portscan_only_adbpath.json) | 9 port-scan variants | Mixed (ADB path variant) |
+| [`blkacts_single_portscan_open.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_portscan_open.json) | `port-scan -p 80 google.com` | SUCCESS (port 80 open) |
+| [`blkacts_single_tracert_badhost.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_tracert_badhost.json) | `tracert -t 5 nonexistent.invalid` | ERROR |
+| [`blkacts_single_tracert_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_tracert_success.json) | `tracert -t 5 google.com` | SUCCESS |
+
+### Multi-command combos (13 files)
+
+| File | Scenario | Expected outcome |
+|---|---|---|
+| [`blkacts_multi_all9_mixed.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_all9_mixed.json) | One command per original tool (9 tools, no `curl`), with bad hosts | Mixed success/error |
+| [`blkacts_multi_all9_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_all9_success.json) | One command per original tool (9 tools, no `curl`) | Mostly SUCCESS |
+| [`blkacts_multi_devinfo_portscan_csv.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_devinfo_portscan_csv.json) | `device-info` + 4 `port-scan` variants, config `timeout: 42` | CSV report (`output-as-csv`), mixed success/error |
+| [`blkacts_multi_devinfo_portscan_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_devinfo_portscan_success.json) | device-info + port-scan | Both SUCCESS |
+| [`blkacts_multi_dig_ntp_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_dig_ntp_success.json) | dig + ntp | Both SUCCESS |
+| [`blkacts_multi_dig_param-inverted_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_dig_param-inverted_success.json) | `dig @8.8.8.8 google.com` + `dig google.com @8.8.8.8` | Both SUCCESS (parameter order variants) |
+| [`blkacts_multi_dig_portscan_mixed.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_dig_portscan_mixed.json) | dig (success) + port-scan (bad host) | Mixed success/error |
+| [`blkacts_multi_ping_checkcert_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_ping_checkcert_success.json) | ping + checkcert | Both SUCCESS |
+| [`blkacts_multi_ping_dig_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_ping_dig_success.json) | ping + dig | Both SUCCESS |
+| [`blkacts_multi_ping_ntp_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_ping_ntp_success.json) | ping + ntp | Both SUCCESS |
+| [`blkacts_multi_ping_portscan_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_ping_portscan_success.json) | ping + port-scan | Both SUCCESS |
+| [`blkacts_multi_ping_tracert_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_ping_tracert_success.json) | ping + tracert | Both SUCCESS |
+| [`blkacts_multi_portscan_range.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_portscan_range.json) | Multiple port range scans | Mixed (success/error) |
+
+### Timeout scenarios (6 files)
+
+| File | Scenario | Expected outcome |
+|---|---|---|
+| [`blkacts_multi_timeout.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_timeout.json) | Config-level `timeout: 42` + inline `-t 10` | Mixed (success/timeout) |
+| [`blkacts_timeout_command_level.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_timeout_command_level.json) | Inline `-t 1` on one command | First SUCCESS, second TIMEOUT |
+| [`blkacts_timeout_config_level.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_timeout_config_level.json) | Config-level `timeout: 1` | TIMEOUT on both commands |
+| [`blkacts_timeout_dig_slow.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_timeout_dig_slow.json) | `-t 1` on unreachable DNS server | TIMEOUT |
+| [`blkacts_timeout_mixed.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_timeout_mixed.json) | Inline `-t 1` on tracert | ping SUCCESS, tracert TIMEOUT |
+| [`blkacts_timeout_portscan_slow.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_timeout_portscan_slow.json) | `-t 1` on slow port range | TIMEOUT (unreachable host) |
+
+### CSV output (5 files)
+
+| File | Scenario | Expected outcome |
+|---|---|---|
+| [`blkacts_csv_full_all9.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_csv_full_all9.json) | One command per original tool (9 tools, no `curl`) | CSV report (`output-as-csv`) |
+| [`blkacts_csv_https_cert.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_csv_https_cert.json) | 5 checkcert variants (good + bad certs) | CSV report (`output-as-csv`) |
+| [`blkacts_csv_mixed_results.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_csv_mixed_results.json) | ping (good) + dig (bad) | CSV report (`output-as-csv`) |
+| [`blkacts_csv_multi_commands.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_csv_multi_commands.json) | ping + dig + ntp | CSV report (`output-as-csv`) |
+| [`blkacts_csv_single_ping.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_csv_single_ping.json) | ping | CSV report (`output-as-csv`) |
+
+### Edge cases (11 files)
+
+| File | Scenario | Expected outcome |
+|---|---|---|
+| [`blkacts_edge_absolute_path.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_edge_absolute_path.json) | `output-file: "/tmp/…"` | Absolute path handling |
+| [`blkacts_edge_blank_commands.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_edge_blank_commands.json) | Commands with `""` and `"   "` values | Blank commands are filtered out |
+| [`blkacts_edge_empty_run.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_edge_empty_run.json) | `"run": {}` | Empty command map — no commands to execute |
+| [`blkacts_edge_many_commands.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_edge_many_commands.json) | 21 ping commands | Large command map parsing |
+| [`blkacts_edge_negative_timeout.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_edge_negative_timeout.json) | `"timeout": -5` | Treated as no timeout (ignored) |
+| [`blkacts_edge_no_output_file.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_edge_no_output_file.json) | No `output-file` key | In-memory results only, no file write |
+| [`blkacts_edge_saf_path.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_edge_saf_path.json) | `output-file: "/sdcard/Download/…"` | SAF (Storage Access Framework) path |
+| [`blkacts_edge_single_command.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_edge_single_command.json) | One command, no numbering | Minimal valid config |
+| [`blkacts_edge_tilde_path.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_edge_tilde_path.json) | `output-file: "~/Downloads/…"` | Tilde expansion to app private directory |
+| [`blkacts_edge_whitespace_trimmed.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_edge_whitespace_trimmed.json) | Command with leading/trailing spaces | Values are trimmed |
+| [`blkacts_edge_zero_timeout.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_edge_zero_timeout.json) | `"timeout": 0` | Treated as no timeout (defaults to 30s) |
+
+### No output file (1 file)
+
+| File | Scenario | Expected outcome |
+|---|---|---|
+| [`blkacts_no_output_file.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_no_output_file.json) | No `output-file` key, 10 commands | Results stay in-memory only — no file write. Tests the config without any output path defined. |
+
+### Invalid / malformed (6 files)
+
+| File | Scenario | Expected outcome |
+|---|---|---|
+| [`blkacts_invalid_broken_json.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_invalid_broken_json.json) | Missing closing `}` | JSON syntax error |
+| [`blkacts_invalid_empty_file.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_invalid_empty_file.json) | Empty file | Parse failure |
+| [`blkacts_invalid_missing_run.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_invalid_missing_run.json) | No `run` key | `IllegalArgumentException: Missing required 'run' object` |
+| [`blkacts_invalid_no_commands.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_invalid_no_commands.json) | `"run": null` | Parse failure |
+| [`blkacts_invalid_not_json.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_invalid_not_json.json) | Plain text, not JSON | Parse failure |
+| [`blkacts_invalid_toocomplexe.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_invalid_toocomplexe.json) | Array-based `run` (old format) | Parse failure — only object-based `run` is supported |
+
+### Full suite (2 files)
+
+| File | Scenario | Expected outcome |
+|---|---|---|
+| [`blkacts_full_example.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_full_example.json) | 16 commands covering the 9 original tools (no `curl`) | No timeout; covers every original tool; writes to `/sdcard/Download/` |
+| [`blkacts_full_timeout.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_full_timeout.json) | 18 commands covering the 9 original tools (no `curl`) | Config-level `timeout: 60`; inline `-t N` overrides per command |
+
+### Control keywords (2 files)
+
+| File | Scenario | Expected outcome |
+|---|---|---|
+| [`blkacts_comment_demo.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_comment_demo.json) | `google-timesync` + two `comment` lines + `device-info` (config `timeout` given as a string) | Comments appear as annotations in the report and are not counted as actions |
+| [`blkacts_sleep_andothers.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_sleep_andothers.json) | `ntp` + `sleep 5` + `dig` + `sleep 1` + `ping` | Demonstrates `sleep` pseudo-command interleaved with real tools |
+
+### HTTPS certificate & proxy (2 files)
+
+| File | Scenario | Expected outcome |
+|---|---|---|
+| [`blkacts_https_cert_adbpath.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_https_cert_adbpath.json) | 5 checkcert variants (good + bad certs) | Writes to `~/` (app private dir); includes expired, self-signed, untrusted-root |
+| [`blkacts_proxy_checkcert_timesync.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_proxy_checkcert_timesync.json) | 2 checkcert + `google-timesync` | Includes `url-proxypac` field for proxy routing test |
+
+### Small configs (2 files)
+
+| File | Scenario | Expected outcome |
+|---|---|---|
+| [`blkacts_small_nooutput_saf.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_small_nooutput_saf.json) | 3 commands, no `output-file` | Writes to `/sdcard/Download/` via SAF |
+| [`blkacts_small_output_file.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_small_output_file.json) | 3 commands with `output-file` | Minimal config with output path |
+
+### Legacy (2 files)
+
+| File | Scenario | Expected outcome |
+|---|---|---|
+| [`blkacts_legacy_bulkactions1.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_legacy_bulkactions1.json) | 10 commands: ping, dig, ntp, port-scan, checkcert (early example config) | Mixed (kept as a regression sample from the first Bulk Actions version) |
+| [`blkacts_legacy_nmap_one.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_legacy_nmap_one.json) | One `port-scan` with a mixed port list and range, no `output-file` | SUCCESS or CLOSED (kept from the former `nmap` naming) |
+{/* END GENERATED: inventory */}
+
+---
+
+## See Also
+
+- [Bulk Actions Quickstart](/en/bulk-actions/bulk-actions-create-use-jsonconfig)
+- [Pseudo-Commands Reference](/en/bulk-actions/pseudo-commands)
+- [Bulk File Reference](/en/bulk-actions/bulk-file-reference)
