@@ -50,15 +50,16 @@
       "keyword": "ntp",
       "purpose": "NTP server time query",
       "purpose_fr": "Requête de temps sur un serveur NTP",
-      "syntax": "ntp [--ipv6] [server] [-t N]",
+      "syntax": "ntp [-p port] [-t N] [--ipv6] [server]",
       "flags": [
-        { "flag": "server", "description": "NTP host (default pool.ntp.org)" },
-        { "flag": "-t N", "description": "command timeout (s); place after server" },
-        { "flag": "--ipv6", "description": "force AAAA lookup" }
+        { "flag": "-p port", "description": "UDP port (1–65535, default 123; also `--port`)" },
+        { "flag": "-t N", "description": "command timeout (s)" },
+        { "flag": "--ipv6", "description": "force AAAA lookup" },
+        { "flag": "server", "description": "NTP host (default pool.ntp.org)" }
       ],
-      "example": "ntp --ipv6 time.cloudflare.com",
+      "example": "ntp -p 1230 --ipv6 time.cloudflare.com",
       "ipv6": true,
-      "notes": "Place `-t N` after `[server]` when specifying both."
+      "notes": "Flags and `[server]` may appear in any order."
     },
     {
       "keyword": "port-scan",
@@ -120,12 +121,13 @@
       "keyword": "tracert",
       "purpose": "Traceroute via TTL probing",
       "purpose_fr": "Traceroute par sondage TTL",
-      "syntax": "tracert [-t maxHops] [--ipv6] <host>",
+      "syntax": "tracert [-m maxHops] [-t N] [--ipv6] <host>",
       "flags": [
-        { "flag": "-t maxHops", "description": "max TTL hops (default 30) & command timeout (s)" },
+        { "flag": "-m maxHops", "description": "max TTL hops (1–255, default 30; also `--max-hops`)" },
+        { "flag": "-t N", "description": "command timeout (s); also sets max hops if `-m` omitted" },
         { "flag": "--ipv6", "description": "force AAAA lookup" }
       ],
-      "example": "tracert -t 20 google.com",
+      "example": "tracert -m 20 -t 30 google.com",
       "ipv6": true,
       "notes": "Probes 1 ICMP packet per TTL hop."
     },

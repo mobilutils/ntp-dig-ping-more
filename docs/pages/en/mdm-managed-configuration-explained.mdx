@@ -48,12 +48,12 @@ Write your Bulk Actions configuration in JSON format:
 
 ```json
 {
-  "timeout-ms": 10000,
-  "commands": [
-    { "ntp": { "server": "pool.ntp.org" } },
-    { "dig": { "server": "8.8.8.8", "fqdn": "example.com" } },
-    { "ping": { "host": "8.8.8.8" } }
-  ]
+  "timeout": 10,
+  "run": {
+    "ntp_pool": "ntp pool.ntp.org",
+    "dns_check": "dig @8.8.8.8 example.com",
+    "ping_dns": "ping -c 4 8.8.8.8"
+  }
 }
 ```
 

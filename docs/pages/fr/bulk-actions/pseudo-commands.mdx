@@ -86,15 +86,16 @@ Effectue une résolution DNS sur un serveur DNS choisi.
 
 ### `ntp`
 
-Interroge un serveur NTP sur le port UDP 123 (heure serveur, décalage d'horloge et latence aller-retour).
+Interroge un serveur NTP en UDP (port `123` par défaut) pour obtenir l'heure serveur, le décalage d'horloge et la latence aller-retour.
 
-- **Syntaxe :** `ntp [--ipv6] [serveur] [-t N]`
+- **Syntaxe :** `ntp [-p port] [-t N] [--ipv6] [serveur]`
 - **Options & défauts :**
-  - `serveur` — hôte NTP (par défaut `pool.ntp.org` ; placez `-t N` **après** `serveur` si vous précisez les deux)
+  - `-p port` / `--port port` — port UDP (`1–65535`, par défaut `123`)
   - `-t N` — surcharge du timeout de commande en secondes
   - `--ipv6` — force la résolution `AAAA`
-- **Exemple :** `ntp --ipv6 time.cloudflare.com`
-- **Statuts :** `SUCCESS`, `ERROR` (échec DNS, timeout socket, pas de réseau ou erreur), `TIMEOUT`.
+  - `serveur` — hôte NTP (par défaut `pool.ntp.org` ; options et `serveur` peuvent être placés dans n'importe quel ordre)
+- **Exemple :** `ntp -p 1230 --ipv6 time.cloudflare.com`
+- **Statuts :** `SUCCESS`, `ERROR` (port ou option invalide, échec DNS, timeout socket, pas de réseau ou erreur), `TIMEOUT`.
 
 ### `port-scan`
 
@@ -168,12 +169,13 @@ Collecte les informations de l'appareil : nom, version Android/API, IPv4/IPv6, m
 
 Trace le chemin réseau vers un hôte via des pings ICMP à TTL croissant de `1` jusqu'à `maxHops`.
 
-- **Syntaxe :** `tracert [-t maxHops] [--ipv6] <hôte>`
+- **Syntaxe :** `tracert [-m maxHops] [-t N] [--ipv6] <hôte>`
 - **Options & défauts :**
-  - `-t maxHops` — nombre maximal de sauts TTL (par défaut `30`) **et** surcharge du timeout de commande en secondes
+  - `-m maxHops` / `--max-hops maxHops` — nombre maximal de sauts TTL (`1–255`, par défaut `30`)
+  - `-t N` — surcharge du timeout de commande en secondes (définit aussi `maxHops` par rétrocompatibilité si `-m` est omis)
   - `--ipv6` — force la résolution `AAAA`
-- **Exemple :** `tracert -t 20 google.com`
-- **Statuts :** `SUCCESS` (`COMPLETE`), `ERROR` (hôte manquant, inconnu ou erreur), `TIMEOUT`.
+- **Exemple :** `tracert -m 20 -t 30 google.com`
+- **Statuts :** `SUCCESS` (`COMPLETE`), `ERROR` (hôte manquant, `-m` invalide, hôte inconnu ou erreur), `TIMEOUT`.
 
 ### `google-timesync`
 

@@ -4,34 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Unit tests for the [BulkActionsRepository.executeDig] command parser.
- * Pure-Kotlin mirroring of the parsing logic — no Android or network dependencies.
+ * Unit tests for [BulkActionsRepository.parseDigCommand].
  */
 class BulkDigCommandParserTest {
 
-    /** Mirrors the dig parsing logic from BulkActionsRepository.executeDig exactly. */
-    private fun parseDig(cmd: String): Pair<String, String> {
-        val parts = cmd.trim().split(Regex("\\s+"))
-        val serverIdx = parts.indexOfFirst { it.startsWith("@") }
-        return if (serverIdx >= 0 && serverIdx < parts.size && (serverIdx > 1 || serverIdx + 1 < parts.size)) {
-            val serverHost = parts[serverIdx].substring(1)
-            val fqdnIdx = if (serverIdx == 1) {
-                // Format: dig @server [-t N] fqdn
-                var i = serverIdx + 1
-                while (i < parts.size && parts[i] == "-t" && i + 1 < parts.size) {
-                    i += 2
-                }
-                i
-            } else {
-                // Format: dig fqdn @server [-t N] -> FQDN is right before @server
-                serverIdx - 1
-            }
-            serverHost to parts[fqdnIdx]
-        } else {
-            // No @ found (or @server with no FQDN token) — use default server and last part as FQDN
-            "8.8.8.8" to parts.last()
-        }
-    }
+    private fun parseDig(cmd: String): Pair<String, String> =
+        BulkActionsRepository.parseDigCommand(cmd)
 
     // ── @server first (original working case) ────────────────────────
 
@@ -73,6 +51,30 @@ class BulkDigCommandParserTest {
     fun `digNoServer_parsesWithDefault`() {
         val result = parseDig("dig google.com")
         assertEquals(Pair("8.8.8.8", "google.com"), result)
+    }
+
+    @Test
+    fun `digNoServerWithTimeoutAfter_parsesFqdnNotTimeoutValue`() {
+        val result = parseDig("dig example.com -t 5")
+        assertEquals(Pair("8.8.8.8", "example.com"), result)
+    }
+
+    @Test
+    fun `digNoServerWithTimeoutBefore_parsesFqdn`() {
+        val result = parseDig("dig -t 5 example.com")
+        assertEquals(Pair("8.8.8.8", "example.com"), result)
+    }
+
+    @Test
+    fun `digTimeoutBeforeServerAndFqdn_parsesCorrectly`() {
+        val result = parseDig("dig -t 5 @1.1.1.1 example.com")
+        assertEquals(Pair("1.1.1.1", "example.com"), result)
+    }
+
+    @Test
+    fun `digTimeoutBeforeFqdnAndServer_parsesCorrectly`() {
+        val result = parseDig("dig -t 5 example.com @1.1.1.1")
+        assertEquals(Pair("1.1.1.1", "example.com"), result)
     }
 
     @Test

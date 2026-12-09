@@ -86,15 +86,16 @@ Perform a DNS lookup (A/AAAA/CNAME depending on resolver query) against a specif
 
 ### `ntp`
 
-Query an NTP server over UDP port 123 for server time, clock offset, and round-trip delay.
+Query an NTP server over UDP (default port `123`) for server time, clock offset, and round-trip delay.
 
-- **Syntax:** `ntp [--ipv6] [server] [-t N]`
+- **Syntax:** `ntp [-p port] [-t N] [--ipv6] [server]`
 - **Flags & defaults:**
-  - `server` — NTP host (default `pool.ntp.org`; place `-t N` **after** `server` if specifying both)
+  - `-p port` / `--port port` — UDP port (`1–65535`, default `123`)
   - `-t N` — per-command timeout override in seconds
   - `--ipv6` — force AAAA lookup
-- **Example:** `ntp --ipv6 time.cloudflare.com`
-- **Statuses:** `SUCCESS`, `ERROR` (DNS failure, socket timeout, no network, or error), `TIMEOUT`.
+  - `server` — NTP host (default `pool.ntp.org`; flags and `server` can appear in any order)
+- **Example:** `ntp -p 1230 --ipv6 time.cloudflare.com`
+- **Statuses:** `SUCCESS`, `ERROR` (invalid port/flag, DNS failure, socket timeout, no network, or error), `TIMEOUT`.
 
 ### `port-scan`
 
@@ -168,12 +169,13 @@ Collect device identity, Android version/API, IPv4/IPv6 addresses, subnet/gatewa
 
 Probe the network path to a host using ICMP pings with incrementing TTL from `1` up to `maxHops`.
 
-- **Syntax:** `tracert [-t maxHops] [--ipv6] <host>`
+- **Syntax:** `tracert [-m maxHops] [-t N] [--ipv6] <host>`
 - **Flags & defaults:**
-  - `-t maxHops` — maximum TTL hops (default `30` when omitted) **and** per-command timeout override in seconds
+  - `-m maxHops` / `--max-hops maxHops` — maximum TTL hops (`1–255`, default `30`)
+  - `-t N` — per-command timeout override in seconds (also acts as legacy `maxHops` if `-m` is omitted)
   - `--ipv6` — force AAAA resolution
-- **Example:** `tracert -t 20 google.com`
-- **Statuses:** `SUCCESS` (`COMPLETE`), `ERROR` (missing host, unknown host, or error), `TIMEOUT`.
+- **Example:** `tracert -m 20 -t 30 google.com`
+- **Statuses:** `SUCCESS` (`COMPLETE`), `ERROR` (missing host, invalid `-m`, unknown host, or error), `TIMEOUT`.
 
 ### `google-timesync`
 

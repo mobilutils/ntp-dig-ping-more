@@ -106,8 +106,8 @@ These are what users see documented as caveats on the [pseudo-commands page](/en
 
 - **Raw fallback** — `executeRaw()` always returns `BulkCommandSuccess` with the exit code printed in the output. The exit code is never interpreted, so a failing shell command still shows as `SUCCESS`.
 - **`sleep` vs timeout** — `executeSleep()` runs inside the same `withTimeoutOrNull` wrapper as every other command. The wrapper budget is the config-level `timeout` (default 30 s), so `sleep 60` without a larger `timeout` ends as `BulkCommandTimeout`. Values above 3600 are clamped to 3600; values below 1 return `BulkCommandError`.
-- **`-t N` is parsed twice** — `extractCommandTimeout()` reads `-t N` for every non-`curl` command as the command timeout. Some executors additionally give it a command-specific meaning: `ping` (per-packet `-W`), `port-scan` (per-port connect timeout), `tracert` (max hops).
-- **`tracert` hop limit without `-t`** — when `-t` is absent, `executeTracert()` falls back to `timeoutMs` (a millisecond value) as the hop limit instead of a hop count. The loop stops early when the destination answers, but an unreachable destination can probe far more TTLs than intended. Worth fixing; documented here so the user pages can stay silent about it.
+- **`-t N` is parsed twice** — `extractCommandTimeout()` reads the last `-t N` for every non-`curl` command as the command timeout. Some executors additionally give `-t N` a command-specific meaning: `ping` (per-packet `-W`), `port-scan` (per-port connect timeout), `tracert` (legacy max hops when `-m` / `--max-hops` is omitted).
+- **`tracert` decoupled max hops** — `-m maxHops` / `--max-hops maxHops` (`1..255`) sets the TTL limit independently from `-t N` (command timeout), and omitting both defaults to `30` hops.
 - **`NtpResult.Timeout` vs `BulkCommandTimeout`** — an NTP/Google Time Sync network timeout is reported as `BulkCommandError` with a `Status: TIMEOUT` line. Only the outer wrapper produces the user-visible `TIMEOUT` status.
 
 ## BulkConfigParser — JSON Parsing
@@ -514,7 +514,7 @@ private suspend fun executeNtp(name: String, cmd: String, timeoutMs: Long?): Bul
 }
 ```
 
-Simple: second word is the NTP pool/server, defaults to `pool.ntp.org`.
+Parses flags and `[server]` in any order, supporting `-p <port>` / `--port <port>` (`1..65535`, default `123`), `-t N`, and `--ipv6`, defaulting `[server]` to `pool.ntp.org`.
 
 #### `port-scan` — concurrent TCP/UDP port scan
 
@@ -694,7 +694,7 @@ private suspend fun executeTracert(name: String, cmd: String, timeoutMs: Long?):
 }
 ```
 
-Same TTL-probing algorithm as the Traceroute screen. `-t N` in the command string means **max hops** (not per-packet timeout), defaulting to 30. Falls back to config-level timeout if `-t` is not specified.
+Same TTL-probing algorithm as the Traceroute screen. `-m maxHops` / `--max-hops maxHops` (`1..255`) sets max hops independently; if `-m` is omitted, legacy `-t N` sets max hops (and defaults to `30` when neither is present).
 
 #### `google-timesync` — HTTP time sync
 

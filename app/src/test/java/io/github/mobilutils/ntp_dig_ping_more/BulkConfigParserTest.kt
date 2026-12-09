@@ -13,110 +13,26 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * Unit tests for the BulkActions JSON config parsing logic.
- * Mirrors the parsing code from BulkConfigParser to avoid Android API dependencies
- * in JVM unit tests (no Robolectric in this project).
- *
- * Note: Tests that verify malformed JSON handling must be done on actual Android devices
- * since org.json.JSONObject behavior differs between JVM (mocked) and Android runtime.
+ * Unit tests for [BulkConfigParser] using the JVM `org.json` dependency.
  */
 class BulkConfigParserTest {
 
-     @Before
+    @Before
     fun setUp() {
-          // Ensure skipFileValidation is false before each test
-        BulkConfigParser.skipFileValidation = false
+        // Skip filesystem existence checks in unit tests unless a test overrides this
+        BulkConfigParser.skipFileValidation = true
         BulkConfigParser.appContext = null
-      }
+    }
 
-      @After
+    @After
     fun tearDown() {
         unmockkAll()
-         // Reset parser state after each test
         BulkConfigParser.skipFileValidation = false
         BulkConfigParser.appContext = null
-       }
+    }
 
-       // ────────────────────────────────────────────────────────────────
-       // Parsing helpers that mirror BulkConfigParser
-       // ────────────────────────────────────────────────────────────────
-
-       /**
-        * Parses a JSON string into a [BulkConfig] using a minimal pure-Kotlin parser.
-        * Mirrors the logic in BulkConfigParser.parse() for testing without Android APIs.
-        */
-    private fun parseBulkConfig(json: String): BulkConfig {
-        val trimmed = json.trim()
-
-          // Extract "output-file" value (supports both quoted and unquoted)
-        val outputFile = extractStringField(trimmed, "output-file")
-
-          // Extract "timeout" value (mirrors production parsing)
-        val timeoutMs = extractLongField(trimmed, "timeout")?.takeIf { it > 0 }?.let { it * 1000L }
-
-          // Extract "url-proxypac" value
-        val urlProxyPac = extractStringField(trimmed, "url-proxypac")
-
-          // Extract "file-proxypac" value
-        var fileProxyPac = extractStringField(trimmed, "file-proxypac")
-
-          // Apply tilde expansion if appContext is set (mirrors BulkConfigParser.expandTilde)
-          // In JVM tests, appContext is null by default so tilde is preserved as-is
-        if (fileProxyPac != null && fileProxyPac.startsWith("~/")) {
-            val privateDir = BulkConfigParser.appContext?.applicationContext?.filesDir?.absolutePath
-                ?: "/sdcard"
-            fileProxyPac = "$privateDir${fileProxyPac.substring(1)}"
-           }
-
-          // Extract "log-proxy" value
-        val logProxy = extractBooleanField(trimmed, "log-proxy")
-
-          // Mutual exclusion validation — mirrors BulkConfigParser behavior
-        if (!urlProxyPac.isNullOrBlank() && !fileProxyPac.isNullOrBlank()) {
-            throw IllegalArgumentException(
-                 "Cannot specify both 'url-proxypac' and 'file-proxypac'. They are mutually exclusive."
-               )
-           }
-
-          // Extract "run" object
-        val runMatch = Regex("""\"run\"\s*:\s*\{([^}]*)\}""").find(trimmed)
-              ?: throw IllegalArgumentException("Missing required 'run' object in configuration")
-
-        val runContent = runMatch.groupValues[1]
-        val commands = mutableMapOf<String, String>()
-
-        val commandPattern = Regex("""\"([^\"]+)\"\s*:\s*\"((?:\\\"|[^\"])*)\"""")
-        commandPattern.findAll(runContent).forEach { match ->
-            val key = match.groupValues[1]
-            val value = match.groupValues[2].replace("\\\"", "\"").trim()
-            if (value.isNotBlank()) {
-                commands[key] = value
-            }
-        }
-
-        return BulkConfig(outputFile, commands, timeoutMs, urlProxyPac = urlProxyPac, fileProxyPac = fileProxyPac, logProxy = logProxy)
-       }
-
-       /** Extracts a long field value from JSON, returning null if not found. */
-    private fun extractLongField(json: String, fieldName: String): Long? {
-        val pattern = Regex("""\"$fieldName\"\s*:\s*(-?\d+)""")
-        val match = pattern.find(json)
-        return match?.groupValues?.getOrNull(1)?.toLongOrNull()
-       }
-
-       /** Extracts a string field value from JSON, returning null if not found. */
-    private fun extractStringField(json: String, fieldName: String): String? {
-        val pattern = Regex("""\"$fieldName\"\s*:\s*\"([^\"]*)\"""")
-        val match = pattern.find(json)
-        return match?.groupValues?.getOrNull(1)?.takeIf { it.isNotEmpty() }
-       }
-
-       /** Extracts a boolean field value from JSON, returning null if not found. */
-    private fun extractBooleanField(json: String, fieldName: String): Boolean? {
-        val pattern = Regex("""\"$fieldName\"\s*:\s*(true|false)""")
-        val match = pattern.find(json)
-        return match?.groupValues?.getOrNull(1)?.toBooleanStrictOrNull()
-       }
+    private fun parseBulkConfig(json: String): BulkConfig =
+        BulkConfigParser.parse(json)
 
        // ────────────────────────────────────────────────────────────────
        // Tests
@@ -229,8 +145,12 @@ class BulkConfigParserTest {
         assertEquals(1, config.commands.size)
        }
 
-       @Test
-    fun `parseTildePath preserves tilde in JVM tests`() {
+    @Test
+    fun `parseTildePath expands tilde when appContext is set`() {
+        val mockCtx = mockk<Context>(relaxed = true)
+        every { mockCtx.applicationContext.filesDir.absolutePath } returns "/data/user/0/app/files"
+        BulkConfigParser.appContext = mockCtx
+
         val json = """
               {
                   "output-file": "~/Downloads/test-run.txt",
@@ -242,11 +162,8 @@ class BulkConfigParserTest {
 
         val config = parseBulkConfig(json)
 
-          // In JVM tests without Android APIs, tilde is preserved as-is
-          // In production (Android), it would be expanded to external storage dir
-        assertTrue(config.outputFile?.startsWith("~/") == true)
-        assertTrue(config.outputFile?.contains("Downloads/test-run.txt") == true)
-       }
+        assertEquals("/data/user/0/app/files/Downloads/test-run.txt", config.outputFile)
+    }
 
        @Test
     fun `parseNonTildePath returns unchanged`() {
@@ -361,10 +278,23 @@ class BulkConfigParserTest {
         assertNull(BulkConfigParser.extractCommandTimeout("ping -c 4 -t -5 google.com"))
        }
 
-       @Test
+    @Test
     fun `extractCommandTimeoutWithNonNumericReturnsNull`() {
         assertNull(BulkConfigParser.extractCommandTimeout("ping -c 4 -t abc google.com"))
-       }
+    }
+
+    @Test
+    fun `extractCommandTimeout uses last -t flag when multiple are present`() {
+        assertEquals(1_000L, BulkConfigParser.extractCommandTimeout("tracert -t 5 google.com -t 1"))
+        assertEquals(25_000L, BulkConfigParser.extractCommandTimeout("tracert -m 10 -t 25 google.com"))
+    }
+
+    @Test
+    fun `parseMalformedJson throws IllegalArgumentException`() {
+        assertThrows<IllegalArgumentException> {
+            parseBulkConfig("{ not valid json")
+        }
+    }
 
 
        @Test
