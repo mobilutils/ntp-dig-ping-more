@@ -43,6 +43,12 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import io.github.mobilutils.ntp_dig_ping_more.presets.HistoryRowPresetStarButton
+import io.github.mobilutils.ntp_dig_ping_more.presets.HttpsCertPresetConfig
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetSelectorBar
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetStarActionButton
+import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetModalsHost
+import io.github.mobilutils.ntp_dig_ping_more.presets.rememberToolPresetModalState
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -93,6 +99,8 @@ fun HttpsCertScreen(
     val host         by vm.host.collectAsState()
     val port         by vm.port.collectAsState()
     val history      by vm.history.collectAsState()
+    val presetState  by vm.presetUiState.collectAsState()
+    val presetModalState = rememberToolPresetModalState()
     val focusManager = LocalFocusManager.current
 
     ObserveSnackbarEvents(vm.snackbarEvents)
@@ -109,6 +117,17 @@ fun HttpsCertScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+
+        if (presetState.presetsForFeature.isNotEmpty()) {
+            item {
+                PresetSelectorBar(
+                    presetState = presetState,
+                    enabled = uiState !is HttpsCertUiState.Loading,
+                    onChipClick = { preset -> presetModalState.onChipClick(preset, presetState, vm.presetController) },
+                    onOpenPicker = { presetModalState.showPickerSheet = true },
+                )
+            }
         }
 
         // ── Input row ──────────────────────────────────────────────────
@@ -160,39 +179,56 @@ fun HttpsCertScreen(
             }
         }
 
-        // ── Fetch button ───────────────────────────────────────────────
+        // ── Fetch + Save Preset row ────────────────────────────────────
         item {
-            Button(
-                onClick  = {
-                    focusManager.clearFocus()
-                    vm.fetchCert()
-                },
-                enabled  = uiState !is HttpsCertUiState.Loading && host.isNotBlank(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                shape  = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                ),
+            val isLoading = uiState is HttpsCertUiState.Loading
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (uiState is HttpsCertUiState.Loading) {
-                    CircularProgressIndicator(
-                        modifier    = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color       = MaterialTheme.colorScheme.onPrimary,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.https_cert_btn_connecting))
-                } else {
-                    Icon(
-                        Icons.Filled.Lock,
-                        contentDescription = null,
-                        modifier           = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.https_cert_btn_fetch), fontWeight = FontWeight.Medium)
+                Button(
+                    onClick  = {
+                        focusManager.clearFocus()
+                        vm.fetchCert()
+                    },
+                    enabled  = !isLoading && host.isNotBlank(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp),
+                    shape  = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                    ),
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier    = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color       = MaterialTheme.colorScheme.onPrimary,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.https_cert_btn_connecting))
+                    } else {
+                        Icon(
+                            Icons.Filled.Lock,
+                            contentDescription = null,
+                            modifier           = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.https_cert_btn_fetch), fontWeight = FontWeight.Medium)
+                    }
                 }
+                PresetStarActionButton(
+                    presetState = presetState,
+                    enabled = !isLoading && (presetState.selectedPreset != null || host.isNotBlank()),
+                    onClick = {
+                        presetModalState.onStarButtonClick(
+                            presetState = presetState,
+                            canSaveCurrentForm = host.isNotBlank(),
+                        )
+                    },
+                )
             }
         }
 
@@ -223,14 +259,32 @@ fun HttpsCertScreen(
             ) {
                 HttpsCertHistorySection(
                     entries      = history,
+                    isEntryMatchedByPreset = { entry ->
+                        presetState.matchesPreset(HttpsCertPresetConfig(host = entry.host, port = entry.port))
+                    },
                     onEntryClick = { entry ->
                         focusManager.clearFocus()
                         vm.selectHistoryEntry(entry)
+                    },
+                    onSavePresetClick = { entry ->
+                        presetModalState.openHistorySaveDialog(
+                            config = HttpsCertPresetConfig(host = entry.host, port = entry.port),
+                            isIpv6 = entry.isIpv6,
+                            hostOrTarget = entry.host,
+                        )
                     },
                 )
             }
         }
     }
+
+    ToolPresetModalsHost(
+        controller = vm.presetController,
+        presetState = presetState,
+        currentConfig = vm::currentPresetConfiguration,
+        canSaveCurrentForm = host.isNotBlank(),
+        modalState = presetModalState,
+    )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -879,7 +933,9 @@ private fun CertErrorCard(
 @Composable
 private fun HttpsCertHistorySection(
     entries:      List<HttpsCertHistoryEntry>,
+    isEntryMatchedByPreset: (HttpsCertHistoryEntry) -> Boolean,
     onEntryClick: (HttpsCertHistoryEntry) -> Unit,
+    onSavePresetClick: (HttpsCertHistoryEntry) -> Unit,
 ) {
     Card(
         modifier  = Modifier.fillMaxWidth(),
@@ -915,7 +971,12 @@ private fun HttpsCertHistorySection(
                 if (index > 0) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f))
                 }
-                HttpsCertHistoryRow(entry = entry, onClick = { onEntryClick(entry) })
+                HttpsCertHistoryRow(
+                    entry = entry,
+                    isSavedAsPreset = isEntryMatchedByPreset(entry),
+                    onClick = { onEntryClick(entry) },
+                    onSavePresetClick = { onSavePresetClick(entry) },
+                )
             }
         }
     }
@@ -924,13 +985,15 @@ private fun HttpsCertHistorySection(
 @Composable
 private fun HttpsCertHistoryRow(
     entry:   HttpsCertHistoryEntry,
+    isSavedAsPreset: Boolean,
     onClick: () -> Unit,
+    onSavePresetClick: () -> Unit,
 ) {
     Row(
         modifier          = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
+            .padding(vertical = 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -966,6 +1029,10 @@ private fun HttpsCertHistoryRow(
                 CertHistoryStatus.ERROR         -> "❌"
             },
             style = MaterialTheme.typography.bodyMedium,
+        )
+        HistoryRowPresetStarButton(
+            isSavedAsPreset = isSavedAsPreset,
+            onClick = onSavePresetClick,
         )
     }
 }

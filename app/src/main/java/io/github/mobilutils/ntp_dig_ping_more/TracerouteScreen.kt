@@ -59,6 +59,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.mobilutils.ntp_dig_ping_more.presets.HistoryRowPresetStarButton
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetSelectorBar
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetStarActionButton
+import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetModalsHost
+import io.github.mobilutils.ntp_dig_ping_more.presets.TraceroutePresetConfig
+import io.github.mobilutils.ntp_dig_ping_more.presets.rememberToolPresetModalState
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Scrollbar helper (same as PingScreen)
@@ -90,10 +96,14 @@ private fun Modifier.verticalScrollbar(
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-fun TracerouteScreen() {
-    val context = LocalContext.current
-    val vm: TracerouteViewModel = viewModel(factory = TracerouteViewModel.factory(context))
+fun TracerouteScreen(
+    vm: TracerouteViewModel = viewModel(
+        factory = TracerouteViewModel.factory(LocalContext.current),
+    ),
+) {
     val uiState by vm.uiState.collectAsState()
+    val presetState by vm.presetUiState.collectAsState()
+    val presetModalState = rememberToolPresetModalState()
     val focusManager = LocalFocusManager.current
 
     ObserveSnackbarEvents(vm.snackbarEvents)
@@ -110,6 +120,13 @@ fun TracerouteScreen() {
             .padding(horizontal = 16.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        PresetSelectorBar(
+            presetState = presetState,
+            enabled = !uiState.isRunning,
+            onChipClick = { preset -> presetModalState.onChipClick(preset, presetState, vm.presetController) },
+            onOpenPicker = { presetModalState.showPickerSheet = true },
+        )
+
         // ── Hostname field ────────────────────────────────────────────
         OutlinedTextField(
             value = uiState.host,
@@ -131,45 +148,61 @@ fun TracerouteScreen() {
             enabled = !uiState.isRunning,
         )
 
-        // ── Traceroute / Stop button ──────────────────────────────────
-        Button(
-            onClick = {
-                focusManager.clearFocus()
-                if (uiState.isRunning) vm.stopTraceroute() else vm.startTraceroute()
-            },
-            enabled = uiState.isRunning || uiState.host.isNotBlank(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = if (uiState.isRunning)
-                ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-            else
-                ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+        // ── Traceroute / Stop + Save Preset row ───────────────────────
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (uiState.isRunning) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onError,
-                )
-                Spacer(Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.Filled.Stop,
-                    contentDescription = stringResource(R.string.common_cd_stop),
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.common_btn_stop), fontWeight = FontWeight.Medium)
-            } else {
-                Icon(
-                    imageVector = Icons.Filled.Route,
-                    contentDescription = stringResource(R.string.traceroute_cd_traceroute),
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.traceroute_btn_start), fontWeight = FontWeight.Medium)
+            Button(
+                onClick = {
+                    focusManager.clearFocus()
+                    if (uiState.isRunning) vm.stopTraceroute() else vm.startTraceroute()
+                },
+                enabled = uiState.isRunning || uiState.host.isNotBlank(),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(52.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = if (uiState.isRunning)
+                    ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                else
+                    ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+            ) {
+                if (uiState.isRunning) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onError,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Filled.Stop,
+                        contentDescription = stringResource(R.string.common_cd_stop),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.common_btn_stop), fontWeight = FontWeight.Medium)
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Route,
+                        contentDescription = stringResource(R.string.traceroute_cd_traceroute),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.traceroute_btn_start), fontWeight = FontWeight.Medium)
+                }
             }
+            PresetStarActionButton(
+                presetState = presetState,
+                enabled = !uiState.isRunning && (presetState.selectedPreset != null || uiState.host.isNotBlank()),
+                onClick = {
+                    presetModalState.onStarButtonClick(
+                        presetState = presetState,
+                        canSaveCurrentForm = uiState.host.isNotBlank(),
+                    )
+                },
+            )
         }
 
         // ── Output terminal card – fills remaining space ───────────────
@@ -277,13 +310,31 @@ fun TracerouteScreen() {
         ) {
             TracerouteHistorySection(
                 entries = uiState.history,
+                isEntryMatchedByPreset = { entry ->
+                    presetState.matchesPreset(TraceroutePresetConfig(target = entry.host))
+                },
                 onEntryClick = { entry ->
                     focusManager.clearFocus()
                     vm.selectHistoryEntry(entry)
                 },
+                onSavePresetClick = { entry ->
+                    presetModalState.openHistorySaveDialog(
+                        config = TraceroutePresetConfig(target = entry.host),
+                        isIpv6 = entry.isIpv6,
+                        hostOrTarget = entry.host,
+                    )
+                },
             )
         }
     }
+
+    ToolPresetModalsHost(
+        controller = vm.presetController,
+        presetState = presetState,
+        currentConfig = vm::currentPresetConfiguration,
+        canSaveCurrentForm = uiState.host.isNotBlank(),
+        modalState = presetModalState,
+    )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -293,7 +344,9 @@ fun TracerouteScreen() {
 @Composable
 private fun TracerouteHistorySection(
     entries: List<TracerouteHistoryEntry>,
+    isEntryMatchedByPreset: (TracerouteHistoryEntry) -> Boolean,
     onEntryClick: (TracerouteHistoryEntry) -> Unit,
+    onSavePresetClick: (TracerouteHistoryEntry) -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -329,19 +382,29 @@ private fun TracerouteHistorySection(
                 if (index > 0) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f))
                 }
-                TracerouteHistoryRow(entry = entry, onClick = { onEntryClick(entry) })
+                TracerouteHistoryRow(
+                    entry = entry,
+                    isSavedAsPreset = isEntryMatchedByPreset(entry),
+                    onClick = { onEntryClick(entry) },
+                    onSavePresetClick = { onSavePresetClick(entry) },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun TracerouteHistoryRow(entry: TracerouteHistoryEntry, onClick: () -> Unit) {
+private fun TracerouteHistoryRow(
+    entry: TracerouteHistoryEntry,
+    isSavedAsPreset: Boolean,
+    onClick: () -> Unit,
+    onSavePresetClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
+            .padding(vertical = 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -368,6 +431,10 @@ private fun TracerouteHistoryRow(entry: TracerouteHistoryEntry, onClick: () -> U
                 TracerouteStatus.ALL_FAILED  -> "❌"
             },
             style = MaterialTheme.typography.bodyMedium,
+        )
+        HistoryRowPresetStarButton(
+            isSavedAsPreset = isSavedAsPreset,
+            onClick = onSavePresetClick,
         )
     }
 }

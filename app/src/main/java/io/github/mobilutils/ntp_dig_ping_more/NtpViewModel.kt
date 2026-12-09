@@ -4,6 +4,12 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import io.github.mobilutils.ntp_dig_ping_more.presets.NtpPresetConfig
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetConfiguration
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetFeature
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository
+import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetController
+import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetUiState
 import io.github.mobilutils.ntp_dig_ping_more.settings.HistorySettingsSync
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
@@ -64,6 +70,7 @@ class SimpleNtpViewModel(
     private val historyStore: NtpHistoryStore,
     private val settingsRepository: SettingsRepository,
     private val managedConfigRepository: ManagedConfigRepository? = null,
+    private val presetRepository: PresetRepository? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(NtpUiState())
@@ -75,24 +82,58 @@ class SimpleNtpViewModel(
     /** Reference to the currently running check job so we can cancel it. */
     private var checkJob: Job? = null
 
+    val presetController: ToolPresetController = ToolPresetController(
+        feature = PresetFeature.NTP,
+        presetRepository = presetRepository,
+        scope = viewModelScope,
+        currentConfigProvider = ::currentPresetConfiguration,
+        applyConfig = ::applyPresetConfig,
+        notifyUser = { _snackbarEvents.tryEmit(it) },
+    )
+    val presetUiState: StateFlow<ToolPresetUiState> = presetController.uiState
+
     init {
         // Restore persisted history as soon as the ViewModel is created.
         viewModelScope.launch {
             val savedHistory = historyStore.historyFlow.first()
-            _uiState.value = _uiState.value.copy(history = savedHistory)
+            _uiState.update { it.copy(history = savedHistory) }
         }
-        // Apply MDM defaults if a ManagedConfigRepository is available.
+        // Apply MDM defaults if a ManagedConfigRepository is available (without overriding active presets).
         managedConfigRepository?.let { repo ->
-            repo.collectKey(viewModelScope, { it.ntpServer }) { newServer ->
-                _uiState.update { current ->
-                    if (newServer != current.serverAddress) current.copy(serverAddress = newServer) else current
+            viewModelScope.launch {
+                presetRepository?.awaitLoaded()
+                repo.collectKey(viewModelScope, { it.ntpServer }) { newServer ->
+                    if (!presetController.hasActiveSelection) {
+                        _uiState.update { current ->
+                            if (newServer != current.serverAddress) current.copy(serverAddress = newServer) else current
+                        }
+                    }
+                }
+                repo.collectKey(viewModelScope, { it.ntpPort }) { newPort ->
+                    if (!presetController.hasActiveSelection) {
+                        _uiState.update { current ->
+                            if (newPort != current.port) current.copy(port = newPort) else current
+                        }
+                    }
                 }
             }
-            repo.collectKey(viewModelScope, { it.ntpPort }) { newPort ->
-                _uiState.update { current ->
-                    if (newPort != current.port) current.copy(port = newPort) else current
-                }
-            }
+        }
+    }
+
+    fun currentPresetConfiguration(): PresetConfiguration =
+        NtpPresetConfig(
+            server = _uiState.value.serverAddress.trim(),
+            port = _uiState.value.port.toIntOrNull()?.takeIf { it in 1..65535 } ?: 123,
+        )
+
+    private fun applyPresetConfig(config: PresetConfiguration) {
+        if (config !is NtpPresetConfig) return
+        _uiState.update {
+            it.copy(
+                serverAddress = config.server,
+                port = config.port.toString(),
+                result = null,
+            )
         }
     }
 
@@ -104,6 +145,7 @@ class SimpleNtpViewModel(
     /** Called whenever the user edits the server address text field. */
     fun onServerAddressChange(newValue: String) {
         _uiState.value = _uiState.value.copy(serverAddress = newValue, result = null)
+        presetController.onFormChanged()
     }
 
     /** Called whenever the user edits the port text field. */
@@ -111,6 +153,7 @@ class SimpleNtpViewModel(
         // Accept only digits and cap at 5 chars (max port 65535).
         val filtered = newValue.filter { it.isDigit() }.take(5)
         _uiState.value = _uiState.value.copy(port = filtered, result = null)
+        presetController.onFormChanged()
     }
 
     /**
@@ -142,7 +185,8 @@ class SimpleNtpViewModel(
             }
 
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
-            val forceIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
+            val globalIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
+            val forceIpv6 = if (replayEntry != null) globalIpv6 else presetController.effectiveIpv6(globalIpv6)
             val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(host, forceIpv6)
             val result = try {
                 withTimeout(timeoutMs) {
@@ -189,6 +233,7 @@ class SimpleNtpViewModel(
             port = entry.port.toString(),
             result = null,
         )
+        presetController.onFormChanged()
         checkReachability(replayEntry = entry)
     }
 
@@ -205,6 +250,7 @@ class SimpleNtpViewModel(
                         historyStore = NtpHistoryStore(context.applicationContext),
                         settingsRepository = SettingsRepository(context.applicationContext),
                         managedConfigRepository = ManagedConfigRepository(context.applicationContext),
+                        presetRepository = PresetRepository.getInstance(context.applicationContext),
                     ) as T
             }
     }

@@ -1,0 +1,446 @@
+package io.github.mobilutils.ntp_dig_ping_more.presets
+
+import io.github.mobilutils.ntp_dig_ping_more.PortScannerProtocol
+import io.github.mobilutils.ntp_dig_ping_more.PortSpecParseResult
+import io.github.mobilutils.ntp_dig_ping_more.PortSpecParser
+import io.github.mobilutils.ntp_dig_ping_more.SensitiveHeaderHelper
+import java.security.SecureRandom
+
+enum class PresetSource {
+    MDM,
+    LOCAL,
+    IMPORTED,
+}
+
+enum class PresetFeature(
+    val canonicalKey: String,
+    val aliases: Set<String> = emptySet(),
+) {
+    NTP("ntp"),
+    DIG("dig"),
+    PING("ping"),
+    PORT_SCANNER("port-scan", aliases = setOf("port_scanner", "portscan")),
+    HTTPS_CERT("checkcert", aliases = setOf("https_cert", "httpscert")),
+    CURL("curl"),
+    TRACEROUTE("tracert", aliases = setOf("traceroute")),
+    ;
+
+    val supportsIpv6Override: Boolean
+        get() = this != DIG
+
+    companion object {
+        fun fromKey(rawKey: String): PresetFeature? {
+            val normalized = rawKey.trim().lowercase()
+            return entries.firstOrNull { feature ->
+                feature.canonicalKey == normalized || normalized in feature.aliases
+            }
+        }
+    }
+}
+
+/**
+ * Internal-only compound preset reference so a user-created [PresetSource.LOCAL]
+ * or [PresetSource.IMPORTED] preset with the same ID as an [PresetSource.MDM]
+ * preset is never confused. Never written to shared export JSON.
+ */
+data class PresetRef(
+    val source: PresetSource,
+    val id: String,
+) {
+    fun toStorageKey(): String = "${source.name}:$id"
+
+    companion object {
+        fun fromStorageKey(raw: String): PresetRef? {
+            val sep = raw.indexOf(':')
+            if (sep <= 0 || sep >= raw.lastIndex) return null
+            val source = runCatching { PresetSource.valueOf(raw.substring(0, sep)) }.getOrNull() ?: return null
+            val id = raw.substring(sep + 1)
+            if (!PresetValidator.isValidId(id)) return null
+            return PresetRef(source = source, id = id)
+        }
+    }
+}
+
+enum class CurlOption {
+    VERBOSE,
+    HEAD,
+    INCLUDE_HEADERS,
+    FOLLOW_REDIRECTS,
+    INSECURE,
+    TIMING,
+    COMPRESSED,
+}
+
+sealed interface PresetConfiguration {
+    val feature: PresetFeature
+
+    fun targetPreview(): String
+
+    fun suggestedName(): String
+
+    fun matchesNormalized(other: PresetConfiguration): Boolean
+}
+
+data class NtpPresetConfig(
+    val server: String,
+    val port: Int = 123,
+) : PresetConfiguration {
+    override val feature: PresetFeature = PresetFeature.NTP
+
+    override fun targetPreview(): String {
+        val cleanServer = server.trim()
+        return if (port == 123) cleanServer else "$cleanServer:$port"
+    }
+
+    override fun suggestedName(): String = targetPreview()
+
+    override fun matchesNormalized(other: PresetConfiguration): Boolean =
+        other is NtpPresetConfig &&
+            server.trim() == other.server.trim() &&
+            port == other.port
+}
+
+data class DigPresetConfig(
+    val server: String = "",
+    val fqdn: String,
+) : PresetConfiguration {
+    override val feature: PresetFeature = PresetFeature.DIG
+
+    override fun targetPreview(): String {
+        val cleanServer = server.trim()
+        val cleanFqdn = fqdn.trim()
+        return if (cleanServer.isNotEmpty()) "@$cleanServer $cleanFqdn" else cleanFqdn
+    }
+
+    override fun suggestedName(): String {
+        val cleanFqdn = fqdn.trim()
+        val cleanServer = server.trim()
+        return if (cleanServer.isNotEmpty()) "$cleanFqdn @$cleanServer" else cleanFqdn
+    }
+
+    override fun matchesNormalized(other: PresetConfiguration): Boolean =
+        other is DigPresetConfig &&
+            server.trim() == other.server.trim() &&
+            fqdn.trim() == other.fqdn.trim()
+}
+
+data class PingPresetConfig(
+    val host: String,
+) : PresetConfiguration {
+    override val feature: PresetFeature = PresetFeature.PING
+
+    override fun targetPreview(): String = host.trim()
+
+    override fun suggestedName(): String = host.trim()
+
+    override fun matchesNormalized(other: PresetConfiguration): Boolean =
+        other is PingPresetConfig &&
+            host.trim() == other.host.trim()
+}
+
+data class PortScanPresetConfig(
+    val host: String,
+    val ports: String = "1-1024",
+    val protocol: PortScannerProtocol = PortScannerProtocol.TCP,
+) : PresetConfiguration {
+    override val feature: PresetFeature = PresetFeature.PORT_SCANNER
+
+    private fun normalizedPorts(): String {
+        val trimmed = ports.trim()
+        return when (val parsed = PortSpecParser.parse(trimmed)) {
+            is PortSpecParseResult.Valid -> parsed.canonicalSpec
+            is PortSpecParseResult.Invalid -> trimmed
+        }
+    }
+
+    override fun targetPreview(): String = "${host.trim()} · ${normalizedPorts()} (${protocol.name})"
+
+    override fun suggestedName(): String = "${host.trim()} (${normalizedPorts()})"
+
+    override fun matchesNormalized(other: PresetConfiguration): Boolean =
+        other is PortScanPresetConfig &&
+            host.trim() == other.host.trim() &&
+            normalizedPorts() == other.normalizedPorts() &&
+            protocol == other.protocol
+}
+
+data class HttpsCertPresetConfig(
+    val host: String,
+    val port: Int = 443,
+) : PresetConfiguration {
+    override val feature: PresetFeature = PresetFeature.HTTPS_CERT
+
+    override fun targetPreview(): String {
+        val cleanHost = host.trim()
+        return if (port == 443) cleanHost else "$cleanHost:$port"
+    }
+
+    override fun suggestedName(): String = targetPreview()
+
+    override fun matchesNormalized(other: PresetConfiguration): Boolean =
+        other is HttpsCertPresetConfig &&
+            host.trim() == other.host.trim() &&
+            port == other.port
+}
+
+data class TraceroutePresetConfig(
+    val target: String,
+) : PresetConfiguration {
+    override val feature: PresetFeature = PresetFeature.TRACEROUTE
+
+    override fun targetPreview(): String = target.trim()
+
+    override fun suggestedName(): String = target.trim()
+
+    override fun matchesNormalized(other: PresetConfiguration): Boolean =
+        other is TraceroutePresetConfig &&
+            target.trim() == other.target.trim()
+}
+
+data class CurlPresetConfig(
+    val target: String,
+    val https: Boolean = true,
+    val options: Set<CurlOption> = emptySet(),
+    val resolveTargetMode: Boolean = false,
+    val resolveRules: List<String> = emptyList(),
+    val headers: List<Pair<String, String>> = emptyList(),
+    val userAgent: String? = null,
+) : PresetConfiguration {
+    override val feature: PresetFeature = PresetFeature.CURL
+
+    val hasInsecureFlag: Boolean
+        get() = CurlOption.INSECURE in options
+
+    val hasSensitiveHeaders: Boolean
+        get() = headers.any { (name, _) -> SensitiveHeaderHelper.isSensitiveHeaderName(name) }
+
+    private fun normalizedTarget(): String =
+        target.trim().replaceFirst(Regex("^(?i)https?://"), "")
+
+    private fun normalizedHeaders(): List<Pair<String, String>> =
+        headers.mapNotNull { (name, value) ->
+            val cleanName = name.trim()
+            if (cleanName.isEmpty()) null else cleanName to value.trim()
+        }
+
+    private fun normalizedRules(): List<String> =
+        resolveRules.map { it.trim() }.filter { it.isNotEmpty() }
+
+    private fun normalizedUserAgent(): String? =
+        userAgent?.trim()?.ifEmpty { null }
+
+    override fun targetPreview(): String {
+        val scheme = if (https) "https://" else "http://"
+        val clean = normalizedTarget()
+        return "$scheme$clean"
+    }
+
+    override fun suggestedName(): String = normalizedTarget().ifBlank { "curl" }
+
+    override fun matchesNormalized(other: PresetConfiguration): Boolean =
+        other is CurlPresetConfig &&
+            normalizedTarget() == other.normalizedTarget() &&
+            https == other.https &&
+            options == other.options &&
+            resolveTargetMode == other.resolveTargetMode &&
+            normalizedRules() == other.normalizedRules() &&
+            normalizedHeaders() == other.normalizedHeaders() &&
+            normalizedUserAgent() == other.normalizedUserAgent()
+}
+
+data class Preset(
+    val id: String,
+    val name: String,
+    val feature: PresetFeature,
+    val source: PresetSource,
+    val configuration: PresetConfiguration,
+    val ipv6: Boolean? = null,
+    val description: String? = null,
+    val tags: List<String> = emptyList(),
+    val exportable: Boolean = true,
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null,
+) {
+    val isProtected: Boolean
+        get() = source == PresetSource.MDM
+
+    val ref: PresetRef
+        get() = PresetRef(source = source, id = id)
+}
+
+data class PresetCatalog(
+    val presets: List<Preset> = emptyList(),
+    val selections: Map<PresetFeature, PresetRef> = emptyMap(),
+    val pinned: Set<PresetRef> = emptySet(),
+    val recentOrder: List<PresetRef> = emptyList(),
+) {
+    fun forFeature(feature: PresetFeature): List<Preset> =
+        presets.filter { it.feature == feature }
+
+    fun find(ref: PresetRef?): Preset? =
+        if (ref == null) null else presets.firstOrNull { it.source == ref.source && it.id == ref.id }
+
+    fun selectedPreset(feature: PresetFeature): Preset? =
+        find(selections[feature])?.takeIf { it.feature == feature }
+
+    /**
+     * Orders presets for the compact horizontal chip bar:
+     * 1. Pinned presets for [feature] (recent order first, then name)
+     * 2. Currently selected preset (if not already pinned) so active / Modified state is visible
+     * 3. Unpinned recent presets in [recentOrder]
+     * 4. Remaining presets for [feature] (name order)
+     */
+    fun orderedChipsForFeature(feature: PresetFeature): List<Preset> {
+        val featurePresets = forFeature(feature)
+        if (featurePresets.isEmpty()) return emptyList()
+
+        val recentIndex = recentOrder.withIndex().associate { (idx, ref) -> ref to idx }
+        val activeRef = selections[feature]
+
+        return featurePresets.sortedWith(
+            compareBy<Preset>(
+                { it.ref !in pinned && it.ref != activeRef },
+                { it.ref !in pinned },
+                { recentIndex[it.ref] ?: Int.MAX_VALUE },
+                { it.name.lowercase() },
+            )
+        )
+    }
+
+    fun hasMatchingPreset(feature: PresetFeature, candidate: PresetConfiguration): Boolean =
+        presets.any { it.feature == feature && it.configuration.matchesNormalized(candidate) }
+}
+
+object PresetIdGenerator {
+    private const val BASE32_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567"
+    private const val GENERATED_LENGTH = 8
+    private val random = SecureRandom()
+
+    fun generate(existingIds: Set<String> = emptySet()): String {
+        repeat(64) {
+            val suffix = buildString(GENERATED_LENGTH) {
+                repeat(GENERATED_LENGTH) {
+                    append(BASE32_ALPHABET[random.nextInt(BASE32_ALPHABET.length)])
+                }
+            }
+            val candidate = "p-$suffix"
+            if (candidate !in existingIds) return candidate
+        }
+        error("Unable to generate unique preset ID")
+    }
+}
+
+object PresetValidator {
+    const val MAX_NAME_LENGTH = 80
+    const val MAX_DESCRIPTION_LENGTH = 280
+    const val MAX_TAGS = 10
+    const val MAX_TAG_LENGTH = 24
+    val ID_REGEX = Regex("^[A-Za-z0-9._-]{1,64}$")
+
+    fun isValidId(id: String): Boolean = ID_REGEX.matches(id)
+
+    fun normalizeTags(rawTags: List<String>): List<String> =
+        rawTags.asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { it.take(MAX_TAG_LENGTH) }
+            .distinct()
+            .take(MAX_TAGS)
+            .toList()
+
+    fun parseTagsInput(raw: String): List<String> =
+        normalizeTags(raw.split(','))
+
+    fun validate(preset: Preset): Result<Preset> {
+        if (!isValidId(preset.id)) {
+            return Result.failure(IllegalArgumentException("Invalid preset id: ${preset.id}"))
+        }
+        val cleanName = preset.name.trim()
+        if (cleanName.isEmpty() || cleanName.length > MAX_NAME_LENGTH) {
+            return Result.failure(IllegalArgumentException("Preset name must be 1..$MAX_NAME_LENGTH characters"))
+        }
+        if (preset.configuration.feature != preset.feature) {
+            return Result.failure(IllegalArgumentException("Configuration feature mismatch"))
+        }
+        val cleanDesc = preset.description?.trim()?.ifEmpty { null }
+        if (cleanDesc != null && cleanDesc.length > MAX_DESCRIPTION_LENGTH) {
+            return Result.failure(IllegalArgumentException("Description must be at most $MAX_DESCRIPTION_LENGTH characters"))
+        }
+        val normalizedTags = normalizeTags(preset.tags)
+        val cleanIpv6 = if (preset.feature.supportsIpv6Override) preset.ipv6 else null
+
+        val cleanConfig = when (val cfg = preset.configuration) {
+            is NtpPresetConfig -> {
+                val cleanServer = cfg.server.trim()
+                if (cleanServer.isEmpty() || cfg.port !in 1..65535) {
+                    return Result.failure(IllegalArgumentException("Invalid NTP configuration"))
+                }
+                cfg.copy(server = cleanServer)
+            }
+            is DigPresetConfig -> {
+                val cleanFqdn = cfg.fqdn.trim()
+                if (cleanFqdn.isEmpty()) {
+                    return Result.failure(IllegalArgumentException("DIG FQDN must not be blank"))
+                }
+                cfg.copy(server = cfg.server.trim(), fqdn = cleanFqdn)
+            }
+            is PingPresetConfig -> {
+                val cleanHost = cfg.host.trim()
+                if (cleanHost.isEmpty()) {
+                    return Result.failure(IllegalArgumentException("Ping host must not be blank"))
+                }
+                cfg.copy(host = cleanHost)
+            }
+            is PortScanPresetConfig -> {
+                val cleanHost = cfg.host.trim()
+                if (cleanHost.isEmpty()) {
+                    return Result.failure(IllegalArgumentException("Port scanner host must not be blank"))
+                }
+                val parsed = PortSpecParser.parse(cfg.ports.trim())
+                if (parsed !is PortSpecParseResult.Valid) {
+                    return Result.failure(IllegalArgumentException("Invalid port specification: ${cfg.ports}"))
+                }
+                cfg.copy(host = cleanHost, ports = parsed.canonicalSpec)
+            }
+            is HttpsCertPresetConfig -> {
+                val cleanHost = cfg.host.trim()
+                if (cleanHost.isEmpty() || cfg.port !in 1..65535) {
+                    return Result.failure(IllegalArgumentException("Invalid HTTPS cert configuration"))
+                }
+                cfg.copy(host = cleanHost)
+            }
+            is TraceroutePresetConfig -> {
+                val cleanTarget = cfg.target.trim()
+                if (cleanTarget.isEmpty()) {
+                    return Result.failure(IllegalArgumentException("Traceroute target must not be blank"))
+                }
+                cfg.copy(target = cleanTarget)
+            }
+            is CurlPresetConfig -> {
+                val cleanTarget = cfg.target.trim().replaceFirst(Regex("^(?i)https?://"), "")
+                if (cleanTarget.isEmpty()) {
+                    return Result.failure(IllegalArgumentException("Curl target must not be blank"))
+                }
+                cfg.copy(
+                    target = cleanTarget,
+                    resolveRules = cfg.resolveRules.map { it.trim() }.filter { it.isNotEmpty() },
+                    headers = cfg.headers.mapNotNull { (k, v) ->
+                        val cleanK = k.trim()
+                        if (cleanK.isEmpty()) null else cleanK to v.trim()
+                    },
+                    userAgent = cfg.userAgent?.trim()?.ifEmpty { null },
+                )
+            }
+        }
+
+        return Result.success(
+            preset.copy(
+                name = cleanName,
+                configuration = cleanConfig,
+                ipv6 = cleanIpv6,
+                description = cleanDesc,
+                tags = normalizedTags,
+            )
+        )
+    }
+}

@@ -29,6 +29,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import io.github.mobilutils.ntp_dig_ping_more.presets.HistoryRowPresetStarButton
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetSelectorBar
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetStarActionButton
+import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetModalsHost
+import io.github.mobilutils.ntp_dig_ping_more.presets.rememberToolPresetModalState
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
@@ -120,6 +125,8 @@ fun CurlScreen(
     val resolveState by vm.resolveState.collectAsState()
     val pseudoCommand by vm.pseudoCommand.collectAsState()
     val history by vm.history.collectAsState()
+    val presetState by vm.presetUiState.collectAsState()
+    val presetModalState = rememberToolPresetModalState()
 
     var advancedExpanded by remember { mutableStateOf(false) }
     var optionsExpanded by remember { mutableStateOf(false) }
@@ -144,6 +151,17 @@ fun CurlScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+
+        if (presetState.presetsForFeature.isNotEmpty()) {
+            item {
+                PresetSelectorBar(
+                    presetState = presetState,
+                    enabled = !isLoading,
+                    onChipClick = { preset -> presetModalState.onChipClick(preset, presetState, vm.presetController) },
+                    onOpenPicker = { presetModalState.showPickerSheet = true },
+                )
+            }
         }
 
         // ── Target field ────────────────────────────────────────────────────
@@ -517,41 +535,58 @@ fun CurlScreen(
             }
         }
 
-        // ── Run / Stop button ───────────────────────────────────────────────
+        // ── Run / Stop + Save Preset row ────────────────────────────────────
         item {
-            Button(
-                onClick = {
-                    focusManager.clearFocus()
-                    if (isLoading) vm.stop() else vm.run()
-                },
-                enabled = isLoading || (target.isNotBlank() && !resolveState.isInputInvalid),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isLoading) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                ),
+            val canSaveForm = target.isNotBlank() && !resolveState.isInputInvalid
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onError,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.common_btn_stop), fontWeight = FontWeight.Medium)
-                } else {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.curl_btn_run), fontWeight = FontWeight.Medium)
+                Button(
+                    onClick = {
+                        focusManager.clearFocus()
+                        if (isLoading) vm.stop() else vm.run()
+                    },
+                    enabled = isLoading || canSaveForm,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isLoading) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                    ),
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onError,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.common_btn_stop), fontWeight = FontWeight.Medium)
+                    } else {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.curl_btn_run), fontWeight = FontWeight.Medium)
+                    }
                 }
+                PresetStarActionButton(
+                    presetState = presetState,
+                    enabled = !isLoading && (presetState.selectedPreset != null || canSaveForm),
+                    onClick = {
+                        presetModalState.onStarButtonClick(
+                            presetState = presetState,
+                            canSaveCurrentForm = canSaveForm,
+                        )
+                    },
+                )
             }
         }
 
@@ -578,14 +613,32 @@ fun CurlScreen(
             ) {
                 CurlHistorySection(
                     entries = history,
+                    isEntryMatchedByPreset = { entry ->
+                        presetState.matchesPreset(vm.presetConfigFromHistory(entry))
+                    },
                     onEntryClick = { entry ->
                         focusManager.clearFocus()
                         vm.selectHistoryEntry(entry)
+                    },
+                    onSavePresetClick = { entry ->
+                        presetModalState.openHistorySaveDialog(
+                            config = vm.presetConfigFromHistory(entry),
+                            isIpv6 = entry.isIpv6,
+                            hostOrTarget = DnsResolutionHelper.extractHostFromInput(entry.target),
+                        )
                     },
                 )
             }
         }
     }
+
+    ToolPresetModalsHost(
+        controller = vm.presetController,
+        presetState = presetState,
+        currentConfig = vm::currentPresetConfiguration,
+        canSaveCurrentForm = target.isNotBlank() && !resolveState.isInputInvalid,
+        modalState = presetModalState,
+    )
 }
 
 @Composable
@@ -877,7 +930,9 @@ private fun CurlOutputCard(result: CurlResult) {
 @Composable
 private fun CurlHistorySection(
     entries: List<CurlHistoryEntry>,
+    isEntryMatchedByPreset: (CurlHistoryEntry) -> Boolean,
     onEntryClick: (CurlHistoryEntry) -> Unit,
+    onSavePresetClick: (CurlHistoryEntry) -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -913,7 +968,12 @@ private fun CurlHistorySection(
                 if (index > 0) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f))
                 }
-                CurlHistoryRow(entry = entry, onClick = { onEntryClick(entry) })
+                CurlHistoryRow(
+                    entry = entry,
+                    isSavedAsPreset = isEntryMatchedByPreset(entry),
+                    onClick = { onEntryClick(entry) },
+                    onSavePresetClick = { onSavePresetClick(entry) },
+                )
             }
         }
     }
@@ -922,7 +982,9 @@ private fun CurlHistorySection(
 @Composable
 private fun CurlHistoryRow(
     entry: CurlHistoryEntry,
+    isSavedAsPreset: Boolean,
     onClick: () -> Unit,
+    onSavePresetClick: () -> Unit,
 ) {
     val scheme = if (entry.https) "https://" else "http://"
     val flagsSummary = buildList {
@@ -944,7 +1006,7 @@ private fun CurlHistoryRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
+            .padding(vertical = 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -997,6 +1059,10 @@ private fun CurlHistoryRow(
                 )
             }
         }
+        HistoryRowPresetStarButton(
+            isSavedAsPreset = isSavedAsPreset,
+            onClick = onSavePresetClick,
+        )
     }
 }
 

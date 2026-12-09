@@ -1,0 +1,1153 @@
+package io.github.mobilutils.ntp_dig_ping_more.presets
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.mobilutils.ntp_dig_ping_more.DnsResolutionHelper
+import io.github.mobilutils.ntp_dig_ping_more.R
+import io.github.mobilutils.ntp_dig_ping_more.SensitiveHeaderHelper
+
+object PresetTestTags {
+    const val SELECTOR_ROW = "preset_selector_row"
+    const val MORE_BUTTON = "preset_more_button"
+    const val STAR_BUTTON = "preset_star_button"
+    const val SAVE_NAME_INPUT = "preset_save_name_input"
+    const val SAVE_CONFIRM_BUTTON = "preset_save_confirm_button"
+    const val MODIFIED_UPDATE_BUTTON = "preset_modified_update_button"
+    const val MODIFIED_SAVE_AS_NEW_BUTTON = "preset_modified_save_as_new_button"
+    const val MODIFIED_RESET_BUTTON = "preset_modified_reset_button"
+    const val MODIFIED_UNSELECT_BUTTON = "preset_modified_unselect_button"
+
+    fun chipTag(id: String): String = "preset_chip_$id"
+}
+
+/**
+ * Reusable preset selector bar rendered above input fields ONLY when at least one
+ * preset exists for [presetState.feature]. Renders nothing (`0.dp`) when 0 presets exist.
+ */
+@Composable
+fun PresetSelectorBar(
+    presetState: ToolPresetUiState,
+    enabled: Boolean,
+    onChipClick: (Preset) -> Unit,
+    onOpenPicker: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (presetState.presetsForFeature.isEmpty()) return
+
+    val activeRef = presetState.selectedPreset?.ref
+    val modifiedSuffix = stringResource(R.string.preset_chip_modified_suffix)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(PresetTestTags.SELECTOR_ROW),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        LazyRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items(
+                items = presetState.chipBarPresets,
+                key = { it.ref.toStorageKey() },
+            ) { preset ->
+                val isSelected = preset.ref == activeRef
+                val isCurlInsecure = (preset.configuration as? CurlPresetConfig)?.hasInsecureFlag == true
+                val chipLabel = if (isSelected && presetState.isModified) {
+                    "${preset.name} $modifiedSuffix"
+                } else {
+                    preset.name
+                }
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onChipClick(preset) },
+                    enabled = enabled,
+                    modifier = Modifier.testTag(PresetTestTags.chipTag(preset.id)),
+                    leadingIcon = when {
+                        preset.isProtected -> {
+                            {
+                                Icon(
+                                    imageVector = Icons.Filled.Lock,
+                                    contentDescription = stringResource(R.string.preset_cd_managed_locked),
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
+                        isSelected -> {
+                            {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = stringResource(R.string.preset_cd_selected),
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
+                        else -> null
+                    },
+                    trailingIcon = if (isCurlInsecure || preset.ipv6 != null) {
+                        {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (isCurlInsecure) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Warning,
+                                        contentDescription = stringResource(R.string.preset_cd_insecure_tls),
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                                preset.ipv6?.let { ipv6Override ->
+                                    Text(
+                                        text = stringResource(
+                                            if (ipv6Override) R.string.preset_badge_ipv6 else R.string.preset_badge_ipv4
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
+                    } else null,
+                    label = {
+                        Text(
+                            text = chipLabel,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                )
+            }
+        }
+
+        OutlinedButton(
+            onClick = onOpenPicker,
+            enabled = enabled,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .height(34.dp)
+                .testTag(PresetTestTags.MORE_BUTTON),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Bookmarks,
+                contentDescription = stringResource(R.string.preset_cd_more),
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = stringResource(R.string.preset_btn_more),
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+    }
+}
+
+/**
+ * Compact `52.dp` Preset Save / Status button placed beside the primary `52.dp` Run button.
+ */
+@Composable
+fun PresetStarActionButton(
+    presetState: ToolPresetUiState,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val hasSelected = presetState.selectedPreset != null
+    val isModified = presetState.isModified
+    val cdText = when {
+        hasSelected && isModified -> stringResource(R.string.preset_cd_star_modified)
+        hasSelected -> stringResource(R.string.preset_cd_star_active)
+        else -> stringResource(R.string.preset_cd_star_save)
+    }
+
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(0.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (hasSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        ),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = if (hasSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+        modifier = modifier
+            .size(52.dp)
+            .testTag(PresetTestTags.STAR_BUTTON),
+    ) {
+        if (hasSelected && isModified) {
+            BadgedBox(
+                badge = {
+                    Badge(containerColor = MaterialTheme.colorScheme.tertiary)
+                },
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Star,
+                    contentDescription = cdText,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        } else {
+            Icon(
+                imageVector = if (hasSelected) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                contentDescription = cdText,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Isolated `48.dp` trailing star button for tool History rows.
+ */
+@Composable
+fun HistoryRowPresetStarButton(
+    isSavedAsPreset: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier.size(48.dp),
+    ) {
+        Icon(
+            imageVector = if (isSavedAsPreset) Icons.Filled.Star else Icons.Outlined.StarOutline,
+            contentDescription = stringResource(
+                if (isSavedAsPreset) R.string.preset_cd_history_matched else R.string.preset_cd_history_save
+            ),
+            tint = if (isSavedAsPreset) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+            },
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/**
+ * Complete modal host coordinating the Save/Edit dialog, Modified/Active Quick-Actions dialog,
+ * and the More Presets bottom sheet for a tool screen.
+ */
+@Composable
+fun ToolPresetModalsHost(
+    controller: ToolPresetController,
+    presetState: ToolPresetUiState,
+    currentConfig: () -> PresetConfiguration,
+    canSaveCurrentForm: Boolean,
+    modalState: ToolPresetModalState,
+) {
+    if (modalState.showSaveDialog) {
+        val cfg = modalState.saveOverrideConfig ?: currentConfig()
+        val editing = modalState.editingPreset
+        SaveOrEditPresetDialog(
+            feature = presetState.feature,
+            configuration = cfg,
+            editingPreset = editing,
+            initialIpv6 = editing?.ipv6 ?: modalState.saveInitialIpv6,
+            onDismiss = { modalState.dismissSaveDialog() },
+            onSave = { name, ipv6, description, tags ->
+                if (editing != null) {
+                    controller.updatePresetMetadata(
+                        preset = editing,
+                        name = name,
+                        ipv6 = ipv6,
+                        description = description,
+                        tags = tags,
+                    )
+                } else {
+                    controller.saveNewPreset(
+                        name = name,
+                        configuration = cfg,
+                        ipv6 = ipv6,
+                        description = description,
+                        tags = tags,
+                        selectAfterCreate = modalState.selectAfterCreate,
+                    )
+                }
+                modalState.dismissSaveDialog()
+            },
+        )
+    }
+
+    val active = presetState.selectedPreset
+    if (modalState.showQuickActionsDialog && active != null) {
+        ActivePresetActionsDialog(
+            preset = active,
+            isModified = presetState.isModified,
+            canUpdateWithForm = !active.isProtected && presetState.isModified && canSaveCurrentForm,
+            canSaveAsNew = canSaveCurrentForm,
+            onDismiss = { modalState.showQuickActionsDialog = false },
+            onUpdate = {
+                controller.updateActivePresetWithCurrentForm()
+                modalState.showQuickActionsDialog = false
+            },
+            onSaveAsNew = {
+                modalState.showQuickActionsDialog = false
+                modalState.openSaveForConfig(
+                    config = currentConfig(),
+                    initialIpv6 = active.ipv6,
+                    selectAfterCreate = true,
+                )
+            },
+            onEditMetadata = if (!active.isProtected) {
+                {
+                    modalState.showQuickActionsDialog = false
+                    modalState.openEditDialog(active)
+                }
+            } else null,
+            onReset = {
+                controller.resetToSelectedPreset()
+                modalState.showQuickActionsDialog = false
+            },
+            onUnselect = {
+                controller.unselectPreset()
+                modalState.showQuickActionsDialog = false
+            },
+        )
+    }
+
+    if (modalState.showPickerSheet) {
+        PresetPickerBottomSheet(
+            presetState = presetState,
+            onDismiss = { modalState.showPickerSheet = false },
+            onSelect = { preset ->
+                controller.selectPreset(preset, toggleOffIfActiveAndClean = false)
+                modalState.showPickerSheet = false
+            },
+            onTogglePin = { preset -> controller.togglePin(preset) },
+            onDuplicate = { preset -> controller.duplicatePreset(preset) },
+            onEdit = { preset ->
+                modalState.showPickerSheet = false
+                modalState.openEditDialog(preset)
+            },
+            onDelete = { preset -> controller.deletePreset(preset) },
+        )
+    }
+}
+
+class ToolPresetModalState {
+    var showPickerSheet by mutableStateOf(false)
+    var showQuickActionsDialog by mutableStateOf(false)
+    var showSaveDialog by mutableStateOf(false)
+    var editingPreset by mutableStateOf<Preset?>(null)
+    var saveOverrideConfig by mutableStateOf<PresetConfiguration?>(null)
+    var saveInitialIpv6 by mutableStateOf<Boolean?>(null)
+    var selectAfterCreate by mutableStateOf(true)
+
+    fun openSaveForConfig(
+        config: PresetConfiguration? = null,
+        initialIpv6: Boolean? = null,
+        selectAfterCreate: Boolean = true,
+    ) {
+        this.editingPreset = null
+        this.saveOverrideConfig = config
+        this.saveInitialIpv6 = initialIpv6
+        this.selectAfterCreate = selectAfterCreate
+        this.showSaveDialog = true
+    }
+
+    fun openEditDialog(preset: Preset) {
+        this.editingPreset = preset
+        this.saveOverrideConfig = preset.configuration
+        this.saveInitialIpv6 = preset.ipv6
+        this.selectAfterCreate = false
+        this.showSaveDialog = true
+    }
+
+    fun dismissSaveDialog() {
+        showSaveDialog = false
+        editingPreset = null
+        saveOverrideConfig = null
+        saveInitialIpv6 = null
+    }
+
+    fun onChipClick(
+        preset: Preset,
+        presetState: ToolPresetUiState,
+        controller: ToolPresetController,
+    ) {
+        if (preset.ref == presetState.selectedPreset?.ref && presetState.isModified) {
+            showQuickActionsDialog = true
+        } else {
+            controller.selectPreset(preset, toggleOffIfActiveAndClean = true)
+        }
+    }
+
+    fun onStarButtonClick(presetState: ToolPresetUiState, canSaveCurrentForm: Boolean) {
+        if (presetState.selectedPreset != null) {
+            showQuickActionsDialog = true
+        } else if (canSaveCurrentForm) {
+            openSaveForConfig(initialIpv6 = null, selectAfterCreate = true)
+        }
+    }
+
+    fun openHistorySaveDialog(
+        config: PresetConfiguration,
+        isIpv6: Boolean,
+        hostOrTarget: String,
+    ) {
+        val initialIpv6 = if (
+            config.feature.supportsIpv6Override &&
+            isIpv6 &&
+            !DnsResolutionHelper.isLiteralAddress(hostOrTarget)
+        ) {
+            true
+        } else {
+            null
+        }
+        openSaveForConfig(
+            config = config,
+            initialIpv6 = initialIpv6,
+            selectAfterCreate = true,
+        )
+    }
+}
+
+@Composable
+fun rememberToolPresetModalState(): ToolPresetModalState = remember { ToolPresetModalState() }
+
+@Composable
+private fun SaveOrEditPresetDialog(
+    feature: PresetFeature,
+    configuration: PresetConfiguration,
+    editingPreset: Preset?,
+    initialIpv6: Boolean?,
+    onDismiss: () -> Unit,
+    onSave: (name: String, ipv6: Boolean?, description: String?, tags: List<String>) -> Unit,
+) {
+    val isEdit = editingPreset != null
+    var name by remember(editingPreset, configuration) {
+        mutableStateOf(editingPreset?.name ?: configuration.suggestedName().take(PresetValidator.MAX_NAME_LENGTH))
+    }
+    var description by remember(editingPreset) {
+        mutableStateOf(editingPreset?.description ?: "")
+    }
+    var tagsInput by remember(editingPreset) {
+        mutableStateOf(editingPreset?.tags?.joinToString(", ") ?: "")
+    }
+    var ipv6Selection by remember(editingPreset, initialIpv6) {
+        mutableStateOf(if (feature.supportsIpv6Override) initialIpv6 else null)
+    }
+
+    val cleanName = name.trim()
+    val nameValid = cleanName.isNotEmpty() && cleanName.length <= PresetValidator.MAX_NAME_LENGTH
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                stringResource(if (isEdit) R.string.preset_dialog_edit_title else R.string.preset_dialog_save_title)
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = formatSafePreview(configuration),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (configuration is CurlPresetConfig) {
+                            CurlPresetBadgesRow(config = configuration)
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(PresetValidator.MAX_NAME_LENGTH) },
+                    label = { Text(stringResource(R.string.preset_label_name)) },
+                    placeholder = { Text(stringResource(R.string.preset_placeholder_name)) },
+                    singleLine = true,
+                    isError = cleanName.isEmpty(),
+                    supportingText = if (cleanName.isEmpty()) {
+                        { Text(stringResource(R.string.preset_error_name_required)) }
+                    } else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(PresetTestTags.SAVE_NAME_INPUT),
+                )
+
+                if (feature.supportsIpv6Override) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = stringResource(R.string.preset_label_ipv6_override),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            FilterChip(
+                                selected = ipv6Selection == null,
+                                onClick = { ipv6Selection = null },
+                                label = { Text(stringResource(R.string.preset_ipv6_follow_settings)) },
+                            )
+                            FilterChip(
+                                selected = ipv6Selection == true,
+                                onClick = { ipv6Selection = true },
+                                label = { Text(stringResource(R.string.preset_ipv6_force_ipv6)) },
+                            )
+                            FilterChip(
+                                selected = ipv6Selection == false,
+                                onClick = { ipv6Selection = false },
+                                label = { Text(stringResource(R.string.preset_ipv6_force_ipv4)) },
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = tagsInput,
+                    onValueChange = { tagsInput = it },
+                    label = { Text(stringResource(R.string.preset_label_tags)) },
+                    placeholder = { Text(stringResource(R.string.preset_placeholder_tags)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it.take(PresetValidator.MAX_DESCRIPTION_LENGTH) },
+                    label = { Text(stringResource(R.string.preset_label_description)) },
+                    placeholder = { Text(stringResource(R.string.preset_placeholder_description)) },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = nameValid,
+                modifier = Modifier.testTag(PresetTestTags.SAVE_CONFIRM_BUTTON),
+                onClick = {
+                    onSave(
+                        cleanName,
+                        ipv6Selection,
+                        description.trim().ifEmpty { null },
+                        PresetValidator.parseTagsInput(tagsInput),
+                    )
+                },
+            ) {
+                Text(stringResource(R.string.preset_btn_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_btn_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun ActivePresetActionsDialog(
+    preset: Preset,
+    isModified: Boolean,
+    canUpdateWithForm: Boolean,
+    canSaveAsNew: Boolean,
+    onDismiss: () -> Unit,
+    onUpdate: () -> Unit,
+    onSaveAsNew: () -> Unit,
+    onEditMetadata: (() -> Unit)?,
+    onReset: () -> Unit,
+    onUnselect: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (isModified) {
+                    stringResource(R.string.preset_actions_modified_title, preset.name)
+                } else {
+                    preset.name
+                },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (canUpdateWithForm) {
+                    OutlinedButton(
+                        onClick = onUpdate,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(PresetTestTags.MODIFIED_UPDATE_BUTTON),
+                    ) {
+                        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.preset_action_update, preset.name))
+                    }
+                }
+                if (canSaveAsNew) {
+                    OutlinedButton(
+                        onClick = onSaveAsNew,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(PresetTestTags.MODIFIED_SAVE_AS_NEW_BUTTON),
+                    ) {
+                        Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            stringResource(
+                                if (preset.isProtected) R.string.preset_action_save_as_copy else R.string.preset_action_save_as_new
+                            )
+                        )
+                    }
+                }
+                if (isModified) {
+                    OutlinedButton(
+                        onClick = onReset,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(PresetTestTags.MODIFIED_RESET_BUTTON),
+                    ) {
+                        Icon(Icons.Filled.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.preset_action_reset))
+                    }
+                } else if (onEditMetadata != null) {
+                    OutlinedButton(
+                        onClick = onEditMetadata,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.preset_action_edit))
+                    }
+                }
+                TextButton(
+                    onClick = onUnselect,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(PresetTestTags.MODIFIED_UNSELECT_BUTTON),
+                ) {
+                    Text(stringResource(R.string.preset_action_unselect))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_btn_close))
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun PresetPickerBottomSheet(
+    presetState: ToolPresetUiState,
+    onDismiss: () -> Unit,
+    onSelect: (Preset) -> Unit,
+    onTogglePin: (Preset) -> Unit,
+    onDuplicate: (Preset) -> Unit,
+    onEdit: (Preset) -> Unit,
+    onDelete: (Preset) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedTag by remember { mutableStateOf<String?>(null) }
+    var pendingDelete by remember { mutableStateOf<Preset?>(null) }
+
+    val allTags = remember(presetState.presetsForFeature) {
+        presetState.presetsForFeature
+            .flatMap { it.tags }
+            .distinct()
+            .sortedBy { it.lowercase() }
+    }
+
+    val filtered = remember(presetState.presetsForFeature, searchQuery, selectedTag) {
+        val q = searchQuery.trim().lowercase()
+        presetState.presetsForFeature.filter { preset ->
+            val tagOk = selectedTag == null || selectedTag in preset.tags
+            val queryOk = q.isEmpty() ||
+                preset.name.lowercase().contains(q) ||
+                preset.configuration.targetPreview().lowercase().contains(q) ||
+                (preset.description?.lowercase()?.contains(q) == true) ||
+                preset.tags.any { it.lowercase().contains(q) }
+            tagOk && queryOk
+        }
+    }
+
+    val grouped = remember(filtered) {
+        listOf(PresetSource.MDM, PresetSource.LOCAL, PresetSource.IMPORTED)
+            .mapNotNull { source ->
+                val list = filtered.filter { it.source == source }
+                if (list.isEmpty()) null else source to list
+            }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.preset_picker_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text(stringResource(R.string.preset_picker_search_hint)) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Filled.Clear, contentDescription = stringResource(R.string.common_btn_clear))
+                        }
+                    }
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            if (allTags.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FilterChip(
+                        selected = selectedTag == null,
+                        onClick = { selectedTag = null },
+                        label = { Text(stringResource(R.string.preset_picker_all_tags)) },
+                    )
+                    allTags.forEach { tag ->
+                        FilterChip(
+                            selected = selectedTag == tag,
+                            onClick = { selectedTag = if (selectedTag == tag) null else tag },
+                            label = { Text(tag) },
+                        )
+                    }
+                }
+            }
+
+            if (grouped.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.preset_picker_no_matches),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 16.dp),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    grouped.forEach { (source, list) ->
+                        item(key = "header_${source.name}") {
+                            SourceSectionHeader(source = source)
+                        }
+                        items(items = list, key = { it.ref.toStorageKey() }) { preset ->
+                            PresetPickerRow(
+                                preset = preset,
+                                isSelected = preset.ref == presetState.selectedPreset?.ref,
+                                isPinned = preset.ref in presetState.pinnedRefs,
+                                onSelect = { onSelect(preset) },
+                                onTogglePin = { onTogglePin(preset) },
+                                onDuplicate = { onDuplicate(preset) },
+                                onEdit = { onEdit(preset) },
+                                onRequestDelete = { pendingDelete = preset },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pendingDelete?.let { toDelete ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text(stringResource(R.string.preset_delete_confirm_title)) },
+            text = { Text(stringResource(R.string.preset_delete_confirm_message, toDelete.name)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDelete(toDelete)
+                        pendingDelete = null
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.preset_action_delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text(stringResource(R.string.common_btn_cancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SourceSectionHeader(source: PresetSource) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (source == PresetSource.MDM) {
+            Icon(
+                imageVector = Icons.Filled.Lock,
+                contentDescription = stringResource(R.string.preset_cd_managed_locked),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+        Text(
+            text = stringResource(
+                when (source) {
+                    PresetSource.MDM -> R.string.preset_source_mdm
+                    PresetSource.LOCAL -> R.string.preset_source_local
+                    PresetSource.IMPORTED -> R.string.preset_source_imported
+                }
+            ),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PresetPickerRow(
+    preset: Preset,
+    isSelected: Boolean,
+    isPinned: Boolean,
+    onSelect: () -> Unit,
+    onTogglePin: () -> Unit,
+    onDuplicate: () -> Unit,
+    onEdit: () -> Unit,
+    onRequestDelete: () -> Unit,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Surface(
+        onClick = onSelect,
+        shape = RoundedCornerShape(12.dp),
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+        },
+        border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = preset.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = stringResource(R.string.preset_cd_selected),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = formatSafePreview(preset.configuration),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!preset.description.isNullOrBlank()) {
+                    Text(
+                        text = preset.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val hasBadges = preset.ipv6 != null || preset.tags.isNotEmpty() || preset.configuration is CurlPresetConfig
+                if (hasBadges) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        preset.ipv6?.let { ipv6 ->
+                            SmallInfoBadge(
+                                text = stringResource(if (ipv6) R.string.preset_badge_ipv6 else R.string.preset_badge_ipv4),
+                            )
+                        }
+                        if (preset.configuration is CurlPresetConfig) {
+                            CurlPresetBadgesRow(config = preset.configuration)
+                        }
+                        preset.tags.forEach { tag ->
+                            SmallInfoBadge(text = "#$tag")
+                        }
+                    }
+                }
+            }
+
+            IconButton(onClick = onTogglePin) {
+                Icon(
+                    imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                    contentDescription = stringResource(
+                        if (isPinned) R.string.preset_cd_unpin else R.string.preset_cd_pin
+                    ),
+                    tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            Box {
+                IconButton(onClick = { menuExpanded = true }) {
+                    Icon(
+                        imageVector = Icons.Filled.MoreVert,
+                        contentDescription = stringResource(R.string.preset_cd_actions),
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.preset_action_duplicate)) },
+                        leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onDuplicate()
+                        },
+                    )
+                    if (!preset.isProtected) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.preset_action_edit)) },
+                            leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onEdit()
+                            },
+                        )
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.preset_action_delete),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onRequestDelete()
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CurlPresetBadgesRow(config: CurlPresetConfig) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (config.hasInsecureFlag) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.errorContainer,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Warning,
+                        contentDescription = stringResource(R.string.preset_cd_insecure_tls),
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(12.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.preset_badge_insecure_tls),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
+            }
+        }
+        if (config.headers.isNotEmpty()) {
+            SmallInfoBadge(
+                text = stringResource(R.string.preset_badge_headers_count, config.headers.size),
+            )
+        }
+        if (config.resolveRules.isNotEmpty() || config.resolveTargetMode) {
+            SmallInfoBadge(text = stringResource(R.string.preset_badge_resolve))
+        }
+    }
+}
+
+@Composable
+private fun SmallInfoBadge(text: String) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+}
+
+private fun formatSafePreview(config: PresetConfiguration): String {
+    if (config !is CurlPresetConfig) return config.targetPreview()
+    val base = config.targetPreview()
+    val maskedHeaders = config.headers.takeIf { it.isNotEmpty() }?.let { pairs ->
+        SensitiveHeaderHelper.maskRawHeaders(pairs.joinToString("\n") { (k, v) -> "$k: $v" })
+            .lineSequence()
+            .joinToString("; ")
+    }
+    return if (maskedHeaders.isNullOrEmpty()) base else "$base · $maskedHeaders"
+}

@@ -54,17 +54,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.mobilutils.ntp_dig_ping_more.presets.DigPresetConfig
+import io.github.mobilutils.ntp_dig_ping_more.presets.HistoryRowPresetStarButton
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetSelectorBar
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetStarActionButton
+import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetModalsHost
+import io.github.mobilutils.ntp_dig_ping_more.presets.rememberToolPresetModalState
 
 // ─────────────────────────────────────────────────────────────────────────────
 // DIG screen
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-fun DigScreen() {
-    val context = LocalContext.current
-    val viewModel: DigViewModel = viewModel(factory = DigViewModel.factory(context))
+fun DigScreen(
+    viewModel: DigViewModel = viewModel(
+        factory = DigViewModel.factory(LocalContext.current),
+    ),
+) {
     val uiState by viewModel.uiState.collectAsState()
+    val presetState by viewModel.presetUiState.collectAsState()
+    val presetModalState = rememberToolPresetModalState()
     val focusManager = LocalFocusManager.current
+
+    ObserveSnackbarEvents(viewModel.snackbarEvents)
 
     Column(
         modifier = Modifier
@@ -78,6 +90,13 @@ fun DigScreen() {
             text = stringResource(R.string.dig_hint_usage),
             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        PresetSelectorBar(
+            presetState = presetState,
+            enabled = !uiState.isLoading,
+            onChipClick = { preset -> presetModalState.onChipClick(preset, presetState, viewModel.presetController) },
+            onOpenPicker = { presetModalState.showPickerSheet = true },
         )
 
         // ── DNS Server field ──────────────────────────────────────────────────
@@ -121,32 +140,48 @@ fun DigScreen() {
             ),
         )
 
-        // ── Run DIG button ────────────────────────────────────────────────────
-        Button(
-            onClick = {
-                focusManager.clearFocus()
-                viewModel.runDigQuery()
-            },
-            enabled = !uiState.isLoading && uiState.fqdn.isNotBlank(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-            ),
+        // ── Run DIG + Save Preset row ─────────────────────────────────────────
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (uiState.isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.dig_btn_resolving))
-            } else {
-                Text(stringResource(R.string.dig_btn_run), fontWeight = FontWeight.Medium)
+            Button(
+                onClick = {
+                    focusManager.clearFocus()
+                    viewModel.runDigQuery()
+                },
+                enabled = !uiState.isLoading && uiState.fqdn.isNotBlank(),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(52.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                ),
+            ) {
+                if (uiState.isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.dig_btn_resolving))
+                } else {
+                    Text(stringResource(R.string.dig_btn_run), fontWeight = FontWeight.Medium)
+                }
             }
+            PresetStarActionButton(
+                presetState = presetState,
+                enabled = !uiState.isLoading && (presetState.selectedPreset != null || uiState.fqdn.isNotBlank()),
+                onClick = {
+                    presetModalState.onStarButtonClick(
+                        presetState = presetState,
+                        canSaveCurrentForm = uiState.fqdn.isNotBlank(),
+                    )
+                },
+            )
         }
 
         // ── Result card ───────────────────────────────────────────────────────
@@ -166,13 +201,31 @@ fun DigScreen() {
         ) {
             DigHistorySection(
                 entries = uiState.history,
+                isEntryMatchedByPreset = { entry ->
+                    presetState.matchesPreset(DigPresetConfig(server = entry.dnsServer, fqdn = entry.fqdn))
+                },
                 onEntryClick = { entry ->
                     focusManager.clearFocus()
                     viewModel.selectHistoryEntry(entry)
                 },
+                onSavePresetClick = { entry ->
+                    presetModalState.openHistorySaveDialog(
+                        config = DigPresetConfig(server = entry.dnsServer, fqdn = entry.fqdn),
+                        isIpv6 = false,
+                        hostOrTarget = entry.fqdn,
+                    )
+                },
             )
         }
     }
+
+    ToolPresetModalsHost(
+        controller = viewModel.presetController,
+        presetState = presetState,
+        currentConfig = viewModel::currentPresetConfiguration,
+        canSaveCurrentForm = uiState.fqdn.isNotBlank(),
+        modalState = presetModalState,
+    )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -182,7 +235,9 @@ fun DigScreen() {
 @Composable
 private fun DigHistorySection(
     entries: List<DigHistoryEntry>,
+    isEntryMatchedByPreset: (DigHistoryEntry) -> Boolean,
     onEntryClick: (DigHistoryEntry) -> Unit,
+    onSavePresetClick: (DigHistoryEntry) -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -218,19 +273,29 @@ private fun DigHistorySection(
                 if (index > 0) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f))
                 }
-                DigHistoryRow(entry = entry, onClick = { onEntryClick(entry) })
+                DigHistoryRow(
+                    entry = entry,
+                    isSavedAsPreset = isEntryMatchedByPreset(entry),
+                    onClick = { onEntryClick(entry) },
+                    onSavePresetClick = { onSavePresetClick(entry) },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun DigHistoryRow(entry: DigHistoryEntry, onClick: () -> Unit) {
+private fun DigHistoryRow(
+    entry: DigHistoryEntry,
+    isSavedAsPreset: Boolean,
+    onClick: () -> Unit,
+    onSavePresetClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
+            .padding(vertical = 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -264,6 +329,10 @@ private fun DigHistoryRow(entry: DigHistoryEntry, onClick: () -> Unit) {
                 DigStatus.FAILED  -> "❌"
             },
             style = MaterialTheme.typography.bodyMedium,
+        )
+        HistoryRowPresetStarButton(
+            isSavedAsPreset = isSavedAsPreset,
+            onClick = onSavePresetClick,
         )
     }
 }
