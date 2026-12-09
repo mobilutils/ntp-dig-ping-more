@@ -22,7 +22,7 @@ There are **12 pseudo-commands** in total: **10 tool commands + 2 control keywor
 | `ping` | ICMP / ICMPv6 echo ping |
 | `dig` | DNS resolution against a chosen server |
 | `ntp` | NTP server time query |
-| `port-scan` | TCP port scan (no `portscan` alias) |
+| `port-scan` | TCP or UDP port scan (no `portscan` alias) |
 | `checkcert` | HTTPS TLS certificate inspection |
 | `curl` | HTTP/1.1 & HTTPS request inspection |
 | `device-info` | Device network, hardware, and identity report |
@@ -99,23 +99,25 @@ Query an NTP server over UDP (default port `123`) for server time, clock offset,
 
 ### `port-scan`
 
-Probe TCP ports concurrently (batches of 50 sockets) on a target host.
+Probe TCP (default) or UDP ports concurrently (batches of 50 sockets) on a target host.
 
 <Callout type="info">
 The keyword is strictly `port-scan` — there is no `portscan` alias.
 </Callout>
 
 - **Syntax:**
-  - `port-scan -p <ports> [-t N] [--ipv6] <host>`
-  - `port-scan <ports> [-t N] [--ipv6] <host>` (positional ports)
+  - `port-scan -p <ports> [-u] [-t N] [--ipv6] <host>`
+  - `port-scan <ports> [-u] [-t N] [--ipv6] <host>` (positional ports; omitting `<ports>` defaults to port `22`)
 - **Flags & defaults:**
-  - `-p <ports>` or positional `<ports>` — comma-separated ports and/or `start-end` ranges (default `22`), e.g. `80,443,8000-8010`
-  - `-t N` — per-port TCP connect timeout in seconds (default `2` s) **and** outer per-command timeout override
+  - `-p <ports>` / `--ports <ports>` or positional `<ports>` — comma-separated ports and/or `start-end` ranges (default `22`), e.g. `80,443,8000-8010`, validated via `PortSpecParser` (`1–65535`, `start <= end`, duplicates removed while preserving order)
+  - `-u` / `--udp` — probe UDP instead of TCP
+  - `-t N` — per-port timeout in seconds (default `2` s TCP, `1` s UDP) **and** outer per-command timeout override
   - `--ipv6` — force AAAA resolution
 - **Examples:**
   - `port-scan -p 80,443 google.com`
+  - `port-scan -u -p 53,123 8.8.8.8`
   - `port-scan 80-82 -t 5 --ipv6 example.com`
-- **Statuses:** `SUCCESS` (at least one open port found), `CLOSED` (scan finished with zero open ports), `ERROR` (unknown host or error), `TIMEOUT`.
+- **Statuses:** `SUCCESS` (at least one open port found), `CLOSED` (scan finished with zero open ports), `ERROR` (invalid port spec/flag, unknown host, or error), `TIMEOUT`.
 
 ### `checkcert`
 

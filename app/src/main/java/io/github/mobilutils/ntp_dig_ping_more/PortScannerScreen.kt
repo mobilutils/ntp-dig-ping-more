@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Search
@@ -33,6 +34,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -119,50 +121,55 @@ fun PortScannerScreen() {
             }
         }
 
-        Row(
+        OutlinedTextField(
+            value = uiState.portsSpec,
+            onValueChange = vm::onPortsSpecChange,
+            label = { Text(stringResource(R.string.port_scanner_label_ports)) },
+            placeholder = { Text(stringResource(R.string.port_scanner_placeholder_ports)) },
+            singleLine = true,
+            isError = uiState.portsSpecError != null,
+            supportingText = uiState.portsSpecError?.let { err ->
+                {
+                    Text(
+                        text = err.resolve(),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            trailingIcon = {
+                if (uiState.portsSpec.isNotEmpty() && !uiState.isRunning) {
+                    IconButton(onClick = { vm.onPortsSpecChange("") }) {
+                        Icon(
+                            imageVector = Icons.Filled.Clear,
+                            contentDescription = stringResource(R.string.common_btn_clear),
+                        )
+                    }
+                }
+            },
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedTextField(
-                value = uiState.startPort,
-                onValueChange = vm::onStartPortChange,
-                label = { Text(stringResource(R.string.port_scanner_label_start_port)) },
-                placeholder = { Text(stringResource(R.string.port_scanner_placeholder_start_port)) },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Number,
-                    imeAction = ImeAction.Next,
-                ),
-                enabled = !uiState.isRunning,
-            )
-            OutlinedTextField(
-                value = uiState.endPort,
-                onValueChange = vm::onEndPortChange,
-                label = { Text(stringResource(R.string.port_scanner_label_end_port)) },
-                placeholder = { Text(stringResource(R.string.port_scanner_placeholder_end_port)) },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Number,
-                    imeAction = ImeAction.Go,
-                ),
-                keyboardActions = KeyboardActions(
-                    onGo = {
-                        focusManager.clearFocus()
-                        if (uiState.isRunning) vm.stopScan() else vm.startScan()
-                    },
-                ),
-                enabled = !uiState.isRunning,
-            )
-        }
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Ascii,
+                imeAction = ImeAction.Go,
+            ),
+            keyboardActions = KeyboardActions(
+                onGo = {
+                    focusManager.clearFocus()
+                    if (uiState.isRunning) vm.stopScan() else vm.startScan()
+                },
+            ),
+            enabled = !uiState.isRunning,
+        )
 
         Button(
             onClick = {
                 focusManager.clearFocus()
                 if (uiState.isRunning) vm.stopScan() else vm.startScan()
             },
-            enabled = uiState.isRunning || (uiState.host.isNotBlank() && uiState.startPort.isNotBlank() && uiState.endPort.isNotBlank()),
+            enabled = uiState.isRunning || (
+                uiState.host.isNotBlank() &&
+                    uiState.portsSpec.isNotBlank() &&
+                    uiState.portsSpecError == null
+                ),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),
@@ -376,7 +383,7 @@ private fun PortScannerHistoryRow(entry: PortScannerHistoryEntry, onClick: () ->
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             Text(
-                text = stringResource(R.string.port_scanner_history_range_format, entry.host, entry.startPort, entry.endPort),
+                text = stringResource(R.string.port_scanner_history_ports_format, entry.host, entry.portsSpec),
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Medium,

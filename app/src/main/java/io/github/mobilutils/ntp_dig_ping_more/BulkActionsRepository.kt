@@ -18,6 +18,8 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.Inet6Address
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -722,44 +724,27 @@ class BulkActionsRepository(
 
     private suspend fun executePortScan(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
         return withContext(Dispatchers.IO) {
-            val rawParts = cmd.split(Regex("\\s+"))
-            val (hasIpv6, parts) = extractIpv6Flag(rawParts)
+            val parsed = when (val p = parsePortScanCommand(cmd)) {
+                is PortScanCommandParseResult.Error ->
+                    return@withContext BulkCommandError(
+                        commandName = name,
+                        command = cmd,
+                        errorMessage = p.message,
+                        isIpv6 = p.isIpv6,
+                    )
+                is PortScanCommandParseResult.Success -> p
+            }
+            val hasIpv6 = parsed.isIpv6
+            val host = parsed.host
+            val ports = parsed.ports
+            val protocol = parsed.protocol
+            val connectTimeout = parsed.connectTimeoutMs
             try {
                 if (hasIpv6 && !hostResolver.hasDeviceIpv6Address()) {
                     return@withContext deviceIpv6MissingError(name, cmd)
                 }
 
                 val t0 = System.currentTimeMillis()
-                // Parse: port-scan [-p ports] [-t timeout] host  OR  port-scan ports host  (positional)
-                val portIdx = parts.indexOfFirst { it == "-p" }
-                val (portStr, hasFlag) = if (portIdx >= 0) {
-                    parts.getOrNull(portIdx + 1) to true
-                } else {
-                    // Positional: port-scan <ports> [-t timeout] <host>
-                    parts.getOrNull(1) to false
-                } ?: ("22" to false)
-                // Parse host: first non-flag element after ports (handles -t before or after host)
-                val host = run {
-                    val hostStart = if (hasFlag) portIdx + 2 else 2  // right after ports
-                    var i = hostStart
-                    val skipFlags = setOf("-t")
-                    while (i < parts.size) {
-                        if (parts[i] in skipFlags && i + 1 < parts.size) i += 2
-                        else if (parts[i].startsWith("-")) i++
-                        else break
-                    }
-                    parts.getOrNull(i)
-                } ?: parts.last()
-
-                // Parse per-command -t timeout (default 2000ms per port; config-level timeout is for coroutine, not connect)
-                val tIdx = parts.indexOf("-t")
-                val connectTimeout = if (tIdx >= 0 && tIdx < parts.size - 1) {
-                    parts[tIdx + 1].toIntOrNull()?.times(1000) ?: 2000
-                } else {
-                    2000
-                }
-
-                val ports = parsePortRange(portStr ?: "22")
 
                 // Resolve host before scanning (explicitly AAAA-only when --ipv6 is set)
                 val resolvedAddr = try {
@@ -783,13 +768,30 @@ class BulkActionsRepository(
                 for (chunk in chunks) {
                     val deferreds = chunk.map { port ->
                         async {
-                            val isOpen = try {
+                            val isOpen = if (protocol == PortScannerProtocol.TCP) {
                                 val socket = Socket()
-                                socket.connect(InetSocketAddress(resolvedAddr, port), connectTimeout)
-                                socket.close()
-                                true
-                            } catch (_: Exception) {
-                                false
+                                try {
+                                    socket.connect(InetSocketAddress(resolvedAddr, port), connectTimeout)
+                                    true
+                                } catch (_: Exception) {
+                                    false
+                                } finally {
+                                    runCatching { socket.close() }
+                                }
+                            } else {
+                                var ds: DatagramSocket? = null
+                                try {
+                                    ds = DatagramSocket().apply { soTimeout = connectTimeout }
+                                    val buf = ByteArray(0)
+                                    ds.send(DatagramPacket(buf, buf.size, resolvedAddr, port))
+                                    val recvBuf = ByteArray(1024)
+                                    ds.receive(DatagramPacket(recvBuf, recvBuf.size))
+                                    true
+                                } catch (_: Exception) {
+                                    false
+                                } finally {
+                                    runCatching { ds?.close() }
+                                }
                             }
 
                             mutex.withLock {
@@ -1398,20 +1400,6 @@ class BulkActionsRepository(
 
     // ── Helpers ─────────────────────────────────────────────────────────
 
-    /** Parses port ranges like "80,443,8080" or "80-443" into a list of ints. */
-    private fun parsePortRange(range: String): List<Int> {
-        val ports = mutableListOf<Int>()
-        range.split(",").forEach { segment ->
-            if (segment.contains("-")) {
-                val (start, end) = segment.split("-").map { it.trim().toInt() }
-                ports.addAll(start..end)
-            } else {
-                segment.toIntOrNull()?.let { ports.add(it) }
-            }
-        }
-        return ports
-    }
-
     /** Executes [block] with a 30s timeout; returns null on timeout. */
     private suspend fun <T> withTimeoutOrNull(timeoutMs: Long, block: suspend () -> T): T? {
         return try {
@@ -1428,6 +1416,110 @@ class BulkActionsRepository(
         const val ERROR_UNKNOWN_HOST = "Unknown host"
         const val ERROR_NO_WIFI = "No active WiFi network found"
         const val ERROR_HOST_NOT_FOUND = "HOST NOT FOUND"
+
+        internal sealed class PortScanCommandParseResult {
+            data class Success(
+                val host: String,
+                val ports: List<Int>,
+                val canonicalPortsSpec: String,
+                val protocol: PortScannerProtocol,
+                val connectTimeoutMs: Int,
+                val isIpv6: Boolean,
+            ) : PortScanCommandParseResult()
+
+            data class Error(
+                val message: String,
+                val isIpv6: Boolean,
+            ) : PortScanCommandParseResult()
+        }
+
+        /**
+         * Parses `port-scan [-p ports] [-u|--udp] [-t timeout] [--ipv6] <host>`
+         * or positional `port-scan [ports] <host>`.
+         *
+         * When `-p` is omitted:
+         * - 1 positional arg -> treated as `<host>` with default port `22`.
+         * - 2 positional args -> `<ports> <host>`, validated via [PortSpecParser].
+         */
+        internal fun parsePortScanCommand(cmd: String): PortScanCommandParseResult {
+            val rawParts = cmd.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            val hasIpv6 = rawParts.any { it == "--ipv6" }
+            val parts = rawParts.filterNot { it == "--ipv6" }
+
+            var explicitPortsSpec: String? = null
+            var protocol = PortScannerProtocol.TCP
+            var explicitTimeoutSec: Int? = null
+            val positional = mutableListOf<String>()
+
+            var i = 1
+            while (i < parts.size) {
+                val tok = parts[i]
+                when {
+                    tok == "-p" || tok == "--ports" -> {
+                        val rawPorts = parts.getOrNull(++i)
+                            ?: return PortScanCommandParseResult.Error("Missing argument for $tok", hasIpv6)
+                        explicitPortsSpec = rawPorts
+                    }
+                    tok.startsWith("--ports=") -> {
+                        explicitPortsSpec = tok.substringAfter('=')
+                    }
+                    tok == "-u" || tok == "--udp" -> {
+                        protocol = PortScannerProtocol.UDP
+                    }
+                    tok == "-t" -> {
+                        val rawT = parts.getOrNull(++i)
+                            ?: return PortScanCommandParseResult.Error("Missing argument for -t", hasIpv6)
+                        explicitTimeoutSec = rawT.toIntOrNull()?.takeIf { it > 0 }
+                            ?: return PortScanCommandParseResult.Error("Invalid timeout value '$rawT'", hasIpv6)
+                    }
+                    tok.startsWith("-") -> {
+                        return PortScanCommandParseResult.Error("Unsupported port-scan flag: $tok", hasIpv6)
+                    }
+                    else -> {
+                        positional.add(tok)
+                    }
+                }
+                i++
+            }
+
+            val (portsSpec, host) = if (explicitPortsSpec != null) {
+                if (positional.size != 1) {
+                    return PortScanCommandParseResult.Error(
+                        "Usage: port-scan [-p ports] [-u|--udp] [-t timeout] [--ipv6] <host>",
+                        hasIpv6,
+                    )
+                }
+                explicitPortsSpec to positional[0]
+            } else {
+                when (positional.size) {
+                    1 -> "22" to positional[0]
+                    2 -> positional[0] to positional[1]
+                    else -> return PortScanCommandParseResult.Error(
+                        "Usage: port-scan [-p ports] [-u|--udp] [-t timeout] [--ipv6] <host>",
+                        hasIpv6,
+                    )
+                }
+            }
+
+            val parsedPorts = when (val res = PortSpecParser.parse(portsSpec)) {
+                is PortSpecParseResult.Valid -> res
+                is PortSpecParseResult.Invalid -> {
+                    return PortScanCommandParseResult.Error(res.error.toDiagnosticMessage(), hasIpv6)
+                }
+            }
+
+            val connectTimeoutMs = explicitTimeoutSec?.times(1000)
+                ?: if (protocol == PortScannerProtocol.UDP) 1000 else 2000
+
+            return PortScanCommandParseResult.Success(
+                host = host,
+                ports = parsedPorts.ports,
+                canonicalPortsSpec = parsedPorts.canonicalSpec,
+                protocol = protocol,
+                connectTimeoutMs = connectTimeoutMs,
+                isIpv6 = hasIpv6,
+            )
+        }
 
         internal sealed class NtpCommandParseResult {
             data class Success(

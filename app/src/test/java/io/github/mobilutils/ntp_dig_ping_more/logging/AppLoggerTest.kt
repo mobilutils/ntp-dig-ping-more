@@ -261,8 +261,7 @@ class AppLoggerTest {
         }
         val portVm = PortScannerViewModel(portHistory, ipv6Settings, scanDispatcher = testDisp, hostResolver = noAaaaResolver)
         portVm.onHostChange(targetHost)
-        portVm.onStartPortChange("443")
-        portVm.onEndPortChange("443")
+        portVm.onPortsSpecChange("443")
         portVm.startScan()
         advanceUntilIdle()
 

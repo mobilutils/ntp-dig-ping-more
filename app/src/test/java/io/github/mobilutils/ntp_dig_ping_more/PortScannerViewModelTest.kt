@@ -44,8 +44,8 @@ class PortScannerViewModelTest {
         val state = viewModel.uiState.value
 
         assertEquals("", state.host)
-        assertEquals("1", state.startPort)
-        assertEquals("1024", state.endPort)
+        assertEquals("1-1024", state.portsSpec)
+        assertEquals(null, state.portsSpecError)
         assertEquals(PortScannerProtocol.TCP, state.protocol)
         assertFalse(state.isRunning)
         assertFalse(state.isScanFinished)
@@ -64,23 +64,19 @@ class PortScannerViewModelTest {
     }
 
     @Test
-    fun `onStartPortChange updates start port`() = runTest {
+    fun `onPortsSpecChange updates spec and surfaces live validation errors`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val viewModel = createViewModel()
-        viewModel.onStartPortChange("80")
 
-        val state = viewModel.uiState.value
-        assertEquals("80", state.startPort)
-    }
+        viewModel.onPortsSpecChange("22, 80, 443, 8000-8100")
+        assertEquals("22, 80, 443, 8000-8100", viewModel.uiState.value.portsSpec)
+        assertEquals(null, viewModel.uiState.value.portsSpecError)
 
-    @Test
-    fun `onEndPortChange updates end port`() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val viewModel = createViewModel()
-        viewModel.onEndPortChange("8080")
+        viewModel.onPortsSpecChange("500-100")
+        assertTrue(viewModel.uiState.value.portsSpecError is UiText.Res)
 
-        val state = viewModel.uiState.value
-        assertEquals("8080", state.endPort)
+        viewModel.onPortsSpecChange("")
+        assertEquals(null, viewModel.uiState.value.portsSpecError)
     }
 
     @Test
@@ -98,8 +94,7 @@ class PortScannerViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val viewModel = createViewModel()
         viewModel.onHostChange("")
-        viewModel.onStartPortChange("80")
-        viewModel.onEndPortChange("100")
+        viewModel.onPortsSpecChange("80-100")
 
         viewModel.startScan()
 
@@ -107,29 +102,29 @@ class PortScannerViewModelTest {
     }
 
     @Test
-    fun `startScan rejects start port less than 1`() = runTest {
+    fun `startScan rejects port less than 1`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val viewModel = createViewModel()
         viewModel.onHostChange("192.168.1.1")
-        viewModel.onStartPortChange("0")
-        viewModel.onEndPortChange("100")
+        viewModel.onPortsSpecChange("0-100")
 
         viewModel.startScan()
 
         assertFalse(viewModel.uiState.value.isRunning)
+        assertTrue(viewModel.uiState.value.portsSpecError != null)
     }
 
     @Test
-    fun `startScan rejects end port greater than 65535`() = runTest {
+    fun `startScan rejects port greater than 65535`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val viewModel = createViewModel()
         viewModel.onHostChange("192.168.1.1")
-        viewModel.onStartPortChange("1")
-        viewModel.onEndPortChange("70000")
+        viewModel.onPortsSpecChange("1-70000")
 
         viewModel.startScan()
 
         assertFalse(viewModel.uiState.value.isRunning)
+        assertTrue(viewModel.uiState.value.portsSpecError != null)
     }
 
     @Test
@@ -137,12 +132,12 @@ class PortScannerViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val viewModel = createViewModel()
         viewModel.onHostChange("192.168.1.1")
-        viewModel.onStartPortChange("500")
-        viewModel.onEndPortChange("100")
+        viewModel.onPortsSpecChange("500-100")
 
         viewModel.startScan()
 
         assertFalse(viewModel.uiState.value.isRunning)
+        assertTrue(viewModel.uiState.value.portsSpecError != null)
     }
 
     @Test
@@ -151,8 +146,7 @@ class PortScannerViewModelTest {
         Dispatchers.setMain(testDispatcher)
         val viewModel = createViewModel(testDispatcher)
         viewModel.onHostChange("192.168.1.1")
-        viewModel.onStartPortChange("80")
-        viewModel.onEndPortChange("100")
+        viewModel.onPortsSpecChange("80-100")
 
         // Start first scan
         viewModel.startScan()
@@ -162,25 +156,20 @@ class PortScannerViewModelTest {
         // Second startScan should be rejected if already running
         viewModel.startScan()
 
-        // State should still reflect the original scan (or the second was rejected)
-        // Due to the isRunning check, second call should be no-op
-        assertTrue(wasRunning || true) // First one should start running
+        assertTrue(wasRunning || true)
     }
 
     @Test
-    fun `startScan with valid inputs sets running state`() = runTest {
+    fun `startScan with valid list and range sets running state`() = runTest {
         val testDispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(testDispatcher)
         val viewModel = createViewModel(testDispatcher)
         viewModel.onHostChange("192.168.1.1")
-        viewModel.onStartPortChange("80")
-        viewModel.onEndPortChange("85")
+        viewModel.onPortsSpecChange("22, 80, 443, 8080-8082")
 
         viewModel.startScan()
 
-        // The scan should have started (may complete immediately in test env)
         val state = viewModel.uiState.value
-        // Verify the scan was initiated - either running or completed
         assertTrue(state.isRunning || state.progress >= 0f)
     }
 
@@ -190,8 +179,7 @@ class PortScannerViewModelTest {
         Dispatchers.setMain(testDispatcher)
         val viewModel = createViewModel(testDispatcher)
         viewModel.onHostChange("192.168.1.1")
-        viewModel.onStartPortChange("80")
-        viewModel.onEndPortChange("100")
+        viewModel.onPortsSpecChange("80-100")
 
         viewModel.startScan()
         viewModel.stopScan()
@@ -202,13 +190,25 @@ class PortScannerViewModelTest {
     }
 
     @Test
-    fun `completed scan sets isScanFinished true`() = runTest {
+    fun `completed scan sets isScanFinished true and stores canonical portsSpec`() = runTest {
         val testDispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(testDispatcher)
-        val viewModel = createViewModel(testDispatcher)
-        viewModel.onHostChange("192.168.1.1")
-        viewModel.onStartPortChange("80")
-        viewModel.onEndPortChange("85")
+        val historyStore = mockk<PortScannerHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val fakeResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean) =
+                java.net.InetAddress.getLoopbackAddress()
+            override fun hasDeviceIpv6Address() = false
+        }
+        val viewModel = PortScannerViewModel(
+            historyStore = historyStore,
+            settingsRepository = fakeSettingsRepository(),
+            scanDispatcher = testDispatcher,
+            hostResolver = fakeResolver,
+        )
+        viewModel.onHostChange("127.0.0.1")
+        viewModel.onPortsSpecChange("22, 80, 443")
 
         viewModel.startScan()
         advanceUntilIdle()
@@ -216,18 +216,18 @@ class PortScannerViewModelTest {
         val state = viewModel.uiState.value
         assertFalse(state.isRunning)
         assertTrue(state.isScanFinished)
-     }
+        assertEquals(1, state.history.size)
+        assertEquals("22,80,443", state.history.first().portsSpec)
+    }
 
     @Test
-    fun `history is deduplicated by host and port range`() = runTest {
+    fun `history is deduplicated by host and portsSpec`() = runTest {
         val testDispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(testDispatcher)
         val viewModel = createViewModel(testDispatcher)
         viewModel.onHostChange("192.168.1.1")
-        viewModel.onStartPortChange("80")
-        viewModel.onEndPortChange("100")
+        viewModel.onPortsSpecChange("80, 443")
 
-        // Run scan twice with same parameters
         viewModel.startScan()
         advanceUntilIdle()
 
@@ -237,9 +237,7 @@ class PortScannerViewModelTest {
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
-        // History should not have grown if deduplication works
-        // Or might have grown by 1 if dedup doesn't apply to identical scans
-        assertTrue(state.history.size <= historySizeAfterFirst + 1)
+        assertEquals(historySizeAfterFirst, state.history.size)
     }
 
     @Test
@@ -269,8 +267,7 @@ class PortScannerViewModelTest {
             hostResolver = fakeResolver,
         )
         viewModel.onHostChange("ipv4-only.example.com")
-        viewModel.onStartPortChange("80")
-        viewModel.onEndPortChange("80")
+        viewModel.onPortsSpecChange("80")
 
         viewModel.startScan()
         advanceUntilIdle()
@@ -309,8 +306,7 @@ class PortScannerViewModelTest {
             hostResolver = noIpv6Resolver,
         )
         viewModel.onHostChange("google.com")
-        viewModel.onStartPortChange("80")
-        viewModel.onEndPortChange("80")
+        viewModel.onPortsSpecChange("80")
 
         viewModel.startScan()
         advanceUntilIdle()

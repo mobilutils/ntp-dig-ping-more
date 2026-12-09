@@ -114,10 +114,12 @@
     <!-- ══════════════════════════════════════════════════════════════ -->
     <!-- Port Scanner screen                                            -->
     <!-- ══════════════════════════════════════════════════════════════ -->
-    <string name="port_scanner_label_start_port">Port de départ</string>
-    <string name="port_scanner_placeholder_start_port">1</string>
-    <string name="port_scanner_label_end_port">Port de fin</string>
-    <string name="port_scanner_placeholder_end_port">1024</string>
+    <string name="port_scanner_label_ports">Ports</string>
+    <string name="port_scanner_placeholder_ports">ex. 22, 80, 443, 8000-8100</string>
+    <string name="port_scanner_error_empty_segment">Segment vide dans la liste de ports</string>
+    <string name="port_scanner_error_invalid_token">Port ou plage invalide : %1$s</string>
+    <string name="port_scanner_error_out_of_range">Port %1$d hors plage (1–65535)</string>
+    <string name="port_scanner_error_reversed_range">Plage invalide %1$d–%2$d (début doit être ≤ fin)</string>
     <string name="port_scanner_btn_scan">Scanner les ports</string>
     <string name="port_scanner_cd_scan">Scanner</string>
     <string name="port_scanner_label_protocol_tcp">TCP</string>
@@ -444,7 +446,7 @@
     <string name="https_cert_san_type_ip">IP</string>
     <string name="port_scanner_result_open_port_format">Port %1$d/%2$s ouvert</string>
     <string name="port_scanner_history_timestamp_format">%1$s   [%2$s]</string>
-    <string name="port_scanner_history_range_format">%1$s : %2$s-%3$s</string>
+    <string name="port_scanner_history_ports_format">%1$s : %2$s</string>
     <string name="google_time_sync_cd_success">Succès</string>
     <string name="google_time_sync_cd_error">Erreur</string>
     <string name="google_time_sync_result_rtt_offset_format">RTT %1$d ms  ·  décalage %2$s%3$d ms</string>

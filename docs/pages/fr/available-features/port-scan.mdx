@@ -1,6 +1,6 @@
 ---
 title: Scan de Ports
-description: Scanner des plages personnalisées de ports TCP ou UDP en parallèle sur une IP ou un nom d'hôte
+description: Scanner des listes et plages personnalisées de ports TCP ou UDP en parallèle sur une IP ou un nom d'hôte
 ---
 
 import { Callout } from 'nextra/components'
@@ -20,7 +20,7 @@ Vérifiez quels ports TCP ou UDP sont ouverts sur une adresse IP ou un nom d'hô
 
 1. Ouvrez **...Plus → Scan de Ports**.
 2. Saisissez une adresse IP ou un nom d'hôte cible.
-3. Sélectionnez le protocole (**TCP** ou **UDP**) et définissez des plages de ports personnalisées (début et fin).
+3. Sélectionnez le protocole (**TCP** ou **UDP**) et saisissez une liste de ports et/ou plages séparés par des virgules (ex. `22, 80, 443, 8000-8100` ; par défaut `1-1024`).
 4. Lancez le scan et suivez la barre de progression en direct ainsi que la liste dynamique des ports ouverts (avec l'IP cible résolue).
 5. Touchez l'un des **5 derniers scans** dans l'historique pour le relancer.
 
@@ -29,7 +29,7 @@ Vérifiez quels ports TCP ou UDP sont ouverts sur une adresse IP ou un nom d'hô
 | Option | Comportement |
 |---|---|
 | Protocole | Choix entre **TCP** et **UDP**. |
-| Plage de ports | Plages personnalisées (début et fin), analysées en parallèle pour de hautes performances. |
+| Ports | Liste de ports et/ou plages `début-fin` séparés par des virgules (ex. `22, 80, 443, 8000-8100`), analysés en parallèle dans l'ordre saisi sans doublon. |
 | **IPv6 dns resolution** (Paramètres) | Badge `IPv6` en haut à droite, résolution `AAAA` explicite avec contournement des IP littérales ; badge `IPv6` sur la carte de résultat et l'historique. |
 | Historique | Persiste les 5 derniers scans entre redémarrages, en conservant côte à côte les variantes IPv4/IPv6. |
 

@@ -583,7 +583,7 @@ private suspend fun executePortScan(name: String, cmd: String, timeoutMs: Long?)
 }
 ```
 
-Supports both `port-scan -p 22,80,443 host` and `port-scan 22,80,443 host` (positional). Parses port ranges like `80-443`. Uses the same concurrent chunked scanning pattern as the LAN Scanner ViewModel (50 ports/chunk, `Mutex`-protected list). Returns `BulkCommandClosed` if no ports are open (instead of `BulkCommandError`).
+Supports `port-scan -p 22,80,443 host`, `port-scan 22,80,443 host` (positional), `port-scan host` (defaults to port `22`), and `-u` / `--udp` for UDP probing. Port specifications are validated via the shared `PortSpecParser` (preserving order and deduplicating overlapping ranges). Uses concurrent chunked scanning (50 ports/chunk, `Mutex`-protected list) and returns `BulkCommandClosed` if no ports are open (instead of `BulkCommandError`).
 
 #### `checkcert` — HTTPS certificate inspection
 

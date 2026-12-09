@@ -63,17 +63,18 @@
     },
     {
       "keyword": "port-scan",
-      "purpose": "TCP port scan (no `portscan` alias)",
-      "purpose_fr": "Scan de ports TCP (sans alias `portscan`)",
-      "syntax": "port-scan [-p <ports>] [-t N] [--ipv6] <host>",
+      "purpose": "TCP or UDP port scan (no `portscan` alias)",
+      "purpose_fr": "Scan de ports TCP ou UDP (sans alias `portscan`)",
+      "syntax": "port-scan [-p <ports>] [-u] [-t N] [--ipv6] <host>",
       "flags": [
-        { "flag": "-p <ports>", "description": "list/ranges (default 22)" },
-        { "flag": "-t N", "description": "per-port connect (default 2 s) & command timeout" },
+        { "flag": "-p <ports>", "description": "list/ranges (default 22; also `--ports`)" },
+        { "flag": "-u / --udp", "description": "scan UDP instead of TCP" },
+        { "flag": "-t N", "description": "per-port timeout (default 2 s TCP / 1 s UDP) & command timeout" },
         { "flag": "--ipv6", "description": "force AAAA lookup" }
       ],
       "example": "port-scan -p 80,443 google.com",
       "ipv6": true,
-      "notes": "Positional `port-scan <ports> <host>` also works; 0 open ports yields CLOSED."
+      "notes": "Positional `port-scan <ports> <host>` (or `port-scan <host>` defaulting to port 22) also works; validated via `PortSpecParser`; 0 open ports yields CLOSED."
     },
     {
       "keyword": "checkcert",

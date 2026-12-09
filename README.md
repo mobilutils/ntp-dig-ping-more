@@ -4,7 +4,7 @@
   <img src="docs/public/images/icon_ntp-dig-ping-more_macgiver.png" alt="App Icon" width="128" height="128">
 </p>
 
-A modern Android app for network diagnostics (**v3.70**, `versionCode 57`): **NTP reachability testing**, **DNS lookup (DIG)**, **Ping**, **Traceroute**, **Port Scanner**, **LAN Scanner**, **Google Time Sync**, **HTTPS Certificate Inspector**, **Curl (HTTP/1.1 & HTTPS)**, **Device Info**, **App Logs**, and **Bulk Actions** (batch execute commands from a JSON config). Includes a global **Settings** screen with configurable operation timeouts, optional **IPv6 dns resolution** (explicit AAAA DNS lookup), optional **Proxy PAC** routing, and **Diagnostics & Logging** (live log viewer, Quick-Peek TopAppBar sheet, and sanitized log/logcat export).
+A modern Android app for network diagnostics (**v3.72**, `versionCode 59`): **NTP reachability testing**, **DNS lookup (DIG)**, **Ping**, **Traceroute**, **Port Scanner**, **LAN Scanner**, **Google Time Sync**, **HTTPS Certificate Inspector**, **Curl (HTTP/1.1 & HTTPS)**, **Device Info**, **App Logs**, and **Bulk Actions** (batch execute commands from a JSON config). Includes a global **Settings** screen with configurable operation timeouts, optional **IPv6 dns resolution** (explicit AAAA DNS lookup), optional **Proxy PAC** routing, and **Diagnostics & Logging** (live log viewer, Quick-Peek TopAppBar sheet, and sanitized log/logcat export).
 
 Available on the playstore: https://play.google.com/store/apps/details?id=io.github.mobilutils.ntp_dig_ping_more
 Github pages: [https://mobilutils.github.io/ntp-dig-ping-more/](https://mobilutils.github.io/ntp-dig-ping-more/)
@@ -32,12 +32,12 @@ More to Github pages : [Github Pages](https://mobilutils.github.io/ntp-dig-ping-
 |---|---|---|
 | `ping` | `ping -c N [-t W] [--ipv6] host` | ICMP / ICMPv6 ping (`ping6` / `ping -6` when `--ipv6`; N packets, -t W = per-packet wait in seconds + coroutine timeout) |
 | `dig` | `dig @server fqdn [-t T]` | DNS lookup to custom server (-t T = coroutine timeout in seconds) |
-| `ntp` | `ntp [pool] [-t T] [--ipv6]` | NTP query (-t T = coroutine timeout in seconds) |
-| `port-scan` | `port-scan [-p ports] [-t S] [--ipv6] host` | TCP port scan (-t S = connect timeout per port in seconds; ports defaults to 22) |
+| `ntp` | `ntp [-p port] [-t T] [--ipv6] [pool]` | NTP query (`-p` UDP port, default 123; `-t T` command timeout in seconds) |
+| `port-scan` | `port-scan [-p ports] [-u] [-t S] [--ipv6] host` | TCP/UDP port scan (`-u` / `--udp` for UDP; `-p` list/ranges, default 22; `-t S` per-port timeout in seconds) |
 | `checkcert` | `checkcert -p port [-t T] [--ipv6] host` | HTTPS certificate check (-t T = coroutine timeout in seconds) |
 | `curl` | `curl [flags] [--ipv6] [--secure] [--resolve host:port:ip[,ip2]] host_or_url` | HTTP/1.1 & HTTPS diagnostic request (supports Proxy PAC, `--ipv6`, and `--resolve`) |
 | `device-info` | `device-info` | Device identity, network, battery, storage (no -t) |
-| `tracert` | `tracert host [-t H] [--ipv6]` | TTL-probing traceroute (-t H = max hops, also sets coroutine timeout) |
+| `tracert` | `tracert [-m maxHops] [-t T] [--ipv6] host` | TTL-probing traceroute (`-m` max hops, default 30; `-t T` command timeout) |
 | `google-timesync` | `google-timesync [--ipv6]` | Google time sync (no -t) |
 | `lan-scan` | `lan-scan` | LAN subnet device discovery (no -t) |
 | `sleep` | `sleep N` | Pause execution for N seconds (1–3600s) |
