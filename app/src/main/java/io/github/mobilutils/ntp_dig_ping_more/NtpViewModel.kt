@@ -101,7 +101,7 @@ class SimpleNtpViewModel(
         // Apply MDM defaults if a ManagedConfigRepository is available (without overriding active presets).
         managedConfigRepository?.let { repo ->
             viewModelScope.launch {
-                presetRepository?.awaitLoaded()
+                presetRepository?.awaitReadyForMdmDefaults()
                 repo.collectKey(viewModelScope, { it.ntpServer }) { newServer ->
                     if (!presetController.hasActiveSelection) {
                         _uiState.update { current ->

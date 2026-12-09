@@ -210,9 +210,33 @@ object SensitiveHeaderHelper {
     }
 
     internal fun redactPresetsJson(rawJson: String): String {
+        if (rawJson.isBlank()) return rawJson
         return runCatching {
             val root = JSONObject(rawJson)
             val presetsObj = root.optJSONObject("presets") ?: return rawJson
+
+            var totalPresets = 0
+            var featureCount = 0
+            var hasNonExportable = false
+            val allKeys = presetsObj.keys()
+            while (allKeys.hasNext()) {
+                val key = allKeys.next()
+                val arr = presetsObj.optJSONArray(key) ?: continue
+                if (arr.length() > 0) {
+                    featureCount++
+                    totalPresets += arr.length()
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        if (!item.optBoolean("exportable", true)) {
+                            hasNonExportable = true
+                        }
+                    }
+                }
+            }
+            if (hasNonExportable) {
+                return "[Redacted: contains non-exportable managed presets ($totalPresets preset(s) across $featureCount tool(s))]"
+            }
+
             val curlArr = presetsObj.optJSONArray("curl") ?: return rawJson
             var changed = false
             for (i in 0 until curlArr.length()) {
@@ -234,13 +258,29 @@ object SensitiveHeaderHelper {
                     val newArr = JSONArray()
                     var arrChanged = false
                     for (j in 0 until headersArr.length()) {
-                        val entry = headersArr.opt(j) as? String
-                        val masked = entry?.let { maskHeaderSpec(it, JSON_MASK) }
-                        if (masked != null) {
-                            newArr.put(masked)
-                            arrChanged = true
-                        } else {
-                            newArr.put(headersArr.opt(j))
+                        when (val rawEntry = headersArr.opt(j)) {
+                            is String -> {
+                                val masked = maskHeaderSpec(rawEntry, JSON_MASK)
+                                if (masked != null) {
+                                    newArr.put(masked)
+                                    arrChanged = true
+                                } else {
+                                    newArr.put(rawEntry)
+                                }
+                            }
+                            is JSONObject -> {
+                                val hName = (rawEntry.opt("name") as? String).orEmpty()
+                                val hVal = rawEntry.opt("value") as? String
+                                if (hVal != null && hVal.isNotBlank() && isSensitiveHeaderName(hName)) {
+                                    val copy = JSONObject(rawEntry.toString())
+                                    copy.put("value", JSON_MASK)
+                                    newArr.put(copy)
+                                    arrChanged = true
+                                } else {
+                                    newArr.put(rawEntry)
+                                }
+                            }
+                            else -> newArr.put(rawEntry)
                         }
                     }
                     if (arrChanged) {

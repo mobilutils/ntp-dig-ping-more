@@ -30,10 +30,13 @@ class PresetRepository(
     private val mutex = Mutex()
     private val persistMutex = Mutex()
     private val initialized = CompletableDeferred<Unit>()
+    @Volatile
+    private var initialManagedSync: CompletableDeferred<Unit>? = null
 
     private var personalPresets: List<Preset> = emptyList()
     private var managedPresets: List<Preset> = emptyList()
     private var selectionData: PresetSelectionData = PresetSelectionData()
+    private var removedMdmNotices: Map<PresetFeature, String> = emptyMap()
 
     private val _catalog = MutableStateFlow(PresetCatalog())
     val catalog: StateFlow<PresetCatalog> = _catalog.asStateFlow()
@@ -78,6 +81,31 @@ class PresetRepository(
         initialized.await()
     }
 
+    /**
+     * Marks that a [ManagedPresetProvider] is attached and will complete an initial
+     * managed preset sync before legacy MDM defaults should be evaluated.
+     */
+    fun beginInitialManagedSync() {
+        synchronized(this) {
+            if (initialManagedSync == null) {
+                initialManagedSync = CompletableDeferred()
+            }
+        }
+    }
+
+    fun markInitialManagedSyncComplete() {
+        initialManagedSync?.complete(Unit)
+    }
+
+    /**
+     * Waits for initial personal preset hydration and (if a [ManagedPresetProvider]
+     * is attached) the initial MDM `presets_json` sync before evaluating legacy MDM defaults.
+     */
+    suspend fun awaitReadyForMdmDefaults() {
+        initialized.await()
+        initialManagedSync?.await()
+    }
+
     suspend fun createLocalPreset(
         name: String,
         feature: PresetFeature,
@@ -113,6 +141,7 @@ class PresetRepository(
             personalPresets = nextPersonal
 
             if (selectAfterCreate) {
+                removedMdmNotices = removedMdmNotices - feature
                 selectionData = updateSelectionData(selectionData, feature, validated.ref)
                 selectionStore.write(selectionData)
             }
@@ -240,6 +269,7 @@ class PresetRepository(
         mutex.withLock {
             if (ref != null) {
                 val target = allPresetsLocked().firstOrNull { it.ref == ref && it.feature == feature } ?: return@withLock
+                removedMdmNotices = removedMdmNotices - feature
                 selectionData = updateSelectionData(selectionData, feature, target.ref)
             } else {
                 selectionData = selectionData.copy(
@@ -251,6 +281,16 @@ class PresetRepository(
         }
         if (changed) {
             persistLatestSelections()
+        }
+    }
+
+    suspend fun dismissRemovedMdmNotice(feature: PresetFeature) {
+        initialized.await()
+        mutex.withLock {
+            if (feature in removedMdmNotices) {
+                removedMdmNotices = removedMdmNotices - feature
+                publishLocked()
+            }
         }
     }
 
@@ -279,6 +319,18 @@ class PresetRepository(
             val validManaged = managed.mapNotNull { candidate ->
                 PresetValidator.validate(candidate.copy(source = PresetSource.MDM)).getOrNull()
             }
+            val validManagedRefs = validManaged.map { it.ref }.toSet()
+            val newlyRemovedByFeature = buildMap {
+                selectionData.selections.forEach { (feature, ref) ->
+                    if (ref.source == PresetSource.MDM && ref !in validManagedRefs) {
+                        val oldName = managedPresets.firstOrNull { it.ref == ref }?.name ?: ref.id
+                        put(feature, oldName)
+                    }
+                }
+            }
+            if (newlyRemovedByFeature.isNotEmpty()) {
+                removedMdmNotices = removedMdmNotices + newlyRemovedByFeature
+            }
             managedPresets = validManaged
             val pruned = pruneMissingSelections(
                 data = selectionData,
@@ -303,6 +355,7 @@ class PresetRepository(
             selections = selectionData.selections,
             pinned = selectionData.pinned,
             recentOrder = selectionData.recentOrder,
+            removedMdmNotices = removedMdmNotices,
         )
     }
 

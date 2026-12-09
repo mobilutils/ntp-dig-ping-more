@@ -16,6 +16,8 @@ data class ToolPresetUiState(
     val selectedPreset: Preset? = null,
     val pinnedRefs: Set<PresetRef> = emptySet(),
     val isModified: Boolean = false,
+    val removedMdmPresetName: String? = null,
+    val updatedByItWhileModified: Boolean = false,
 ) {
     fun matchesPreset(candidate: PresetConfiguration): Boolean =
         presetsForFeature.any { it.configuration.matchesNormalized(candidate) }
@@ -65,26 +67,42 @@ class ToolPresetController(
         val chipBarPresets = catalog.orderedChipsForFeature(feature)
         val selected = catalog.selectedPreset(feature)
         val prevModified = _uiState.value.isModified
+        var updatedByItWhileModified = _uiState.value.updatedByItWhileModified
 
         if (!hasHydratedInitial) {
             hasHydratedInitial = true
             lastAppliedRef = selected?.ref
             lastAppliedSnapshot = selected
+            updatedByItWhileModified = false
             if (selected != null) {
                 applyConfig(selected.configuration)
             }
         } else if (selected?.ref != lastAppliedRef) {
             lastAppliedRef = selected?.ref
             lastAppliedSnapshot = selected
+            updatedByItWhileModified = false
             if (selected != null) {
                 applyConfig(selected.configuration)
             }
             // Note: when selected becomes null (unselect or deleted), current form values stay untouched.
         } else if (selected != null && selected != lastAppliedSnapshot) {
+            val mdmContentChanged = selected.source == PresetSource.MDM && (
+                selected.configuration != lastAppliedSnapshot?.configuration ||
+                    selected.ipv6 != lastAppliedSnapshot?.ipv6
+                )
             lastAppliedSnapshot = selected
             if (!prevModified) {
                 applyConfig(selected.configuration)
+                updatedByItWhileModified = false
+                if (mdmContentChanged) {
+                    notifyUser(UiText.Res(R.string.preset_msg_mdm_updated_clean, listOf(selected.name)))
+                }
+            } else if (mdmContentChanged) {
+                updatedByItWhileModified = true
+                notifyUser(UiText.Res(R.string.preset_msg_mdm_updated_modified, listOf(selected.name)))
             }
+        } else if (selected == null) {
+            updatedByItWhileModified = false
         }
 
         val currentConfig = currentConfigProvider()
@@ -96,6 +114,8 @@ class ToolPresetController(
             selectedPreset = selected,
             pinnedRefs = catalog.pinned,
             isModified = isModified,
+            removedMdmPresetName = catalog.removedMdmNotices[feature],
+            updatedByItWhileModified = if (isModified) updatedByItWhileModified else false,
         )
     }
 
@@ -137,8 +157,16 @@ class ToolPresetController(
 
     fun unselectPreset() {
         val repo = presetRepository ?: return
+        _uiState.update { it.copy(updatedByItWhileModified = false) }
         scope.launch {
             repo.selectPreset(feature, null)
+        }
+    }
+
+    fun dismissRemovedMdmNotice() {
+        val repo = presetRepository ?: return
+        scope.launch {
+            repo.dismissRemovedMdmNotice(feature)
         }
     }
 
@@ -146,7 +174,7 @@ class ToolPresetController(
         val selected = _uiState.value.selectedPreset ?: return
         applyConfig(selected.configuration)
         lastAppliedSnapshot = selected
-        _uiState.update { it.copy(isModified = false) }
+        _uiState.update { it.copy(isModified = false, updatedByItWhileModified = false) }
     }
 
     fun saveNewPreset(

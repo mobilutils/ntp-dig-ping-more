@@ -141,7 +141,7 @@ class PingViewModel(
         // Apply MDM default host (overridable — user can still change it), without overriding active presets.
         managedConfigRepository?.let { repo ->
             viewModelScope.launch {
-                presetRepository?.awaitLoaded()
+                presetRepository?.awaitReadyForMdmDefaults()
                 repo.collectKey(viewModelScope, { it.pingHost }) { newHost ->
                     if (!presetController.hasActiveSelection) {
                         _uiState.update { current ->

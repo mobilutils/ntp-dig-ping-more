@@ -77,7 +77,7 @@ class DigViewModel(
         // Apply MDM defaults (overridable — user can still change these fields), without overriding active presets.
         managedConfigRepository?.let { repo ->
             viewModelScope.launch {
-                presetRepository?.awaitLoaded()
+                presetRepository?.awaitReadyForMdmDefaults()
                 repo.collectKey(viewModelScope, { it.digServer }) { newServer ->
                     if (!presetController.hasActiveSelection) {
                         _uiState.update { current ->

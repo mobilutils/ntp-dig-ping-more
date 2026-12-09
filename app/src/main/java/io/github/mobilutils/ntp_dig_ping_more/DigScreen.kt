@@ -97,6 +97,7 @@ fun DigScreen(
             enabled = !uiState.isLoading,
             onChipClick = { preset -> presetModalState.onChipClick(preset, presetState, viewModel.presetController) },
             onOpenPicker = { presetModalState.showPickerSheet = true },
+            onDismissRemovedMdmNotice = { viewModel.presetController.dismissRemovedMdmNotice() },
         )
 
         // ── DNS Server field ──────────────────────────────────────────────────

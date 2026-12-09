@@ -382,6 +382,7 @@
     <string name="mdm_section_network">Settings — Network</string>
     <string name="mdm_section_proxy">Settings — Proxy PAC</string>
     <string name="mdm_section_bulk_actions">Bulk Actions (Zero-Touch Provisioning)</string>
+    <string name="mdm_section_presets">Managed Presets</string>
     <string name="mdm_status_configured">Configured</string>
     <string name="mdm_status_not_set">(not set)</string>
     <string name="mdm_stat_configured_count">%1$d of %2$d configured</string>
@@ -414,6 +415,7 @@
     <string name="mdm_bulk_json_title">Bulk Actions JSON Config</string>
     <string name="mdm_bulk_url_title">Bulk Actions Config URL</string>
     <string name="mdm_bulk_auto_run_title">Bulk Actions Auto-Run</string>
+    <string name="mdm_presets_json_title">Managed Presets JSON</string>
 
     <!-- ══════════════════════════════════════════════════════════════ -->
     <!-- Additional hardcoded strings moved to resources              -->
@@ -665,5 +667,14 @@
     <string name="preset_msg_saved">Saved preset "%1$s"</string>
     <string name="preset_msg_updated">Updated preset "%1$s"</string>
     <string name="preset_msg_deleted">Deleted preset "%1$s"</string>
+    <string name="preset_custom_removed_by_it">Custom (%1$s removed by IT)</string>
+    <string name="preset_cd_dismiss">Dismiss</string>
+    <string name="preset_action_reset_updated">Reset to updated preset</string>
+    <string name="preset_msg_mdm_updated_clean">Updated preset "%1$s" from IT</string>
+    <string name="preset_msg_mdm_updated_modified">IT updated "%1$s" — tap ★• to reset or save as copy</string>
+    <string name="device_info_mdm_presets_count">Managed Presets</string>
+    <string name="device_info_mdm_presets_schema">Presets Schema Version</string>
+    <string name="device_info_mdm_presets_last_applied">Presets Last Applied</string>
+    <string name="device_info_mdm_presets_error">Presets Parse Error</string>
 
 </resources>

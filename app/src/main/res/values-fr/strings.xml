@@ -378,6 +378,7 @@
     <string name="mdm_section_network">Paramètres — Réseau</string>
     <string name="mdm_section_proxy">Paramètres — Proxy PAC</string>
     <string name="mdm_section_bulk_actions">Actions Groupées (Provisionnement Zero-Touch)</string>
+    <string name="mdm_section_presets">Préréglages Gérés</string>
     <string name="mdm_status_configured">Configuré</string>
     <string name="mdm_status_not_set">(non défini)</string>
     <string name="mdm_stat_configured_count">%1$d sur %2$d configurés</string>
@@ -410,6 +411,7 @@
     <string name="mdm_bulk_json_title">Config JSON Actions Groupées</string>
     <string name="mdm_bulk_url_title">URL config Actions Groupées</string>
     <string name="mdm_bulk_auto_run_title">Exécution auto Actions Groupées</string>
+    <string name="mdm_presets_json_title">JSON Préréglages Gérés</string>
 
     <!-- ══════════════════════════════════════════════════════════════ -->
     <!-- Additional hardcoded strings moved to resources              -->
@@ -661,5 +663,14 @@
     <string name="preset_msg_saved">Préréglage « %1$s » enregistré</string>
     <string name="preset_msg_updated">Préréglage « %1$s » mis à jour</string>
     <string name="preset_msg_deleted">Préréglage « %1$s » supprimé</string>
+    <string name="preset_custom_removed_by_it">Personnalisé (%1$s supprimé par l\'IT)</string>
+    <string name="preset_cd_dismiss">Ignorer</string>
+    <string name="preset_action_reset_updated">Réinitialiser au préréglage mis à jour</string>
+    <string name="preset_msg_mdm_updated_clean">Préréglage « %1$s » mis à jour par l\'IT</string>
+    <string name="preset_msg_mdm_updated_modified">L\'IT a mis à jour « %1$s » — touchez ★• pour réinitialiser ou copier</string>
+    <string name="device_info_mdm_presets_count">Préréglages gérés</string>
+    <string name="device_info_mdm_presets_schema">Version schéma préréglages</string>
+    <string name="device_info_mdm_presets_last_applied">Dernière application préréglages</string>
+    <string name="device_info_mdm_presets_error">Erreur analyse préréglages</string>
 
 </resources>
