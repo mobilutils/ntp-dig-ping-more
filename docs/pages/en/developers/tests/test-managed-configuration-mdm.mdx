@@ -156,7 +156,7 @@ adb shell dpm set-application-restriction \
 
 # Set Bulk Actions inline JSON
 adb shell dpm set-application-restriction \
-    bulk_actions_json '{"timeout-ms":10000,"commands":[{"ping":{"host":"8.8.8.8"}}]}' \
+    bulk_actions_json '{"timeout":10,"run":{"ping_dns":"ping -c 4 8.8.8.8"}}' \
     --user 0 \
     --profile-owned io.github.mobilutils.ntp_dig_ping_more
 

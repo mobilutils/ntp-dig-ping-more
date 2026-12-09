@@ -1,6 +1,8 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
 import android.content.Context
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -403,6 +405,134 @@ class BulkActionsRepositoryTest {
         assertTrue(gtsRes is BulkCommandError)
         assertTrue(gtsRes.isIpv6)
         assertTrue((gtsRes as BulkCommandError).errorMessage.contains("No AAAA record"))
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // tracert & ntp command parser tests (Issue #148)
+    // ────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `parseTracertCommand_defaultsTo30HopsWhenFlagsOmitted`() {
+        val result = BulkActionsRepository.parseTracertCommand("tracert google.com")
+        assertTrue(result is BulkActionsRepository.Companion.TracertCommandParseResult.Success)
+        val ok = result as BulkActionsRepository.Companion.TracertCommandParseResult.Success
+        assertEquals("google.com", ok.host)
+        assertEquals(30, ok.maxHops)
+        assertFalse(ok.isIpv6)
+    }
+
+    @Test
+    fun `parseTracertCommand_withMFlagAndTFlag_decouplesMaxHopsFromTimeout`() {
+        val result = BulkActionsRepository.parseTracertCommand("tracert -m 10 -t 25 google.com")
+        val ok = result as BulkActionsRepository.Companion.TracertCommandParseResult.Success
+        assertEquals("google.com", ok.host)
+        assertEquals(10, ok.maxHops)
+        assertEquals(25_000L, BulkConfigParser.extractCommandTimeout("tracert -m 10 -t 25 google.com"))
+    }
+
+    @Test
+    fun `parseTracertCommand_withLongMaxHopsFlag_parsesCorrectly`() {
+        val eqResult = BulkActionsRepository.parseTracertCommand("tracert --max-hops=15 --ipv6 example.com")
+            as BulkActionsRepository.Companion.TracertCommandParseResult.Success
+        assertEquals("example.com", eqResult.host)
+        assertEquals(15, eqResult.maxHops)
+        assertTrue(eqResult.isIpv6)
+
+        val spaceResult = BulkActionsRepository.parseTracertCommand("tracert --max-hops 12 example.com")
+            as BulkActionsRepository.Companion.TracertCommandParseResult.Success
+        assertEquals("example.com", spaceResult.host)
+        assertEquals(12, spaceResult.maxHops)
+    }
+
+    @Test
+    fun `parseTracertCommand_legacyTFlagStillSetsMaxHopsWhenMFlagAbsent`() {
+        val result = BulkActionsRepository.parseTracertCommand("tracert -t 20 google.com")
+            as BulkActionsRepository.Companion.TracertCommandParseResult.Success
+        assertEquals("google.com", result.host)
+        assertEquals(20, result.maxHops)
+
+        val mixed = BulkActionsRepository.parseTracertCommand("tracert -t 5 google.com -t 1")
+            as BulkActionsRepository.Companion.TracertCommandParseResult.Success
+        assertEquals("google.com", mixed.host)
+        assertEquals(5, mixed.maxHops)
+    }
+
+    @Test
+    fun `parseTracertCommand_invalidMaxHops_failsFast`() {
+        val zero = BulkActionsRepository.parseTracertCommand("tracert -m 0 google.com")
+        assertTrue(zero is BulkActionsRepository.Companion.TracertCommandParseResult.Error)
+
+        val tooHigh = BulkActionsRepository.parseTracertCommand("tracert -m 256 google.com")
+        assertTrue(tooHigh is BulkActionsRepository.Companion.TracertCommandParseResult.Error)
+
+        val nonNumeric = BulkActionsRepository.parseTracertCommand("tracert --max-hops=abc google.com")
+        assertTrue(nonNumeric is BulkActionsRepository.Companion.TracertCommandParseResult.Error)
+
+        val missingArg = BulkActionsRepository.parseTracertCommand("tracert -m")
+        assertTrue(missingArg is BulkActionsRepository.Companion.TracertCommandParseResult.Error)
+
+        val missingHost = BulkActionsRepository.parseTracertCommand("tracert -m 10")
+        assertTrue(missingHost is BulkActionsRepository.Companion.TracertCommandParseResult.Error)
+    }
+
+    @Test
+    fun `parseNtpCommand_supportsCustomPortAndFlexibleFlagOrder`() {
+        val custom = BulkActionsRepository.parseNtpCommand("ntp -p 1230 -t 5 time.cloudflare.com")
+            as BulkActionsRepository.Companion.NtpCommandParseResult.Success
+        assertEquals("time.cloudflare.com", custom.server)
+        assertEquals(1230, custom.port)
+        assertFalse(custom.isIpv6)
+
+        val timeoutBeforeServer = BulkActionsRepository.parseNtpCommand("ntp -t 15 pool.ntp.org")
+            as BulkActionsRepository.Companion.NtpCommandParseResult.Success
+        assertEquals("pool.ntp.org", timeoutBeforeServer.server)
+        assertEquals(123, timeoutBeforeServer.port)
+
+        val longPort = BulkActionsRepository.parseNtpCommand("ntp --ipv6 time.google.com --port=1123")
+            as BulkActionsRepository.Companion.NtpCommandParseResult.Success
+        assertEquals("time.google.com", longPort.server)
+        assertEquals(1123, longPort.port)
+        assertTrue(longPort.isIpv6)
+
+        val defaultOnly = BulkActionsRepository.parseNtpCommand("ntp")
+            as BulkActionsRepository.Companion.NtpCommandParseResult.Success
+        assertEquals("pool.ntp.org", defaultOnly.server)
+        assertEquals(123, defaultOnly.port)
+    }
+
+    @Test
+    fun `parseNtpCommand_invalidPortOrFlags_failsFast`() {
+        assertTrue(BulkActionsRepository.parseNtpCommand("ntp -p 0 pool.ntp.org") is BulkActionsRepository.Companion.NtpCommandParseResult.Error)
+        assertTrue(BulkActionsRepository.parseNtpCommand("ntp -p 65536 pool.ntp.org") is BulkActionsRepository.Companion.NtpCommandParseResult.Error)
+        assertTrue(BulkActionsRepository.parseNtpCommand("ntp -p abc pool.ntp.org") is BulkActionsRepository.Companion.NtpCommandParseResult.Error)
+        assertTrue(BulkActionsRepository.parseNtpCommand("ntp pool.ntp.org -p") is BulkActionsRepository.Companion.NtpCommandParseResult.Error)
+        assertTrue(BulkActionsRepository.parseNtpCommand("ntp --unknown pool.ntp.org") is BulkActionsRepository.Companion.NtpCommandParseResult.Error)
+    }
+
+    @Test
+    fun `executeNtp_passesParsedCustomPortToRepository`() = runTest {
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockNtpRepo = mockk<NtpRepository>()
+        coEvery { mockNtpRepo.query("time.cloudflare.com", 1230, false) } returns
+            NtpResult.Success("2026-12-09 18:00:00 UTC", offsetMs = 2L, delayMs = 15L)
+
+        val repo = BulkActionsRepository(mockContext, ntpRepo = mockNtpRepo)
+        val result = repo.executeSingleCommand("NTP_CUSTOM", "ntp -p 1230 -t 5 time.cloudflare.com")
+
+        assertTrue("Expected BulkCommandSuccess, got $result", result is BulkCommandSuccess)
+        coVerify(exactly = 1) { mockNtpRepo.query("time.cloudflare.com", 1230, false) }
+    }
+
+    @Test
+    fun `executeNtp_invalidPort_returnsBulkCommandErrorWithoutCallingRepository`() = runTest {
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockNtpRepo = mockk<NtpRepository>(relaxed = true)
+        val repo = BulkActionsRepository(mockContext, ntpRepo = mockNtpRepo)
+
+        val result = repo.executeSingleCommand("NTP_BAD", "ntp -p 70000 time.cloudflare.com")
+
+        assertTrue(result is BulkCommandError)
+        coVerify(exactly = 0) { mockNtpRepo.query(any(), any(), any()) }
     }
 }
 

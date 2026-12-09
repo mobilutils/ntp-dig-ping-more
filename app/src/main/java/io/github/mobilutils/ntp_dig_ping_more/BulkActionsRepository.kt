@@ -158,7 +158,7 @@ object BulkConfigParser {
             return BulkCurlCommandParser.extractMaxTimeMs(trimmed)
         }
         val parts = trimmed.split(Regex("\\s+"))
-        val tIdx = parts.indexOf("-t")
+        val tIdx = parts.lastIndexOf("-t")
         if (tIdx >= 0 && tIdx < parts.size - 1) {
             return parts[tIdx + 1].toLongOrNull()?.takeIf { it > 0 }?.let { it * 1000L }
         }
@@ -611,29 +611,7 @@ class BulkActionsRepository(
         return withContext(Dispatchers.IO) {
             try {
                 val t0 = System.currentTimeMillis()
-                 // Parse: dig @server fqdn OR dig fqdn @server, with optional -t N timeout
-                val parts = cmd.split(Regex("\\s+"))
-                val serverIdx = parts.indexOfFirst { it.startsWith("@") }
-                val (server, fqdn) = if (serverIdx >= 0 && serverIdx < parts.size && (serverIdx > 1 || serverIdx + 1 < parts.size)) {
-                     // Extract server (strip @ prefix) and fqdn
-                    val serverHost = parts[serverIdx].substring(1) // Remove leading @
-                     // Find FQDN index, skipping any -t N pairs
-                    val fqdnIdx = if (serverIdx == 1) {
-                         // Format: dig @server [-t N] fqdn
-                        var i = serverIdx + 1
-                        while (i < parts.size && parts[i] == "-t" && i + 1 < parts.size) {
-                            i += 2 // Skip -t and its numeric value
-                         }
-                        i
-                     } else {
-                         // Format: dig fqdn @server [-t N] -> FQDN is right before @server
-                        serverIdx - 1
-                     }
-                    serverHost to parts[fqdnIdx]
-                 } else {
-                     // No @ found, use default server and last part as FQDN
-                     "8.8.8.8" to parts.last()
-                 }
+                val (server, fqdn) = parseDigCommand(cmd)
 
                 val result = digRepo.resolve(server, fqdn)
                 val duration = System.currentTimeMillis() - t0
@@ -686,21 +664,24 @@ class BulkActionsRepository(
 
     private suspend fun executeNtp(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
         return withContext(Dispatchers.IO) {
-            val parts = cmd.split(Regex("\\s+"))
-            val (hasIpv6, cleanParts) = extractIpv6Flag(parts)
+            val parsed = when (val p = parseNtpCommand(cmd)) {
+                is NtpCommandParseResult.Error ->
+                    return@withContext BulkCommandError(
+                        commandName = name,
+                        command = cmd,
+                        errorMessage = p.message,
+                        isIpv6 = p.isIpv6,
+                    )
+                is NtpCommandParseResult.Success -> p
+            }
+            val hasIpv6 = parsed.isIpv6
             try {
                 if (hasIpv6 && !hostResolver.hasDeviceIpv6Address()) {
                     return@withContext deviceIpv6MissingError(name, cmd)
                 }
 
                 val t0 = System.currentTimeMillis()
-                val pool = cleanParts.getOrNull(1) ?: "pool.ntp.org"
-
-                val result = if (hasIpv6) {
-                    effectiveNtpRepo.query(pool, 123, true)
-                } else {
-                    effectiveNtpRepo.query(pool)
-                }
+                val result = effectiveNtpRepo.query(parsed.server, parsed.port, hasIpv6)
                 val duration = System.currentTimeMillis() - t0
 
                 val lines = buildList {
@@ -1111,30 +1092,23 @@ class BulkActionsRepository(
 
     private suspend fun executeTracert(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
         return withContext(Dispatchers.IO) {
-            val rawParts = cmd.split(Regex("\\s+"))
-            val (hasIpv6, parts) = extractIpv6Flag(rawParts)
+            val parsed = when (val p = parseTracertCommand(cmd)) {
+                is TracertCommandParseResult.Error ->
+                    return@withContext BulkCommandError(
+                        commandName = name,
+                        command = cmd,
+                        errorMessage = p.message,
+                        isIpv6 = p.isIpv6,
+                    )
+                is TracertCommandParseResult.Success -> p
+            }
+            val hasIpv6 = parsed.isIpv6
+            val maxHops = parsed.maxHops
+            val host = parsed.host
             try {
                 if (hasIpv6 && !hostResolver.hasDeviceIpv6Address()) {
                     return@withContext deviceIpv6MissingError(name, cmd)
                 }
-
-                // Parse per-command -t as max hops (default 30)
-                val tIdx = parts.indexOf("-t")
-                val maxHops = if (tIdx >= 0 && tIdx < parts.size - 1) {
-                    parts[tIdx + 1].toIntOrNull()?.takeIf { it > 0 } ?: 30
-                } else {
-                    timeoutMs?.toInt()?.takeIf { it > 0 } ?: 30
-                }
-
-                val host = run {
-                    var i = 1
-                    while (i < parts.size) {
-                        if (parts[i] == "-t" && i + 1 < parts.size) i += 2
-                        else if (parts[i].startsWith("-")) i++
-                        else break
-                    }
-                    parts.getOrNull(i)
-                } ?: return@withContext BulkCommandError(name, cmd, "Usage: tracert [--ipv6] <host>", isIpv6 = hasIpv6)
 
                 val literalAddr = DnsResolutionHelper.parseLiteralAddress(host)
                 val resolvedTarget = if (hasIpv6 || literalAddr != null) {
@@ -1454,6 +1428,185 @@ class BulkActionsRepository(
         const val ERROR_UNKNOWN_HOST = "Unknown host"
         const val ERROR_NO_WIFI = "No active WiFi network found"
         const val ERROR_HOST_NOT_FOUND = "HOST NOT FOUND"
+
+        internal sealed class NtpCommandParseResult {
+            data class Success(
+                val server: String,
+                val port: Int,
+                val isIpv6: Boolean,
+            ) : NtpCommandParseResult()
+
+            data class Error(
+                val message: String,
+                val isIpv6: Boolean,
+            ) : NtpCommandParseResult()
+        }
+
+        internal sealed class TracertCommandParseResult {
+            data class Success(
+                val host: String,
+                val maxHops: Int,
+                val isIpv6: Boolean,
+            ) : TracertCommandParseResult()
+
+            data class Error(
+                val message: String,
+                val isIpv6: Boolean,
+            ) : TracertCommandParseResult()
+        }
+
+        /**
+         * Parses `dig [@server] [-t N] <fqdn>` or `dig <fqdn> [@server] [-t N]`.
+         * Strips `-t N` pairs before locating `@server` and `<fqdn>`, defaulting to `8.8.8.8`.
+         */
+        internal fun parseDigCommand(cmd: String): Pair<String, String> {
+            val parts = cmd.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            if (parts.isEmpty()) return "8.8.8.8" to ""
+
+            val args = mutableListOf<String>()
+            var i = 1
+            while (i < parts.size) {
+                if (parts[i] == "-t" && i + 1 < parts.size) {
+                    i += 2
+                } else {
+                    args.add(parts[i])
+                    i++
+                }
+            }
+
+            val serverIdx = args.indexOfFirst { it.startsWith("@") }
+            return if (serverIdx >= 0 && (serverIdx > 0 || serverIdx + 1 < args.size)) {
+                val serverHost = args[serverIdx].substring(1)
+                val fqdn = if (serverIdx == 0) args[serverIdx + 1] else args[serverIdx - 1]
+                serverHost to fqdn
+            } else {
+                "8.8.8.8" to (args.lastOrNull() ?: parts.last())
+            }
+        }
+
+        /**
+         * Parses `ntp [--ipv6] [-p port] [-t timeout] [server]` in any flag order.
+         * Fails fast on missing/invalid `-p` / `--port` values.
+         */
+        internal fun parseNtpCommand(cmd: String): NtpCommandParseResult {
+            val rawParts = cmd.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            val hasIpv6 = rawParts.any { it == "--ipv6" }
+            val parts = rawParts.filterNot { it == "--ipv6" }
+
+            var port = 123
+            var server: String? = null
+            var i = 1
+            while (i < parts.size) {
+                val tok = parts[i]
+                when {
+                    tok == "-p" || tok == "--port" -> {
+                        val rawPort = parts.getOrNull(++i)
+                            ?: return NtpCommandParseResult.Error("Missing argument for $tok", hasIpv6)
+                        val parsedPort = rawPort.toIntOrNull()?.takeIf { it in 1..65535 }
+                            ?: return NtpCommandParseResult.Error("Invalid NTP port '$rawPort' (must be 1-65535)", hasIpv6)
+                        port = parsedPort
+                    }
+                    tok.startsWith("--port=") -> {
+                        val rawPort = tok.substringAfter('=')
+                        val parsedPort = rawPort.toIntOrNull()?.takeIf { it in 1..65535 }
+                            ?: return NtpCommandParseResult.Error("Invalid NTP port '$rawPort' (must be 1-65535)", hasIpv6)
+                        port = parsedPort
+                    }
+                    tok == "-t" -> {
+                        if (i + 1 < parts.size) {
+                            i++
+                        } else {
+                            return NtpCommandParseResult.Error("Missing argument for -t", hasIpv6)
+                        }
+                    }
+                    tok.startsWith("-") -> {
+                        return NtpCommandParseResult.Error("Unsupported ntp flag: $tok", hasIpv6)
+                    }
+                    else -> {
+                        if (server == null) {
+                            server = tok
+                        } else {
+                            return NtpCommandParseResult.Error("Unexpected extra argument: $tok", hasIpv6)
+                        }
+                    }
+                }
+                i++
+            }
+
+            return NtpCommandParseResult.Success(
+                server = server ?: "pool.ntp.org",
+                port = port,
+                isIpv6 = hasIpv6,
+            )
+        }
+
+        /**
+         * Parses `tracert [-m maxHops] [-t timeout] [--ipv6] <host>`.
+         *
+         * Precedence for `maxHops`:
+         * 1. Explicit `-m` / `--max-hops` (`1..255`, fail-fast on invalid/missing value).
+         * 2. Legacy `-t N` when `-m` is omitted (`1..255` clamped or default `30` if invalid).
+         * 3. Default `30` hops (never falls back to coroutine `timeoutMs`).
+         */
+        internal fun parseTracertCommand(cmd: String): TracertCommandParseResult {
+            val rawParts = cmd.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            val hasIpv6 = rawParts.any { it == "--ipv6" }
+            val parts = rawParts.filterNot { it == "--ipv6" }
+
+            var explicitMaxHops: Int? = null
+            var legacyTHops: Int? = null
+            var host: String? = null
+            var i = 1
+            while (i < parts.size) {
+                val tok = parts[i]
+                when {
+                    tok == "-m" || tok == "--max-hops" -> {
+                        val rawHops = parts.getOrNull(++i)
+                            ?: return TracertCommandParseResult.Error("Missing argument for $tok", hasIpv6)
+                        val parsedHops = rawHops.toIntOrNull()?.takeIf { it in 1..255 }
+                            ?: return TracertCommandParseResult.Error("Invalid max hops '$rawHops' (must be 1-255)", hasIpv6)
+                        explicitMaxHops = parsedHops
+                    }
+                    tok.startsWith("--max-hops=") -> {
+                        val rawHops = tok.substringAfter('=')
+                        val parsedHops = rawHops.toIntOrNull()?.takeIf { it in 1..255 }
+                            ?: return TracertCommandParseResult.Error("Invalid max hops '$rawHops' (must be 1-255)", hasIpv6)
+                        explicitMaxHops = parsedHops
+                    }
+                    tok == "-t" -> {
+                        val rawT = parts.getOrNull(i + 1)
+                        if (rawT != null) {
+                            if (legacyTHops == null) {
+                                legacyTHops = rawT.toIntOrNull()?.takeIf { it > 0 }?.coerceAtMost(255)
+                            }
+                            i++
+                        }
+                    }
+                    tok.startsWith("-") -> {
+                        // Preserve compatibility with legacy flags such as "-5" in bundled sample files
+                    }
+                    else -> {
+                        if (host == null) {
+                            host = tok
+                        }
+                    }
+                }
+                i++
+            }
+
+            val resolvedHost = host
+                ?: return TracertCommandParseResult.Error(
+                    "Usage: tracert [-m maxHops] [-t timeout] [--ipv6] <host>",
+                    hasIpv6,
+                )
+
+            val maxHops = explicitMaxHops ?: legacyTHops ?: 30
+            return TracertCommandParseResult.Success(
+                host = resolvedHost,
+                maxHops = maxHops,
+                isIpv6 = hasIpv6,
+            )
+        }
 
         /** Strips surrounding matching single/double quotes or unclosed leading quote. */
         fun stripCommentQuotes(raw: String): String {

@@ -38,12 +38,12 @@ Dense, print-friendly summary generated from the canonical command set. For full
 |---|---|---|---|---|
 | `ping` | `ping [-c N] [-t N] [--ipv6] <host>` | `-c N` packet count (default 4); `-t N` per-packet wait & command timeout (s); `--ipv6` force AAAA lookup / ICMPv6 | `ping -c 4 --ipv6 google.com` | Yes |
 | `dig` | `dig [@server] [-t N] <fqdn>` | `@server` DNS resolver (default 8.8.8.8); `-t N` command timeout (s) | `dig @1.1.1.1 example.com` | No |
-| `ntp` | `ntp [--ipv6] [server] [-t N]` | `server` NTP host (default pool.ntp.org); `-t N` command timeout (s); place after server; `--ipv6` force AAAA lookup | `ntp --ipv6 time.cloudflare.com` | Yes |
+| `ntp` | `ntp [-p port] [-t N] [--ipv6] [server]` | `-p port` UDP port (1–65535, default 123; also `--port`); `-t N` command timeout (s); `--ipv6` force AAAA lookup; `server` NTP host (default pool.ntp.org) | `ntp -p 1230 --ipv6 time.cloudflare.com` | Yes |
 | `port-scan` | `port-scan [-p <ports>] [-t N] [--ipv6] <host>` | `-p <ports>` list/ranges (default 22); `-t N` per-port connect (default 2 s) & command timeout; `--ipv6` force AAAA lookup | `port-scan -p 80,443 google.com` | Yes |
 | `checkcert` | `checkcert [-p port] [-t N] [--ipv6] <host>` | `-p port` TCP port (default 443); `-t N` command timeout (s); `--ipv6` force AAAA lookup | `checkcert -p 443 --ipv6 google.com` | Yes |
 | `curl` | `curl [options] [--ipv6] [--resolve <host:port:ip[,ip2]>] <url-or-host>` | `--secure` force HTTPS on bare host; `-v / -I / -i / -L / -k / -w` verbose / HEAD / headers / redirects / insecure / timing; `--compressed` request compressed response; `-m N` max time & command timeout (s); `-X / -H / -A` method / header / User-Agent; `--resolve <[+]host:port:addr[,addr]>` pin host:port to literal IP(s) (repeatable; * wildcard; DIRECT proxy bypass); `--ipv6` force AAAA lookup | `curl -IL --secure example.com` | Yes |
 | `device-info` | `device-info` | No options. | `device-info` | No |
-| `tracert` | `tracert [-t maxHops] [--ipv6] <host>` | `-t maxHops` max TTL hops (default 30) & command timeout (s); `--ipv6` force AAAA lookup | `tracert -t 20 google.com` | Yes |
+| `tracert` | `tracert [-m maxHops] [-t N] [--ipv6] <host>` | `-m maxHops` max TTL hops (1–255, default 30; also `--max-hops`); `-t N` command timeout (s); also sets max hops if `-m` omitted; `--ipv6` force AAAA lookup | `tracert -m 20 -t 30 google.com` | Yes |
 | `google-timesync` | `google-timesync [--ipv6] [url] [-t N]` | `url` custom HTTP/HTTPS URL (default clients2.google.com); `-t N` command timeout (s); place after url; `--ipv6` force AAAA lookup | `google-timesync --ipv6` | Yes |
 | `lan-scan` | `lan-scan [-t N]` | `-t N` command timeout (s) | `lan-scan -t 60` | No |
 | `sleep` | `sleep <seconds>` | 1–3600 s (>3600 clamped); bound by config `timeout` (default 30 s). | `sleep 5` | No |
