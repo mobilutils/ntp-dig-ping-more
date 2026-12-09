@@ -1,0 +1,150 @@
+package io.github.mobilutils.ntp_dig_ping_more.presets
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PresetManagementViewModelTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private fun TestScope.newRepo(): PresetRepository {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val dir = tempFolder.newFolder()
+        val ds = PreferenceDataStoreFactory.create(scope = backgroundScope) {
+            dir.resolve("sel.preferences_pb")
+        }
+        return PresetRepository(
+            store = PresetStore(dir.resolve("personal.json")),
+            selectionStore = PresetSelectionStore(ds),
+            ioDispatcher = dispatcher,
+        )
+    }
+
+    @Test
+    fun `crud_and_mdmLockEnforcement_and_samplePack`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repo = newRepo()
+        repo.awaitLoaded()
+        repo.replaceManagedPresets(
+            listOf(
+                Preset(
+                    id = "corp_ping",
+                    name = "Corp Ping",
+                    feature = PresetFeature.PING,
+                    source = PresetSource.MDM,
+                    configuration = PingPresetConfig("10.0.0.1"),
+                )
+            )
+        )
+
+        val vm = PresetManagementViewModel(presetRepository = repo)
+        advanceTimeBy(200)
+        advanceUntilIdle()
+
+        assertEquals(0, vm.uiState.value.personalCount)
+        assertEquals(1, vm.uiState.value.managedCount)
+
+        // Load sample pack -> adds 7 LOCAL presets
+        vm.loadSamplePack()
+        advanceUntilIdle()
+        assertEquals(7, vm.uiState.value.personalCount)
+        assertEquals(1, vm.uiState.value.managedCount)
+
+        // Attempting to update or delete MDM preset is ignored safely
+        val mdmPreset = vm.uiState.value.groupedPresets[PresetFeature.PING]!!.first { it.source == PresetSource.MDM }
+        vm.deletePreset(mdmPreset)
+        vm.updatePreset(mdmPreset, "Hacked", PingPresetConfig("1.2.3.4"), null, null, emptyList())
+        advanceUntilIdle()
+        assertEquals("Corp Ping", repo.catalog.value.forFeature(PresetFeature.PING).first { it.source == PresetSource.MDM }.name)
+
+        // Duplicate MDM creates an editable LOCAL copy
+        vm.duplicatePreset(mdmPreset)
+        advanceUntilIdle()
+        assertEquals(8, vm.uiState.value.personalCount)
+    }
+
+    @Test
+    fun `scaleTest_handlesAtLeast100PresetsPerFeatureSmoothly`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repo = newRepo()
+        repo.awaitLoaded()
+
+        // Build 110 presets per feature (770 presets total) and import in one atomic batch
+        val builder = StringBuilder("""{"schemaVersion":1,"presets":{""")
+        PresetFeature.entries.forEachIndexed { fIdx, feature ->
+            if (fIdx > 0) builder.append(',')
+            builder.append('"').append(feature.canonicalKey).append("\":[")
+            for (i in 0 until 110) {
+                if (i > 0) builder.append(',')
+                val cfgFields = when (feature) {
+                    PresetFeature.NTP -> "\"server\":\"ntp$i.example.com\",\"port\":123"
+                    PresetFeature.DIG -> "\"server\":\"1.1.1.1\",\"fqdn\":\"host$i.example.com\""
+                    PresetFeature.PING -> "\"host\":\"192.0.2.${i % 250}\""
+                    PresetFeature.PORT_SCANNER -> "\"host\":\"scan$i.example.com\",\"ports\":\"80,443\""
+                    PresetFeature.HTTPS_CERT -> "\"host\":\"cert$i.example.com\",\"port\":443"
+                    PresetFeature.TRACEROUTE -> "\"target\":\"trace$i.example.com\""
+                    PresetFeature.CURL -> "\"target\":\"api$i.example.com/health\",\"https\":true"
+                }
+                val tag = if (i == 77) "[\"needle\"]" else "[\"bulk\"]"
+                builder.append("{\"id\":\"${feature.canonicalKey}_$i\",\"name\":\"${feature.name} Preset $i\",\"tags\":$tag,$cfgFields}")
+            }
+            builder.append(']')
+        }
+        builder.append("}}")
+
+        val vm = PresetManagementViewModel(presetRepository = repo)
+        advanceTimeBy(200)
+        advanceUntilIdle()
+
+        val startMs = System.currentTimeMillis()
+        vm.parseAndPreviewImport(builder.toString())
+        advanceUntilIdle()
+        val preview = vm.uiState.value.importPreview
+        assertNotNull(preview)
+        assertEquals(770, preview!!.newCount)
+
+        vm.applyImportPreview()
+        advanceUntilIdle()
+        assertEquals(770, vm.uiState.value.totalCount)
+        assertTrue(PresetFeature.entries.all { (vm.uiState.value.groupedPresets[it]?.size ?: 0) == 110 })
+
+        // Debounced search & tag filter across 770 items
+        vm.onSearchQueryChange("Preset 77")
+        advanceTimeBy(200)
+        advanceUntilIdle()
+        assertEquals(7, vm.uiState.value.groupedPresets.values.sumOf { it.size })
+
+        vm.onSearchQueryChange("")
+        vm.onTagSelected("needle")
+        advanceTimeBy(200)
+        advanceUntilIdle()
+        assertEquals(7, vm.uiState.value.groupedPresets.values.sumOf { it.size })
+        val elapsedMs = System.currentTimeMillis() - startMs
+        assertTrue("770-preset scale workflow took too long: ${elapsedMs}ms", elapsedMs < 5_000L)
+        assertNull(vm.uiState.value.importError)
+    }
+}

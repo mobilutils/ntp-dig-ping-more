@@ -1,0 +1,228 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mobilutils.github.io/ntp-dig-ping-more/presets.schema.json",
+  "title": "NTP DIG PING MORE — Presets Configuration",
+  "description": "Shared JSON format for user preset import/export and enterprise MDM presets_json (schemaVersion 1).",
+  "type": "object",
+  "required": ["schemaVersion", "presets"],
+  "additionalProperties": true,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "format": "uri",
+      "description": "Optional schema URI for editor autocomplete and validation."
+    },
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "Schema format version. Currently 1."
+    },
+    "presets": {
+      "type": "object",
+      "description": "Map of tool feature keys to preset arrays. Canonical keys are ntp, dig, ping, port-scan, checkcert, curl, tracert.",
+      "additionalProperties": true,
+      "properties": {
+        "ntp": { "type": "array", "items": { "$ref": "#/$defs/ntpPreset" } },
+        "dig": { "type": "array", "items": { "$ref": "#/$defs/digPreset" } },
+        "ping": { "type": "array", "items": { "$ref": "#/$defs/pingPreset" } },
+        "port-scan": { "type": "array", "items": { "$ref": "#/$defs/portScanPreset" } },
+        "port_scanner": { "type": "array", "items": { "$ref": "#/$defs/portScanPreset" } },
+        "portscan": { "type": "array", "items": { "$ref": "#/$defs/portScanPreset" } },
+        "checkcert": { "type": "array", "items": { "$ref": "#/$defs/httpsCertPreset" } },
+        "https_cert": { "type": "array", "items": { "$ref": "#/$defs/httpsCertPreset" } },
+        "httpscert": { "type": "array", "items": { "$ref": "#/$defs/httpsCertPreset" } },
+        "curl": { "type": "array", "items": { "$ref": "#/$defs/curlPreset" } },
+        "tracert": { "type": "array", "items": { "$ref": "#/$defs/traceroutePreset" } },
+        "traceroute": { "type": "array", "items": { "$ref": "#/$defs/traceroutePreset" } }
+      }
+    }
+  },
+  "$defs": {
+    "commonMeta": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "description": "Stable preset identifier (required for MDM presets_json; optional on user JSON import)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display label shown on tool preset chips and lists."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 280,
+          "description": "Optional notes for administrators or teammates."
+        },
+        "tags": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 24
+          },
+          "description": "Filter tags (up to 10 tags, max 24 chars each)."
+        },
+        "exportable": {
+          "type": "boolean",
+          "default": true,
+          "description": "MDM only: set false to exclude this preset from Export all."
+        },
+        "ipv6": {
+          "type": "boolean",
+          "description": "Optional per-preset execution-time IPv6 DNS override (supported on all tools except dig)."
+        }
+      }
+    },
+    "portValue": {
+      "oneOf": [
+        { "type": "integer", "minimum": 1, "maximum": 65535 },
+        { "type": "string", "pattern": "^[0-9]{1,5}$" }
+      ]
+    },
+    "ntpPreset": {
+      "allOf": [
+        { "$ref": "#/$defs/commonMeta" },
+        {
+          "type": "object",
+          "required": ["server"],
+          "properties": {
+            "server": { "type": "string", "minLength": 1 },
+            "port": { "$ref": "#/$defs/portValue", "default": 123 }
+          }
+        }
+      ]
+    },
+    "digPreset": {
+      "allOf": [
+        { "$ref": "#/$defs/commonMeta" },
+        {
+          "type": "object",
+          "required": ["fqdn"],
+          "properties": {
+            "server": { "type": "string" },
+            "fqdn": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
+    },
+    "pingPreset": {
+      "allOf": [
+        { "$ref": "#/$defs/commonMeta" },
+        {
+          "type": "object",
+          "required": ["host"],
+          "properties": {
+            "host": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
+    },
+    "portScanPreset": {
+      "allOf": [
+        { "$ref": "#/$defs/commonMeta" },
+        {
+          "type": "object",
+          "required": ["host"],
+          "properties": {
+            "host": { "type": "string", "minLength": 1 },
+            "ports": { "type": "string", "default": "1-1024" },
+            "protocol": { "type": "string", "enum": ["TCP", "UDP"], "default": "TCP" }
+          }
+        }
+      ]
+    },
+    "httpsCertPreset": {
+      "allOf": [
+        { "$ref": "#/$defs/commonMeta" },
+        {
+          "type": "object",
+          "required": ["host"],
+          "properties": {
+            "host": { "type": "string", "minLength": 1 },
+            "port": { "$ref": "#/$defs/portValue", "default": 443 }
+          }
+        }
+      ]
+    },
+    "traceroutePreset": {
+      "allOf": [
+        { "$ref": "#/$defs/commonMeta" },
+        {
+          "type": "object",
+          "anyOf": [
+            { "required": ["target"] },
+            { "required": ["host"] }
+          ],
+          "properties": {
+            "target": { "type": "string", "minLength": 1 },
+            "host": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
+    },
+    "curlPreset": {
+      "allOf": [
+        { "$ref": "#/$defs/commonMeta" },
+        {
+          "type": "object",
+          "required": ["target"],
+          "properties": {
+            "target": { "type": "string", "minLength": 1 },
+            "https": { "type": "boolean", "default": true },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "VERBOSE",
+                  "HEAD",
+                  "INCLUDE_HEADERS",
+                  "FOLLOW_REDIRECTS",
+                  "INSECURE",
+                  "TIMING",
+                  "COMPRESSED"
+                ]
+              }
+            },
+            "resolveTargetMode": { "type": "boolean", "default": false },
+            "resolve": {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "headers": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": { "type": "string" }
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      { "type": "string" },
+                      {
+                        "type": "object",
+                        "required": ["name", "value"],
+                        "properties": {
+                          "name": { "type": "string" },
+                          "value": { "type": "string" }
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "userAgent": { "type": "string" }
+          }
+        }
+      ]
+    }
+  }
+}

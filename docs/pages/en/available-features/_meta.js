@@ -12,6 +12,7 @@ export default {
   'device-info': 'Device Information',
   'app-logs': 'App Logs',
   settings: 'Settings',
+  presets: 'Presets',
   'more-menu': '...More Menu',
   'bulk-actions': 'Bulk Actions',
 }

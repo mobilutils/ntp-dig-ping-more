@@ -63,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -74,6 +75,8 @@ import androidx.compose.ui.unit.dp
 import io.github.mobilutils.ntp_dig_ping_more.DnsResolutionHelper
 import io.github.mobilutils.ntp_dig_ping_more.R
 import io.github.mobilutils.ntp_dig_ping_more.SensitiveHeaderHelper
+
+val LocalNavigateToPresets = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 object PresetTestTags {
     const val SELECTOR_ROW = "preset_selector_row"
@@ -821,11 +824,28 @@ private fun PresetPickerBottomSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = stringResource(R.string.preset_picker_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
+            val onManagePresets = LocalNavigateToPresets.current
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.preset_picker_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (onManagePresets != null) {
+                    TextButton(
+                        onClick = {
+                            onDismiss()
+                            onManagePresets()
+                        },
+                    ) {
+                        Text(stringResource(R.string.preset_picker_manage_all))
+                    }
+                }
+            }
 
             OutlinedTextField(
                 value = searchQuery,

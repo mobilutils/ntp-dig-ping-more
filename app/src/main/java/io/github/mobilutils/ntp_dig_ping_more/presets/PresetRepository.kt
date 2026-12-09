@@ -13,6 +13,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+data class ImportApplySummary(
+    val addedCount: Int,
+    val updatedCount: Int,
+    val skippedCount: Int,
+)
+
+private data class ImportUndoSnapshot(
+    val fileExistedBefore: Boolean,
+    val previousPersonal: List<Preset>,
+    val previousSelections: PresetSelectionData,
+)
+
 /**
  * Single process-wide source of truth for presets across all diagnostic tools.
  *
@@ -37,9 +49,13 @@ class PresetRepository(
     private var managedPresets: List<Preset> = emptyList()
     private var selectionData: PresetSelectionData = PresetSelectionData()
     private var removedMdmNotices: Map<PresetFeature, String> = emptyMap()
+    private var lastImportUndo: ImportUndoSnapshot? = null
 
     private val _catalog = MutableStateFlow(PresetCatalog())
     val catalog: StateFlow<PresetCatalog> = _catalog.asStateFlow()
+
+    private val _canUndoLastImport = MutableStateFlow(false)
+    val canUndoLastImport: StateFlow<Boolean> = _canUndoLastImport.asStateFlow()
 
     init {
         scope.launch {
@@ -139,6 +155,7 @@ class PresetRepository(
             val nextPersonal = personalPresets + validated
             store.save(nextPersonal)
             personalPresets = nextPersonal
+            clearUndoLocked()
 
             if (selectAfterCreate) {
                 removedMdmNotices = removedMdmNotices - feature
@@ -184,6 +201,7 @@ class PresetRepository(
             val nextPersonal = personalPresets.toMutableList().apply { set(index, validated) }
             store.save(nextPersonal)
             personalPresets = nextPersonal
+            clearUndoLocked()
             publishLocked()
             Result.success(validated)
         }
@@ -226,6 +244,7 @@ class PresetRepository(
             val nextPersonal = personalPresets + validated
             store.save(nextPersonal)
             personalPresets = nextPersonal
+            clearUndoLocked()
 
             if (selectCopy) {
                 selectionData = updateSelectionData(selectionData, validated.feature, validated.ref)
@@ -248,6 +267,7 @@ class PresetRepository(
             }
             store.save(nextPersonal)
             personalPresets = nextPersonal
+            clearUndoLocked()
 
             val cleanedSelections = selectionData.selections.filterValues { it != ref }
             val cleanedPinned = selectionData.pinned - ref
@@ -344,6 +364,192 @@ class PresetRepository(
             }
             publishLocked()
         }
+    }
+
+    /**
+     * Atomically applies a reviewed [PresetImportPreview] (MERGE or REPLACE_PERSONAL),
+     * preserving `.bak` and storing an undo snapshot to restore the pre-import state.
+     */
+    suspend fun applyImport(preview: PresetImportPreview): Result<ImportApplySummary> {
+        initialized.await()
+        return mutex.withLock {
+            val fileExistedBefore = store.file.exists()
+            val previousPersonal = personalPresets
+            val previousSelectionData = selectionData
+
+            val now = clockMillis()
+            val nextPersonal = if (preview.mode == PresetImportMode.REPLACE_PERSONAL) {
+                mutableListOf()
+            } else {
+                personalPresets.toMutableList()
+            }
+
+            fun usedIdsFor(feature: PresetFeature): MutableSet<String> = buildSet {
+                nextPersonal.filter { it.feature == feature }.forEach { add(it.id) }
+                managedPresets.filter { it.feature == feature }.forEach { add(it.id) }
+            }.toMutableSet()
+
+            var addedCount = 0
+            var updatedCount = 0
+            var skippedCount = 0
+
+            preview.items.forEach { item ->
+                if (item.status == ImportItemStatus.IDENTICAL_SKIPPED) {
+                    skippedCount++
+                    return@forEach
+                }
+
+                val p = item.parsed.preset
+                if (
+                    item.status == ImportItemStatus.CONFLICT &&
+                    item.effectiveResolution == ConflictResolution.UPDATE_EXISTING &&
+                    !item.conflictIsMdm &&
+                    item.existingConflict != null
+                ) {
+                    val existingIdx = nextPersonal.indexOfFirst {
+                        it.feature == p.feature && it.id == item.existingConflict.id
+                    }
+                    if (existingIdx >= 0) {
+                        val existing = nextPersonal[existingIdx]
+                        val updated = existing.copy(
+                            name = p.name,
+                            configuration = p.configuration,
+                            ipv6 = p.ipv6,
+                            description = p.description,
+                            tags = p.tags,
+                            updatedAt = now,
+                        )
+                        val validated = PresetValidator.validate(updated).getOrElse {
+                            return@withLock Result.failure(it)
+                        }
+                        nextPersonal[existingIdx] = validated
+                        updatedCount++
+                        return@forEach
+                    }
+                }
+
+                val usedIds = usedIdsFor(p.feature)
+                val requestedId = item.parsed.explicitId
+                val finalId = if (requestedId != null && requestedId !in usedIds) {
+                    requestedId
+                } else {
+                    PresetIdGenerator.generate(usedIds)
+                }
+                val newPreset = p.copy(
+                    id = finalId,
+                    source = PresetSource.IMPORTED,
+                    exportable = true,
+                    createdAt = now,
+                    updatedAt = now,
+                )
+                val validated = PresetValidator.validate(newPreset).getOrElse {
+                    return@withLock Result.failure(it)
+                }
+                nextPersonal.add(validated)
+                addedCount++
+            }
+
+            if (addedCount > 0 || updatedCount > 0 || preview.mode == PresetImportMode.REPLACE_PERSONAL) {
+                store.save(nextPersonal)
+                personalPresets = nextPersonal
+                val pruned = pruneMissingSelections(
+                    data = selectionData,
+                    personal = personalPresets,
+                    managed = managedPresets,
+                    pruneManaged = true,
+                )
+                if (pruned != selectionData) {
+                    selectionData = pruned
+                    selectionStore.write(selectionData)
+                }
+                lastImportUndo = ImportUndoSnapshot(
+                    fileExistedBefore = fileExistedBefore,
+                    previousPersonal = previousPersonal,
+                    previousSelections = previousSelectionData,
+                )
+                _canUndoLastImport.value = true
+                publishLocked()
+            }
+
+            Result.success(
+                ImportApplySummary(
+                    addedCount = addedCount,
+                    updatedCount = updatedCount,
+                    skippedCount = skippedCount,
+                )
+            )
+        }
+    }
+
+    suspend fun undoLastImport(): Result<Unit> {
+        initialized.await()
+        return mutex.withLock {
+            val snapshot = lastImportUndo
+                ?: return@withLock Result.failure(IllegalStateException("Nothing to undo"))
+            val restoredPersonal = if (snapshot.fileExistedBefore && store.hasBackup()) {
+                store.restoreFromBackup()
+            } else {
+                if (snapshot.previousPersonal.isEmpty()) {
+                    store.clearToEmpty()
+                } else {
+                    store.save(snapshot.previousPersonal)
+                }
+                snapshot.previousPersonal
+            }
+            personalPresets = restoredPersonal
+            selectionData = pruneMissingSelections(
+                data = snapshot.previousSelections,
+                personal = personalPresets,
+                managed = managedPresets,
+                pruneManaged = true,
+            )
+            selectionStore.write(selectionData)
+            lastImportUndo = null
+            _canUndoLastImport.value = false
+            publishLocked()
+            Result.success(Unit)
+        }
+    }
+
+    suspend fun loadSamplePack(): Result<Int> {
+        initialized.await()
+        return mutex.withLock {
+            val now = clockMillis()
+            val samples = SamplePresetsProvider.buildSamplePresets(now)
+            val nextPersonal = personalPresets.toMutableList()
+            var added = 0
+            samples.forEach { sample ->
+                val alreadyExists = (managedPresets + nextPersonal).any { existing ->
+                    existing.feature == sample.feature &&
+                        existing.name == sample.name &&
+                        existing.configuration.matchesNormalized(sample.configuration)
+                }
+                if (alreadyExists) return@forEach
+
+                val usedIds = (managedPresets + nextPersonal)
+                    .filter { it.feature == sample.feature }
+                    .map { it.id }
+                    .toSet()
+                val finalId = if (sample.id !in usedIds) sample.id else PresetIdGenerator.generate(usedIds)
+                val validated = PresetValidator.validate(sample.copy(id = finalId)).getOrElse {
+                    return@withLock Result.failure(it)
+                }
+                nextPersonal.add(validated)
+                added++
+            }
+            if (added > 0) {
+                store.save(nextPersonal)
+                personalPresets = nextPersonal
+                clearUndoLocked()
+                publishLocked()
+            }
+            Result.success(added)
+        }
+    }
+
+    private fun clearUndoLocked() {
+        lastImportUndo = null
+        _canUndoLastImport.value = false
     }
 
     private fun allPresetsLocked(): List<Preset> =

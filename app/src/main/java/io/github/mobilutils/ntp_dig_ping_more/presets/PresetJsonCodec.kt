@@ -1,0 +1,797 @@
+package io.github.mobilutils.ntp_dig_ping_more.presets
+
+import io.github.mobilutils.ntp_dig_ping_more.CurlResolveRule
+import io.github.mobilutils.ntp_dig_ping_more.PortScannerProtocol
+import io.github.mobilutils.ntp_dig_ping_more.PortSpecParseResult
+import io.github.mobilutils.ntp_dig_ping_more.PortSpecParser
+import io.github.mobilutils.ntp_dig_ping_more.SensitiveHeaderHelper
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class PresetImportMode {
+    MERGE,
+    REPLACE_PERSONAL,
+}
+
+enum class ConflictResolution {
+    KEEP_BOTH,
+    UPDATE_EXISTING,
+}
+
+enum class ImportItemStatus {
+    NEW,
+    IDENTICAL_SKIPPED,
+    CONFLICT,
+}
+
+data class ParsedImportItem(
+    val explicitId: String?,
+    val preset: Preset,
+    val indexInFeature: Int,
+)
+
+sealed interface PresetImportParseResult {
+    data class Success(
+        val items: List<ParsedImportItem>,
+        val schemaVersion: Int,
+        val warnings: List<String>,
+    ) : PresetImportParseResult
+
+    data class Failure(
+        val errorMessage: String,
+    ) : PresetImportParseResult
+}
+
+data class PresetImportPreviewItem(
+    val key: String,
+    val parsed: ParsedImportItem,
+    val status: ImportItemStatus,
+    val existingConflict: Preset? = null,
+    val resolution: ConflictResolution = ConflictResolution.KEEP_BOTH,
+    val hasInsecureTls: Boolean = false,
+    val maskedHeaders: List<String> = emptyList(),
+) {
+    val conflictIsMdm: Boolean
+        get() = existingConflict?.source == PresetSource.MDM
+
+    val effectiveResolution: ConflictResolution
+        get() = if (conflictIsMdm) ConflictResolution.KEEP_BOTH else resolution
+}
+
+data class PresetImportPreview(
+    val schemaVersion: Int,
+    val mode: PresetImportMode,
+    val globalConflictResolution: ConflictResolution,
+    val items: List<PresetImportPreviewItem>,
+    val warnings: List<String>,
+) {
+    val perFeatureCounts: Map<PresetFeature, Int> =
+        items.groupingBy { it.parsed.preset.feature }.eachCount()
+
+    val newCount: Int
+        get() = items.count { it.status == ImportItemStatus.NEW }
+
+    val skippedCount: Int
+        get() = items.count { it.status == ImportItemStatus.IDENTICAL_SKIPPED }
+
+    val conflictCount: Int
+        get() = items.count { it.status == ImportItemStatus.CONFLICT }
+
+    val personalConflictCount: Int
+        get() = items.count { it.status == ImportItemStatus.CONFLICT && !it.conflictIsMdm }
+
+    val actionableCount: Int
+        get() = items.count { it.status != ImportItemStatus.IDENTICAL_SKIPPED }
+}
+
+data class ExportPayloadResult(
+    val json: String,
+    val exportedCount: Int,
+    val excludedMdmCount: Int,
+    val curlWithHeadersCount: Int,
+)
+
+/**
+ * Shared JSON parser, preview builder, and exporter for both user import/export
+ * (`schemaVersion: 1`) and enterprise MDM `presets_json` payloads.
+ */
+object PresetJsonCodec {
+    const val SUPPORTED_SCHEMA_VERSION = 1
+    const val MAX_IMPORT_BYTES = 1_048_576
+    const val SCHEMA_URI = "https://mobilutils.github.io/ntp-dig-ping-more/presets.schema.json"
+    private const val PREVIEW_HEADER_MASK = "••••••"
+
+    fun parseMdmPayload(rawJson: String): ManagedPresetParseResult {
+        val internal = parseDocument(
+            rawJson = rawJson,
+            requireIds = true,
+            enforceMaxBytes = false,
+            assignedSource = PresetSource.MDM,
+        )
+        return when (internal) {
+            is PresetImportParseResult.Failure -> ManagedPresetParseResult.Failure(internal.errorMessage)
+            is PresetImportParseResult.Success -> ManagedPresetParseResult.Success(
+                presets = internal.items.map { it.preset },
+                schemaVersion = internal.schemaVersion,
+                warnings = internal.warnings,
+            )
+        }
+    }
+
+    fun parseImportPayload(rawJson: String): PresetImportParseResult =
+        parseDocument(
+            rawJson = rawJson,
+            requireIds = false,
+            enforceMaxBytes = true,
+            assignedSource = PresetSource.IMPORTED,
+        )
+
+    private fun parseDocument(
+        rawJson: String,
+        requireIds: Boolean,
+        enforceMaxBytes: Boolean,
+        assignedSource: PresetSource,
+    ): PresetImportParseResult {
+        if (enforceMaxBytes) {
+            val bytes = rawJson.toByteArray(Charsets.UTF_8).size
+            if (bytes > MAX_IMPORT_BYTES) {
+                return PresetImportParseResult.Failure(
+                    "Import exceeds 1 MB limit ($bytes bytes > $MAX_IMPORT_BYTES bytes)"
+                )
+            }
+        }
+        val trimmedJson = rawJson.trim()
+        if (trimmedJson.isEmpty()) {
+            return PresetImportParseResult.Failure("JSON input is empty")
+        }
+
+        val root = try {
+            JSONObject(trimmedJson)
+        } catch (e: Exception) {
+            return PresetImportParseResult.Failure("presets_json: invalid JSON (${e.message})")
+        }
+
+        if (!root.has("schemaVersion") || root.isNull("schemaVersion")) {
+            return PresetImportParseResult.Failure("schemaVersion: required integer")
+        }
+        val rawVersion = root.opt("schemaVersion")
+        val schemaVersion = (rawVersion as? Number)?.toInt()?.takeIf { rawVersion !is Double && rawVersion !is Float }
+            ?: return PresetImportParseResult.Failure("schemaVersion: must be an integer")
+        if (schemaVersion !in 1..SUPPORTED_SCHEMA_VERSION) {
+            return PresetImportParseResult.Failure(
+                "schemaVersion: unsupported version $schemaVersion (update the app)"
+            )
+        }
+
+        val warnings = mutableListOf<String>()
+        val knownTopKeys = setOf("\$schema", "schemaVersion", "presets", "environments")
+        val topKeys = root.keys()
+        while (topKeys.hasNext()) {
+            val key = topKeys.next()
+            if (key !in knownTopKeys) {
+                warnings.add("Unknown top-level field '$key'")
+            }
+        }
+
+        if (!root.has("presets") || root.isNull("presets")) {
+            return PresetImportParseResult.Failure("presets: required object")
+        }
+        val presetsObj = root.optJSONObject("presets")
+            ?: return PresetImportParseResult.Failure("presets: expected object")
+
+        val parsedItems = mutableListOf<ParsedImportItem>()
+        val featureKeys = presetsObj.keys()
+        while (featureKeys.hasNext()) {
+            val featureKey = featureKeys.next()
+            val feature = PresetFeature.fromKey(featureKey)
+            if (feature == null) {
+                warnings.add("presets.$featureKey: unrecognized feature key")
+                continue
+            }
+            val arr = presetsObj.optJSONArray(featureKey)
+                ?: return PresetImportParseResult.Failure("presets.$featureKey: expected array")
+            val seenIds = mutableSetOf<String>()
+
+            for (i in 0 until arr.length()) {
+                val pathPrefix = "presets.$featureKey[$i]"
+                val item = arr.optJSONObject(i)
+                    ?: return PresetImportParseResult.Failure("$pathPrefix: expected object")
+
+                val hasIdKey = item.has("id") && !item.isNull("id")
+                val explicitId: String? = if (hasIdKey) {
+                    val rawId = item.opt("id") as? String
+                        ?: return PresetImportParseResult.Failure("$pathPrefix.id: expected string")
+                    val cleanId = rawId.trim()
+                    if (cleanId.isEmpty() || !PresetValidator.isValidId(cleanId)) {
+                        return PresetImportParseResult.Failure("$pathPrefix.id: invalid id '$cleanId'")
+                    }
+                    if (!seenIds.add(cleanId)) {
+                        return PresetImportParseResult.Failure("$pathPrefix.id: duplicate id '$cleanId'")
+                    }
+                    cleanId
+                } else {
+                    if (requireIds) {
+                        return PresetImportParseResult.Failure("$pathPrefix.id: missing required id")
+                    }
+                    null
+                }
+
+                val name = if (item.has("name") && !item.isNull("name")) {
+                    val n = item.opt("name") as? String
+                        ?: return PresetImportParseResult.Failure("$pathPrefix.name: expected string")
+                    n.trim()
+                } else ""
+                if (name.isEmpty() || name.length > PresetValidator.MAX_NAME_LENGTH) {
+                    return PresetImportParseResult.Failure(
+                        "$pathPrefix.name: must be 1..${PresetValidator.MAX_NAME_LENGTH} characters"
+                    )
+                }
+
+                val description = if (item.has("description") && !item.isNull("description")) {
+                    val d = item.opt("description") as? String
+                        ?: return PresetImportParseResult.Failure("$pathPrefix.description: expected string")
+                    val trimmed = d.trim()
+                    if (trimmed.length > PresetValidator.MAX_DESCRIPTION_LENGTH) {
+                        return PresetImportParseResult.Failure(
+                            "$pathPrefix.description: exceeds ${PresetValidator.MAX_DESCRIPTION_LENGTH} characters"
+                        )
+                    }
+                    trimmed.ifEmpty { null }
+                } else null
+
+                val tags = if (item.has("tags") && !item.isNull("tags")) {
+                    val tagsArr = item.optJSONArray("tags")
+                        ?: return PresetImportParseResult.Failure("$pathPrefix.tags: expected array")
+                    if (tagsArr.length() > PresetValidator.MAX_TAGS) {
+                        return PresetImportParseResult.Failure(
+                            "$pathPrefix.tags: exceeds max ${PresetValidator.MAX_TAGS} tags"
+                        )
+                    }
+                    buildList {
+                        for (tIdx in 0 until tagsArr.length()) {
+                            val t = (tagsArr.opt(tIdx) as? String)?.trim()
+                                ?: return PresetImportParseResult.Failure("$pathPrefix.tags[$tIdx]: expected string")
+                            if (t.length > PresetValidator.MAX_TAG_LENGTH) {
+                                return PresetImportParseResult.Failure(
+                                    "$pathPrefix.tags[$tIdx]: exceeds ${PresetValidator.MAX_TAG_LENGTH} characters"
+                                )
+                            }
+                            if (t.isNotEmpty() && t !in this) add(t)
+                        }
+                    }
+                } else emptyList()
+
+                val exportable = if (item.has("exportable") && !item.isNull("exportable")) {
+                    val b = item.opt("exportable") as? Boolean
+                        ?: return PresetImportParseResult.Failure("$pathPrefix.exportable: expected boolean")
+                    if (assignedSource == PresetSource.MDM) b else true
+                } else true
+
+                val ipv6 = if (item.has("ipv6") && !item.isNull("ipv6")) {
+                    val b = item.opt("ipv6") as? Boolean
+                        ?: return PresetImportParseResult.Failure("$pathPrefix.ipv6: expected boolean")
+                    if (feature.supportsIpv6Override) b else null
+                } else null
+
+                val configResult = parseFeatureConfiguration(feature, item, pathPrefix, warnings)
+                val configuration = configResult.getOrElse { err ->
+                    return PresetImportParseResult.Failure(err.message ?: "$pathPrefix: invalid configuration")
+                }
+
+                // Temporary synthetic ID used purely for PresetValidator when JSON omits `id`;
+                // repository replaces it cleanly with PresetIdGenerator at apply time.
+                val candidate = Preset(
+                    id = explicitId ?: "tmp-$i",
+                    name = name,
+                    feature = feature,
+                    source = assignedSource,
+                    configuration = configuration,
+                    ipv6 = ipv6,
+                    description = description,
+                    tags = tags,
+                    exportable = exportable,
+                )
+                val validated = PresetValidator.validate(candidate).getOrElse { err ->
+                    return PresetImportParseResult.Failure("$pathPrefix: ${err.message}")
+                }
+                parsedItems.add(
+                    ParsedImportItem(
+                        explicitId = explicitId,
+                        preset = validated,
+                        indexInFeature = i,
+                    )
+                )
+            }
+        }
+
+        return PresetImportParseResult.Success(
+            items = parsedItems,
+            schemaVersion = schemaVersion,
+            warnings = warnings,
+        )
+    }
+
+    fun buildImportPreview(
+        parsed: PresetImportParseResult.Success,
+        existingCatalog: PresetCatalog,
+        mode: PresetImportMode,
+        globalConflictResolution: ConflictResolution = ConflictResolution.KEEP_BOTH,
+    ): PresetImportPreview {
+        val mdmByFeatureAndId = existingCatalog.presets
+            .filter { it.source == PresetSource.MDM }
+            .associateBy { it.feature to it.id }
+        val personalByFeatureAndId = existingCatalog.presets
+            .filter { it.source != PresetSource.MDM }
+            .associateBy { it.feature to it.id }
+
+        val previewItems = parsed.items.mapIndexed { idx, item ->
+            val p = item.preset
+            val incomingHeaders = (p.configuration as? CurlPresetConfig)?.headers.orEmpty()
+            val maskedHeaders = incomingHeaders.map { (hName, hVal) ->
+                if (SensitiveHeaderHelper.isSensitiveHeaderName(hName) && hVal.isNotBlank()) {
+                    "$hName: $PREVIEW_HEADER_MASK"
+                } else {
+                    "$hName: $hVal"
+                }
+            }
+            val hasInsecureTls = (p.configuration as? CurlPresetConfig)?.hasInsecureFlag == true
+
+            val mdmMatch = item.explicitId?.let { mdmByFeatureAndId[p.feature to it] }
+            val personalMatch = if (mode == PresetImportMode.MERGE) {
+                item.explicitId?.let { personalByFeatureAndId[p.feature to it] }
+            } else {
+                null
+            }
+
+            val idLessMatch = if (item.explicitId == null) {
+                val pool = if (mode == PresetImportMode.MERGE) {
+                    existingCatalog.presets
+                } else {
+                    existingCatalog.presets.filter { it.source == PresetSource.MDM }
+                }
+                pool.firstOrNull { existing ->
+                    existing.feature == p.feature &&
+                        existing.name == p.name &&
+                        existing.configuration.matchesNormalized(p.configuration)
+                }
+            } else {
+                null
+            }
+
+            val status: ImportItemStatus
+            val existingConflict: Preset?
+            when {
+                idLessMatch != null -> {
+                    status = ImportItemStatus.IDENTICAL_SKIPPED
+                    existingConflict = null
+                }
+                mdmMatch != null -> {
+                    if (matchesContentForDedup(mdmMatch, p)) {
+                        status = ImportItemStatus.IDENTICAL_SKIPPED
+                        existingConflict = null
+                    } else {
+                        status = ImportItemStatus.CONFLICT
+                        existingConflict = mdmMatch
+                    }
+                }
+                personalMatch != null -> {
+                    if (matchesContentForDedup(personalMatch, p)) {
+                        status = ImportItemStatus.IDENTICAL_SKIPPED
+                        existingConflict = null
+                    } else {
+                        status = ImportItemStatus.CONFLICT
+                        existingConflict = personalMatch
+                    }
+                }
+                else -> {
+                    status = ImportItemStatus.NEW
+                    existingConflict = null
+                }
+            }
+
+            PresetImportPreviewItem(
+                key = "${p.feature.canonicalKey}_${item.indexInFeature}_$idx",
+                parsed = item,
+                status = status,
+                existingConflict = existingConflict,
+                resolution = if (existingConflict?.source == PresetSource.MDM) {
+                    ConflictResolution.KEEP_BOTH
+                } else {
+                    globalConflictResolution
+                },
+                hasInsecureTls = hasInsecureTls,
+                maskedHeaders = maskedHeaders,
+            )
+        }
+
+        return PresetImportPreview(
+            schemaVersion = parsed.schemaVersion,
+            mode = mode,
+            globalConflictResolution = globalConflictResolution,
+            items = previewItems,
+            warnings = parsed.warnings,
+        )
+    }
+
+    fun applyGlobalConflictResolution(
+        preview: PresetImportPreview,
+        resolution: ConflictResolution,
+    ): PresetImportPreview {
+        return preview.copy(
+            globalConflictResolution = resolution,
+            items = preview.items.map { item ->
+                if (item.status == ImportItemStatus.CONFLICT && !item.conflictIsMdm) {
+                    item.copy(resolution = resolution)
+                } else {
+                    item
+                }
+            },
+        )
+    }
+
+    fun overrideItemConflictResolution(
+        preview: PresetImportPreview,
+        itemKey: String,
+        resolution: ConflictResolution,
+    ): PresetImportPreview {
+        return preview.copy(
+            items = preview.items.map { item ->
+                if (item.key == itemKey && item.status == ImportItemStatus.CONFLICT && !item.conflictIsMdm) {
+                    item.copy(resolution = resolution)
+                } else {
+                    item
+                }
+            },
+        )
+    }
+
+    fun exportToJson(
+        allPresets: List<Preset>,
+        includeManaged: Boolean,
+    ): ExportPayloadResult {
+        val candidates = if (includeManaged) {
+            allPresets
+        } else {
+            allPresets.filter { it.source != PresetSource.MDM }
+        }
+        val excludedMdmCount = candidates.count { it.source == PresetSource.MDM && !it.exportable }
+        val exportable = candidates.filterNot { it.source == PresetSource.MDM && !it.exportable }
+
+        val curlWithHeadersCount = exportable.count { preset ->
+            (preset.configuration as? CurlPresetConfig)?.headers?.isNotEmpty() == true
+        }
+
+        val presetsObj = JSONObject()
+        PresetFeature.entries.forEach { feature ->
+            val list = exportable.filter { it.feature == feature }
+            if (list.isNotEmpty()) {
+                val arr = JSONArray()
+                list.forEach { preset ->
+                    arr.put(serializeSharedPreset(preset))
+                }
+                presetsObj.put(feature.canonicalKey, arr)
+            }
+        }
+
+        val root = JSONObject().apply {
+            put("\$schema", SCHEMA_URI)
+            put("schemaVersion", SUPPORTED_SCHEMA_VERSION)
+            put("presets", presetsObj)
+        }
+
+        return ExportPayloadResult(
+            json = root.toString(2),
+            exportedCount = exportable.size,
+            excludedMdmCount = excludedMdmCount,
+            curlWithHeadersCount = curlWithHeadersCount,
+        )
+    }
+
+    private fun serializeSharedPreset(preset: Preset): JSONObject = JSONObject().apply {
+        put("id", preset.id)
+        put("name", preset.name)
+        // Intentionally omits `source` / `origin` and `exportable`: shared files are portable and user-owned on import.
+        if (preset.ipv6 != null) put("ipv6", preset.ipv6)
+        if (!preset.description.isNullOrBlank()) put("description", preset.description)
+        if (preset.tags.isNotEmpty()) put("tags", JSONArray(preset.tags))
+
+        when (val cfg = preset.configuration) {
+            is NtpPresetConfig -> {
+                put("server", cfg.server)
+                put("port", cfg.port)
+            }
+            is DigPresetConfig -> {
+                if (cfg.server.isNotBlank()) put("server", cfg.server)
+                put("fqdn", cfg.fqdn)
+            }
+            is PingPresetConfig -> {
+                put("host", cfg.host)
+            }
+            is PortScanPresetConfig -> {
+                put("host", cfg.host)
+                put("ports", cfg.ports)
+                put("protocol", cfg.protocol.name)
+            }
+            is HttpsCertPresetConfig -> {
+                put("host", cfg.host)
+                put("port", cfg.port)
+            }
+            is TraceroutePresetConfig -> {
+                put("target", cfg.target)
+            }
+            is CurlPresetConfig -> {
+                put("target", cfg.target)
+                put("https", cfg.https)
+                if (cfg.options.isNotEmpty()) {
+                    put("options", JSONArray(cfg.options.map { it.name }))
+                }
+                if (cfg.resolveTargetMode) put("resolveTargetMode", true)
+                if (cfg.resolveRules.isNotEmpty()) {
+                    put("resolve", JSONArray(cfg.resolveRules))
+                }
+                if (cfg.headers.isNotEmpty()) {
+                    val headersArr = JSONArray()
+                    cfg.headers.forEach { (name, value) ->
+                        headersArr.put(JSONObject().put("name", name).put("value", value))
+                    }
+                    put("headers", headersArr)
+                }
+                if (!cfg.userAgent.isNullOrBlank()) put("userAgent", cfg.userAgent)
+            }
+        }
+    }
+
+    private fun matchesContentForDedup(existing: Preset, incoming: Preset): Boolean =
+        existing.feature == incoming.feature &&
+            existing.name == incoming.name &&
+            existing.ipv6 == incoming.ipv6 &&
+            existing.description == incoming.description &&
+            existing.tags == incoming.tags &&
+            existing.configuration.matchesNormalized(incoming.configuration)
+
+    private fun parseFeatureConfiguration(
+        feature: PresetFeature,
+        item: JSONObject,
+        pathPrefix: String,
+        warnings: MutableList<String>,
+    ): Result<PresetConfiguration> {
+        val commonKeys = setOf("id", "name", "description", "tags", "exportable", "ipv6", "source", "origin", "createdAt", "updatedAt")
+        val specificKnownKeys: Set<String>
+        val config: PresetConfiguration = when (feature) {
+            PresetFeature.NTP -> {
+                specificKnownKeys = setOf("server", "port")
+                val server = parseHostField(item, "server", "$pathPrefix.server", required = true)
+                    .getOrElse { return Result.failure(it) }
+                val port = parsePortField(item, "port", "$pathPrefix.port", defaultPort = 123)
+                    .getOrElse { return Result.failure(it) }
+                NtpPresetConfig(server = server, port = port)
+            }
+            PresetFeature.DIG -> {
+                specificKnownKeys = setOf("server", "fqdn")
+                val server = parseHostField(item, "server", "$pathPrefix.server", required = false)
+                    .getOrElse { return Result.failure(it) }
+                val fqdn = parseHostField(item, "fqdn", "$pathPrefix.fqdn", required = true)
+                    .getOrElse { return Result.failure(it) }
+                DigPresetConfig(server = server, fqdn = fqdn)
+            }
+            PresetFeature.PING -> {
+                specificKnownKeys = setOf("host")
+                val host = parseHostField(item, "host", "$pathPrefix.host", required = true)
+                    .getOrElse { return Result.failure(it) }
+                PingPresetConfig(host = host)
+            }
+            PresetFeature.PORT_SCANNER -> {
+                specificKnownKeys = setOf("host", "ports", "protocol")
+                val host = parseHostField(item, "host", "$pathPrefix.host", required = true)
+                    .getOrElse { return Result.failure(it) }
+                val portsRaw = if (item.has("ports") && !item.isNull("ports")) {
+                    (item.opt("ports") as? String)?.trim()
+                        ?: return Result.failure(IllegalArgumentException("$pathPrefix.ports: expected string"))
+                } else "1-1024"
+                val parsedPorts = PortSpecParser.parse(portsRaw)
+                if (parsedPorts !is PortSpecParseResult.Valid) {
+                    return Result.failure(IllegalArgumentException("$pathPrefix.ports: invalid port spec '$portsRaw'"))
+                }
+                val protocol = if (item.has("protocol") && !item.isNull("protocol")) {
+                    val rawProto = (item.opt("protocol") as? String)?.trim()?.uppercase()
+                        ?: return Result.failure(IllegalArgumentException("$pathPrefix.protocol: expected string"))
+                    runCatching { PortScannerProtocol.valueOf(rawProto) }.getOrElse {
+                        return Result.failure(IllegalArgumentException("$pathPrefix.protocol: unsupported protocol '$rawProto'"))
+                    }
+                } else PortScannerProtocol.TCP
+                PortScanPresetConfig(host = host, ports = parsedPorts.canonicalSpec, protocol = protocol)
+            }
+            PresetFeature.HTTPS_CERT -> {
+                specificKnownKeys = setOf("host", "port")
+                val host = parseHostField(item, "host", "$pathPrefix.host", required = true)
+                    .getOrElse { return Result.failure(it) }
+                val port = parsePortField(item, "port", "$pathPrefix.port", defaultPort = 443)
+                    .getOrElse { return Result.failure(it) }
+                HttpsCertPresetConfig(host = host, port = port)
+            }
+            PresetFeature.TRACEROUTE -> {
+                specificKnownKeys = setOf("target", "host")
+                val keyName = if (item.has("target")) "target" else "host"
+                val target = parseHostField(item, keyName, "$pathPrefix.target", required = true)
+                    .getOrElse { return Result.failure(it) }
+                TraceroutePresetConfig(target = target)
+            }
+            PresetFeature.CURL -> {
+                specificKnownKeys = setOf(
+                    "target",
+                    "https",
+                    "options",
+                    "resolveTargetMode",
+                    "resolve",
+                    "headers",
+                    "userAgent",
+                )
+                val target = (item.opt("target") as? String)?.trim().orEmpty()
+                if (target.isEmpty() || target.any { it.isWhitespace() }) {
+                    return Result.failure(IllegalArgumentException("$pathPrefix.target: invalid Curl target"))
+                }
+                val https = if (item.has("https") && !item.isNull("https")) {
+                    item.opt("https") as? Boolean
+                        ?: return Result.failure(IllegalArgumentException("$pathPrefix.https: expected boolean"))
+                } else true
+                val options = if (item.has("options") && !item.isNull("options")) {
+                    val optArr = item.optJSONArray("options")
+                        ?: return Result.failure(IllegalArgumentException("$pathPrefix.options: expected array"))
+                    buildSet {
+                        for (oIdx in 0 until optArr.length()) {
+                            val rawOpt = (optArr.opt(oIdx) as? String)?.trim()?.uppercase()
+                                ?: return Result.failure(IllegalArgumentException("$pathPrefix.options[$oIdx]: expected string"))
+                            val mapped = runCatching { CurlOption.valueOf(rawOpt) }.getOrNull()
+                            if (mapped != null) {
+                                add(mapped)
+                            } else {
+                                warnings.add("$pathPrefix.options[$oIdx]: unknown Curl option '$rawOpt'")
+                            }
+                        }
+                    }
+                } else emptySet()
+                val resolveTargetMode = if (item.has("resolveTargetMode") && !item.isNull("resolveTargetMode")) {
+                    item.opt("resolveTargetMode") as? Boolean
+                        ?: return Result.failure(IllegalArgumentException("$pathPrefix.resolveTargetMode: expected boolean"))
+                } else false
+                val resolveRules = if (item.has("resolve") && !item.isNull("resolve")) {
+                    val rulesArr = item.optJSONArray("resolve")
+                        ?: return Result.failure(IllegalArgumentException("$pathPrefix.resolve: expected array"))
+                    buildList {
+                        for (rIdx in 0 until rulesArr.length()) {
+                            val rawSpec = (rulesArr.opt(rIdx) as? String)?.trim()
+                                ?: return Result.failure(IllegalArgumentException("$pathPrefix.resolve[$rIdx]: expected string"))
+                            val parsed = runCatching { CurlResolveRule.parse(rawSpec) }.getOrNull()
+                                ?: return Result.failure(IllegalArgumentException("$pathPrefix.resolve[$rIdx]: invalid --resolve rule '$rawSpec'"))
+                            add(parsed.toCliSpec())
+                        }
+                    }
+                } else emptyList()
+                val headers = if (item.has("headers") && !item.isNull("headers")) {
+                    parseCurlHeaders(item.opt("headers"), "$pathPrefix.headers")
+                        .getOrElse { return Result.failure(it) }
+                } else emptyList()
+                val userAgent = if (item.has("userAgent") && !item.isNull("userAgent")) {
+                    (item.opt("userAgent") as? String)?.trim()?.ifEmpty { null }
+                        ?: return Result.failure(IllegalArgumentException("$pathPrefix.userAgent: expected string"))
+                } else null
+
+                CurlPresetConfig(
+                    target = target,
+                    https = https,
+                    options = options,
+                    resolveTargetMode = resolveTargetMode,
+                    resolveRules = resolveRules,
+                    headers = headers,
+                    userAgent = userAgent,
+                )
+            }
+        }
+
+        val keys = item.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            if (k !in commonKeys && k !in specificKnownKeys) {
+                warnings.add("$pathPrefix.$k: unrecognized preset field")
+            }
+        }
+        return Result.success(config)
+    }
+
+    private fun parseHostField(
+        obj: JSONObject,
+        key: String,
+        path: String,
+        required: Boolean,
+    ): Result<String> {
+        if (!obj.has(key) || obj.isNull(key)) {
+            return if (required) {
+                Result.failure(IllegalArgumentException("$path: required host"))
+            } else {
+                Result.success("")
+            }
+        }
+        val value = (obj.opt(key) as? String)?.trim()
+            ?: return Result.failure(IllegalArgumentException("$path: expected string"))
+        if (value.isEmpty()) {
+            return if (required) {
+                Result.failure(IllegalArgumentException("$path: must not be blank"))
+            } else {
+                Result.success("")
+            }
+        }
+        if (value.contains("://") || value.any { it.isWhitespace() }) {
+            return Result.failure(IllegalArgumentException("$path: invalid host '$value'"))
+        }
+        return Result.success(value)
+    }
+
+    private fun parsePortField(
+        obj: JSONObject,
+        key: String,
+        path: String,
+        defaultPort: Int,
+    ): Result<Int> {
+        if (!obj.has(key) || obj.isNull(key)) return Result.success(defaultPort)
+        val raw = obj.opt(key)
+        val port = when (raw) {
+            is Number -> if (raw is Double || raw is Float) null else raw.toInt()
+            is String -> raw.trim().toIntOrNull()
+            else -> null
+        }
+        if (port == null || port !in 1..65535) {
+            return Result.failure(IllegalArgumentException("$path: invalid port '$raw' (must be 1..65535)"))
+        }
+        return Result.success(port)
+    }
+
+    private fun parseCurlHeaders(raw: Any?, path: String): Result<List<Pair<String, String>>> {
+        return when (raw) {
+            is JSONObject -> {
+                val out = mutableListOf<Pair<String, String>>()
+                val keys = raw.keys()
+                while (keys.hasNext()) {
+                    val name = keys.next().trim()
+                    val value = raw.opt(name) as? String
+                        ?: return Result.failure(IllegalArgumentException("$path.$name: expected string"))
+                    if (name.isEmpty()) {
+                        return Result.failure(IllegalArgumentException("$path: blank header name"))
+                    }
+                    out.add(name to value.trim())
+                }
+                Result.success(out)
+            }
+            is JSONArray -> {
+                val out = mutableListOf<Pair<String, String>>()
+                for (i in 0 until raw.length()) {
+                    when (val entry = raw.opt(i)) {
+                        is JSONObject -> {
+                            val hName = (entry.opt("name") as? String)?.trim().orEmpty()
+                            val hVal = (entry.opt("value") as? String)?.trim()
+                                ?: return Result.failure(IllegalArgumentException("$path[$i].value: expected string"))
+                            if (hName.isEmpty()) {
+                                return Result.failure(IllegalArgumentException("$path[$i].name: blank header name"))
+                            }
+                            out.add(hName to hVal)
+                        }
+                        is String -> {
+                            val colon = entry.indexOf(':')
+                            if (colon <= 0) {
+                                return Result.failure(IllegalArgumentException("$path[$i]: expected 'Name: value'"))
+                            }
+                            val hName = entry.substring(0, colon).trim()
+                            val hVal = entry.substring(colon + 1).trim()
+                            if (hName.isEmpty()) {
+                                return Result.failure(IllegalArgumentException("$path[$i]: blank header name"))
+                            }
+                            out.add(hName to hVal)
+                        }
+                        else -> return Result.failure(IllegalArgumentException("$path[$i]: expected object or string"))
+                    }
+                }
+                Result.success(out)
+            }
+            else -> Result.failure(IllegalArgumentException("$path: expected object or array"))
+        }
+    }
+}

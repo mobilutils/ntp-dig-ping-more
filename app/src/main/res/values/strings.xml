@@ -677,4 +677,92 @@
     <string name="device_info_mdm_presets_last_applied">Presets Last Applied</string>
     <string name="device_info_mdm_presets_error">Presets Parse Error</string>
 
+    <!-- Central Presets Screen & Import/Export (M3) -->
+    <string name="nav_presets">Presets</string>
+    <string name="more_tools_presets_title">Presets</string>
+    <string name="more_tools_presets_subtitle_counts">%1$d personal · %2$d managed</string>
+    <string name="more_tools_presets_subtitle_empty">No presets yet</string>
+    <string name="settings_section_presets">Presets</string>
+    <string name="settings_presets_desc">Manage, import, and export saved configurations for all tools.</string>
+    <string name="settings_presets_manage_btn">Manage presets…</string>
+    <string name="preset_picker_manage_all">Manage presets…</string>
+
+    <string name="preset_mgmt_search_hint">Search all presets…</string>
+    <string name="preset_mgmt_source_all">All</string>
+    <string name="preset_mgmt_empty_title">No presets yet</string>
+    <string name="preset_mgmt_empty_desc">Save tool configurations as reusable presets, import a shared JSON pack, or load bundled public examples.</string>
+    <string name="preset_mgmt_btn_create">Create preset</string>
+    <string name="preset_mgmt_btn_import">Import JSON</string>
+    <string name="preset_mgmt_btn_sample_pack">Load sample pack</string>
+    <string name="preset_mgmt_msg_samples_loaded">Loaded %1$d sample preset(s)</string>
+    <string name="preset_mgmt_msg_samples_already_present">All sample presets are already loaded</string>
+
+    <string name="preset_mgmt_menu_import_file">Import JSON file…</string>
+    <string name="preset_mgmt_menu_import_paste">Paste JSON…</string>
+    <string name="preset_mgmt_menu_export_personal">Export personal JSON</string>
+    <string name="preset_mgmt_menu_export_all">Export all JSON</string>
+    <string name="preset_mgmt_menu_sample_pack">Load sample pack</string>
+    <string name="preset_mgmt_menu_undo_import">Undo last import</string>
+    <string name="preset_mgmt_cd_more_actions">More preset actions</string>
+    <string name="preset_mgmt_cd_create">Create preset</string>
+
+    <string name="preset_mgmt_mdm_status_title">Managed Presets (IT)</string>
+    <string name="preset_mgmt_mdm_diff_summary">%1$d active · +%2$d added · ~%3$d updated · -%4$d removed</string>
+    <string name="preset_mgmt_mdm_parse_error">Last MDM error: %1$s</string>
+    <string name="preset_mgmt_no_matches">No presets match the current filter</string>
+
+    <string name="preset_mgmt_dialog_create_title">Create preset</string>
+    <string name="preset_mgmt_dialog_edit_title">Edit preset</string>
+    <string name="preset_mgmt_label_tool">Tool</string>
+    <string name="preset_mgmt_label_server">Server / Hostname</string>
+    <string name="preset_mgmt_label_port">Port</string>
+    <string name="preset_mgmt_label_dns_server">DNS Server (optional)</string>
+    <string name="preset_mgmt_label_fqdn">FQDN / Domain</string>
+    <string name="preset_mgmt_label_host">Host / IP</string>
+    <string name="preset_mgmt_label_ports">Ports (e.g. 22,80,443 or 1-1024)</string>
+    <string name="preset_mgmt_label_protocol">Protocol</string>
+    <string name="preset_mgmt_label_target_url">Target / URL (without scheme)</string>
+    <string name="preset_mgmt_label_use_https">Use HTTPS</string>
+    <string name="preset_mgmt_label_curl_headers">Headers (one Name: value per line)</string>
+    <string name="preset_mgmt_label_curl_resolve">--resolve rules (host:port:ip, one per line)</string>
+    <string name="preset_mgmt_label_user_agent">User-Agent override (optional)</string>
+
+    <string name="preset_import_paste_title">Paste Presets JSON</string>
+    <string name="preset_import_paste_hint">Paste schemaVersion 1 presets JSON (max 1 MB)</string>
+    <string name="preset_import_btn_validate">Validate &amp; Preview</string>
+    <string name="preset_import_error_read_file">Failed to read selected file: %1$s</string>
+    <string name="preset_import_preview_title">Import Preview</string>
+    <string name="preset_import_mode_merge">Merge</string>
+    <string name="preset_import_mode_replace">Replace personal</string>
+    <string name="preset_import_mode_replace_warn">Replaces all Personal &amp; Imported presets. Managed by IT presets stay untouched.</string>
+    <string name="preset_import_summary_counts">%1$d new · %2$d skipped · %3$d conflict(s)</string>
+    <string name="preset_import_conflict_all_label">All personal conflicts</string>
+    <string name="preset_import_conflict_keep_both">Keep both</string>
+    <string name="preset_import_conflict_update_existing">Update existing</string>
+    <string name="preset_import_conflict_mdm_notice">Conflicts with Managed by IT — will be imported as a new personal copy</string>
+    <string name="preset_import_status_new">New</string>
+    <string name="preset_import_status_skipped">Identical (skipped)</string>
+    <string name="preset_import_status_conflict">Conflict</string>
+    <string name="preset_import_warning_tls">Contains -k (insecure TLS)</string>
+    <string name="preset_import_warning_headers">Headers: %1$s</string>
+    <string name="preset_import_btn_apply">Apply import</string>
+    <string name="preset_import_applied_msg">Imported %1$d preset(s) (%2$d updated, %3$d skipped)</string>
+    <string name="preset_import_undo_action">Undo</string>
+    <string name="preset_import_undone_msg">Restored previous presets</string>
+
+    <string name="preset_export_title_personal">Export Personal Presets</string>
+    <string name="preset_export_title_all">Export All Presets</string>
+    <string name="preset_export_summary">%1$d preset(s) ready to export as schemaVersion 1 JSON.</string>
+    <string name="preset_export_excluded_mdm">%1$d managed preset(s) excluded by your administrator</string>
+    <string name="preset_export_credential_warning_title">Headers may contain credentials</string>
+    <string name="preset_export_credential_warning_body">%1$d exported cURL preset(s) include HTTP headers that may contain API keys or authorization tokens. Review before sharing.</string>
+    <string name="preset_export_btn_continue">Continue</string>
+    <string name="preset_export_btn_save_file">Save to file…</string>
+    <string name="preset_export_btn_copy">Copy JSON</string>
+    <string name="preset_export_btn_share">Share…</string>
+    <string name="preset_export_saved_msg">Saved presets JSON</string>
+    <string name="preset_export_save_failed_msg">Failed to save presets file: %1$s</string>
+    <string name="preset_export_copied_msg">Copied presets JSON to clipboard</string>
+    <string name="preset_export_empty_msg">No exportable presets available</string>
+
 </resources>

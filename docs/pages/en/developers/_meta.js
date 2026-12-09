@@ -14,6 +14,7 @@ export default {
   'device-info': 'Device Info',
   'bulk-actions': 'Bulk Actions',
   'settings': 'Settings',
+  'presets': 'Presets Engine',
   'app-logs': 'App Logs',
   'more-menu': '...More',
   'managed-configuration-mdm': 'Managed Config (MDM)',

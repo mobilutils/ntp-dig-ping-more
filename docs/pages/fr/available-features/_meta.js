@@ -12,6 +12,7 @@ export default {
   'device-info': 'Informations Appareil',
   'app-logs': 'Journaux (App Logs)',
   settings: 'Paramètres',
+  presets: 'Préréglages',
   'more-menu': 'Menu ...Plus',
   'bulk-actions': 'Actions en Lots',
 }

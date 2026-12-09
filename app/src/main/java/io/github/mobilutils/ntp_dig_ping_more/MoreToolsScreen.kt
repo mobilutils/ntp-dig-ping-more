@@ -43,6 +43,8 @@ fun MoreToolsScreen(
     MoreToolsContent(
         isMdmConfigured = uiState.isMdmConfigured,
         logEntryCount = uiState.logEntryCount,
+        personalPresetCount = uiState.personalPresetCount,
+        managedPresetCount = uiState.managedPresetCount,
         onNavigate = onNavigate,
     )
 }
@@ -51,6 +53,8 @@ fun MoreToolsScreen(
 fun MoreToolsContent(
     isMdmConfigured: Boolean,
     logEntryCount: Int = 0,
+    personalPresetCount: Int = 0,
+    managedPresetCount: Int = 0,
     onNavigate: (String) -> Unit,
 ) {
     LazyColumn(
@@ -64,6 +68,21 @@ fun MoreToolsContent(
                 title = stringResource(AppScreen.Settings.labelResId),
                 icon = AppScreen.Settings.icon,
                 onClick = { onNavigate(AppScreen.Settings.route) },
+            )
+        }
+
+        // 2. Presets Manager
+        item(key = AppScreen.Presets.route) {
+            val subtitle = if (personalPresetCount + managedPresetCount > 0) {
+                stringResource(R.string.more_tools_presets_subtitle_counts, personalPresetCount, managedPresetCount)
+            } else {
+                stringResource(R.string.more_tools_presets_subtitle_empty)
+            }
+            ToolCard(
+                title = stringResource(R.string.more_tools_presets_title),
+                icon = AppScreen.Presets.icon,
+                subtitle = subtitle,
+                onClick = { onNavigate(AppScreen.Presets.route) },
             )
         }
 

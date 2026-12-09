@@ -673,4 +673,92 @@
     <string name="device_info_mdm_presets_last_applied">Dernière application préréglages</string>
     <string name="device_info_mdm_presets_error">Erreur analyse préréglages</string>
 
+    <!-- Central Presets Screen & Import/Export (M3) -->
+    <string name="nav_presets">Préréglages</string>
+    <string name="more_tools_presets_title">Préréglages</string>
+    <string name="more_tools_presets_subtitle_counts">%1$d personnel(s) · %2$d géré(s)</string>
+    <string name="more_tools_presets_subtitle_empty">Aucun préréglage</string>
+    <string name="settings_section_presets">Préréglages</string>
+    <string name="settings_presets_desc">Gérer, importer et exporter les configurations enregistrées pour tous les outils.</string>
+    <string name="settings_presets_manage_btn">Gérer les préréglages…</string>
+    <string name="preset_picker_manage_all">Gérer les préréglages…</string>
+
+    <string name="preset_mgmt_search_hint">Rechercher dans les préréglages…</string>
+    <string name="preset_mgmt_source_all">Tous</string>
+    <string name="preset_mgmt_empty_title">Aucun préréglage</string>
+    <string name="preset_mgmt_empty_desc">Enregistrez des configurations d\'outils, importez un fichier JSON partagé ou chargez le pack d\'exemples publics.</string>
+    <string name="preset_mgmt_btn_create">Créer un préréglage</string>
+    <string name="preset_mgmt_btn_import">Importer JSON</string>
+    <string name="preset_mgmt_btn_sample_pack">Charger des exemples</string>
+    <string name="preset_mgmt_msg_samples_loaded">%1$d préréglage(s) exemple chargé(s)</string>
+    <string name="preset_mgmt_msg_samples_already_present">Tous les exemples sont déjà présents</string>
+
+    <string name="preset_mgmt_menu_import_file">Importer un fichier JSON…</string>
+    <string name="preset_mgmt_menu_import_paste">Coller du JSON…</string>
+    <string name="preset_mgmt_menu_export_personal">Exporter les personnels (JSON)</string>
+    <string name="preset_mgmt_menu_export_all">Tout exporter (JSON)</string>
+    <string name="preset_mgmt_menu_sample_pack">Charger le pack d\'exemples</string>
+    <string name="preset_mgmt_menu_undo_import">Annuler le dernier import</string>
+    <string name="preset_mgmt_cd_more_actions">Plus d\'actions sur les préréglages</string>
+    <string name="preset_mgmt_cd_create">Créer un préréglage</string>
+
+    <string name="preset_mgmt_mdm_status_title">Préréglages gérés (IT)</string>
+    <string name="preset_mgmt_mdm_diff_summary">%1$d actif(s) · +%2$d ajouté(s) · ~%3$d modifié(s) · -%4$d supprimé(s)</string>
+    <string name="preset_mgmt_mdm_parse_error">Dernière erreur MDM : %1$s</string>
+    <string name="preset_mgmt_no_matches">Aucun préréglage ne correspond aux filtres</string>
+
+    <string name="preset_mgmt_dialog_create_title">Créer un préréglage</string>
+    <string name="preset_mgmt_dialog_edit_title">Modifier le préréglage</string>
+    <string name="preset_mgmt_label_tool">Outil</string>
+    <string name="preset_mgmt_label_server">Serveur / Nom d\'hôte</string>
+    <string name="preset_mgmt_label_port">Port</string>
+    <string name="preset_mgmt_label_dns_server">Serveur DNS (optionnel)</string>
+    <string name="preset_mgmt_label_fqdn">FQDN / Domaine</string>
+    <string name="preset_mgmt_label_host">Hôte / IP</string>
+    <string name="preset_mgmt_label_ports">Ports (ex. 22,80,443 ou 1-1024)</string>
+    <string name="preset_mgmt_label_protocol">Protocole</string>
+    <string name="preset_mgmt_label_target_url">Cible / URL (sans schéma)</string>
+    <string name="preset_mgmt_label_use_https">Utiliser HTTPS</string>
+    <string name="preset_mgmt_label_curl_headers">En-têtes (un Nom: valeur par ligne)</string>
+    <string name="preset_mgmt_label_curl_resolve">Règles --resolve (hôte:port:ip, une par ligne)</string>
+    <string name="preset_mgmt_label_user_agent">User-Agent personnalisé (optionnel)</string>
+
+    <string name="preset_import_paste_title">Coller un JSON de préréglages</string>
+    <string name="preset_import_paste_hint">Collez un JSON schemaVersion 1 (max 1 Mo)</string>
+    <string name="preset_import_btn_validate">Valider et prévisualiser</string>
+    <string name="preset_import_error_read_file">Impossible de lire le fichier sélectionné : %1$s</string>
+    <string name="preset_import_preview_title">Aperçu de l\'import</string>
+    <string name="preset_import_mode_merge">Fusionner</string>
+    <string name="preset_import_mode_replace">Remplacer les personnels</string>
+    <string name="preset_import_mode_replace_warn">Remplace tous les préréglages Personnels et Importés. Les préréglages gérés par l\'IT restent intacts.</string>
+    <string name="preset_import_summary_counts">%1$d nouveau(x) · %2$d ignoré(s) · %3$d conflit(s)</string>
+    <string name="preset_import_conflict_all_label">Tous les conflits personnels</string>
+    <string name="preset_import_conflict_keep_both">Garder les deux</string>
+    <string name="preset_import_conflict_update_existing">Mettre à jour</string>
+    <string name="preset_import_conflict_mdm_notice">Conflit avec un préréglage géré par l\'IT — sera importé en copie personnelle</string>
+    <string name="preset_import_status_new">Nouveau</string>
+    <string name="preset_import_status_skipped">Identique (ignoré)</string>
+    <string name="preset_import_status_conflict">Conflit</string>
+    <string name="preset_import_warning_tls">Contient -k (TLS non sécurisé)</string>
+    <string name="preset_import_warning_headers">En-têtes : %1$s</string>
+    <string name="preset_import_btn_apply">Appliquer l\'import</string>
+    <string name="preset_import_applied_msg">%1$d préréglage(s) importé(s) (%2$d mis à jour, %3$d ignoré(s))</string>
+    <string name="preset_import_undo_action">Annuler</string>
+    <string name="preset_import_undone_msg">Préréglages précédents restaurés</string>
+
+    <string name="preset_export_title_personal">Exporter les préréglages personnels</string>
+    <string name="preset_export_title_all">Exporter tous les préréglages</string>
+    <string name="preset_export_summary">%1$d préréglage(s) prêt(s) à exporter en JSON schemaVersion 1.</string>
+    <string name="preset_export_excluded_mdm">%1$d préréglage(s) géré(s) exclu(s) par votre administrateur</string>
+    <string name="preset_export_credential_warning_title">Les en-têtes peuvent contenir des identifiants</string>
+    <string name="preset_export_credential_warning_body">%1$d préréglage(s) cURL exporté(s) contiennent des en-têtes HTTP pouvant inclure des clés API ou jetons d\'autorisation. Vérifiez avant de partager.</string>
+    <string name="preset_export_btn_continue">Continuer</string>
+    <string name="preset_export_btn_save_file">Enregistrer sous…</string>
+    <string name="preset_export_btn_copy">Copier le JSON</string>
+    <string name="preset_export_btn_share">Partager…</string>
+    <string name="preset_export_saved_msg">JSON des préréglages enregistré</string>
+    <string name="preset_export_save_failed_msg">Échec de l\'enregistrement : %1$s</string>
+    <string name="preset_export_copied_msg">JSON des préréglages copié</string>
+    <string name="preset_export_empty_msg">Aucun préréglage exportable disponible</string>
+
 </resources>
