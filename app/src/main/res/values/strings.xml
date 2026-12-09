@@ -519,6 +519,8 @@
     <string name="curl_resolve_target_error_port">Invalid port \"%1$s\" in --resolve target (must be 1–65535). Expected host:port:ip or host/path:port:ip1,ip2</string>
     <string name="curl_resolve_target_error_ip">Invalid IP \"%1$s\" in --resolve target. Expected IPv4/IPv6 literal (e.g. host:port:ip or host/path:port:ip1,ip2)</string>
     <string name="curl_pseudo_cmd_label">Command preview</string>
+    <string name="curl_cd_reveal_headers">Reveal sensitive header values</string>
+    <string name="curl_cd_hide_headers">Hide sensitive header values</string>
     <string name="curl_label_headers">Custom headers (Name: value, one per line)</string>
     <string name="curl_placeholder_headers">Accept: application/json\nX-Trace: 1</string>
     <string name="curl_label_user_agent">User-Agent</string>

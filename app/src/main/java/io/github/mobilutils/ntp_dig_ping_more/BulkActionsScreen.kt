@@ -918,7 +918,10 @@ private fun ResultItem(result: BulkCommandResult, configTimeoutMs: Long? = null)
                     text = if (result is BulkCommandComment) {
                         if (result.comment.isNotBlank()) "// ${result.comment}" else "//"
                     } else {
-                        stringResource(R.string.bulk_result_command_format, result.command)
+                        stringResource(
+                            R.string.bulk_result_command_format,
+                            SensitiveHeaderHelper.maskCurlCommand(result.command),
+                        )
                     },
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = FontFamily.Monospace,

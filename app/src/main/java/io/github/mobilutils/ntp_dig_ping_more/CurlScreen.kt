@@ -43,6 +43,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -86,6 +88,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -118,6 +123,10 @@ fun CurlScreen(
 
     var advancedExpanded by remember { mutableStateOf(false) }
     var optionsExpanded by remember { mutableStateOf(false) }
+    var revealHeaders by remember { mutableStateOf(false) }
+    val hasSensitiveHeaders = remember(headersRaw) {
+        SensitiveHeaderHelper.hasSensitiveHeader(headersRaw)
+    }
     val focusManager = LocalFocusManager.current
     val isLoading = uiState is CurlUiState.Loading
 
@@ -456,6 +465,33 @@ fun CurlScreen(
                                 placeholder = { Text(stringResource(R.string.curl_placeholder_headers)) },
                                 minLines = 2,
                                 maxLines = 5,
+                                visualTransformation = if (hasSensitiveHeaders && !revealHeaders) {
+                                    SensitiveHeaderVisualTransformation
+                                } else {
+                                    VisualTransformation.None
+                                },
+                                trailingIcon = if (hasSensitiveHeaders) {
+                                    {
+                                        IconButton(onClick = { revealHeaders = !revealHeaders }) {
+                                            Icon(
+                                                imageVector = if (revealHeaders) {
+                                                    Icons.Filled.VisibilityOff
+                                                } else {
+                                                    Icons.Filled.Visibility
+                                                },
+                                                contentDescription = stringResource(
+                                                    if (revealHeaders) {
+                                                        R.string.curl_cd_hide_headers
+                                                    } else {
+                                                        R.string.curl_cd_reveal_headers
+                                                    }
+                                                ),
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled = !isLoading,
                             )
@@ -1270,10 +1306,21 @@ private fun CurlResolveEditor(
     }
 }
 
+private object SensitiveHeaderVisualTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val masked = SensitiveHeaderHelper.maskRawHeadersInPlace(text.text)
+        return TransformedText(AnnotatedString(masked), OffsetMapping.Identity)
+    }
+}
+
 @Composable
 private fun CurlPseudoCommandBar(command: String) {
     val clipboardManager = LocalClipboardManager.current
-    var copied by remember(command) { mutableStateOf(false) }
+    val maskedCommand = remember(command) { SensitiveHeaderHelper.maskCurlCommand(command) }
+    val hasSensitive = maskedCommand != command
+    var revealCommand by remember { mutableStateOf(false) }
+    val effectiveCommand = if (hasSensitive && !revealCommand) maskedCommand else command
+    var copied by remember(effectiveCommand) { mutableStateOf(false) }
 
     LaunchedEffect(copied) {
         if (copied) {
@@ -1307,25 +1354,49 @@ private fun CurlPseudoCommandBar(command: String) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                IconButton(
-                    onClick = {
-                        clipboardManager.setText(AnnotatedString(command))
-                        copied = true
-                    },
-                    modifier = Modifier.size(30.dp),
-                ) {
-                    Icon(
-                        imageVector = if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy,
-                        contentDescription = stringResource(
-                            if (copied) R.string.common_cd_copied else R.string.common_cd_copy
-                        ),
-                        modifier = Modifier.size(16.dp),
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (hasSensitive) {
+                        IconButton(
+                            onClick = { revealCommand = !revealCommand },
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (revealCommand) {
+                                    Icons.Filled.VisibilityOff
+                                } else {
+                                    Icons.Filled.Visibility
+                                },
+                                contentDescription = stringResource(
+                                    if (revealCommand) {
+                                        R.string.curl_cd_hide_headers
+                                    } else {
+                                        R.string.curl_cd_reveal_headers
+                                    }
+                                ),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            clipboardManager.setText(AnnotatedString(effectiveCommand))
+                            copied = true
+                        },
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                            contentDescription = stringResource(
+                                if (copied) R.string.common_cd_copied else R.string.common_cd_copy
+                            ),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
             SelectionContainer {
                 Text(
-                    text = command,
+                    text = effectiveCommand,
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurface,

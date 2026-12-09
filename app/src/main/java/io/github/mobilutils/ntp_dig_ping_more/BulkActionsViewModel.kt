@@ -404,14 +404,15 @@ class BulkActionsViewModel(
 
         try {
             commands.forEachIndexed { index, (name, cmd) ->
+                val displayCmd = SensitiveHeaderHelper.maskCurlCommand(cmd)
                 if (cancellationToken.get()) {
-                    allResults.add(BulkCommandError(name, cmd, "Cancelled"))
+                    allResults.add(BulkCommandError(name, displayCmd, "Cancelled"))
                     return@forEachIndexed
                 }
 
                 // Update progress
                 _uiState.value = _uiState.value.copy(
-                    currentCommand = "$name: $cmd",
+                    currentCommand = "$name: $displayCmd",
                     progress = index.toFloat() / total,
                 )
 
@@ -427,7 +428,7 @@ class BulkActionsViewModel(
                     null
                 }
 
-                val finalResult = result ?: BulkCommandTimeout(name, cmd)
+                val finalResult = result ?: BulkCommandTimeout(name, displayCmd)
                 allResults.add(finalResult)
             }
 
@@ -520,9 +521,10 @@ class BulkActionsViewModel(
                 }
                 else -> {
                     actionIndex++
+                    val displayCmd = SensitiveHeaderHelper.maskCurlCommand(result.command)
                     val ipv6Suffix = if (result.isIpv6) " ( IPv6 )" else ""
                     val proxySuffix = if (result.isProxyfied) " ( PROXYFIED )" else ""
-                    lines.add("[$actionIndex] ${result.commandName}: ${result.command}$ipv6Suffix$proxySuffix")
+                    lines.add("[$actionIndex] ${result.commandName}: $displayCmd$ipv6Suffix$proxySuffix")
                     when (result) {
                         is BulkCommandSuccess -> {
                             lines.add("    Status: SUCCESS (${result.durationMs}ms)")
@@ -587,33 +589,34 @@ class BulkActionsViewModel(
         val lines = mutableListOf<String>()
         lines.add("cmdname,command,time,result")
         results.forEach { result ->
+            val displayCmd = SensitiveHeaderHelper.maskCurlCommand(result.command)
             when (result) {
                 is BulkCommandSuccess -> {
                     val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
                     val resultText = result.outputLines.joinToString("; ")
-                    lines.add("${result.commandName},${result.command},${time},${resultText}")
+                    lines.add("${result.commandName},${displayCmd},${time},${resultText}")
                 }
                 is BulkCommandError -> {
                     val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-                    lines.add("${result.commandName},${result.command},${time},${result.errorMessage}")
+                    lines.add("${result.commandName},${displayCmd},${time},${result.errorMessage}")
                 }
                 is BulkCommandTimeout -> {
                     val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-                    lines.add("${result.commandName},${result.command},${time},TIMEOUT")
+                    lines.add("${result.commandName},${displayCmd},${time},TIMEOUT")
                 }
                 is BulkCommandClosed -> {
                     val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
                     val resultText = result.outputLines.joinToString("; ")
-                    lines.add("${result.commandName},${result.command},${time},${resultText}")
+                    lines.add("${result.commandName},${displayCmd},${time},${resultText}")
                 }
                 is BulkCommandWarning -> {
                     val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
                     val resultText = result.outputLines.joinToString("; ")
-                    lines.add("${result.commandName},${result.command},${time},WARNING")
+                    lines.add("${result.commandName},${displayCmd},${time},WARNING")
                 }
                 is BulkCommandComment -> {
                     val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-                    lines.add("${result.commandName},${result.command},${time},${result.comment}")
+                    lines.add("${result.commandName},${displayCmd},${time},${result.comment}")
                 }
             }
         }

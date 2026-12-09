@@ -465,12 +465,13 @@ class BulkActionsRepository(
 
         try {
             commands.forEachIndexed { index, (name, cmd) ->
+                val displayCmd = SensitiveHeaderHelper.maskCurlCommand(cmd)
                 if (cancellationToken.get()) {
-                    results.add(BulkCommandTimeout(name, cmd))
+                    results.add(BulkCommandTimeout(name, displayCmd))
                     return@forEachIndexed
                 }
 
-                onProgress?.invoke(BulkProgress(index, total, name, cmd))
+                onProgress?.invoke(BulkProgress(index, total, name, displayCmd))
 
                 // Per-command timeout overrides config-level timeout
                 val commandTimeoutMs = BulkConfigParser.extractCommandTimeout(cmd) ?: defaultTimeoutMs
@@ -480,7 +481,7 @@ class BulkActionsRepository(
                     executeSingleCommand(name, cmd, commandTimeoutMs)
                 }
 
-                val finalResult = result ?: BulkCommandTimeout(name, cmd)
+                val finalResult = result ?: BulkCommandTimeout(name, displayCmd)
                 results.add(finalResult)
             }
         } finally {
@@ -934,12 +935,13 @@ class BulkActionsRepository(
     // ── curl ────────────────────────────────────────────────────────────
 
     private suspend fun executeCurl(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
+        val displayCmd = SensitiveHeaderHelper.maskCurlCommand(cmd)
         val defaultMaxSec = ((timeoutMs ?: 30_000L) / 1000L).toInt().coerceAtLeast(1)
         val parsed = when (val p = BulkCurlCommandParser.parse(cmd, defaultMaxSec)) {
             is BulkCurlParseResult.Error ->
                 return BulkCommandError(
                     commandName = name,
-                    command = cmd,
+                    command = displayCmd,
                     errorMessage = p.message,
                     isProxyfied = bulkProxyResolver != null,
                 )
@@ -950,7 +952,7 @@ class BulkActionsRepository(
         return withContext(Dispatchers.IO) {
             try {
                 if (request.forceIpv6 && !hostResolver.hasDeviceIpv6Address()) {
-                    return@withContext deviceIpv6MissingError(name, cmd)
+                    return@withContext deviceIpv6MissingError(name, displayCmd)
                 }
 
                 val repo = curlRepo ?: bulkProxyResolver?.let {
@@ -978,7 +980,7 @@ class BulkActionsRepository(
                     }
                     return@withContext BulkCommandError(
                         commandName = name,
-                        command = cmd,
+                        command = displayCmd,
                         errorMessage = errText,
                         isProxyfied = isProxyfied,
                         isIpv6 = isIpv6,
@@ -997,7 +999,7 @@ class BulkActionsRepository(
                 }
 
                 val lines = buildList {
-                    add("[${timestampFmt.format(LocalDateTime.now())}] $cmd")
+                    add("[${timestampFmt.format(LocalDateTime.now())}] $displayCmd")
                     add("[${timestampFmt.format(LocalDateTime.now())}] Status: $statusText")
                     parsed.secureConflictWarning?.let { add(it) }
                     if (result.tlsBypassedWarning) {
@@ -1009,7 +1011,7 @@ class BulkActionsRepository(
                 if (hasWarning) {
                     BulkCommandWarning(
                         commandName = name,
-                        command = cmd,
+                        command = displayCmd,
                         outputLines = lines,
                         durationMs = result.durationMs,
                         isProxyfied = isProxyfied,
@@ -1018,7 +1020,7 @@ class BulkActionsRepository(
                 } else {
                     BulkCommandSuccess(
                         commandName = name,
-                        command = cmd,
+                        command = displayCmd,
                         outputLines = lines,
                         durationMs = result.durationMs,
                         isProxyfied = isProxyfied,
@@ -1030,7 +1032,7 @@ class BulkActionsRepository(
             } catch (e: Exception) {
                 BulkCommandError(
                     commandName = name,
-                    command = cmd,
+                    command = displayCmd,
                     errorMessage = e.message ?: ERROR_UNKNOWN,
                     isProxyfied = bulkProxyResolver != null,
                     isIpv6 = request.forceIpv6,
