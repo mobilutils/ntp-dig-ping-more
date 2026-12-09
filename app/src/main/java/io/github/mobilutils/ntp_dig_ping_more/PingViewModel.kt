@@ -6,6 +6,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
+import io.github.mobilutils.ntp_dig_ping_more.presets.PingPresetConfig
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetConfiguration
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetFeature
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository
+import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetController
+import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetUiState
 import io.github.mobilutils.ntp_dig_ping_more.settings.HistorySettingsSync
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
@@ -98,6 +104,7 @@ class PingViewModel(
     private val managedConfigRepository: ManagedConfigRepository? = null,
     private val hostResolver: HostResolver = AndroidHostResolver(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val presetRepository: PresetRepository? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PingUiState())
@@ -110,6 +117,16 @@ class PingViewModel(
     private var pingProcess: Process? = null
     private var activeRunIpv6: Boolean = false
 
+    val presetController: ToolPresetController = ToolPresetController(
+        feature = PresetFeature.PING,
+        presetRepository = presetRepository,
+        scope = viewModelScope,
+        currentConfigProvider = ::currentPresetConfiguration,
+        applyConfig = ::applyPresetConfig,
+        notifyUser = { _snackbarEvents.tryEmit(it) },
+    )
+    val presetUiState: StateFlow<ToolPresetUiState> = presetController.uiState
+
     // Regex to extract the icmp_seq number from a reply or timeout line
     private val icmpSeqRegex = Regex("""icmp_seq=(\d+)""")
     // Regex to extract the RTT (time=X.X or time<X.X) from a reply line
@@ -119,20 +136,34 @@ class PingViewModel(
     init {
         viewModelScope.launch {
             val saved = historyStore.historyFlow.first()
-            _uiState.value = _uiState.value.copy(history = saved)
+            _uiState.update { it.copy(history = saved) }
         }
-        // Apply MDM default host (overridable — user can still change it).
+        // Apply MDM default host (overridable — user can still change it), without overriding active presets.
         managedConfigRepository?.let { repo ->
-            repo.collectKey(viewModelScope, { it.pingHost }) { newHost ->
-                _uiState.update { current ->
-                    if (newHost != current.host) current.copy(host = newHost) else current
+            viewModelScope.launch {
+                presetRepository?.awaitLoaded()
+                repo.collectKey(viewModelScope, { it.pingHost }) { newHost ->
+                    if (!presetController.hasActiveSelection) {
+                        _uiState.update { current ->
+                            if (newHost != current.host) current.copy(host = newHost) else current
+                        }
+                    }
                 }
             }
         }
     }
 
+    fun currentPresetConfiguration(): PresetConfiguration =
+        PingPresetConfig(host = _uiState.value.host.trim())
+
+    private fun applyPresetConfig(config: PresetConfiguration) {
+        if (config !is PingPresetConfig) return
+        _uiState.update { it.copy(host = config.host) }
+    }
+
     fun onHostChange(value: String) {
         _uiState.value = _uiState.value.copy(host = value)
+        presetController.onFormChanged()
     }
 
     /** Starts pinging [PingUiState.host]. No-op if already running. */
@@ -165,7 +196,8 @@ class PingViewModel(
             }
 
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
-            val forceIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
+            val globalIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
+            val forceIpv6 = if (replayEntry != null) globalIpv6 else presetController.effectiveIpv6(globalIpv6)
             val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(host, forceIpv6)
             activeRunIpv6 = effectiveIpv6
             _uiState.value = _uiState.value.copy(isIpv6 = effectiveIpv6)
@@ -289,6 +321,7 @@ class PingViewModel(
     fun selectHistoryEntry(entry: PingHistoryEntry) {
         if (_uiState.value.isRunning) stopPing()
         _uiState.value = _uiState.value.copy(host = entry.host)
+        presetController.onFormChanged()
         startPing(replayEntry = entry)
     }
 
@@ -391,6 +424,7 @@ class PingViewModel(
                         settingsRepository = SettingsRepository(context.applicationContext),
                         managedConfigRepository = ManagedConfigRepository(context.applicationContext),
                         hostResolver = AndroidHostResolver(context.applicationContext),
+                        presetRepository = PresetRepository.getInstance(context.applicationContext),
                     ) as T
             }
     }

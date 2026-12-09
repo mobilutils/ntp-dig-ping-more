@@ -6,6 +6,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
+import io.github.mobilutils.ntp_dig_ping_more.presets.PortScanPresetConfig
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetConfiguration
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetFeature
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository
+import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetController
+import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetUiState
 import io.github.mobilutils.ntp_dig_ping_more.settings.HistorySettingsSync
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
@@ -63,6 +69,7 @@ class PortScannerViewModel(
     private val managedConfigRepository: ManagedConfigRepository? = null,
     private val scanDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
     private val hostResolver: HostResolver = AndroidHostResolver(),
+    private val presetRepository: PresetRepository? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PortScannerUiState())
@@ -74,23 +81,60 @@ class PortScannerViewModel(
     private var scanJob: Job? = null
     private var activeRunIpv6: Boolean = false
 
+    val presetController: ToolPresetController = ToolPresetController(
+        feature = PresetFeature.PORT_SCANNER,
+        presetRepository = presetRepository,
+        scope = viewModelScope,
+        currentConfigProvider = ::currentPresetConfiguration,
+        applyConfig = ::applyPresetConfig,
+        notifyUser = { _snackbarEvents.tryEmit(it) },
+    )
+    val presetUiState: StateFlow<ToolPresetUiState> = presetController.uiState
+
     init {
         viewModelScope.launch {
             val saved = historyStore.historyFlow.first()
-            _uiState.value = _uiState.value.copy(history = saved)
+            _uiState.update { it.copy(history = saved) }
         }
-        // Apply MDM default host (overridable — user can still change it).
+        // Apply MDM default host (overridable — user can still change it), without overriding active presets.
         managedConfigRepository?.let { repo ->
-            repo.collectKey(viewModelScope, { it.portScannerHost }) { newHost ->
-                _uiState.update { current ->
-                    if (newHost != current.host) current.copy(host = newHost) else current
+            viewModelScope.launch {
+                presetRepository?.awaitLoaded()
+                repo.collectKey(viewModelScope, { it.portScannerHost }) { newHost ->
+                    if (!presetController.hasActiveSelection) {
+                        _uiState.update { current ->
+                            if (newHost != current.host) current.copy(host = newHost) else current
+                        }
+                    }
                 }
             }
         }
     }
 
+    fun currentPresetConfiguration(): PresetConfiguration {
+        val state = _uiState.value
+        return PortScanPresetConfig(
+            host = state.host.trim(),
+            ports = state.portsSpec.trim(),
+            protocol = state.protocol,
+        )
+    }
+
+    private fun applyPresetConfig(config: PresetConfiguration) {
+        if (config !is PortScanPresetConfig) return
+        _uiState.update {
+            it.copy(
+                host = config.host,
+                portsSpec = config.ports,
+                portsSpecError = validatePortsSpecForUi(config.ports),
+                protocol = config.protocol,
+            )
+        }
+    }
+
     fun onHostChange(value: String) {
         _uiState.value = _uiState.value.copy(host = value)
+        presetController.onFormChanged()
     }
 
     fun onPortsSpecChange(value: String) {
@@ -99,6 +143,7 @@ class PortScannerViewModel(
             portsSpec = value,
             portsSpecError = error,
         )
+        presetController.onFormChanged()
     }
 
     private fun validatePortsSpecForUi(value: String): UiText? {
@@ -122,6 +167,7 @@ class PortScannerViewModel(
 
     fun onProtocolChange(protocol: PortScannerProtocol) {
         _uiState.value = _uiState.value.copy(protocol = protocol)
+        presetController.onFormChanged()
     }
 
     fun startScan() {
@@ -171,7 +217,8 @@ class PortScannerViewModel(
             }
 
             val baseTimeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
-            val forceIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
+            val globalIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
+            val forceIpv6 = if (replayEntry != null) globalIpv6 else presetController.effectiveIpv6(globalIpv6)
             val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(host, forceIpv6)
             activeRunIpv6 = effectiveIpv6
             _uiState.value = _uiState.value.copy(isIpv6 = effectiveIpv6)
@@ -323,6 +370,7 @@ class PortScannerViewModel(
             portsSpecError = validatePortsSpecForUi(entry.portsSpec),
             protocol = entry.protocol,
         )
+        presetController.onFormChanged()
         startScan(replayEntry = entry)
     }
 
@@ -443,6 +491,7 @@ class PortScannerViewModel(
                         settingsRepository = SettingsRepository(context.applicationContext),
                         managedConfigRepository = ManagedConfigRepository(context.applicationContext),
                         hostResolver = AndroidHostResolver(context.applicationContext),
+                        presetRepository = PresetRepository.getInstance(context.applicationContext),
                     ) as T
             }
     }

@@ -6,6 +6,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetConfiguration
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetFeature
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository
+import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetController
+import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetUiState
+import io.github.mobilutils.ntp_dig_ping_more.presets.TraceroutePresetConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.HistorySettingsSync
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineDispatcher
@@ -71,6 +77,7 @@ class TracerouteViewModel(
     private val settingsRepository: SettingsRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val hostResolver: HostResolver = AndroidHostResolver(),
+    private val presetRepository: PresetRepository? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TracerouteUiState())
@@ -81,6 +88,16 @@ class TracerouteViewModel(
 
     private var traceJob: Job? = null
     private var activeRunIpv6: Boolean = false
+
+    val presetController: ToolPresetController = ToolPresetController(
+        feature = PresetFeature.TRACEROUTE,
+        presetRepository = presetRepository,
+        scope = viewModelScope,
+        currentConfigProvider = ::currentPresetConfiguration,
+        applyConfig = ::applyPresetConfig,
+        notifyUser = { _snackbarEvents.tryEmit(it) },
+    )
+    val presetUiState: StateFlow<ToolPresetUiState> = presetController.uiState
 
     // "From 192.168.1.1 icmp_seq=…  Time to live exceeded"
     private val ttlExceededIpRegex = Regex("""From (\S+).*[Tt]ime to live exceeded""")
@@ -98,8 +115,17 @@ class TracerouteViewModel(
         }
     }
 
+    fun currentPresetConfiguration(): PresetConfiguration =
+        TraceroutePresetConfig(target = _uiState.value.host.trim())
+
+    private fun applyPresetConfig(config: PresetConfiguration) {
+        if (config !is TraceroutePresetConfig) return
+        _uiState.value = _uiState.value.copy(host = config.target)
+    }
+
     fun onHostChange(value: String) {
         _uiState.value = _uiState.value.copy(host = value)
+        presetController.onFormChanged()
     }
 
     fun startTraceroute() {
@@ -135,7 +161,8 @@ class TracerouteViewModel(
             )
 
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
-            val forceIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
+            val globalIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
+            val forceIpv6 = if (replayEntry != null) globalIpv6 else presetController.effectiveIpv6(globalIpv6)
             val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(host, forceIpv6)
             activeRunIpv6 = effectiveIpv6
             _uiState.value = _uiState.value.copy(isIpv6 = effectiveIpv6)
@@ -247,6 +274,7 @@ class TracerouteViewModel(
     fun selectHistoryEntry(entry: TracerouteHistoryEntry) {
         if (_uiState.value.isRunning) stopTraceroute()
         _uiState.value = _uiState.value.copy(host = entry.host)
+        presetController.onFormChanged()
         startTraceroute(replayEntry = entry)
     }
 
@@ -367,6 +395,7 @@ class TracerouteViewModel(
                         historyStore = TracerouteHistoryStore(context.applicationContext),
                         settingsRepository = SettingsRepository(context.applicationContext),
                         hostResolver = AndroidHostResolver(context.applicationContext),
+                        presetRepository = PresetRepository.getInstance(context.applicationContext),
                     ) as T
             }
     }

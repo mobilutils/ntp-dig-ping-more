@@ -58,12 +58,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.mobilutils.ntp_dig_ping_more.presets.HistoryRowPresetStarButton
+import io.github.mobilutils.ntp_dig_ping_more.presets.PortScanPresetConfig
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetSelectorBar
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetStarActionButton
+import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetModalsHost
+import io.github.mobilutils.ntp_dig_ping_more.presets.rememberToolPresetModalState
 
 @Composable
-fun PortScannerScreen() {
-    val context = LocalContext.current
-    val vm: PortScannerViewModel = viewModel(factory = PortScannerViewModel.factory(context))
+fun PortScannerScreen(
+    vm: PortScannerViewModel = viewModel(
+        factory = PortScannerViewModel.factory(LocalContext.current),
+    ),
+) {
     val uiState by vm.uiState.collectAsState()
+    val presetState by vm.presetUiState.collectAsState()
+    val presetModalState = rememberToolPresetModalState()
     val focusManager = LocalFocusManager.current
 
     ObserveSnackbarEvents(vm.snackbarEvents)
@@ -84,6 +94,13 @@ fun PortScannerScreen() {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        PresetSelectorBar(
+            presetState = presetState,
+            enabled = !uiState.isRunning,
+            onChipClick = { preset -> presetModalState.onChipClick(preset, presetState, vm.presetController) },
+            onOpenPicker = { presetModalState.showPickerSheet = true },
+        )
+
         OutlinedTextField(
             value = uiState.host,
             onValueChange = vm::onHostChange,
@@ -160,48 +177,64 @@ fun PortScannerScreen() {
             enabled = !uiState.isRunning,
         )
 
-        Button(
-            onClick = {
-                focusManager.clearFocus()
-                if (uiState.isRunning) vm.stopScan() else vm.startScan()
-            },
-            enabled = uiState.isRunning || (
-                uiState.host.isNotBlank() &&
-                    uiState.portsSpec.isNotBlank() &&
-                    uiState.portsSpecError == null
-                ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = if (uiState.isRunning)
-                ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-            else
-                ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+        val canSaveForm = uiState.host.isNotBlank() &&
+            uiState.portsSpec.isNotBlank() &&
+            uiState.portsSpecError == null
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (uiState.isRunning) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onError,
-                )
-                Spacer(Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.Filled.Stop,
-                    contentDescription = stringResource(R.string.common_cd_stop),
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.common_btn_stop), fontWeight = FontWeight.Medium)
-            } else {
-                Icon(
-                    imageVector = Icons.Filled.Search,
-                    contentDescription = stringResource(R.string.port_scanner_cd_scan),
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.port_scanner_btn_scan), fontWeight = FontWeight.Medium)
+            Button(
+                onClick = {
+                    focusManager.clearFocus()
+                    if (uiState.isRunning) vm.stopScan() else vm.startScan()
+                },
+                enabled = uiState.isRunning || canSaveForm,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(52.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = if (uiState.isRunning)
+                    ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                else
+                    ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+            ) {
+                if (uiState.isRunning) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onError,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Filled.Stop,
+                        contentDescription = stringResource(R.string.common_cd_stop),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.common_btn_stop), fontWeight = FontWeight.Medium)
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Search,
+                        contentDescription = stringResource(R.string.port_scanner_cd_scan),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.port_scanner_btn_scan), fontWeight = FontWeight.Medium)
+                }
             }
+            PresetStarActionButton(
+                presetState = presetState,
+                enabled = !uiState.isRunning && (presetState.selectedPreset != null || canSaveForm),
+                onClick = {
+                    presetModalState.onStarButtonClick(
+                        presetState = presetState,
+                        canSaveCurrentForm = canSaveForm,
+                    )
+                },
+            )
         }
 
         if (uiState.isRunning || uiState.discoveredPorts.isNotEmpty() || uiState.isScanFinished) {
@@ -300,19 +333,51 @@ fun PortScannerScreen() {
         ) {
             PortScannerHistorySection(
                 entries = uiState.history,
+                isEntryMatchedByPreset = { entry ->
+                    presetState.matchesPreset(
+                        PortScanPresetConfig(
+                            host = entry.host,
+                            ports = entry.portsSpec,
+                            protocol = entry.protocol,
+                        )
+                    )
+                },
                 onEntryClick = { entry ->
                     focusManager.clearFocus()
                     vm.selectHistoryEntry(entry)
                 },
+                onSavePresetClick = { entry ->
+                    presetModalState.openHistorySaveDialog(
+                        config = PortScanPresetConfig(
+                            host = entry.host,
+                            ports = entry.portsSpec,
+                            protocol = entry.protocol,
+                        ),
+                        isIpv6 = entry.isIpv6,
+                        hostOrTarget = entry.host,
+                    )
+                },
             )
         }
     }
+
+    ToolPresetModalsHost(
+        controller = vm.presetController,
+        presetState = presetState,
+        currentConfig = vm::currentPresetConfiguration,
+        canSaveCurrentForm = uiState.host.isNotBlank() &&
+            uiState.portsSpec.isNotBlank() &&
+            uiState.portsSpecError == null,
+        modalState = presetModalState,
+    )
 }
 
 @Composable
 private fun PortScannerHistorySection(
     entries: List<PortScannerHistoryEntry>,
+    isEntryMatchedByPreset: (PortScannerHistoryEntry) -> Boolean,
     onEntryClick: (PortScannerHistoryEntry) -> Unit,
+    onSavePresetClick: (PortScannerHistoryEntry) -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -358,7 +423,12 @@ private fun PortScannerHistorySection(
                         if (index > 0) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f))
                         }
-                        PortScannerHistoryRow(entry = entry, onClick = { onEntryClick(entry) })
+                        PortScannerHistoryRow(
+                            entry = entry,
+                            isSavedAsPreset = isEntryMatchedByPreset(entry),
+                            onClick = { onEntryClick(entry) },
+                            onSavePresetClick = { onSavePresetClick(entry) },
+                        )
                     }
                 }
             }
@@ -367,12 +437,17 @@ private fun PortScannerHistorySection(
 }
 
 @Composable
-private fun PortScannerHistoryRow(entry: PortScannerHistoryEntry, onClick: () -> Unit) {
+private fun PortScannerHistoryRow(
+    entry: PortScannerHistoryEntry,
+    isSavedAsPreset: Boolean,
+    onClick: () -> Unit,
+    onSavePresetClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
              .fillMaxWidth()
              .clickable(onClick = onClick)
-             .padding(vertical = 10.dp, horizontal = 4.dp),
+             .padding(vertical = 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
      ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -408,6 +483,10 @@ private fun PortScannerHistoryRow(entry: PortScannerHistoryEntry, onClick: () ->
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
               )
           }
+        HistoryRowPresetStarButton(
+            isSavedAsPreset = isSavedAsPreset,
+            onClick = onSavePresetClick,
+        )
       }
 }
 

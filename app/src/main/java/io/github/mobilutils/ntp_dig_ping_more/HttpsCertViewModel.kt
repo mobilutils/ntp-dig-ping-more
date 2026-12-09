@@ -5,6 +5,12 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import io.github.mobilutils.ntp_dig_ping_more.presets.HttpsCertPresetConfig
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetConfiguration
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetFeature
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository
+import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetController
+import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetUiState
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
 import io.github.mobilutils.ntp_dig_ping_more.settings.HistorySettingsSync
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
@@ -74,6 +80,7 @@ class HttpsCertViewModel(
     private val managedConfigRepository: ManagedConfigRepository? = null,
     private val settingsRepository: io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository? = null,
     private val proxyResolver: ProxyResolver? = null,
+    private val presetRepository: PresetRepository? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<HttpsCertUiState>(HttpsCertUiState.Idle)
@@ -95,20 +102,50 @@ class HttpsCertViewModel(
     private val _port = MutableStateFlow("443")
     val port: StateFlow<String> = _port.asStateFlow()
 
+    val presetController: ToolPresetController = ToolPresetController(
+        feature = PresetFeature.HTTPS_CERT,
+        presetRepository = presetRepository,
+        scope = viewModelScope,
+        currentConfigProvider = ::currentPresetConfiguration,
+        applyConfig = ::applyPresetConfig,
+        notifyUser = { _snackbarEvents.tryEmit(it) },
+    )
+    val presetUiState: StateFlow<ToolPresetUiState> = presetController.uiState
+
     init {
         // Load persisted history on first creation
         viewModelScope.launch {
             _history.value = historyStore.historyFlow.first()
         }
-        // Apply MDM defaults (overridable — user can still change host/port).
+        // Apply MDM defaults (overridable — user can still change host/port), without overriding active presets.
         managedConfigRepository?.let { repo ->
-            repo.collectKey(viewModelScope, { it.httpsCertHost }) { newHost ->
-                if (_host.value != newHost) _host.value = newHost
-            }
-            repo.collectKey(viewModelScope, { it.httpsCertPort }) { newPort ->
-                if (_port.value != newPort) _port.value = newPort
+            viewModelScope.launch {
+                presetRepository?.awaitLoaded()
+                repo.collectKey(viewModelScope, { it.httpsCertHost }) { newHost ->
+                    if (!presetController.hasActiveSelection && _host.value != newHost) {
+                        _host.value = newHost
+                    }
+                }
+                repo.collectKey(viewModelScope, { it.httpsCertPort }) { newPort ->
+                    if (!presetController.hasActiveSelection && _port.value != newPort) {
+                        _port.value = newPort
+                    }
+                }
             }
         }
+    }
+
+    fun currentPresetConfiguration(): PresetConfiguration =
+        HttpsCertPresetConfig(
+            host = _host.value.trim(),
+            port = _port.value.trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: 443,
+        )
+
+    private fun applyPresetConfig(config: PresetConfiguration) {
+        if (config !is HttpsCertPresetConfig) return
+        _host.value = config.host
+        _port.value = config.port.toString()
+        if (_uiState.value !is HttpsCertUiState.Idle) reset()
     }
 
     override fun onCleared() {
@@ -120,6 +157,7 @@ class HttpsCertViewModel(
         _host.value = value
         // Clear results when the user edits the input
         if (_uiState.value !is HttpsCertUiState.Idle) reset()
+        presetController.onFormChanged()
     }
 
     fun onPortChange(value: String) {
@@ -127,6 +165,7 @@ class HttpsCertViewModel(
         if (value.all { it.isDigit() } && value.length <= 5) {
             _port.value = value
             if (_uiState.value !is HttpsCertUiState.Idle) reset()
+            presetController.onFormChanged()
         }
     }
 
@@ -165,7 +204,8 @@ class HttpsCertViewModel(
                 )?.let { _snackbarEvents.tryEmit(it) }
             }
 
-            val forceIpv6 = runCatching { settingsRepository?.ipv6DnsResolutionFlow?.first() == true }.getOrDefault(false)
+            val globalIpv6 = runCatching { settingsRepository?.ipv6DnsResolutionFlow?.first() == true }.getOrDefault(false)
+            val forceIpv6 = if (replayEntry != null) globalIpv6 else presetController.effectiveIpv6(globalIpv6)
             val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(h, forceIpv6)
             val result = if (forceIpv6) {
                 repository.fetchCertificate(h, p, true)
@@ -254,6 +294,7 @@ class HttpsCertViewModel(
     fun selectHistoryEntry(entry: HttpsCertHistoryEntry) {
         _host.value = entry.host
         _port.value = entry.port.toString()
+        presetController.onFormChanged()
         fetchCert(replayEntry = entry)
     }
 
@@ -347,6 +388,7 @@ class HttpsCertViewModel(
                         managedConfigRepository = ManagedConfigRepository(appContext),
                         settingsRepository = settingsRepo,
                         proxyResolver = proxyResolver,
+                        presetRepository = io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository.getInstance(appContext),
                     ) as T
                 }
             }

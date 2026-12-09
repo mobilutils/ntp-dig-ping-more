@@ -5,6 +5,13 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import io.github.mobilutils.ntp_dig_ping_more.presets.CurlOption
+import io.github.mobilutils.ntp_dig_ping_more.presets.CurlPresetConfig
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetConfiguration
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetFeature
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository
+import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetController
+import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetUiState
 import io.github.mobilutils.ntp_dig_ping_more.proxy.AndroidXJsEngine
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyPacLogger
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
@@ -69,6 +76,7 @@ class CurlViewModel(
     private val settingsRepository: SettingsRepository? = null,
     private val defaultUserAgent: String = "ntp_dig_ping_more/1.0",
     private val proxyResolver: ProxyResolver? = null,
+    private val presetRepository: PresetRepository? = null,
 ) : ViewModel() {
 
     companion object {
@@ -122,6 +130,7 @@ class CurlViewModel(
                     settingsRepository = settingsRepo,
                     defaultUserAgent = ua,
                     proxyResolver = proxyResolver,
+                    presetRepository = PresetRepository.getInstance(appContext),
                 ) as T
             }
         }
@@ -183,11 +192,115 @@ class CurlViewModel(
 
     private var runJob: Job? = null
 
+    val presetController: ToolPresetController = ToolPresetController(
+        feature = PresetFeature.CURL,
+        presetRepository = presetRepository,
+        scope = viewModelScope,
+        currentConfigProvider = ::currentPresetConfiguration,
+        applyConfig = ::applyPresetConfig,
+        notifyUser = { _snackbarEvents.tryEmit(it) },
+    )
+    val presetUiState: StateFlow<ToolPresetUiState> = presetController.uiState
+
     init {
         recomputeDerivedState()
         viewModelScope.launch {
             _history.value = historyStore.historyFlow.first()
         }
+    }
+
+    fun currentPresetConfiguration(): PresetConfiguration =
+        presetConfigFromParams(
+            target = _target.value,
+            https = _https.value,
+            verbose = _verbose.value,
+            head = _head.value,
+            include = _include.value,
+            followRedirects = _followRedirects.value,
+            insecure = _insecure.value,
+            timing = _timing.value,
+            compressed = _compressed.value,
+            resolveOption = _resolveOption.value,
+            resolveRules = _resolveState.value.effectiveRules.map { it.toCliSpec() },
+            headers = parseCustomHeaders(_headersRaw.value),
+            userAgent = _userAgent.value.trim().takeIf { it.isNotEmpty() && it != defaultUserAgent },
+        )
+
+    fun presetConfigFromHistory(entry: CurlHistoryEntry): CurlPresetConfig =
+        presetConfigFromParams(
+            target = entry.target,
+            https = entry.https,
+            verbose = entry.verbose,
+            head = entry.head,
+            include = entry.include,
+            followRedirects = entry.followRedirects,
+            insecure = entry.insecure,
+            timing = entry.timing,
+            compressed = entry.compressed,
+            resolveOption = entry.resolveOption,
+            resolveRules = entry.resolveRules,
+            headers = parseCustomHeaders(entry.headersRaw),
+            userAgent = entry.userAgent.trim().takeIf { it.isNotEmpty() && it != defaultUserAgent },
+        )
+
+    private fun presetConfigFromParams(
+        target: String,
+        https: Boolean,
+        verbose: Boolean,
+        head: Boolean,
+        include: Boolean,
+        followRedirects: Boolean,
+        insecure: Boolean,
+        timing: Boolean,
+        compressed: Boolean,
+        resolveOption: Boolean,
+        resolveRules: List<String>,
+        headers: List<Pair<String, String>>,
+        userAgent: String?,
+    ): CurlPresetConfig {
+        val options = buildSet {
+            if (verbose) add(CurlOption.VERBOSE)
+            if (head) add(CurlOption.HEAD)
+            if (include) add(CurlOption.INCLUDE_HEADERS)
+            if (followRedirects) add(CurlOption.FOLLOW_REDIRECTS)
+            if (insecure) add(CurlOption.INSECURE)
+            if (timing) add(CurlOption.TIMING)
+            if (compressed) add(CurlOption.COMPRESSED)
+        }
+        return CurlPresetConfig(
+            target = target.trim().replaceFirst(Regex("^(?i)https?://"), ""),
+            https = https,
+            options = options,
+            resolveTargetMode = resolveOption,
+            resolveRules = resolveRules,
+            headers = headers,
+            userAgent = userAgent,
+        )
+    }
+
+    private fun applyPresetConfig(config: PresetConfiguration) {
+        if (config !is CurlPresetConfig) return
+        _target.value = config.target
+        _https.value = config.https
+        _verbose.value = CurlOption.VERBOSE in config.options
+        _head.value = CurlOption.HEAD in config.options
+        _include.value = CurlOption.INCLUDE_HEADERS in config.options
+        _followRedirects.value = CurlOption.FOLLOW_REDIRECTS in config.options
+        _insecure.value = CurlOption.INSECURE in config.options
+        _timing.value = CurlOption.TIMING in config.options
+        _compressed.value = CurlOption.COMPRESSED in config.options
+        _headersRaw.value = config.headers.joinToString("\n") { (k, v) -> "$k: $v" }
+        _userAgent.value = config.userAgent ?: defaultUserAgent
+        _resolveOption.value = config.resolveTargetMode
+        _targetResolveError.value = null
+        _uiState.value = CurlUiState.Idle
+        _resolveState.value = buildResolveUiState(
+            target = config.target,
+            https = config.https,
+            resolveOption = config.resolveTargetMode,
+            resolveRules = config.resolveRules,
+        )
+        recomputeDerivedState()
     }
 
     fun onTargetChange(rawValue: String) {
@@ -457,9 +570,10 @@ class CurlViewModel(
                 )?.let { _snackbarEvents.tryEmit(it) }
             }
 
-            val forceIpv6 = runCatching {
+            val globalIpv6 = runCatching {
                 settingsRepository?.ipv6DnsResolutionFlow?.first() == true
             }.getOrDefault(false)
+            val forceIpv6 = if (replayEntry != null) globalIpv6 else presetController.effectiveIpv6(globalIpv6)
             val globalTimeoutSec = runCatching {
                 settingsRepository?.timeoutSecondsFlow?.first()
             }.getOrNull() ?: SettingsKeys.DEFAULT_TIMEOUT_SECONDS
@@ -530,11 +644,27 @@ class CurlViewModel(
         _resolveOption.value = entry.resolveOption
         _targetResolveError.value = null
 
-        val parsedRules = entry.resolveRules.mapNotNull { spec ->
+        _resolveState.value = buildResolveUiState(
+            target = entry.target,
+            https = entry.https,
+            resolveOption = entry.resolveOption,
+            resolveRules = entry.resolveRules,
+        )
+        recomputeDerivedState()
+        run(replayEntry = entry)
+    }
+
+    private fun buildResolveUiState(
+        target: String,
+        https: Boolean,
+        resolveOption: Boolean,
+        resolveRules: List<String>,
+    ): CurlResolveUiState {
+        val parsedRules = resolveRules.mapNotNull { spec ->
             runCatching { CurlResolveRule.parse(spec) }.getOrNull()
         }
-        if (entry.resolveOption) {
-            val targetRule = (CurlRepository.parseResolveTarget(entry.target) as? ResolveTargetParseResult.Success)?.rule
+        if (resolveOption) {
+            val targetRule = (CurlRepository.parseResolveTarget(target) as? ResolveTargetParseResult.Success)?.rule
             val extraRules = if (targetRule != null) {
                 parsedRules.filterNot {
                     it.port == targetRule.port &&
@@ -544,34 +674,29 @@ class CurlViewModel(
             } else {
                 parsedRules
             }
-            _resolveState.value = CurlResolveUiState(stackedRules = extraRules)
-        } else {
-            val targetScope = computeTargetScope(entry.target, entry.https)
-            _resolveState.value = when {
-                parsedRules.isEmpty() -> CurlResolveUiState()
-                parsedRules.size == 1 && targetScope != null &&
-                    parsedRules.first().host.equals(targetScope.first, ignoreCase = true) &&
-                    parsedRules.first().port == targetScope.second -> {
-                    CurlResolveUiState(
-                        quickIpInput = parsedRules.first().addresses.joinToString(","),
-                    )
-                }
-                parsedRules.size == 1 -> {
-                    val only = parsedRules.first()
-                    CurlResolveUiState(
-                        quickIpInput = only.addresses.joinToString(","),
-                        isCustomScope = true,
-                        customHost = only.host,
-                        customPort = only.port.toString(),
-                    )
-                }
-                else -> {
-                    CurlResolveUiState(stackedRules = parsedRules)
-                }
-            }
+            return CurlResolveUiState(stackedRules = extraRules)
         }
-        recomputeDerivedState()
-        run(replayEntry = entry)
+        val targetScope = computeTargetScope(target, https)
+        return when {
+            parsedRules.isEmpty() -> CurlResolveUiState()
+            parsedRules.size == 1 && targetScope != null &&
+                parsedRules.first().host.equals(targetScope.first, ignoreCase = true) &&
+                parsedRules.first().port == targetScope.second -> {
+                CurlResolveUiState(
+                    quickIpInput = parsedRules.first().addresses.joinToString(","),
+                )
+            }
+            parsedRules.size == 1 -> {
+                val only = parsedRules.first()
+                CurlResolveUiState(
+                    quickIpInput = only.addresses.joinToString(","),
+                    isCustomScope = true,
+                    customHost = only.host,
+                    customPort = only.port.toString(),
+                )
+            }
+            else -> CurlResolveUiState(stackedRules = parsedRules)
+        }
     }
 
     private suspend fun saveHistory(
@@ -753,6 +878,7 @@ class CurlViewModel(
         )
 
         _pseudoCommand.value = buildPseudoCommand(combinedRules)
+        presetController.onFormChanged()
     }
 
     private fun buildPseudoCommand(advancedResolveRules: List<CurlResolveRule>): String {

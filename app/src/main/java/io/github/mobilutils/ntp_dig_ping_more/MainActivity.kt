@@ -4,6 +4,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.lifecycle.lifecycleScope
+import io.github.mobilutils.ntp_dig_ping_more.presets.HistoryRowPresetStarButton
+import io.github.mobilutils.ntp_dig_ping_more.presets.NtpPresetConfig
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetSelectorBar
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetStarActionButton
+import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetModalsHost
+import io.github.mobilutils.ntp_dig_ping_more.presets.rememberToolPresetModalState
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyPacLogger
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import kotlinx.coroutines.flow.first
@@ -616,10 +622,14 @@ fun HistoryContextBadges(
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-fun NtpCheckScreen() {
-    val context = LocalContext.current
-    val viewModel: SimpleNtpViewModel = viewModel(factory = SimpleNtpViewModel.factory(context))
+fun NtpCheckScreen(
+    viewModel: SimpleNtpViewModel = viewModel(
+        factory = SimpleNtpViewModel.factory(LocalContext.current),
+    ),
+) {
     val uiState by viewModel.uiState.collectAsState()
+    val presetState by viewModel.presetUiState.collectAsState()
+    val presetModalState = rememberToolPresetModalState()
     val focusManager = LocalFocusManager.current
 
     ObserveSnackbarEvents(viewModel.snackbarEvents)
@@ -631,6 +641,13 @@ fun NtpCheckScreen() {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        PresetSelectorBar(
+            presetState = presetState,
+            enabled = !uiState.isLoading,
+            onChipClick = { preset -> presetModalState.onChipClick(preset, presetState, viewModel.presetController) },
+            onOpenPicker = { presetModalState.showPickerSheet = true },
+        )
+
         // ── Server Address + Port Row ─────────────────────────────────
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -686,32 +703,48 @@ fun NtpCheckScreen() {
             )
         }
 
-        // ── Check Button ─────────────────────────────────────────────
-        Button(
-            onClick = {
-                focusManager.clearFocus()
-                viewModel.checkReachability()
-            },
-            enabled = !uiState.isLoading && uiState.serverAddress.isNotBlank(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-            ),
+        // ── Check + Save Preset Row ───────────────────────────────────
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (uiState.isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.ntp_btn_querying))
-            } else {
-                Text(stringResource(R.string.ntp_btn_check), fontWeight = FontWeight.Medium)
+            Button(
+                onClick = {
+                    focusManager.clearFocus()
+                    viewModel.checkReachability()
+                },
+                enabled = !uiState.isLoading && uiState.serverAddress.isNotBlank(),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(52.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                ),
+            ) {
+                if (uiState.isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.ntp_btn_querying))
+                } else {
+                    Text(stringResource(R.string.ntp_btn_check), fontWeight = FontWeight.Medium)
+                }
             }
+            PresetStarActionButton(
+                presetState = presetState,
+                enabled = !uiState.isLoading && (presetState.selectedPreset != null || uiState.serverAddress.isNotBlank()),
+                onClick = {
+                    presetModalState.onStarButtonClick(
+                        presetState = presetState,
+                        canSaveCurrentForm = uiState.serverAddress.isNotBlank(),
+                    )
+                },
+            )
         }
 
         // ── Results Card ─────────────────────────────────────────────
@@ -733,13 +766,31 @@ fun NtpCheckScreen() {
         ) {
             HistorySection(
                 entries = uiState.history,
+                isEntryMatchedByPreset = { entry ->
+                    presetState.matchesPreset(NtpPresetConfig(server = entry.server, port = entry.port))
+                },
                 onEntryClick = { entry ->
                     focusManager.clearFocus()
                     viewModel.selectHistoryEntry(entry)
                 },
+                onSavePresetClick = { entry ->
+                    presetModalState.openHistorySaveDialog(
+                        config = NtpPresetConfig(server = entry.server, port = entry.port),
+                        isIpv6 = entry.isIpv6,
+                        hostOrTarget = entry.server,
+                    )
+                },
             )
         }
     }
+
+    ToolPresetModalsHost(
+        controller = viewModel.presetController,
+        presetState = presetState,
+        currentConfig = viewModel::currentPresetConfiguration,
+        canSaveCurrentForm = uiState.serverAddress.isNotBlank(),
+        modalState = presetModalState,
+    )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -895,7 +946,9 @@ private fun MetricRow(label: String, value: String) {
 @Composable
 private fun HistorySection(
     entries: List<NtpHistoryEntry>,
+    isEntryMatchedByPreset: (NtpHistoryEntry) -> Boolean,
     onEntryClick: (NtpHistoryEntry) -> Unit,
+    onSavePresetClick: (NtpHistoryEntry) -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -931,19 +984,29 @@ private fun HistorySection(
                 if (index > 0) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f))
                 }
-                HistoryRow(entry = entry, onClick = { onEntryClick(entry) })
+                HistoryRow(
+                    entry = entry,
+                    isSavedAsPreset = isEntryMatchedByPreset(entry),
+                    onClick = { onEntryClick(entry) },
+                    onSavePresetClick = { onSavePresetClick(entry) },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun HistoryRow(entry: NtpHistoryEntry, onClick: () -> Unit) {
+private fun HistoryRow(
+    entry: NtpHistoryEntry,
+    isSavedAsPreset: Boolean,
+    onClick: () -> Unit,
+    onSavePresetClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
+            .padding(vertical = 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -971,6 +1034,10 @@ private fun HistoryRow(entry: NtpHistoryEntry, onClick: () -> Unit) {
             else
                 MaterialTheme.colorScheme.error,
             modifier = Modifier.size(20.dp),
+        )
+        HistoryRowPresetStarButton(
+            isSavedAsPreset = isSavedAsPreset,
+            onClick = onSavePresetClick,
         )
     }
 }
