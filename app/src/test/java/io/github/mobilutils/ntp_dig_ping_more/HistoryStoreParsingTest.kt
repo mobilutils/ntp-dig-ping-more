@@ -134,6 +134,7 @@ class HistoryStoreParsingTest {
         val entries = parsePortScannerHistory(raw)
 
         assertEquals(PortScannerProtocol.TCP, entries[0].protocol)
+        assertEquals("1-1000", entries[0].portsSpec)
     }
 
     @Test
@@ -142,6 +143,7 @@ class HistoryStoreParsingTest {
         val entries = parsePortScannerHistory(raw)
 
         assertEquals(PortScannerProtocol.UDP, entries[0].protocol)
+        assertEquals("53", entries[0].portsSpec)
     }
 
     @Test
@@ -150,6 +152,7 @@ class HistoryStoreParsingTest {
         val entries = parsePortScannerHistory(raw)
 
         assertEquals(1, entries.size)
+        assertEquals("1-1000", entries[0].portsSpec)
         assertEquals(3, entries[0].openPortsCount)
         assertEquals(PortScannerProtocol.TCP, entries[0].protocol)
         assertFalse(entries[0].isIpv6)
@@ -161,6 +164,7 @@ class HistoryStoreParsingTest {
         val entries = parsePortScannerHistory(raw)
 
         assertEquals(1, entries.size)
+        assertEquals("80-443", entries[0].portsSpec)
         assertEquals(2, entries[0].openPortsCount)
         assertTrue(entries[0].isIpv6)
     }
@@ -171,6 +175,7 @@ class HistoryStoreParsingTest {
         val entries = parsePortScannerHistory(raw)
 
         assertEquals(1, entries.size)
+        assertEquals("1-1000", entries[0].portsSpec)
         assertEquals(5, entries[0].openPortsCount)
     }
 
@@ -180,7 +185,26 @@ class HistoryStoreParsingTest {
         val entries = parsePortScannerHistory(raw)
 
         assertEquals(1, entries.size)
+        assertEquals("1-1000", entries[0].portsSpec)
         assertEquals(0, entries[0].openPortsCount)
+    }
+
+    @Test
+    fun `PortScannerHistoryStore parsing - new portsSpec format and round trip`() {
+        val original = listOf(
+            PortScannerHistoryEntry(
+                timestamp = "2026/12/09 18:45:00",
+                host = "api.example.com",
+                portsSpec = "22,80,443,8000-8100",
+                protocol = PortScannerProtocol.UDP,
+                openPortsCount = 2,
+                isIpv6 = true,
+            )
+        )
+        val serialised = PortScannerHistoryStore.serialise(original)
+        val roundTripped = parsePortScannerHistory(serialised)
+
+        assertEquals(original, roundTripped)
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -448,31 +472,7 @@ class HistoryStoreParsingTest {
             .take(5)
 
     private fun parsePortScannerHistory(raw: String): List<PortScannerHistoryEntry> =
-        raw.split("\n")
-            .filter { it.isNotBlank() }
-            .mapNotNull { line ->
-                val parts = line.split("|")
-                if (parts.size >= 5) {
-                    val protocol = when (parts[4]) {
-                        "UDP" -> PortScannerProtocol.UDP
-                        else -> PortScannerProtocol.TCP
-                    }
-                    val openPortsCount = if (parts.size >= 6) parts[5].toIntOrNull() ?: 0 else 0
-                    val isIpv6Field = parts.getOrNull(6)
-                    val isIpv6 = if (isIpv6Field != null && isIpv6Field.startsWith("ipv6=")) {
-                        isIpv6Field.removePrefix("ipv6=").toBooleanStrictOrNull() ?: false
-                    } else {
-                        false
-                    }
-                    PortScannerHistoryEntry(
-                        timestamp = parts[0], host = parts[1],
-                        startPort = parts[2], endPort = parts[3], protocol = protocol,
-                        openPortsCount = openPortsCount,
-                        isIpv6 = isIpv6,
-                    )
-                } else null
-            }
-            .take(5)
+        PortScannerHistoryStore.deserialise(raw)
 
     private fun parseDigHistory(raw: String): List<DigHistoryEntry> =
         raw.split("\n")

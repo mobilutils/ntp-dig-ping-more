@@ -1,6 +1,6 @@
 ---
 title: Port Scan
-description: Scan custom TCP or UDP port ranges concurrently on any IP address or hostname
+description: Scan custom TCP or UDP port lists and ranges concurrently on any IP address or hostname
 ---
 
 import { Callout } from 'nextra/components'
@@ -20,7 +20,7 @@ Check which TCP or UDP ports are open on a target IP address or hostname using c
 
 1. Open **...More → Port Scan**.
 2. Enter a target hostname or IP address.
-3. Choose the protocol (**TCP** or **UDP**) and define your start and end port range.
+3. Choose the protocol (**TCP** or **UDP**) and enter comma-separated ports and/or ranges (for example `22, 80, 443, 8000-8100`; defaults to `1-1024`).
 4. Start the scan and monitor the live progress bar alongside the dynamically updating list of discovered open ports (including the resolved target IP).
 5. Tap any of the last **5 scans** in history to rerun or inspect past settings.
 
@@ -29,7 +29,7 @@ Check which TCP or UDP ports are open on a target IP address or hostname using c
 | Option | Behavior |
 |---|---|
 | Protocol | Select between **TCP** and **UDP** scanning protocols. |
-| Port range | Custom start and end port range, scanned concurrently for high performance. |
+| Ports | Comma-separated ports and/or `start-end` ranges (e.g. `22, 80, 443, 8000-8100`), scanned concurrently in your specified order without duplicates. |
 | **IPv6 dns resolution** (Settings) | Shows a top-right `IPv6` badge, performs explicit `AAAA` lookup with literal-IP bypass, and stamps an `IPv6` badge on result cards and history entries. |
 | History | Keeps the last 5 scans persisted across app restarts, keeping IPv4 and IPv6 runs side-by-side. |
 

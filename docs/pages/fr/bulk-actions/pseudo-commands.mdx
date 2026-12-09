@@ -22,7 +22,7 @@ Il existe **12 pseudo-commandes** au total : **10 commandes d'outils + 2 mots-cl
 | `ping` | Ping ICMP / ICMPv6 |
 | `dig` | Résolution DNS sur un serveur choisi |
 | `ntp` | Requête de temps sur un serveur NTP |
-| `port-scan` | Scan de ports TCP (sans alias `portscan`) |
+| `port-scan` | Scan de ports TCP ou UDP (sans alias `portscan`) |
 | `checkcert` | Inspection de certificat TLS HTTPS |
 | `curl` | Inspection de requêtes HTTP/1.1 & HTTPS |
 | `device-info` | Rapport d'identité, réseau et matériel de l'appareil |
@@ -99,23 +99,25 @@ Interroge un serveur NTP en UDP (port `123` par défaut) pour obtenir l'heure se
 
 ### `port-scan`
 
-Sonde des ports TCP en parallèle (par lots de 50 sockets) sur un hôte cible.
+Sonde des ports TCP (par défaut) ou UDP en parallèle (par lots de 50 sockets) sur un hôte cible.
 
 <Callout type="info">
 Le mot-clé est strictement `port-scan` — il n'existe pas d'alias `portscan`.
 </Callout>
 
 - **Syntaxe :**
-  - `port-scan -p <ports> [-t N] [--ipv6] <hôte>`
-  - `port-scan <ports> [-t N] [--ipv6] <hôte>` (ports positionnels)
+  - `port-scan -p <ports> [-u] [-t N] [--ipv6] <hôte>`
+  - `port-scan <ports> [-u] [-t N] [--ipv6] <hôte>` (ports positionnels ; sans `<ports>`, défaut au port `22`)
 - **Options & défauts :**
-  - `-p <ports>` ou `<ports>` positionnel — ports séparés par des virgules et/ou plages `début-fin` (par défaut `22`), ex. `80,443,8000-8010`
-  - `-t N` — timeout de connexion TCP par port en secondes (par défaut `2` s) **et** surcharge du timeout global de la commande
+  - `-p <ports>` / `--ports <ports>` ou `<ports>` positionnel — ports séparés par des virgules et/ou plages `début-fin` (par défaut `22`), ex. `80,443,8000-8010`, validés via `PortSpecParser` (`1–65535`, `début <= fin`, dédupliqués en conservant l'ordre)
+  - `-u` / `--udp` — sonde en UDP au lieu de TCP
+  - `-t N` — timeout par port en secondes (par défaut `2` s TCP, `1` s UDP) **et** surcharge du timeout global de la commande
   - `--ipv6` — force la résolution `AAAA`
 - **Exemples :**
   - `port-scan -p 80,443 google.com`
+  - `port-scan -u -p 53,123 8.8.8.8`
   - `port-scan 80-82 -t 5 --ipv6 example.com`
-- **Statuts :** `SUCCESS` (au moins un port ouvert), `CLOSED` (scan terminé sans aucun port ouvert), `ERROR` (hôte inconnu ou erreur), `TIMEOUT`.
+- **Statuts :** `SUCCESS` (au moins un port ouvert), `CLOSED` (scan terminé sans aucun port ouvert), `ERROR` (liste/plage ou option invalide, hôte inconnu ou erreur), `TIMEOUT`.
 
 ### `checkcert`
 

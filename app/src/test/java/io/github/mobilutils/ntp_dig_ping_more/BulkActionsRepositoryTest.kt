@@ -534,5 +534,66 @@ class BulkActionsRepositoryTest {
         assertTrue(result is BulkCommandError)
         coVerify(exactly = 0) { mockNtpRepo.query(any(), any(), any()) }
     }
+
+    // ────────────────────────────────────────────────────────────────
+    // port-scan command parser tests (Issue #149)
+    // ────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `parsePortScanCommand_flaggedPortsAndRanges_parsesCorrectly`() {
+        val result = BulkActionsRepository.parsePortScanCommand("port-scan -p 22,80,443,8000-8002 -t 3 example.com")
+            as BulkActionsRepository.Companion.PortScanCommandParseResult.Success
+        assertEquals("example.com", result.host)
+        assertEquals(listOf(22, 80, 443, 8000, 8001, 8002), result.ports)
+        assertEquals(PortScannerProtocol.TCP, result.protocol)
+        assertEquals(3000, result.connectTimeoutMs)
+        assertFalse(result.isIpv6)
+    }
+
+    @Test
+    fun `parsePortScanCommand_positionalPortsAndSingleHostDefaultPort22_parsesCorrectly`() {
+        val twoPos = BulkActionsRepository.parsePortScanCommand("port-scan 80,443 google.com")
+            as BulkActionsRepository.Companion.PortScanCommandParseResult.Success
+        assertEquals("google.com", twoPos.host)
+        assertEquals(listOf(80, 443), twoPos.ports)
+
+        val singleHost = BulkActionsRepository.parsePortScanCommand("port-scan nonexistent.invalid")
+            as BulkActionsRepository.Companion.PortScanCommandParseResult.Success
+        assertEquals("nonexistent.invalid", singleHost.host)
+        assertEquals(listOf(22), singleHost.ports)
+    }
+
+    @Test
+    fun `parsePortScanCommand_udpAndIpv6Flags_parsesCorrectly`() {
+        val udpShort = BulkActionsRepository.parsePortScanCommand("port-scan -u -p 53,123 --ipv6 8.8.8.8")
+            as BulkActionsRepository.Companion.PortScanCommandParseResult.Success
+        assertEquals("8.8.8.8", udpShort.host)
+        assertEquals(listOf(53, 123), udpShort.ports)
+        assertEquals(PortScannerProtocol.UDP, udpShort.protocol)
+        assertEquals(1000, udpShort.connectTimeoutMs)
+        assertTrue(udpShort.isIpv6)
+
+        val udpLong = BulkActionsRepository.parsePortScanCommand("port-scan --udp --ports=53-54 -t 4 1.1.1.1")
+            as BulkActionsRepository.Companion.PortScanCommandParseResult.Success
+        assertEquals(PortScannerProtocol.UDP, udpLong.protocol)
+        assertEquals(listOf(53, 54), udpLong.ports)
+        assertEquals(4000, udpLong.connectTimeoutMs)
+    }
+
+    @Test
+    fun `parsePortScanCommand_invalidPortSpecsOrMissingHost_failFast`() {
+        listOf(
+            "port-scan",
+            "port-scan -p 80",
+            "port-scan -p 80- example.com",
+            "port-scan -p 70000 example.com",
+            "port-scan 500-100 example.com",
+            "port-scan -p 80 -t abc example.com",
+            "port-scan --bogus example.com",
+        ).forEach { cmd ->
+            val res = BulkActionsRepository.parsePortScanCommand(cmd)
+            assertTrue("Expected Error for '$cmd', got $res", res is BulkActionsRepository.Companion.PortScanCommandParseResult.Error)
+        }
+    }
 }
 

@@ -44,8 +44,8 @@ class PortScannerViewModel(
 ```kotlin
 data class PortScannerUiState(
     val host: String = "",
-    val startPort: String = "1",
-    val endPort: String = "1024",
+    val portsSpec: String = "1-1024",
+    val portsSpecError: UiText? = null,
     val protocol: PortScannerProtocol = PortScannerProtocol.TCP,
     val isRunning: Boolean = false,
     val progress: Float = 0f,
@@ -139,11 +139,9 @@ fun startScan() {
 
 ### Key implementation details
 
-1. **Input validation** — rejects if:
+1. **Input validation via `PortSpecParser`** — rejects if:
        - `host` is blank
-       - `startPort < 1` (ports must be ≥ 1)
-       - `endPort > 65535` (ports must be ≤ 65535)
-       - `startPort > endPort` (range must be valid)
+       - `portsSpec` fails `PortSpecParser.parse()` (empty, empty segment, invalid token, port outside `1..65535`, or reversed range `start > end`)
        - Already running (`isRunning`)
 
 2. **Concurrency-limited chunked scanning** — the port range is split into chunks of 50:
