@@ -1,0 +1,73 @@
+---
+title: Préréglages
+description: Enregistrer, organiser, importer et exporter des configurations réutilisables pour NTP, DIG, Ping, Scan de Ports, Certificat HTTPS, Traceroute et cURL.
+---
+
+import { Callout } from 'nextra/components'
+
+# Préréglages (Presets)
+
+Les préréglages permettent d’enregistrer vos cibles et options de diagnostic favorites sur **NTP**, **DIG**, **Ping**, **Scan de Ports**, **Certificat HTTPS**, **Traceroute** et **cURL**.
+
+---
+
+## Utilisation dans les outils
+
+- Dès qu’au moins un préréglage existe pour un outil, une barre compacte apparaît en haut de l’écran (elle reste totalement masquée lorsqu’aucun préréglage n’est présent).
+- **Touchez une puce** pour remplir le formulaire (aucune requête réseau n’est lancée automatiquement). Touchez à nouveau la puce active non modifiée pour la désélectionner tout en conservant les valeurs saisies.
+- **Touchez ★** à côté du bouton d’exécution pour enregistrer le formulaire actuel, ou accéder aux actions rapides (*Mettre à jour*, *Enregistrer en tant que…*, *Modifier*, *Réinitialiser*, *Désélectionner*).
+- **Forçage IPv6 par préréglage :** Chaque outil (hors DIG) permet de fixer un préréglage en IPv6, IPv4 ou *Suivre le paramètre global* sans modifier les Paramètres globaux.
+
+---
+
+## Gestionnaire central des préréglages
+
+Ouvrez **Préréglages** depuis :
+
+1. **...Plus → Préréglages** (affiche les compteurs `personnels · gérés`)
+2. **Paramètres → Préréglages → Gérer les préréglages…**
+3. **Gérer les préréglages…** dans la feuille de sélection de n’importe quel outil
+
+Vous pouvez :
+
+- **Rechercher** par nom, cible, description ou tag, et filtrer par source (**Géré par l’IT 🔒**, **Personnel**, **Importé**) ou par **tag**.
+- **Épingler** vos favoris pour les afficher en premier dans la barre d’outils.
+- **Créer, modifier, dupliquer et supprimer** des préréglages. Les préréglages gérés par l’IT (`🔒`) sont en lecture seule : utilisez **Dupliquer** pour en créer une copie personnelle modifiable.
+- **Charger le pack d’exemples** depuis l’état vide ou le menu (**⋮**) pour ajouter des cibles publiques sûres (`pool.ntp.org`, `1.1.1.1`, `example.com`).
+
+---
+
+## Import JSON, aperçu et annulation
+
+Utilisez le menu (**⋮**) pour importer un fichier `.json` ou coller directement un payload JSON (limite **1 Mo**).
+
+### Modes et gestion des conflits
+
+- **Fusionner (par défaut) :** Ajoute les nouveaux éléments, ignore les éléments identiques (y compris les préréglages MDM ou sans `id` identiques) et signale les conflits.
+  - Les conflits avec des préréglages personnels proposent **Garder les deux** (par défaut, ré-indexé en copie *Importée*) ou **Mettre à jour**, globalement ou par élément.
+  - Tout conflit avec un identifiant **Géré par l’IT** est toujours importé comme nouvelle copie personnelle afin de ne jamais altérer la politique de l’entreprise.
+- **Remplacer les personnels :** Remplace les préréglages *Personnels* et *Importés* tout en laissant les préréglages **Gérés par l’IT** intacts.
+
+### Avertissements et annulation (Undo)
+
+Avant d’appliquer l’import, l’**aperçu** affiche :
+
+- Le chemin exact des erreurs de validation (ex. `presets.ping[2].host: invalid host`)
+- Les champs inconnus (avertissements non bloquants)
+- Les préréglages cURL utilisant `-k` (`INSECURE`)
+- Les en-têtes HTTP sensibles masqués par `••••••`
+
+Juste après l’import, touchez **Annuler** sur la barre de confirmation (ou via le menu) pour restaurer la sauvegarde précédente de `personal.json`.
+
+---
+
+## Export JSON
+
+- **Exporter les personnels (JSON) :** Exporte vos préréglages *Personnels* et *Importés*.
+- **Tout exporter (JSON) :** Inclut également les préréglages **Gérés par l’IT**, sauf ceux marqués `"exportable": false` (le nombre d’éléments exclus est affiché).
+- L’export supprime le champ `source` et utilise les clés canoniques `schemaVersion: 1` pour une portabilité directe vers un autre appareil.
+- Si un préréglage cURL exporté contient des en-têtes HTTP, un avertissement d’identifiants s’affiche avant l’enregistrement, la copie ou le partage.
+
+<Callout type="info">
+Schéma JSON pour validation et auto-complétion : [/presets.schema.json](/presets.schema.json) · Pack d’exemples : [/sample-presets.json](/sample-presets.json)
+</Callout>

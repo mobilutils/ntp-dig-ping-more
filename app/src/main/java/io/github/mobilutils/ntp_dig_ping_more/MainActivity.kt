@@ -5,8 +5,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.lifecycle.lifecycleScope
 import io.github.mobilutils.ntp_dig_ping_more.presets.HistoryRowPresetStarButton
+import io.github.mobilutils.ntp_dig_ping_more.presets.LocalNavigateToPresets
 import io.github.mobilutils.ntp_dig_ping_more.presets.ManagedPresetProvider
 import io.github.mobilutils.ntp_dig_ping_more.presets.NtpPresetConfig
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetManagementScreen
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetSelectorBar
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetStarActionButton
 import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetModalsHost
@@ -41,6 +43,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Dns
@@ -150,6 +153,7 @@ sealed class AppScreen(
     object BulkActions    : AppScreen("bulk_actions",     R.string.nav_bulk_actions,     Icons.Filled.Dns)
     object ShowMdmConfigurations : AppScreen("show_mdm_configurations", R.string.nav_show_mdm_configs, Icons.Filled.AdminPanelSettings)
     object Settings       : AppScreen("settings",         R.string.nav_settings,         Icons.Filled.Settings)
+    object Presets        : AppScreen("presets",          R.string.nav_presets,          Icons.Filled.Bookmarks)
     object AppLogs        : AppScreen("app_logs",         R.string.nav_app_logs,         Icons.Filled.Description)
     object MoreTools      : AppScreen("more_tools",       R.string.nav_more,             Icons.Filled.MoreHoriz)
 }
@@ -170,6 +174,7 @@ private fun contextualCategoriesFor(screen: AppScreen): Set<LogCategory> = when 
     AppScreen.BulkActions -> setOf(LogCategory.BULK, LogCategory.PROXY, LogCategory.DNS, LogCategory.MDM)
     AppScreen.ShowMdmConfigurations -> setOf(LogCategory.MDM)
     AppScreen.Settings -> setOf(LogCategory.PROXY, LogCategory.MDM, LogCategory.APP)
+    AppScreen.Presets -> setOf(LogCategory.MDM, LogCategory.APP)
     else -> emptySet()
 }
 
@@ -187,6 +192,7 @@ private val allAppScreens = listOf(
     AppScreen.BulkActions,
     AppScreen.ShowMdmConfigurations,
     AppScreen.Settings,
+    AppScreen.Presets,
     AppScreen.AppLogs,
     AppScreen.MoreTools,
 )
@@ -330,7 +336,14 @@ fun AppRoot(
     }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    CompositionLocalProvider(LocalAppSnackbarHostState provides snackbarHostState) {
+    CompositionLocalProvider(
+        LocalAppSnackbarHostState provides snackbarHostState,
+        LocalNavigateToPresets provides {
+            navController.navigate(AppScreen.Presets.route) {
+                launchSingleTop = true
+            }
+        },
+    ) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -421,6 +434,7 @@ fun AppRoot(
                             AppScreen.BulkActions.route,
                             AppScreen.ShowMdmConfigurations.route,
                             AppScreen.Settings.route,
+                            AppScreen.Presets.route,
                             AppScreen.MoreTools.route,
                         ) || currentRoute?.startsWith(AppScreen.AppLogs.route) == true
                     )
@@ -493,8 +507,16 @@ fun AppRoot(
                 SettingsScreen(
                     onNavigateToLogs = { category ->
                         navController.navigate(appLogsRoute(category))
-                    }
+                    },
+                    onNavigateToPresets = {
+                        navController.navigate(AppScreen.Presets.route) {
+                            launchSingleTop = true
+                        }
+                    },
                 )
+            }
+            composable(AppScreen.Presets.route) {
+                PresetManagementScreen()
             }
             composable(
                 route = "${AppScreen.AppLogs.route}?category={category}",

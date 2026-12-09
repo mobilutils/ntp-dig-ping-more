@@ -1,0 +1,36 @@
+---
+title: Presets Engine & JSON Codec
+description: Architecture of the central Presets store, shared schemaVersion 1 JSON parser/exporter, conflict preview, undo backup, and MDM lock enforcement.
+---
+
+# Presets Engine & JSON Codec (`presets/`)
+
+## Components
+
+| File | Responsibility |
+|---|---|
+| `PresetModels.kt` | `Preset`, `PresetSource` (`MDM`, `LOCAL`, `IMPORTED`), `PresetFeature` canonical Bulk keys + import aliases, per-tool sealed configs, `PresetValidator` |
+| `PresetStore.kt` | Atomic JSON persistence in `filesDir/presets/personal.json` with `.tmp` flush + `.bak` backup & `restoreFromBackup()` |
+| `PresetSelectionStore.kt` | DataStore Preferences persistence of active per-feature selection (`PresetRef`), pinned refs, and MRU chip order |
+| `PresetRepository.kt` | Process-wide thread-safe catalog (`StateFlow<PresetCatalog>`), CRUD with MDM immutability lock, `applyImport()`, `undoLastImport()`, `loadSamplePack()`, and `awaitReadyForMdmDefaults()` |
+| `PresetJsonCodec.kt` | Shared `schemaVersion: 1` parser (`parseMdmPayload` / `parseImportPayload`), 1 MB import cap, preview builder with conflict resolution & header masking (`••••••`), and canonical JSON exporter |
+| `ManagedPresetProvider.kt` | Observes `presets_json` via `ManagedConfigRepository`, retains last valid collection on error, publishes `MdmPresetDiagnostics` |
+| `PresetManagementViewModel.kt` & `PresetManagementScreen.kt` | Central manager with debounced search (`150ms`), source & tag filters, create/edit/duplicate/delete/pin, SAF file/paste import, preview, undo snackbar, and export |
+
+---
+
+## Feature Keys & Aliases (`schemaVersion: 1`)
+
+Export always writes canonical Bulk keyword keys (`$schema` + `schemaVersion: 1`), strips `source` / `origin`, and omits `MDM` items with `exportable: false`. Import accepts all aliases case-insensitively and ignores any incoming `source`:
+
+| Enum | Canonical Export Key | Import Aliases |
+|---|---|---|
+| `NTP` | `ntp` | `ntp` |
+| `DIG` | `dig` | `dig` |
+| `PING` | `ping` | `ping` |
+| `PORT_SCANNER` | `port-scan` | `port-scan`, `port_scanner`, `portscan` |
+| `HTTPS_CERT` | `checkcert` | `checkcert`, `https_cert`, `httpscert` |
+| `CURL` | `curl` | `curl` |
+| `TRACEROUTE` | `tracert` | `tracert`, `traceroute` |
+
+JSON Schema URL: `/presets.schema.json` (`docs/public/presets.schema.json`).

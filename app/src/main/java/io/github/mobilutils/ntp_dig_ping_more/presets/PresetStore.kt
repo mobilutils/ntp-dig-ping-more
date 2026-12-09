@@ -72,6 +72,25 @@ class PresetStore(
         atomicWriter(tempFile, file, json)
     }
 
+    fun hasBackup(): Boolean = backupFile.exists()
+
+    fun restoreFromBackup(): List<Preset> {
+        if (!backupFile.exists()) {
+            return load()
+        }
+        val content = backupFile.readText(Charsets.UTF_8)
+        val restored = parsePersonalJson(content)
+        file.parentFile?.mkdirs()
+        atomicWriter(tempFile, file, content)
+        return restored
+    }
+
+    fun clearToEmpty() {
+        runCatching { if (file.exists()) file.delete() }
+        runCatching { if (backupFile.exists()) backupFile.delete() }
+        runCatching { if (tempFile.exists()) tempFile.delete() }
+    }
+
     companion object {
         const val SCHEMA_VERSION = 1
 

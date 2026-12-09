@@ -1,0 +1,73 @@
+---
+title: Presets
+description: Save, organize, import, and export reusable configurations across NTP, DIG, Ping, Port Scanner, HTTPS Cert, Traceroute, and cURL.
+---
+
+import { Callout } from 'nextra/components'
+
+# Presets
+
+Presets let you save frequently used diagnostic targets and options across **NTP**, **DIG**, **Ping**, **Port Scanner**, **HTTPS Cert**, **Traceroute**, and **cURL**.
+
+---
+
+## Using presets on tool screens
+
+- When at least one preset exists for a tool, a compact preset bar appears at the top of that tool's screen (it stays hidden when 0 presets exist).
+- **Tap a chip** to apply the configuration to the form (never triggers a network call automatically). Tap the active clean chip again to unselect while keeping the current field values.
+- **Tap ★** beside the Run button to save the current form as a preset, or open quick actions (*Update*, *Save as new / copy*, *Edit details*, *Reset*, *Unselect*) when a preset is active.
+- **Per-preset IPv6 override:** Each tool (except DIG) lets you pin a preset to IPv6, IPv4, or *Follow global setting* without changing Settings.
+
+---
+
+## Central Presets Manager
+
+Open **Presets** from:
+
+1. **...More → Presets** (shows active `personal · managed` counts)
+2. **Settings → Presets → Manage presets…**
+3. **Manage presets…** inside any tool's preset picker sheet
+
+From the manager you can:
+
+- **Search** across preset names, targets, descriptions, and tags, or filter by source (**Managed by IT 🔒**, **Personal**, **Imported**) and **tag**.
+- **Pin** favorites so they stay first in tool chip bars.
+- **Create, Edit, Duplicate, and Delete** presets across all 7 tools. Managed presets pushed by IT (`🔒`) are read-only — use **Duplicate** if you want an editable personal copy.
+- **Load sample pack** from the empty state or the overflow menu to populate safe public endpoints (`pool.ntp.org`, `1.1.1.1`, `example.com`).
+
+---
+
+## JSON Import, Preview & Undo
+
+Use the overflow menu (**⋮**) to import presets from a `.json` file or paste JSON directly (up to **1 MB**).
+
+### Modes & Conflicts
+
+- **Merge (default):** Adds new items, skips identical items (including MDM presets and matching ID-less presets), and highlights conflicts.
+  - Personal conflicts default to **Keep both** (re-keyed as a new *Imported* preset) or can be toggled to **Update existing** globally or per item.
+  - Conflicts with a **Managed by IT** ID are always imported as a new personal copy so IT policies are never overwritten.
+- **Replace personal:** Replaces all *Personal* and *Imported* presets while keeping **Managed by IT** presets untouched.
+
+### Preview Warnings & Undo
+
+Before anything is written, the **Import Preview** highlights:
+
+- Exact validation field paths (e.g. `presets.ping[2].host: invalid host`) on invalid payloads
+- Unknown JSON fields (non-fatal warnings)
+- `-k` (`INSECURE`) TLS bypass flags
+- HTTP headers on cURL presets with sensitive values masked (`••••••`)
+
+After applying an import, tap **Undo** on the confirmation snackbar (or in the overflow menu) to restore your previous `personal.json` backup cleanly.
+
+---
+
+## Exporting Presets
+
+- **Export personal JSON:** Exports your *Personal* and *Imported* presets.
+- **Export all JSON:** Also includes **Managed by IT** presets unless marked `"exportable": false` (excluded count is displayed cleanly).
+- Exported files strip local `source` metadata and use the canonical `schemaVersion: 1` format so any receiving device imports them cleanly as user-owned presets.
+- If any exported cURL preset contains HTTP headers, a credential warning reminds you before saving, copying, or sharing.
+
+<Callout type="info">
+JSON schema for editor autocomplete and validation: [/presets.schema.json](/presets.schema.json) · Public sample pack: [/sample-presets.json](/sample-presets.json)
+</Callout>

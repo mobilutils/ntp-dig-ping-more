@@ -1,7 +1,15 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
+import io.github.mobilutils.ntp_dig_ping_more.presets.PingPresetConfig
+import io.github.mobilutils.ntp_dig_ping_more.presets.Preset
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetFeature
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetSelectionStore
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetSource
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetStore
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.mockk.every
 import io.mockk.mockk
@@ -119,6 +127,66 @@ class MoreToolsViewModelTest {
             appLogger.i(LogCategory.APP, "started")
             testDispatcher.scheduler.advanceUntilIdle()
             assertEquals(1, viewModel.uiState.value.logEntryCount)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `presetRepository_updatesPersonalAndManagedCountsLive`() = runTest(testDispatcher) {
+        val tempDir = File(System.getProperty("java.io.tmpdir"), "moretools-presets-${System.nanoTime()}")
+        tempDir.mkdirs()
+        try {
+            val ds = PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                File(tempDir, "sel.preferences_pb")
+            }
+            val presetRepo = PresetRepository(
+                store = PresetStore(File(tempDir, "personal.json")),
+                selectionStore = PresetSelectionStore(ds),
+                ioDispatcher = testDispatcher,
+            )
+            presetRepo.awaitLoaded()
+
+            val viewModel = MoreToolsViewModel(
+                managedConfigRepository = null,
+                appLogger = null,
+                presetRepository = presetRepo,
+            )
+            advanceUntilIdle()
+            assertEquals(0, viewModel.uiState.value.personalPresetCount)
+            assertEquals(0, viewModel.uiState.value.managedPresetCount)
+
+            val local = presetRepo.createLocalPreset(
+                name = "Public DNS",
+                feature = PresetFeature.PING,
+                configuration = PingPresetConfig("1.1.1.1"),
+            ).getOrThrow()
+            presetRepo.replaceManagedPresets(
+                listOf(
+                    Preset(
+                        id = "corp_gw",
+                        name = "Corp GW",
+                        feature = PresetFeature.PING,
+                        source = PresetSource.MDM,
+                        configuration = PingPresetConfig("10.0.0.1"),
+                    ),
+                    Preset(
+                        id = "corp_gw_2",
+                        name = "Corp GW 2",
+                        feature = PresetFeature.PING,
+                        source = PresetSource.MDM,
+                        configuration = PingPresetConfig("10.0.0.2"),
+                    ),
+                )
+            )
+            advanceUntilIdle()
+            assertEquals(1, viewModel.uiState.value.personalPresetCount)
+            assertEquals(2, viewModel.uiState.value.managedPresetCount)
+
+            presetRepo.deletePreset(local.ref).getOrThrow()
+            advanceUntilIdle()
+            assertEquals(0, viewModel.uiState.value.personalPresetCount)
+            assertEquals(2, viewModel.uiState.value.managedPresetCount)
         } finally {
             tempDir.deleteRecursively()
         }

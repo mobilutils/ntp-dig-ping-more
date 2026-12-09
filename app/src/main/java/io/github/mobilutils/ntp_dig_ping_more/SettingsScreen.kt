@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material3.AlertDialog
@@ -82,6 +83,7 @@ import java.util.Locale
 @Composable
 fun SettingsScreen(
     onNavigateToLogs: (LogCategory?) -> Unit = {},
+    onNavigateToPresets: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(context))
@@ -557,6 +559,29 @@ fun SettingsScreen(
                     Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.settings_proxy_btn_clear_logs))
                 }
+            }
+        }
+
+        // ── 5. Presets Management shortcut ───────────────────────────────────
+        Spacer(Modifier.height(16.dp))
+        SettingsSectionCard(title = stringResource(R.string.settings_section_presets)) {
+            Text(
+                text = stringResource(R.string.settings_presets_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onNavigateToPresets,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Bookmarks,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.settings_presets_manage_btn))
             }
         }
      }

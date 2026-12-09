@@ -1,0 +1,76 @@
+{
+  "$schema": "https://mobilutils.github.io/ntp-dig-ping-more/presets.schema.json",
+  "schemaVersion": 1,
+  "presets": {
+    "ntp": [
+      {
+        "id": "sample-ntp-pool",
+        "name": "NTP Pool (Public)",
+        "description": "Public NTP Pool time server",
+        "tags": ["sample", "public"],
+        "server": "pool.ntp.org",
+        "port": 123
+      }
+    ],
+    "dig": [
+      {
+        "id": "sample-dig-cloudflare",
+        "name": "DNS example.com @1.1.1.1",
+        "description": "Resolve example.com via Cloudflare public DNS",
+        "tags": ["sample", "public"],
+        "server": "1.1.1.1",
+        "fqdn": "example.com"
+      }
+    ],
+    "ping": [
+      {
+        "id": "sample-ping-cloudflare",
+        "name": "Ping 1.1.1.1",
+        "description": "Connectivity check to Cloudflare anycast DNS",
+        "tags": ["sample", "public"],
+        "host": "1.1.1.1"
+      }
+    ],
+    "port-scan": [
+      {
+        "id": "sample-portscan-example",
+        "name": "Web Ports example.com",
+        "description": "Check HTTP and HTTPS ports on example.com",
+        "tags": ["sample", "web"],
+        "host": "example.com",
+        "ports": "80,443",
+        "protocol": "TCP"
+      }
+    ],
+    "checkcert": [
+      {
+        "id": "sample-cert-example",
+        "name": "TLS Cert example.com",
+        "description": "Inspect the public HTTPS certificate chain of example.com",
+        "tags": ["sample", "tls"],
+        "host": "example.com",
+        "port": 443
+      }
+    ],
+    "curl": [
+      {
+        "id": "sample-curl-example",
+        "name": "HTTP GET example.com",
+        "description": "Quick HTTPS HEAD & timing probe against example.com",
+        "tags": ["sample", "web"],
+        "target": "example.com",
+        "https": true,
+        "options": ["HEAD", "TIMING"]
+      }
+    ],
+    "tracert": [
+      {
+        "id": "sample-trace-example",
+        "name": "Traceroute example.com",
+        "description": "Trace network path to example.com",
+        "tags": ["sample", "public"],
+        "target": "example.com"
+      }
+    ]
+  }
+}
