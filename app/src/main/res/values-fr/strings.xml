@@ -515,6 +515,8 @@
     <string name="curl_resolve_target_error_port">Port « %1$s » invalide dans la cible --resolve (1–65535). Format attendu : host:port:ip ou host/path:port:ip1,ip2</string>
     <string name="curl_resolve_target_error_ip">Adresse IP « %1$s » invalide dans la cible --resolve. IPv4/IPv6 littérale attendue (ex. host:port:ip ou host/path:port:ip1,ip2)</string>
     <string name="curl_pseudo_cmd_label">Aperçu de la commande</string>
+    <string name="curl_cd_reveal_headers">Afficher les valeurs d\'en-têtes sensibles</string>
+    <string name="curl_cd_hide_headers">Masquer les valeurs d\'en-têtes sensibles</string>
     <string name="curl_label_headers">En-têtes personnalisés (Nom: valeur, un par ligne)</string>
     <string name="curl_placeholder_headers">Accept: application/json\nX-Trace: 1</string>
     <string name="curl_label_user_agent">User-Agent</string>

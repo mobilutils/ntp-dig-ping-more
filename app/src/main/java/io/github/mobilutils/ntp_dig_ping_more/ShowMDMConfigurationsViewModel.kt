@@ -325,7 +325,9 @@ class ShowMDMConfigurationsViewModel(
                     type = "string",
                     category = MdmFieldCategory.BULK_ACTIONS,
                     defaultValue = "",
-                    value = config.bulkActionsJson,
+                    value = config.bulkActionsJson?.let {
+                        SensitiveHeaderHelper.redactJsonForMdmDisplay("bulk_actions_json", it)
+                    },
                     isSet = config.bulkActionsJson != null,
                 ),
                 MdmRestrictionField(

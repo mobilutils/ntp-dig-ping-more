@@ -247,4 +247,31 @@ class ShowMDMConfigurationsViewModelTest {
         assertTrue(exportText.contains("proxy_enabled"))
         assertTrue(exportText.contains("bulk_actions_auto_run"))
     }
+
+    @Test
+    fun `bulkActionsJson_redactsSensitiveCurlHeadersInDisplayAndExport`() = runTest {
+        val rawBulk = """{"timeout":10,"run":{"health":"curl -H \"Authorization: Bearer my-mdm-secret\" -H \"X-Probe: ok\" https://api.corp/health"}}"""
+        val config = ManagedConfig(bulkActionsJson = rawBulk)
+        val mockRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { this@mockk.configFlow } returns MutableStateFlow(config)
+            every { hasMdmConfig } returns true
+            every { isAppManagedFlow } returns MutableStateFlow(true)
+        }
+
+        val viewModel = ShowMDMConfigurationsViewModel(managedConfigRepository = mockRepo)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val bulkField = viewModel.uiState.value.allFields.first { it.key == "bulk_actions_json" }
+        assertNotNull(bulkField.value)
+        assertFalse(bulkField.value!!.contains("my-mdm-secret"))
+        assertTrue(bulkField.value!!.contains("Authorization: [REDACTED]"))
+        assertTrue(bulkField.value!!.contains("X-Probe: ok"))
+
+        val mockContext = mockk<Context>(relaxed = true) {
+            every { getString(any()) } answers { "Localized_${firstArg<Int>()}" }
+        }
+        val exported = viewModel.generateExportText(mockContext)
+        assertFalse(exported.contains("my-mdm-secret"))
+        assertTrue(exported.contains("Authorization: [REDACTED]"))
+    }
 }

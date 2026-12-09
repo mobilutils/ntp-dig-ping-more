@@ -632,4 +632,26 @@ class BulkActionsViewModelTest {
         assertEquals("cmdname,command,time,result", lines[0])
         assertTrue(lines.any { it.startsWith("NOTE1,comment 'hello world',") && it.endsWith(",hello world") })
     }
+
+    @Test
+    fun `generateOutputContent and generateCsvContent mask sensitive curl headers`() {
+        val results = listOf(
+            BulkCommandSuccess(
+                commandName = "HEALTH",
+                command = """curl -H "Authorization: Bearer super-secret" -H "X-Probe: ok" https://api.corp/health""",
+                outputLines = listOf("Status: SUCCESS (15ms)"),
+                durationMs = 15L,
+            ),
+        )
+
+        val textReport = viewModel.generateOutputContent(results)
+        assertFalse(textReport.contains("super-secret"))
+        assertTrue(textReport.contains("Authorization: ••••••"))
+        assertTrue(textReport.contains("X-Probe: ok"))
+
+        val csvReport = viewModel.generateCsvContent(results)
+        assertFalse(csvReport.contains("super-secret"))
+        assertTrue(csvReport.contains("Authorization: ••••••"))
+        assertTrue(csvReport.contains("X-Probe: ok"))
+    }
 }

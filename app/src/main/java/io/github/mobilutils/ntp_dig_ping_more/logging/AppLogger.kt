@@ -1,6 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more.logging
 
 import android.util.Log
+import io.github.mobilutils.ntp_dig_ping_more.SensitiveHeaderHelper
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,8 +54,8 @@ class AppLogger internal constructor(
             """^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})\] \[([A-Z]+)\] \[([A-Z0-9_]+)\] (.*)$"""
         )
 
-        private val SENSITIVE_HEADER_REGEX = Regex(
-            pattern = """(?im)^(\s*(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)\s*:\s*)(.+)$"""
+        private val LINE_HEADER_REGEX = Regex(
+            pattern = """^(\s*([A-Za-z0-9-]+)\s*:\s*)(.+)$"""
         )
 
         private val INLINE_BEARER_REGEX = Regex(
@@ -106,20 +107,26 @@ class AppLogger internal constructor(
         }
 
         /**
-         * Redacts sensitive header values and inline auth tokens before storing or exporting.
+         * Redacts sensitive header values, `curl -H` secrets, and inline auth tokens before storing or exporting.
          */
         fun sanitizeSensitiveText(raw: String): String {
-            val redactedHeaders = SENSITIVE_HEADER_REGEX.replace(raw) { match ->
-                val prefix = match.groupValues[1]
-                val value = match.groupValues[2].trim()
-                val schemeMatch = Regex("""^(Bearer|Basic|Digest)\s+.+$""", RegexOption.IGNORE_CASE).matchEntire(value)
-                if (schemeMatch != null) {
-                    "$prefix${schemeMatch.groupValues[1]} [REDACTED]"
+            val redactedLines = raw.lines().joinToString("\n") { line ->
+                val curlMasked = SensitiveHeaderHelper.maskCurlCommandInText(line, mask = SensitiveHeaderHelper.JSON_MASK)
+                val match = LINE_HEADER_REGEX.matchEntire(curlMasked)
+                if (match != null && SensitiveHeaderHelper.isSensitiveHeaderName(match.groupValues[2])) {
+                    val prefix = match.groupValues[1]
+                    val value = match.groupValues[3].trim()
+                    val schemeMatch = Regex("""^(Bearer|Basic|Digest)\s+.+$""", RegexOption.IGNORE_CASE).matchEntire(value)
+                    if (schemeMatch != null) {
+                        "$prefix${schemeMatch.groupValues[1]} [REDACTED]"
+                    } else {
+                        "$prefix[REDACTED]"
+                    }
                 } else {
-                    "$prefix[REDACTED]"
+                    curlMasked
                 }
             }
-            return INLINE_BEARER_REGEX.replace(redactedHeaders) { match ->
+            return INLINE_BEARER_REGEX.replace(redactedLines) { match ->
                 "${match.groupValues[1]} [REDACTED]"
             }
         }

@@ -159,6 +159,22 @@ class AppLoggerTest {
     }
 
     @Test
+    fun `sensitive non-standard secret headers and curl -H secrets are redacted`() = runTest {
+        logger.i(
+            category = LogCategory.BULK,
+            message = """Running curl -H "X-Vault-Token: vault-secret-99" -H "X-Probe: ok" https://api.corp""",
+            details = "Api-Key: secret-api-key\nX-Probe: ok",
+        )
+        logger.awaitIdle()
+
+        val entry = logger.getEntries().single()
+        assertFalse(entry.message.contains("vault-secret-99"))
+        assertTrue(entry.message.contains("X-Probe: ok"))
+        assertFalse(entry.details!!.contains("secret-api-key"))
+        assertTrue(entry.details!!.contains("X-Probe: ok"))
+    }
+
+    @Test
     fun `hasUnreadErrorFlow flips true on ERROR and clears on markErrorsRead`() = runTest {
         assertFalse(logger.hasUnreadErrorFlow.value)
 
