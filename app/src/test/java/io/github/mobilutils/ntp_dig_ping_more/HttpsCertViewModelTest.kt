@@ -1,11 +1,17 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import androidx.lifecycle.ViewModel
+import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfig
+import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import io.github.mobilutils.ntp_dig_ping_more.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -738,5 +744,63 @@ class HttpsCertViewModelTest {
         val state = vm.uiState.value
         assertTrue(state is HttpsCertUiState.Error)
         assertEquals(UiText.Plain("Device has no routable IPv6 address"), (state as HttpsCertUiState.Error).message)
+    }
+
+    @Test
+    fun `MDM unrelated change preserves user-edited fields while targeted change applies`() = runTest {
+        val mdmFlow = MutableStateFlow(ManagedConfig(httpsCertHost = "internal.corp", httpsCertPort = "8443"))
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns mdmFlow
+        }
+
+        val vm = HttpsCertViewModel(
+            repository = repository,
+            historyStore = historyStore,
+            managedConfigRepository = mdmRepo,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("internal.corp", vm.host.value)
+        assertEquals("8443", vm.port.value)
+
+        vm.onHostChange("example.com")
+        vm.onPortChange("443")
+
+        mdmFlow.value = ManagedConfig(
+            httpsCertHost = "internal.corp",
+            httpsCertPort = "8443",
+            ntpServer = "pool.ntp.org",
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("example.com", vm.host.value)
+        assertEquals("443", vm.port.value)
+
+        // Updating only httpsCertHost leaves user-edited port untouched
+        mdmFlow.value = ManagedConfig(
+            httpsCertHost = "api.corp",
+            httpsCertPort = "8443",
+            ntpServer = "pool.ntp.org",
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("api.corp", vm.host.value)
+        assertEquals("443", vm.port.value)
+
+        mdmFlow.value = ManagedConfig(httpsCertHost = "api.corp", httpsCertPort = "9443")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("9443", vm.port.value)
+    }
+
+    @Test
+    fun `onCleared unregisters ManagedConfigRepository`() = runTest {
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns MutableStateFlow(ManagedConfig())
+        }
+        val vm = HttpsCertViewModel(
+            repository = repository,
+            historyStore = historyStore,
+            managedConfigRepository = mdmRepo,
+        )
+
+        ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(vm)
+        verify(exactly = 1) { mdmRepo.unregister() }
     }
 }

@@ -1,11 +1,17 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import androidx.lifecycle.ViewModel
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfig
+import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -360,5 +366,79 @@ class DigViewModelTest {
         advanceUntilIdle()
 
         assertEquals(DigStatus.FAILED, viewModel.uiState.value.history[0].status)
+    }
+
+    @Test
+    fun `MDM unrelated change preserves user-edited fields while targeted change applies`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val historyStore = mockk<DigHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val mdmFlow = MutableStateFlow(ManagedConfig(digServer = "10.0.0.53", digFqdn = "corp.local"))
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns mdmFlow
+        }
+
+        val viewModel = DigViewModel(
+            repository = mockk(relaxed = true),
+            historyStore = historyStore,
+            settingsRepository = fakeSettingsRepository(),
+            managedConfigRepository = mdmRepo,
+        )
+        advanceUntilIdle()
+        assertEquals("10.0.0.53", viewModel.uiState.value.dnsServer)
+        assertEquals("corp.local", viewModel.uiState.value.fqdn)
+
+        viewModel.onDnsServerChange("1.1.1.1")
+        viewModel.onFqdnChange("example.org")
+
+        // Unrelated MDM update preserves user edits
+        mdmFlow.value = ManagedConfig(
+            digServer = "10.0.0.53",
+            digFqdn = "corp.local",
+            appVerboseLoggingEnabled = true,
+        )
+        advanceUntilIdle()
+        assertEquals("1.1.1.1", viewModel.uiState.value.dnsServer)
+        assertEquals("example.org", viewModel.uiState.value.fqdn)
+
+        // Updating only digServer applies dnsServer and leaves user-edited fqdn intact
+        mdmFlow.value = ManagedConfig(
+            digServer = "9.9.9.9",
+            digFqdn = "corp.local",
+            appVerboseLoggingEnabled = true,
+        )
+        advanceUntilIdle()
+        assertEquals("9.9.9.9", viewModel.uiState.value.dnsServer)
+        assertEquals("example.org", viewModel.uiState.value.fqdn)
+
+        // Updating digFqdn applies fqdn
+        mdmFlow.value = ManagedConfig(digServer = "9.9.9.9", digFqdn = "internal.corp")
+        advanceUntilIdle()
+        assertEquals("internal.corp", viewModel.uiState.value.fqdn)
+    }
+
+    @Test
+    fun `onCleared unregisters ManagedConfigRepository`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val historyStore = mockk<DigHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns MutableStateFlow(ManagedConfig())
+        }
+        val viewModel = DigViewModel(
+            repository = mockk(relaxed = true),
+            historyStore = historyStore,
+            settingsRepository = fakeSettingsRepository(),
+            managedConfigRepository = mdmRepo,
+        )
+
+        ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(viewModel)
+        verify(exactly = 1) { mdmRepo.unregister() }
     }
 }

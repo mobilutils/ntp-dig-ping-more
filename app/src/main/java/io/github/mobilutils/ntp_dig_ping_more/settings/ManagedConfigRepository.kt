@@ -8,9 +8,13 @@ import android.content.RestrictionsManager
 import android.os.Build
 import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /**
  * Typed data class representing all MDM-configurable fields.
@@ -83,6 +87,30 @@ data class ManagedConfig(
         bulkActionsAutoRun ||
         appLoggingEnabled != null ||
         appVerboseLoggingEnabled != null
+}
+
+/**
+ * Collects a single nullable key from [ManagedConfigRepository.configFlow] inside [scope],
+ * only reacting when that specific key changes ([distinctUntilChanged]).
+ *
+ * `null` values are ignored *after* [distinctUntilChanged] so that clearing a key leaves the
+ * user's current field value intact, while later re-pushing the same non-null value still applies.
+ */
+inline fun <T> ManagedConfigRepository.collectKey(
+    scope: CoroutineScope,
+    crossinline selector: (ManagedConfig) -> T?,
+    crossinline onValue: suspend (T) -> Unit,
+) {
+    scope.launch {
+        configFlow
+            .map { selector(it) }
+            .distinctUntilChanged()
+            .collect { value ->
+                if (value != null) {
+                    onValue(value)
+                }
+            }
+    }
 }
 
 /**

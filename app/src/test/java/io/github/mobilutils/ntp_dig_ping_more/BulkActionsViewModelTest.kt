@@ -1,6 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
 import android.content.Context
+import androidx.lifecycle.ViewModel
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.mockk.coEvery
@@ -9,6 +10,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -653,5 +655,46 @@ class BulkActionsViewModelTest {
         assertFalse(csvReport.contains("super-secret"))
         assertTrue(csvReport.contains("Authorization: ••••••"))
         assertTrue(csvReport.contains("X-Probe: ok"))
+    }
+
+    @Test
+    fun `unrelated MDM update does not re-trigger autoRun execution`() = runTest {
+        val validJson = """{"run":{"cmd1":"ping -c 1 1.1.1.1"}}"""
+        every { BulkConfigParser.parse(validJson) } returns BulkConfig(
+            outputFile = null,
+            commands = mapOf("cmd1" to "ping -c 1 1.1.1.1"),
+        )
+        val mockRepo = mockk<BulkActionsRepository>(relaxed = true)
+        coEvery { mockRepo.executeSingleCommand(any(), any(), any()) } returns BulkCommandSuccess(
+            commandName = "cmd1",
+            command = "ping -c 1 1.1.1.1",
+            outputLines = listOf("ok"),
+            durationMs = 5L,
+        )
+
+        val mdmFlow = MutableStateFlow(ManagedConfig(bulkActionsJson = validJson, bulkActionsAutoRun = true))
+        val mockMdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns mdmFlow
+        }
+
+        val vm = BulkActionsViewModel(
+            context = mockk(relaxed = true),
+            repository = mockRepo,
+            managedConfigRepository = mockMdmRepo,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        coVerify(exactly = 1) { mockRepo.executeSingleCommand(any(), any(), any()) }
+
+        // Push unrelated MDM key change -> autoRun must not trigger again
+        mdmFlow.value = ManagedConfig(
+            bulkActionsJson = validJson,
+            bulkActionsAutoRun = true,
+            pingHost = "8.8.8.8",
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        coVerify(exactly = 1) { mockRepo.executeSingleCommand(any(), any(), any()) }
+
+        ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(vm)
+        verify(exactly = 1) { mockMdmRepo.unregister() }
     }
 }

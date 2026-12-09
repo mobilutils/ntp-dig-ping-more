@@ -16,12 +16,14 @@ import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsKeys
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
+import io.github.mobilutils.ntp_dig_ping_more.settings.collectKey
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -186,80 +188,78 @@ class SettingsViewModel(
          // Load persisted proxy config on creation, then apply MDM overrides on top.
         viewModelScope.launch {
             val config = settingsRepository.proxyConfigFlow.first()
-             _uiState.value = _uiState.value.copy(
-                proxyEnabled          = config.enabled,
-                proxyPacUrl           = config.pacUrl,
-                proxyLastTested       = config.lastTested,
-                proxyTestResult       = config.lastTestResult,
-                proxyLoggingEnabled  = config.loggingEnabled,
-             )
+            _uiState.update {
+                it.copy(
+                    proxyEnabled          = config.enabled,
+                    proxyPacUrl           = config.pacUrl,
+                    proxyLastTested       = config.lastTested,
+                    proxyTestResult       = config.lastTestResult,
+                    proxyLoggingEnabled  = config.loggingEnabled,
+                )
+            }
              // Sync logger toggle from persisted state
             proxyPacLogger.enabled = config.loggingEnabled
-         }
 
-        // Apply MDM proxy defaults (overridable — user retains full control).
-        managedConfigRepository?.let { repo ->
-            viewModelScope.launch {
-                repo.configFlow.collect { config ->
-                    val current = _uiState.value
-                    var changed = false
-                    var updated = current
-
-                    config.proxyEnabled?.let { mdmEnabled ->
-                        if (mdmEnabled != current.proxyEnabled) {
-                            updated = updated.copy(proxyEnabled = mdmEnabled)
-                            changed = true
-                        }
-                    }
-                    config.proxyPacUrl?.let { mdmUrl ->
-                        if (mdmUrl != current.proxyPacUrl) {
-                            updated = updated.copy(proxyPacUrl = mdmUrl, proxyPacUrlError = null)
-                            proxyResolver.clearCache()
-                            changed = true
-                        }
-                    }
-                    config.proxyLoggingEnabled?.let { mdmLogging ->
-                        if (mdmLogging != current.proxyLoggingEnabled) {
-                            updated = updated.copy(proxyLoggingEnabled = mdmLogging)
-                            proxyPacLogger.enabled = mdmLogging
-                            changed = true
-                        }
-                    }
-
-                    if (changed) {
-                        _uiState.value = updated
+            // Apply MDM proxy defaults (overridable — user retains full control).
+            managedConfigRepository?.let { repo ->
+                repo.collectKey(this, { it.proxyEnabled }) { mdmEnabled ->
+                    if (mdmEnabled != _uiState.value.proxyEnabled) {
+                        _uiState.update { it.copy(proxyEnabled = mdmEnabled) }
                         saveCurrentProxyConfig()
                     }
-
-                    config.ipv6DnsResolution?.let { mdmIpv6 ->
-                        if (mdmIpv6 != _uiState.value.ipv6DnsResolution) {
-                            _uiState.value = _uiState.value.copy(
-                                ipv6DnsResolution = mdmIpv6,
-                                hasDeviceIpv6 = deviceIpv6Checker(),
-                            )
-                            settingsRepository.updateIpv6DnsResolution(mdmIpv6)
-                        }
+                }
+                repo.collectKey(this, { it.proxyPacUrl }) { mdmUrl ->
+                    if (mdmUrl != _uiState.value.proxyPacUrl) {
+                        proxyResolver.clearCache()
+                        _uiState.update { it.copy(proxyPacUrl = mdmUrl, proxyPacUrlError = null) }
+                        saveCurrentProxyConfig()
                     }
-
-                    config.appLoggingEnabled?.let { mdmAppLogging ->
-                        if (mdmAppLogging != _uiState.value.appLoggingEnabled) {
-                            appLogger?.enabled = mdmAppLogging
-                            _uiState.value = _uiState.value.copy(appLoggingEnabled = mdmAppLogging)
-                            settingsRepository.updateAppLoggingEnabled(mdmAppLogging)
-                        }
+                }
+                repo.collectKey(this, { it.proxyLoggingEnabled }) { mdmLogging ->
+                    if (mdmLogging != _uiState.value.proxyLoggingEnabled) {
+                        proxyPacLogger.enabled = mdmLogging
+                        _uiState.update { it.copy(proxyLoggingEnabled = mdmLogging) }
+                        saveCurrentProxyConfig()
                     }
+                }
+            }
+         }
 
-                    config.appVerboseLoggingEnabled?.let { mdmVerbose ->
-                        if (mdmVerbose != _uiState.value.appVerboseLoggingEnabled) {
-                            appLogger?.verboseEnabled = mdmVerbose
-                            _uiState.value = _uiState.value.copy(appVerboseLoggingEnabled = mdmVerbose)
-                            settingsRepository.updateVerboseLoggingEnabled(mdmVerbose)
-                        }
+        managedConfigRepository?.let { repo ->
+            repo.collectKey(viewModelScope, { it.ipv6DnsResolution }) { mdmIpv6 ->
+                if (mdmIpv6 != _uiState.value.ipv6DnsResolution) {
+                    _uiState.update {
+                        it.copy(
+                            ipv6DnsResolution = mdmIpv6,
+                            hasDeviceIpv6 = deviceIpv6Checker(),
+                        )
                     }
+                    settingsRepository.updateIpv6DnsResolution(mdmIpv6)
+                }
+            }
+
+            repo.collectKey(viewModelScope, { it.appLoggingEnabled }) { mdmAppLogging ->
+                if (mdmAppLogging != _uiState.value.appLoggingEnabled) {
+                    appLogger?.enabled = mdmAppLogging
+                    _uiState.update { it.copy(appLoggingEnabled = mdmAppLogging) }
+                    settingsRepository.updateAppLoggingEnabled(mdmAppLogging)
+                }
+            }
+
+            repo.collectKey(viewModelScope, { it.appVerboseLoggingEnabled }) { mdmVerbose ->
+                if (mdmVerbose != _uiState.value.appVerboseLoggingEnabled) {
+                    appLogger?.verboseEnabled = mdmVerbose
+                    _uiState.update { it.copy(appVerboseLoggingEnabled = mdmVerbose) }
+                    settingsRepository.updateVerboseLoggingEnabled(mdmVerbose)
                 }
             }
         }
      }
+
+    override fun onCleared() {
+        super.onCleared()
+        managedConfigRepository?.unregister()
+    }
 
      // ── Timeout actions ──────────────────────────────────────────────────────
 

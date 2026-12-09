@@ -1,11 +1,17 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import androidx.lifecycle.ViewModel
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfig
+import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -445,5 +451,84 @@ class NtpViewModelTest {
         advanceUntilIdle()
         assertFalse(ipv6Enabled)
         assertFalse(viewModel.uiState.value.resultIsIpv6)
+    }
+
+    @Test
+    fun `MDM unrelated change preserves user-edited fields while targeted change applies`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val historyStore = mockk<NtpHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val mdmFlow = MutableStateFlow(ManagedConfig(ntpServer = "ntp.corp.local", ntpPort = "1123"))
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns mdmFlow
+        }
+
+        val viewModel = SimpleNtpViewModel(
+            repository = mockk(relaxed = true),
+            historyStore = historyStore,
+            settingsRepository = fakeSettingsRepository(),
+            managedConfigRepository = mdmRepo,
+        )
+        advanceUntilIdle()
+        assertEquals("ntp.corp.local", viewModel.uiState.value.serverAddress)
+        assertEquals("1123", viewModel.uiState.value.port)
+
+        // User edits both fields locally
+        viewModel.onServerAddressChange("time.custom.org")
+        viewModel.onPortChange("1230")
+
+        // Unrelated MDM update must not overwrite user input
+        mdmFlow.value = ManagedConfig(
+            ntpServer = "ntp.corp.local",
+            ntpPort = "1123",
+            appVerboseLoggingEnabled = true,
+        )
+        advanceUntilIdle()
+        assertEquals("time.custom.org", viewModel.uiState.value.serverAddress)
+        assertEquals("1230", viewModel.uiState.value.port)
+
+        // Updating only ntpServer updates serverAddress and leaves user-edited port untouched
+        mdmFlow.value = ManagedConfig(
+            ntpServer = "ntp2.corp.local",
+            ntpPort = "1123",
+            appVerboseLoggingEnabled = true,
+        )
+        advanceUntilIdle()
+        assertEquals("ntp2.corp.local", viewModel.uiState.value.serverAddress)
+        assertEquals("1230", viewModel.uiState.value.port)
+
+        // Removing and re-pushing the same ntpPort re-applies cleanly
+        mdmFlow.value = ManagedConfig(ntpServer = "ntp2.corp.local", ntpPort = null)
+        advanceUntilIdle()
+        assertEquals("1230", viewModel.uiState.value.port)
+
+        mdmFlow.value = ManagedConfig(ntpServer = "ntp2.corp.local", ntpPort = "1123")
+        advanceUntilIdle()
+        assertEquals("1123", viewModel.uiState.value.port)
+    }
+
+    @Test
+    fun `onCleared unregisters ManagedConfigRepository`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val historyStore = mockk<NtpHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns MutableStateFlow(ManagedConfig())
+        }
+        val viewModel = SimpleNtpViewModel(
+            repository = mockk(relaxed = true),
+            historyStore = historyStore,
+            settingsRepository = fakeSettingsRepository(),
+            managedConfigRepository = mdmRepo,
+        )
+
+        ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(viewModel)
+        verify(exactly = 1) { mdmRepo.unregister() }
     }
 }

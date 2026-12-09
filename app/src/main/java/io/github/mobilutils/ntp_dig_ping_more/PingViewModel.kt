@@ -9,6 +9,7 @@ import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import io.github.mobilutils.ntp_dig_ping_more.settings.HistorySettingsSync
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
+import io.github.mobilutils.ntp_dig_ping_more.settings.collectKey
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -121,13 +123,9 @@ class PingViewModel(
         }
         // Apply MDM default host (overridable — user can still change it).
         managedConfigRepository?.let { repo ->
-            viewModelScope.launch {
-                repo.configFlow.collect { config ->
-                    val current = _uiState.value
-                    val newHost = config.pingHost ?: current.host
-                    if (newHost != current.host) {
-                        _uiState.value = current.copy(host = newHost)
-                    }
+            repo.collectKey(viewModelScope, { it.pingHost }) { newHost ->
+                _uiState.update { current ->
+                    if (newHost != current.host) current.copy(host = newHost) else current
                 }
             }
         }
@@ -378,6 +376,7 @@ class PingViewModel(
     override fun onCleared() {
         super.onCleared()
         pingProcess?.destroy()
+        managedConfigRepository?.unregister()
     }
 
     // ── Factory ───────────────────────────────────────────────────────────────

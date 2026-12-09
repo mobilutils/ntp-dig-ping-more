@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
 import io.github.mobilutils.ntp_dig_ping_more.settings.HistorySettingsSync
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
+import io.github.mobilutils.ntp_dig_ping_more.settings.collectKey
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,13 +102,18 @@ class HttpsCertViewModel(
         }
         // Apply MDM defaults (overridable — user can still change host/port).
         managedConfigRepository?.let { repo ->
-            viewModelScope.launch {
-                repo.configFlow.collect { config ->
-                    config.httpsCertHost?.let { if (it != _host.value) _host.value = it }
-                    config.httpsCertPort?.let { if (it != _port.value) _port.value = it }
-                }
+            repo.collectKey(viewModelScope, { it.httpsCertHost }) { newHost ->
+                if (_host.value != newHost) _host.value = newHost
+            }
+            repo.collectKey(viewModelScope, { it.httpsCertPort }) { newPort ->
+                if (_port.value != newPort) _port.value = newPort
             }
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        managedConfigRepository?.unregister()
     }
 
     fun onHostChange(value: String) {
