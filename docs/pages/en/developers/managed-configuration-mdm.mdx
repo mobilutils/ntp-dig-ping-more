@@ -32,8 +32,8 @@ UI state  (user can still edit all fields)
 
 | File | Purpose |
 |---|---|
-| `app/src/main/res/xml/app_restrictions.xml` | Schema exposed to MDM consoles (17 fields in 8 categories) |
-| `settings/ManagedConfigRepository.kt` | `ManagedConfig` typed data class (17 fields) + reads `RestrictionsManager` & exposes `StateFlow<ManagedConfig>` |
+| `app/src/main/res/xml/app_restrictions.xml` | Schema exposed to MDM consoles (18 fields in 9 categories) |
+| `settings/ManagedConfigRepository.kt` | `ManagedConfig` typed data class (18 fields) + reads `RestrictionsManager` & exposes `StateFlow<ManagedConfig>` |
 | `AndroidManifest.xml` | `android.content.APP_RESTRICTIONS` meta-data registration |
 
 ---
@@ -110,6 +110,12 @@ so the app behaves identically to before — no code path is affected.
 <Callout type="info">
 `bulk_actions_json` takes precedence over `bulk_actions_url` when both are set.
 </Callout>
+
+### Managed Presets (`presets_json`)
+
+| Key | Type | Default | Behaviour |
+|---|---|---|---|
+| `presets_json` | `string` | `""` | Inline JSON (`schemaVersion: 1`) declaring read-only `MDM` tool presets; parsed by `ManagedPresetProvider` into `PresetRepository.replaceManagedPresets()` and exposed under Device Info diagnostics (`MdmPresetDiagnostics`) |
 
 ---
 

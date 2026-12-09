@@ -26,6 +26,7 @@ enum class MdmFieldCategory(@get:StringRes val titleResId: Int) {
     PROXY(R.string.mdm_section_proxy),
     BULK_ACTIONS(R.string.mdm_section_bulk_actions),
     LOGGING(R.string.mdm_section_logging),
+    PRESETS(R.string.mdm_section_presets),
 }
 
 /**
@@ -59,7 +60,7 @@ data class ShowMdmConfigUiState(
     val displayedFields: List<MdmRestrictionField> = emptyList(),
     val groupedFields: Map<MdmFieldCategory, List<MdmRestrictionField>> = emptyMap(),
     val configuredCount: Int = 0,
-    val totalCount: Int = 17,
+    val totalCount: Int = 18,
     val selectedFilter: ShowMdmConfigFilter = ShowMdmConfigFilter.ALL,
     val searchQuery: String = "",
 )
@@ -371,6 +372,19 @@ class ShowMDMConfigurationsViewModel(
                     defaultValue = "false",
                     value = config.appVerboseLoggingEnabled?.toString(),
                     isSet = config.appVerboseLoggingEnabled != null,
+                ),
+
+                // 9. Presets
+                MdmRestrictionField(
+                    key = "presets_json",
+                    titleResId = R.string.mdm_presets_json_title,
+                    type = "string",
+                    category = MdmFieldCategory.PRESETS,
+                    defaultValue = "",
+                    value = config.presetsJson?.let {
+                        SensitiveHeaderHelper.redactPresetsJson(it)
+                    },
+                    isSet = config.presetsJson != null,
                 ),
             )
         }

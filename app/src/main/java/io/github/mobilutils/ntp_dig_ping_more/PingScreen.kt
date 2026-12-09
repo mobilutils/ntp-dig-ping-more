@@ -264,6 +264,7 @@ fun PingScreen(
             enabled = !uiState.isRunning,
             onChipClick = { preset -> presetModalState.onChipClick(preset, presetState, vm.presetController) },
             onOpenPicker = { presetModalState.showPickerSheet = true },
+            onDismissRemovedMdmNotice = { vm.presetController.dismissRemovedMdmNotice() },
         )
 
         // ── Hostname field (always visible) ───────────────────────────

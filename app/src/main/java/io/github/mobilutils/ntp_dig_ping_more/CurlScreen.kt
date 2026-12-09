@@ -153,13 +153,14 @@ fun CurlScreen(
             )
         }
 
-        if (presetState.presetsForFeature.isNotEmpty()) {
+        if (presetState.presetsForFeature.isNotEmpty() || presetState.removedMdmPresetName != null) {
             item {
                 PresetSelectorBar(
                     presetState = presetState,
                     enabled = !isLoading,
                     onChipClick = { preset -> presetModalState.onChipClick(preset, presetState, vm.presetController) },
                     onOpenPicker = { presetModalState.showPickerSheet = true },
+                    onDismissRemovedMdmNotice = { vm.presetController.dismissRemovedMdmNotice() },
                 )
             }
         }

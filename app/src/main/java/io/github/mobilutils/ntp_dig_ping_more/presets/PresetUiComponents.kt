@@ -85,13 +85,15 @@ object PresetTestTags {
     const val MODIFIED_SAVE_AS_NEW_BUTTON = "preset_modified_save_as_new_button"
     const val MODIFIED_RESET_BUTTON = "preset_modified_reset_button"
     const val MODIFIED_UNSELECT_BUTTON = "preset_modified_unselect_button"
+    const val REMOVED_MDM_CHIP = "preset_removed_mdm_chip"
 
     fun chipTag(id: String): String = "preset_chip_$id"
 }
 
 /**
  * Reusable preset selector bar rendered above input fields ONLY when at least one
- * preset exists for [presetState.feature]. Renders nothing (`0.dp`) when 0 presets exist.
+ * preset exists for [presetState.feature] or a removed-MDM notice chip is visible.
+ * Renders nothing (`0.dp`) when 0 presets and no removed-MDM notice exist.
  */
 @Composable
 fun PresetSelectorBar(
@@ -100,8 +102,10 @@ fun PresetSelectorBar(
     onChipClick: (Preset) -> Unit,
     onOpenPicker: () -> Unit,
     modifier: Modifier = Modifier,
+    onDismissRemovedMdmNotice: () -> Unit = {},
 ) {
-    if (presetState.presetsForFeature.isEmpty()) return
+    val removedName = presetState.removedMdmPresetName
+    if (presetState.presetsForFeature.isEmpty() && removedName == null) return
 
     val activeRef = presetState.selectedPreset?.ref
     val modifiedSuffix = stringResource(R.string.preset_chip_modified_suffix)
@@ -118,6 +122,30 @@ fun PresetSelectorBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (removedName != null) {
+                item(key = "__removed_mdm_notice__") {
+                    FilterChip(
+                        selected = false,
+                        onClick = onDismissRemovedMdmNotice,
+                        enabled = enabled,
+                        modifier = Modifier.testTag(PresetTestTags.REMOVED_MDM_CHIP),
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.Clear,
+                                contentDescription = stringResource(R.string.preset_cd_dismiss),
+                                modifier = Modifier.size(15.dp),
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.preset_custom_removed_by_it, removedName),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
+                }
+            }
             items(
                 items = presetState.chipBarPresets,
                 key = { it.ref.toStorageKey() },
@@ -192,25 +220,27 @@ fun PresetSelectorBar(
             }
         }
 
-        OutlinedButton(
-            onClick = onOpenPicker,
-            enabled = enabled,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier
-                .height(34.dp)
-                .testTag(PresetTestTags.MORE_BUTTON),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Bookmarks,
-                contentDescription = stringResource(R.string.preset_cd_more),
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = stringResource(R.string.preset_btn_more),
-                style = MaterialTheme.typography.labelMedium,
-            )
+        if (presetState.presetsForFeature.isNotEmpty()) {
+            OutlinedButton(
+                onClick = onOpenPicker,
+                enabled = enabled,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .height(34.dp)
+                    .testTag(PresetTestTags.MORE_BUTTON),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Bookmarks,
+                    contentDescription = stringResource(R.string.preset_cd_more),
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = stringResource(R.string.preset_btn_more),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
         }
     }
 }
@@ -349,6 +379,7 @@ fun ToolPresetModalsHost(
         ActivePresetActionsDialog(
             preset = active,
             isModified = presetState.isModified,
+            updatedByIt = presetState.updatedByItWhileModified,
             canUpdateWithForm = !active.isProtected && presetState.isModified && canSaveCurrentForm,
             canSaveAsNew = canSaveCurrentForm,
             onDismiss = { modalState.showQuickActionsDialog = false },
@@ -636,6 +667,7 @@ private fun SaveOrEditPresetDialog(
 private fun ActivePresetActionsDialog(
     preset: Preset,
     isModified: Boolean,
+    updatedByIt: Boolean,
     canUpdateWithForm: Boolean,
     canSaveAsNew: Boolean,
     onDismiss: () -> Unit,
@@ -700,7 +732,11 @@ private fun ActivePresetActionsDialog(
                     ) {
                         Icon(Icons.Filled.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.preset_action_reset))
+                        Text(
+                            stringResource(
+                                if (updatedByIt) R.string.preset_action_reset_updated else R.string.preset_action_reset
+                            )
+                        )
                     }
                 } else if (onEditMetadata != null) {
                     OutlinedButton(

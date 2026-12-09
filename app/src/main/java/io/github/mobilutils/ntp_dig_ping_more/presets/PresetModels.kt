@@ -273,6 +273,7 @@ data class PresetCatalog(
     val selections: Map<PresetFeature, PresetRef> = emptyMap(),
     val pinned: Set<PresetRef> = emptySet(),
     val recentOrder: List<PresetRef> = emptyList(),
+    val removedMdmNotices: Map<PresetFeature, String> = emptyMap(),
 ) {
     fun forFeature(feature: PresetFeature): List<Preset> =
         presets.filter { it.feature == feature }

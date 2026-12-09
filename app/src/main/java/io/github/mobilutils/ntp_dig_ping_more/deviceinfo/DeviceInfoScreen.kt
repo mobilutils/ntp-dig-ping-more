@@ -79,7 +79,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.mobilutils.ntp_dig_ping_more.R
+import io.github.mobilutils.ntp_dig_ping_more.presets.ManagedPresetProvider
+import io.github.mobilutils.ntp_dig_ping_more.presets.MdmPresetDiagnostics
 import io.github.mobilutils.ntp_dig_ping_more.ui.theme.NtpDigPingMoreTheme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Optional runtime permission for the Device Info screen.
@@ -106,6 +111,8 @@ fun DeviceInfoScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val managedPresetProvider = remember(context) { ManagedPresetProvider.getInstance(context) }
+    val presetDiagnostics by managedPresetProvider.diagnostics.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -173,6 +180,7 @@ fun DeviceInfoScreen(
             is DeviceInfoState.Success -> {
                 DeviceInfoContent(
                     deviceInfo = state.deviceInfo,
+                    presetDiagnostics = presetDiagnostics,
                     modifier = Modifier.padding(innerPadding),
                 )
             }
@@ -268,6 +276,7 @@ private fun ErrorContent(
 @Composable
 private fun DeviceInfoContent(
     deviceInfo: DeviceInfo,
+    presetDiagnostics: MdmPresetDiagnostics = MdmPresetDiagnostics(),
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -391,7 +400,10 @@ private fun DeviceInfoContent(
 
         // ── Security & MDM ─────────────────────────────────────────────
         item {
-            MdmStatusCard(deviceInfo = deviceInfo)
+            MdmStatusCard(
+                deviceInfo = deviceInfo,
+                presetDiagnostics = presetDiagnostics,
+            )
         }
 
     }
@@ -409,6 +421,7 @@ private fun DeviceInfoContent(
 @Composable
 private fun MdmStatusCard(
     deviceInfo: DeviceInfo,
+    presetDiagnostics: MdmPresetDiagnostics = MdmPresetDiagnostics(),
     modifier: Modifier = Modifier,
 ) {
     Card(
@@ -510,7 +523,73 @@ private fun MdmStatusCard(
                     )
                 }
             }
+
+            val hasPresetDiagnostics =
+                presetDiagnostics.managedCount > 0 ||
+                    presetDiagnostics.schemaVersion != null ||
+                    presetDiagnostics.lastAppliedTimestamp != null ||
+                    presetDiagnostics.lastParseError != null
+            if (hasPresetDiagnostics) {
+                Spacer(Modifier.height(10.dp))
+                MdmDiagnosticRow(
+                    label = stringResource(R.string.device_info_mdm_presets_count),
+                    value = presetDiagnostics.managedCount.toString(),
+                )
+                presetDiagnostics.schemaVersion?.let { version ->
+                    Spacer(Modifier.height(6.dp))
+                    MdmDiagnosticRow(
+                        label = stringResource(R.string.device_info_mdm_presets_schema),
+                        value = "v$version",
+                    )
+                }
+                presetDiagnostics.lastAppliedTimestamp?.let { timestamp ->
+                    val formattedTime = remember(timestamp) {
+                        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(timestamp))
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    MdmDiagnosticRow(
+                        label = stringResource(R.string.device_info_mdm_presets_last_applied),
+                        value = formattedTime,
+                    )
+                }
+                presetDiagnostics.lastParseError?.let { errorMsg ->
+                    Spacer(Modifier.height(6.dp))
+                    MdmDiagnosticRow(
+                        label = stringResource(R.string.device_info_mdm_presets_error),
+                        value = errorMsg,
+                        isError = true,
+                    )
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun MdmDiagnosticRow(
+    label: String,
+    value: String,
+    isError: Boolean = false,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1.5f),
+        )
     }
 }
 

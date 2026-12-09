@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.lifecycle.lifecycleScope
 import io.github.mobilutils.ntp_dig_ping_more.presets.HistoryRowPresetStarButton
+import io.github.mobilutils.ntp_dig_ping_more.presets.ManagedPresetProvider
 import io.github.mobilutils.ntp_dig_ping_more.presets.NtpPresetConfig
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetSelectorBar
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetStarActionButton
@@ -221,6 +222,8 @@ class MainActivity : ComponentActivity() {
             logFile = File(applicationContext.filesDir, "app-logs.log"),
         )
         appLogger.installCrashHandler()
+        // Register initial MDM presets sync guard synchronously before Compose creates ViewModels.
+        ManagedPresetProvider.getInstance(applicationContext)
 
         lifecycleScope.launch {
             val settingsRepo = SettingsRepository(applicationContext)
@@ -646,6 +649,7 @@ fun NtpCheckScreen(
             enabled = !uiState.isLoading,
             onChipClick = { preset -> presetModalState.onChipClick(preset, presetState, viewModel.presetController) },
             onOpenPicker = { presetModalState.showPickerSheet = true },
+            onDismissRemovedMdmNotice = { viewModel.presetController.dismissRemovedMdmNotice() },
         )
 
         // ── Server Address + Port Row ─────────────────────────────────

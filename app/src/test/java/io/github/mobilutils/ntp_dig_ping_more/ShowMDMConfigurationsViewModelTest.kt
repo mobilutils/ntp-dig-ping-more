@@ -26,7 +26,7 @@ class ShowMDMConfigurationsViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
 
-    private val expected17Keys = listOf(
+    private val expected18Keys = listOf(
         "ntp_default_server",
         "ntp_default_port",
         "dig_default_server",
@@ -44,6 +44,7 @@ class ShowMDMConfigurationsViewModelTest {
         "bulk_actions_auto_run",
         "app_logging_enabled",
         "app_verbose_logging_enabled",
+        "presets_json",
     )
 
     @Before
@@ -57,15 +58,15 @@ class ShowMDMConfigurationsViewModelTest {
     }
 
     @Test
-    fun `initialState_containsExactly17FieldsFromAppRestrictions`() = runTest {
+    fun `initialState_containsExactly18FieldsFromAppRestrictions`() = runTest {
         val viewModel = ShowMDMConfigurationsViewModel(managedConfigRepository = null)
         val state = viewModel.uiState.value
 
-        assertEquals(17, state.totalCount)
-        assertEquals(17, state.allFields.size)
+        assertEquals(18, state.totalCount)
+        assertEquals(18, state.allFields.size)
 
         val actualKeys = state.allFields.map { it.key }
-        assertEquals(expected17Keys, actualKeys)
+        assertEquals(expected18Keys, actualKeys)
     }
 
     @Test
@@ -83,7 +84,7 @@ class ShowMDMConfigurationsViewModelTest {
         val state = viewModel.uiState.value
         assertFalse(state.isManaged)
         assertEquals(0, state.configuredCount)
-        assertEquals(17, state.displayedFields.size)
+        assertEquals(18, state.displayedFields.size)
         assertTrue(state.allFields.all { !it.isSet })
     }
 
@@ -150,7 +151,7 @@ class ShowMDMConfigurationsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         // Filter ALL
-        assertEquals(17, viewModel.uiState.value.displayedFields.size)
+        assertEquals(18, viewModel.uiState.value.displayedFields.size)
 
         // Filter CONFIGURED
         viewModel.setFilter(ShowMdmConfigFilter.CONFIGURED)
@@ -163,7 +164,7 @@ class ShowMDMConfigurationsViewModelTest {
         // Filter NOT_SET
         viewModel.setFilter(ShowMdmConfigFilter.NOT_SET)
         val notSetFields = viewModel.uiState.value.displayedFields
-        assertEquals(15, notSetFields.size)
+        assertEquals(16, notSetFields.size)
         assertTrue(notSetFields.all { !it.isSet })
     }
 
@@ -273,5 +274,87 @@ class ShowMDMConfigurationsViewModelTest {
         val exported = viewModel.generateExportText(mockContext)
         assertFalse(exported.contains("my-mdm-secret"))
         assertTrue(exported.contains("Authorization: [REDACTED]"))
+    }
+
+    @Test
+    fun `presetsJson_redactsSensitiveCurlHeadersWhenExportable`() = runTest {
+        val rawPresets = """
+            {
+              "schemaVersion": 1,
+              "presets": {
+                "curl": [
+                  {
+                    "id": "api_health",
+                    "name": "API Health",
+                    "url": "https://api.corp.example.com/health",
+                    "headers": [
+                      {"name": "Authorization", "value": "Bearer super-secret-token"},
+                      {"name": "X-Probe", "value": "ok"}
+                    ]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val mockRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns MutableStateFlow(ManagedConfig(presetsJson = rawPresets))
+            every { hasMdmConfig } returns true
+            every { isAppManagedFlow } returns MutableStateFlow(true)
+        }
+
+        val viewModel = ShowMDMConfigurationsViewModel(managedConfigRepository = mockRepo)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val presetsField = viewModel.uiState.value.allFields.first { it.key == "presets_json" }
+        assertNotNull(presetsField.value)
+        assertFalse(presetsField.value!!.contains("super-secret-token"))
+        assertTrue(presetsField.value!!.contains("[REDACTED]"))
+        assertTrue(presetsField.value!!.contains("X-Probe"))
+    }
+
+    @Test
+    fun `presetsJson_withNonExportablePresetRedactsEntirePayloadInViewerAndExport`() = runTest {
+        val rawPresets = """
+            {
+              "schemaVersion": 1,
+              "presets": {
+                "ntp": [
+                  {"id": "corp_ntp", "name": "Corp NTP", "server": "ntp.secret.internal", "exportable": false}
+                ],
+                "curl": [
+                  {
+                    "id": "secret_api",
+                    "name": "Secret API",
+                    "url": "https://secret.corp.internal/token",
+                    "headers": {"Authorization": "Bearer secret-123"},
+                    "exportable": true
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val mockRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns MutableStateFlow(ManagedConfig(presetsJson = rawPresets))
+            every { hasMdmConfig } returns true
+            every { isAppManagedFlow } returns MutableStateFlow(true)
+        }
+
+        val viewModel = ShowMDMConfigurationsViewModel(managedConfigRepository = mockRepo)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val presetsField = viewModel.uiState.value.allFields.first { it.key == "presets_json" }
+        assertNotNull(presetsField.value)
+        assertFalse(presetsField.value!!.contains("ntp.secret.internal"))
+        assertFalse(presetsField.value!!.contains("secret.corp.internal"))
+        assertFalse(presetsField.value!!.contains("secret-123"))
+        assertTrue(presetsField.value!!.contains("2 preset(s) across 2 tool(s)"))
+
+        val mockContext = mockk<Context>(relaxed = true) {
+            every { getString(any()) } answers { "Localized_${firstArg<Int>()}" }
+        }
+        val exported = viewModel.generateExportText(mockContext)
+        assertFalse(exported.contains("ntp.secret.internal"))
+        assertFalse(exported.contains("secret.corp.internal"))
+        assertFalse(exported.contains("secret-123"))
     }
 }

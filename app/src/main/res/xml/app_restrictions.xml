@@ -15,6 +15,8 @@
       5. HTTPS Cert Inspector defaults
       6. Settings / Proxy PAC
       7. Bulk Actions (zero-touch provisioning)
+      8. Diagnostics & App Logging
+      9. Presets
 -->
 <restrictions xmlns:android="http://schemas.android.com/apk/res/android">
 
@@ -151,5 +153,15 @@
         android:title="@string/mdm_app_verbose_logging_title"
         android:restrictionType="bool"
         android:defaultValue="false" />
+
+    <!-- ════════════════════════════════════════════════════════════════
+         9. Presets
+         ════════════════════════════════════════════════════════════════ -->
+
+    <restriction
+        android:key="presets_json"
+        android:title="@string/mdm_presets_json_title"
+        android:restrictionType="string"
+        android:defaultValue="" />
 
 </restrictions>

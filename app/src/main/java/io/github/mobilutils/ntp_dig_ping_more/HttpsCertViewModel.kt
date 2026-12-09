@@ -120,7 +120,7 @@ class HttpsCertViewModel(
         // Apply MDM defaults (overridable — user can still change host/port), without overriding active presets.
         managedConfigRepository?.let { repo ->
             viewModelScope.launch {
-                presetRepository?.awaitLoaded()
+                presetRepository?.awaitReadyForMdmDefaults()
                 repo.collectKey(viewModelScope, { it.httpsCertHost }) { newHost ->
                     if (!presetController.hasActiveSelection && _host.value != newHost) {
                         _host.value = newHost

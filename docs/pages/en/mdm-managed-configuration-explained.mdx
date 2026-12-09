@@ -29,6 +29,7 @@ The app reads the restrictions at launch and reacts to changes in real time.
 | **HTTPS Certificate** | Default host and port for TLS inspection |
 | **Settings (IPv6 & Proxy PAC)** | Force IPv6 DNS resolution (`AAAA`), enable proxy, PAC script URL, logging toggle |
 | **Bulk Actions** | Full JSON config payload or a URL to fetch it from, plus auto-run on launch |
+| **Managed Presets** | Pre-configured, read-only tool presets (`presets_json`) pushed across NTP, DIG, Ping, Port Scanner, HTTPS Cert, Traceroute, and cURL |
 
 All settings are **overridable defaults** — users retain full control and can
 change any pre-filled value at any time.
@@ -136,6 +137,14 @@ no user interaction required.
 If both are set, the inline JSON is used and the URL is ignored.
 </Callout>
 
+### Managed Presets (`presets_json`)
+
+| Key | Type | Description |
+|---|---|---|
+| `presets_json` | String | Inline JSON (`schemaVersion: 1`) defining read-only IT-managed presets per tool (`ntp`, `dig`, `ping`, `port_scanner`, `https_cert`, `traceroute`, `curl`) |
+
+Push an updated `presets_json` payload at any time to add, update, or remove managed presets without touching users' local presets. Pushing `exportable: false` on sensitive presets hides their payload from the in-app MDM Configuration Viewer export.
+
 ---
 
 ## Typical MDM console workflow (generic)
@@ -156,7 +165,9 @@ users see pre-filled fields immediately after a policy update, without restartin
 ## Detecting managed status
 
 When the app is operating under active MDM restrictions, the **Device Info** screen
-displays a prominent **🛡️ App is managed** badge in the Security & MDM card.  
+displays a prominent **🛡️ App is managed** badge in the Security & MDM card, along
+with managed preset diagnostics (active managed preset count, schema version, last
+applied timestamp, and any `presets_json` parse error).  
 Users and support teams can use this to confirm that the managed configuration is active.
 
 ---
