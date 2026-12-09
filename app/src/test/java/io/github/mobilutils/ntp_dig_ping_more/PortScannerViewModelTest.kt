@@ -1,11 +1,17 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import androidx.lifecycle.ViewModel
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfig
+import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
@@ -317,5 +323,60 @@ class PortScannerViewModelTest {
         assertEquals("Device has no routable IPv6 address", state.errorMessage)
         assertTrue(state.isIpv6)
         assertTrue(state.history.first().isIpv6)
+    }
+
+    @Test
+    fun `MDM unrelated change preserves user-edited host while portScannerHost change applies`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val historyStore = mockk<PortScannerHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val mdmFlow = MutableStateFlow(ManagedConfig(portScannerHost = "10.0.0.10"))
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns mdmFlow
+        }
+
+        val viewModel = PortScannerViewModel(
+            historyStore = historyStore,
+            settingsRepository = fakeSettingsRepository(),
+            managedConfigRepository = mdmRepo,
+            scanDispatcher = testDispatcher,
+        )
+        advanceUntilIdle()
+        assertEquals("10.0.0.10", viewModel.uiState.value.host)
+
+        viewModel.onHostChange("192.168.1.1")
+
+        mdmFlow.value = ManagedConfig(portScannerHost = "10.0.0.10", appVerboseLoggingEnabled = true)
+        advanceUntilIdle()
+        assertEquals("192.168.1.1", viewModel.uiState.value.host)
+
+        mdmFlow.value = ManagedConfig(portScannerHost = "10.0.0.20", appVerboseLoggingEnabled = true)
+        advanceUntilIdle()
+        assertEquals("10.0.0.20", viewModel.uiState.value.host)
+    }
+
+    @Test
+    fun `onCleared unregisters ManagedConfigRepository`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val historyStore = mockk<PortScannerHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns MutableStateFlow(ManagedConfig())
+        }
+        val viewModel = PortScannerViewModel(
+            historyStore = historyStore,
+            settingsRepository = fakeSettingsRepository(),
+            managedConfigRepository = mdmRepo,
+            scanDispatcher = testDispatcher,
+        )
+
+        ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(viewModel)
+        verify(exactly = 1) { mdmRepo.unregister() }
     }
 }

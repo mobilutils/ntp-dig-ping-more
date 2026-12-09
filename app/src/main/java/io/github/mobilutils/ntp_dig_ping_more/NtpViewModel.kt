@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.mobilutils.ntp_dig_ping_more.settings.HistorySettingsSync
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
+import io.github.mobilutils.ntp_dig_ping_more.settings.collectKey
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import java.time.LocalDateTime
@@ -81,20 +83,22 @@ class SimpleNtpViewModel(
         }
         // Apply MDM defaults if a ManagedConfigRepository is available.
         managedConfigRepository?.let { repo ->
-            viewModelScope.launch {
-                repo.configFlow.collect { config ->
-                    val currentState = _uiState.value
-                    val newServer = config.ntpServer ?: currentState.serverAddress
-                    val newPort   = config.ntpPort   ?: currentState.port
-                    if (newServer != currentState.serverAddress || newPort != currentState.port) {
-                        _uiState.value = currentState.copy(
-                            serverAddress = newServer,
-                            port          = newPort,
-                        )
-                    }
+            repo.collectKey(viewModelScope, { it.ntpServer }) { newServer ->
+                _uiState.update { current ->
+                    if (newServer != current.serverAddress) current.copy(serverAddress = newServer) else current
+                }
+            }
+            repo.collectKey(viewModelScope, { it.ntpPort }) { newPort ->
+                _uiState.update { current ->
+                    if (newPort != current.port) current.copy(port = newPort) else current
                 }
             }
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        managedConfigRepository?.unregister()
     }
 
     /** Called whenever the user edits the server address text field. */

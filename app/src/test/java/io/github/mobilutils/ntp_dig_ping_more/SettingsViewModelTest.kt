@@ -2,6 +2,7 @@ package io.github.mobilutils.ntp_dig_ping_more
 
 import android.content.Context
 import android.net.Uri
+import androidx.lifecycle.ViewModel
 import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
 import io.github.mobilutils.ntp_dig_ping_more.logging.LoggingConfig
 import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogPeekMode
@@ -539,5 +540,75 @@ class SettingsViewModelTest {
         assertTrue(vm.uiState.value.ipv6DnsResolution)
         assertTrue(vm.uiState.value.hasDeviceIpv6)
         coVerify { settingsRepository.updateIpv6DnsResolution(true) }
+    }
+
+    @Test
+    fun `MDM unrelated change preserves user settings while targeted change applies`() = runTest {
+        val mdmFlow = MutableStateFlow(
+            ManagedConfig(
+                proxyEnabled = true,
+                ipv6DnsResolution = true,
+                appLoggingEnabled = true,
+            )
+        )
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns mdmFlow
+        }
+        val vm = SettingsViewModel(
+            settingsRepository, proxyResolver, proxyPacLogger,
+            appContext = null,
+            managedConfigRepository = mdmRepo,
+            appLogger = appLogger,
+            deviceIpv6Checker = { true },
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.proxyEnabled)
+        assertTrue(vm.uiState.value.ipv6DnsResolution)
+
+        vm.onProxyEnabledChange(false)
+        vm.onIpv6DnsResolutionChange(false)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.proxyEnabled)
+        assertFalse(vm.uiState.value.ipv6DnsResolution)
+
+        // Unrelated MDM update must not re-apply untouched settings keys
+        mdmFlow.value = ManagedConfig(
+            proxyEnabled = true,
+            ipv6DnsResolution = true,
+            appLoggingEnabled = true,
+            ntpServer = "time.google.com",
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.proxyEnabled)
+        assertFalse(vm.uiState.value.ipv6DnsResolution)
+
+        // Changing a specific MDM key updates only that key
+        mdmFlow.value = ManagedConfig(
+            proxyEnabled = true,
+            proxyPacUrl = "http://pac.corp/proxy.pac",
+            ipv6DnsResolution = true,
+            appLoggingEnabled = true,
+            appVerboseLoggingEnabled = true,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.proxyEnabled)
+        assertFalse(vm.uiState.value.ipv6DnsResolution)
+        assertEquals("http://pac.corp/proxy.pac", vm.uiState.value.proxyPacUrl)
+        assertTrue(vm.uiState.value.appVerboseLoggingEnabled)
+    }
+
+    @Test
+    fun `onCleared unregisters ManagedConfigRepository`() = runTest {
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns MutableStateFlow(ManagedConfig())
+        }
+        val vm = SettingsViewModel(
+            settingsRepository, proxyResolver, proxyPacLogger,
+            appContext = null,
+            managedConfigRepository = mdmRepo,
+        )
+
+        ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(vm)
+        verify(exactly = 1) { mdmRepo.unregister() }
     }
 }

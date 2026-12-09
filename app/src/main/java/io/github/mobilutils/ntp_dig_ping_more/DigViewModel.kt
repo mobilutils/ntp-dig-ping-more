@@ -6,12 +6,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
+import io.github.mobilutils.ntp_dig_ping_more.settings.collectKey
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import java.time.LocalDateTime
@@ -51,17 +53,22 @@ class DigViewModel(
         }
         // Apply MDM defaults (overridable — user can still change these fields).
         managedConfigRepository?.let { repo ->
-            viewModelScope.launch {
-                repo.configFlow.collect { config ->
-                    val current = _uiState.value
-                    val newServer = config.digServer ?: current.dnsServer
-                    val newFqdn   = config.digFqdn   ?: current.fqdn
-                    if (newServer != current.dnsServer || newFqdn != current.fqdn) {
-                        _uiState.value = current.copy(dnsServer = newServer, fqdn = newFqdn)
-                    }
+            repo.collectKey(viewModelScope, { it.digServer }) { newServer ->
+                _uiState.update { current ->
+                    if (newServer != current.dnsServer) current.copy(dnsServer = newServer) else current
+                }
+            }
+            repo.collectKey(viewModelScope, { it.digFqdn }) { newFqdn ->
+                _uiState.update { current ->
+                    if (newFqdn != current.fqdn) current.copy(fqdn = newFqdn) else current
                 }
             }
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        managedConfigRepository?.unregister()
     }
 
     fun onDnsServerChange(value: String) {

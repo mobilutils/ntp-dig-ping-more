@@ -18,6 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -97,18 +98,21 @@ class BulkActionsViewModel(
         // Observe MDM configuration changes and handle auto-run / live updates
         managedConfigRepository?.let { repo ->
             viewModelScope.launch {
-                repo.configFlow.collect { config ->
-                    val hasMdm = !config.bulkActionsJson.isNullOrBlank()
-                    _uiState.value = _uiState.value.copy(hasMdmBulkActions = hasMdm)
-                    if (config.bulkActionsAutoRun && hasMdm) {
-                        setLoadMdmChecked(true)
-                        if (_uiState.value.configLoaded) {
-                            onRunClicked()
+                repo.configFlow
+                    .map { it.bulkActionsJson to it.bulkActionsAutoRun }
+                    .distinctUntilChanged()
+                    .collect { (bulkActionsJson, bulkActionsAutoRun) ->
+                        val hasMdm = !bulkActionsJson.isNullOrBlank()
+                        _uiState.value = _uiState.value.copy(hasMdmBulkActions = hasMdm)
+                        if (bulkActionsAutoRun && hasMdm) {
+                            setLoadMdmChecked(true)
+                            if (_uiState.value.configLoaded) {
+                                onRunClicked()
+                            }
+                        } else if (_uiState.value.loadMdmChecked) {
+                            loadMdmConfig(bulkActionsJson)
                         }
-                    } else if (_uiState.value.loadMdmChecked) {
-                        loadMdmConfig(config.bulkActionsJson)
                     }
-                }
             }
         }
     }

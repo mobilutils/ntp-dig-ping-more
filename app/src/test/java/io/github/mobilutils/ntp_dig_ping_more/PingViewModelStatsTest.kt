@@ -1,10 +1,16 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import androidx.lifecycle.ViewModel
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfig
+import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -343,5 +349,54 @@ class PingViewModelStatsTest {
         assertEquals(R.string.error_no_aaaa_record, (state.errorMessage as UiText.Res).resId)
         assertTrue(state.isIpv6)
         assertTrue(state.history.first().isIpv6)
+    }
+
+    @Test
+    fun `MDM unrelated change preserves user-edited host while pingHost change applies`() = runTest {
+        val historyStore = mockk<PingHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val mdmFlow = MutableStateFlow(ManagedConfig(pingHost = "10.0.0.1"))
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns mdmFlow
+        }
+
+        val vm = PingViewModel(
+            historyStore = historyStore,
+            settingsRepository = fakeSettingsRepository(),
+            managedConfigRepository = mdmRepo,
+            ioDispatcher = testDispatcher,
+        )
+        advanceUntilIdle()
+        assertEquals("10.0.0.1", vm.uiState.value.host)
+
+        vm.onHostChange("1.1.1.1")
+
+        mdmFlow.value = ManagedConfig(pingHost = "10.0.0.1", appVerboseLoggingEnabled = true)
+        advanceUntilIdle()
+        assertEquals("1.1.1.1", vm.uiState.value.host)
+
+        mdmFlow.value = ManagedConfig(pingHost = "8.8.4.4", appVerboseLoggingEnabled = true)
+        advanceUntilIdle()
+        assertEquals("8.8.4.4", vm.uiState.value.host)
+    }
+
+    @Test
+    fun `onCleared unregisters ManagedConfigRepository`() = runTest {
+        val historyStore = mockk<PingHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns MutableStateFlow(ManagedConfig())
+        }
+        val vm = PingViewModel(
+            historyStore = historyStore,
+            settingsRepository = fakeSettingsRepository(),
+            managedConfigRepository = mdmRepo,
+            ioDispatcher = testDispatcher,
+        )
+
+        ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(vm)
+        verify(exactly = 1) { mdmRepo.unregister() }
     }
 }
