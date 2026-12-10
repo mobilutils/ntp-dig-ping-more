@@ -421,6 +421,7 @@
     <string name="bulk_error_no_wifi">Aucun réseau WiFi actif trouvé</string>
     <string name="bulk_error_host_not_found">HÔTE NON TROUVÉ</string>
     <string name="bulk_result_command_format">(%1$s)</string>
+    <string name="bulk_result_expanded_format">Développée : %1$s</string>
     <string name="bulk_result_timeout_message">Commande expirée après %1$s</string>
     <string name="bulk_result_default_timeout">30s</string>
     <string name="device_info_cert_type_user">Utilisateur</string>

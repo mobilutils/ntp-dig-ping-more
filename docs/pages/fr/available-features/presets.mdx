@@ -71,3 +71,9 @@ Juste après l’import, touchez **Annuler** sur la barre de confirmation (ou vi
 <Callout type="info">
 Schéma JSON pour validation et auto-complétion : [/presets.schema.json](/presets.schema.json) · Pack d’exemples : [/sample-presets.json](/sample-presets.json)
 </Callout>
+
+---
+
+## Utiliser un préréglage dans Actions en Lots (`--preset <id>`)
+
+Les commandes JSON Actions en Lots (`ntp`, `dig`, `ping`, `port-scan`, `checkcert`, `curl`, `tracert`) peuvent référencer un préréglage via `--preset <id>` (résolu dans l'ordre `MDM → LOCAL → IMPORTED`) tout en permettant de surcharger des options en ligne (`-p`, `--ipv6`, `--ipv4`, `curl -H`, etc.). Voir [Expansion de préréglages](/fr/bulk-actions/pseudo-commands#expansion-de-préréglages---preset-id).

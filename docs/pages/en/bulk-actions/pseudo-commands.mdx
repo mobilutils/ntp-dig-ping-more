@@ -228,6 +228,32 @@ Insert a human-readable note into the UI result list, plain-text report, and CSV
 
 ---
 
+## Preset Expansion (`--preset <id>`)
+
+Supported commands (`ntp`, `dig`, `ping`, `port-scan`, `checkcert`, `curl`, `tracert`) can reference saved or MDM-managed presets using `--preset <id>` (or `--preset=<id>`):
+
+- **Deterministic lookup:** Resolves the preset once per batch snapshot in priority order **`MDM` → `LOCAL` → `IMPORTED`**.
+- **CLI overrides win:** Explicit CLI flags and targets override preset defaults (`ntp -p`, `dig @server`, `port-scan -p/-u/--tcp`, `--ipv6`/`--ipv4`, `curl -H`/`-A`/`--resolve`/URL/flags). `curl` presets preserve explicit `https://` or `http://` schemes.
+- **Per-command fault isolation:** Missing preset IDs report a command-level `ERROR` (`Preset '<id>' not found for <feature>`) without aborting the batch.
+- **Reports & redaction:** Both UI cards and plain-text reports display the original `--preset` command alongside the **Expanded:** command (with sensitive Curl `-H` headers redacted).
+- **Zero-touch MDM sync:** When `bulk_actions_auto_run` is enabled, Bulk Actions waits for `ManagedPresetProvider` (`presets_json`) to finish initializing before executing the batch.
+
+Examples:
+
+```json
+{
+  "timeout": 15,
+  "run": {
+    "corp_ntp": "ntp --preset corp-ntp",
+    "corp_ntp_alt": "ntp --preset corp-ntp -p 1123 --ipv4",
+    "corp_api": "curl --preset corp-health -H \"X-Trace: bulk-1\"",
+    "corp_ports": "port-scan --preset corp-web -p 80,443,8443"
+  }
+}
+```
+
+---
+
 ## Result Status Legend
 
 {/* CANONICAL: link here, do not copy */}

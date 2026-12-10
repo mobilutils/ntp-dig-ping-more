@@ -71,3 +71,9 @@ After applying an import, tap **Undo** on the confirmation snackbar (or in the o
 <Callout type="info">
 JSON schema for editor autocomplete and validation: [/presets.schema.json](/presets.schema.json) · Public sample pack: [/sample-presets.json](/sample-presets.json)
 </Callout>
+
+---
+
+## Referencing Presets in Bulk Actions (`--preset <id>`)
+
+Any Bulk Actions JSON command for `ntp`, `dig`, `ping`, `port-scan`, `checkcert`, `curl`, or `tracert` can expand a preset with `--preset <id>` (resolved in `MDM → LOCAL → IMPORTED` order), while allowing inline flags (`-p`, `--ipv6`, `--ipv4`, `curl -H`, etc.) to override specific fields. See [Preset Expansion in Pseudo-Commands](/en/bulk-actions/pseudo-commands#preset-expansion---preset-id).

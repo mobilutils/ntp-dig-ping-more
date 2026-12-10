@@ -12,6 +12,11 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
+import io.github.mobilutils.ntp_dig_ping_more.presets.BulkPresetExpander
+import io.github.mobilutils.ntp_dig_ping_more.presets.BulkPresetExpansionResult
+import io.github.mobilutils.ntp_dig_ping_more.presets.ManagedPresetProvider
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetCatalog
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -67,6 +72,7 @@ class BulkActionsViewModel(
     private val context: Context,
     private val repository: BulkActionsRepository,
     private val managedConfigRepository: ManagedConfigRepository? = null,
+    private val presetRepository: PresetRepository? = null,
 ) : ViewModel() {
 
     internal val _uiState = MutableStateFlow(
@@ -105,6 +111,7 @@ class BulkActionsViewModel(
                         val hasMdm = !bulkActionsJson.isNullOrBlank()
                         _uiState.value = _uiState.value.copy(hasMdmBulkActions = hasMdm)
                         if (bulkActionsAutoRun && hasMdm) {
+                            presetRepository?.awaitReadyForMdmDefaults()
                             setLoadMdmChecked(true)
                             if (_uiState.value.configLoaded) {
                                 onRunClicked()
@@ -401,16 +408,41 @@ class BulkActionsViewModel(
         val defaultTimeoutMs = config.timeoutMs ?: 30_000L
         val allResults = mutableListOf<BulkCommandResult>()
 
+        presetRepository?.awaitReadyForMdmDefaults()
+        val catalogSnapshot = presetRepository?.catalog?.value ?: PresetCatalog()
+
         // Set up proxy resolver from config-level PAC URL (if any)
         val pacSource = config.fileProxyPac ?: config.urlProxyPac
         repository.setupProxyResolver(pacSource, forceLogging = config.logProxy == true)
         AppLogger.i(LogCategory.BULK, "Bulk execution started ($total command(s))")
 
         try {
-            commands.forEachIndexed { index, (name, cmd) ->
+            commands.forEachIndexed { index, (name, rawCmd) ->
+                val expansion = BulkPresetExpander.expand(rawCmd, catalogSnapshot)
+                if (expansion is BulkPresetExpansionResult.Error) {
+                    val maskedOriginal = SensitiveHeaderHelper.maskCurlCommand(expansion.originalCommand)
+                    _uiState.value = _uiState.value.copy(
+                        currentCommand = "$name: $maskedOriginal",
+                        progress = index.toFloat() / total,
+                    )
+                    allResults.add(BulkCommandError(name, maskedOriginal, expansion.errorMessage))
+                    return@forEachIndexed
+                }
+
+                val cmd = when (expansion) {
+                    is BulkPresetExpansionResult.Expanded -> expansion.expandedCommand
+                    is BulkPresetExpansionResult.Unchanged -> expansion.command
+                    is BulkPresetExpansionResult.Error -> rawCmd
+                }
+                val originalCommandForReport = (expansion as? BulkPresetExpansionResult.Expanded)
+                    ?.originalCommand
+                    ?.let { SensitiveHeaderHelper.maskCurlCommand(it) }
+
                 val displayCmd = SensitiveHeaderHelper.maskCurlCommand(cmd)
                 if (cancellationToken.get()) {
-                    allResults.add(BulkCommandError(name, displayCmd, "Cancelled"))
+                    allResults.add(
+                        BulkCommandError(name, displayCmd, "Cancelled", originalCommand = originalCommandForReport)
+                    )
                     return@forEachIndexed
                 }
 
@@ -432,7 +464,8 @@ class BulkActionsViewModel(
                     null
                 }
 
-                val finalResult = result ?: BulkCommandTimeout(name, displayCmd)
+                val finalResult = (result ?: BulkCommandTimeout(name, displayCmd))
+                    .withOriginalCommand(originalCommandForReport)
                 allResults.add(finalResult)
             }
 
@@ -526,9 +559,15 @@ class BulkActionsViewModel(
                 else -> {
                     actionIndex++
                     val displayCmd = SensitiveHeaderHelper.maskCurlCommand(result.command)
+                    val displayOrig = result.originalCommand?.let { SensitiveHeaderHelper.maskCurlCommand(it) }
                     val ipv6Suffix = if (result.isIpv6) " ( IPv6 )" else ""
                     val proxySuffix = if (result.isProxyfied) " ( PROXYFIED )" else ""
-                    lines.add("[$actionIndex] ${result.commandName}: $displayCmd$ipv6Suffix$proxySuffix")
+                    if (displayOrig != null && displayOrig != displayCmd) {
+                        lines.add("[$actionIndex] ${result.commandName}: $displayOrig$ipv6Suffix$proxySuffix")
+                        lines.add("    Expanded: $displayCmd")
+                    } else {
+                        lines.add("[$actionIndex] ${result.commandName}: $displayCmd$ipv6Suffix$proxySuffix")
+                    }
                     when (result) {
                         is BulkCommandSuccess -> {
                             lines.add("    Status: SUCCESS (${result.durationMs}ms)")
@@ -866,11 +905,14 @@ class BulkActionsViewModel(
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     // Set app context for BulkConfigParser to use private dir path expansion
-                    BulkConfigParser.appContext = context.applicationContext
+                    val appContext = context.applicationContext
+                    BulkConfigParser.appContext = appContext
+                    ManagedPresetProvider.getInstance(appContext)
                     return BulkActionsViewModel(
-                        context = context.applicationContext,
-                        repository = BulkActionsRepository(context.applicationContext),
-                        managedConfigRepository = ManagedConfigRepository(context.applicationContext),
+                        context = appContext,
+                        repository = BulkActionsRepository(appContext),
+                        managedConfigRepository = ManagedConfigRepository(appContext),
+                        presetRepository = PresetRepository.getInstance(appContext),
                     ) as T
                 }
             }
