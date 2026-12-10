@@ -268,12 +268,49 @@ data class Preset(
         get() = PresetRef(source = source, id = id)
 }
 
+/**
+ * Named cross-tool Environment / Site Profile grouping at most one preset ID per tool feature.
+ */
+data class PresetEnvironment(
+    val id: String,
+    val name: String,
+    val description: String? = null,
+    val selections: Map<PresetFeature, String> = emptyMap(),
+    val source: PresetSource = PresetSource.LOCAL,
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null,
+) {
+    val isProtected: Boolean
+        get() = source == PresetSource.MDM
+
+    val ref: PresetRef
+        get() = PresetRef(source = source, id = id)
+}
+
+enum class EnvironmentOverrideReason {
+    SWITCHED_PRESET,
+    MODIFIED_FIELDS,
+    MISSING_REFERENCE,
+}
+
+data class EnvironmentOverride(
+    val feature: PresetFeature,
+    val expectedPresetId: String,
+    val expectedPreset: Preset?,
+    val actualPreset: Preset?,
+    val reason: EnvironmentOverrideReason,
+)
+
 data class PresetCatalog(
     val presets: List<Preset> = emptyList(),
     val selections: Map<PresetFeature, PresetRef> = emptyMap(),
     val pinned: Set<PresetRef> = emptySet(),
     val recentOrder: List<PresetRef> = emptyList(),
     val removedMdmNotices: Map<PresetFeature, String> = emptyMap(),
+    val environments: List<PresetEnvironment> = emptyList(),
+    val activeEnvironment: PresetRef? = null,
+    val dirtyFeatures: Set<PresetFeature> = emptySet(),
+    val environmentReapplyVersion: Long = 0L,
 ) {
     fun forFeature(feature: PresetFeature): List<Preset> =
         presets.filter { it.feature == feature }
@@ -283,6 +320,70 @@ data class PresetCatalog(
 
     fun selectedPreset(feature: PresetFeature): Preset? =
         find(selections[feature])?.takeIf { it.feature == feature }
+
+    fun findEnvironment(ref: PresetRef?): PresetEnvironment? =
+        if (ref == null) null else environments.firstOrNull { it.source == ref.source && it.id == ref.id }
+
+    val selectedEnvironment: PresetEnvironment?
+        get() = findEnvironment(activeEnvironment)
+
+    /**
+     * Resolves an environment's preset ID deterministically by source priority:
+     * MDM -> LOCAL -> IMPORTED. Returns null if no matching preset exists (no silent substitution).
+     */
+    fun resolvePresetForEnvironment(feature: PresetFeature, presetId: String): Preset? {
+        val candidates = presets.filter { it.feature == feature && it.id == presetId }
+        if (candidates.isEmpty()) return null
+        return candidates.firstOrNull { it.source == PresetSource.MDM }
+            ?: candidates.firstOrNull { it.source == PresetSource.LOCAL }
+            ?: candidates.firstOrNull { it.source == PresetSource.IMPORTED }
+    }
+
+    fun missingEnvironmentReferences(env: PresetEnvironment): Map<PresetFeature, String> =
+        env.selections.filter { (feature, presetId) ->
+            resolvePresetForEnvironment(feature, presetId) == null
+        }
+
+    fun environmentOverrides(env: PresetEnvironment? = selectedEnvironment): List<EnvironmentOverride> {
+        if (env == null) return emptyList()
+        val overrides = mutableListOf<EnvironmentOverride>()
+        env.selections.forEach { (feature, expectedId) ->
+            val expectedPreset = resolvePresetForEnvironment(feature, expectedId)
+            val actualPreset = selectedPreset(feature)
+            if (expectedPreset == null) {
+                overrides.add(
+                    EnvironmentOverride(
+                        feature = feature,
+                        expectedPresetId = expectedId,
+                        expectedPreset = null,
+                        actualPreset = actualPreset,
+                        reason = EnvironmentOverrideReason.MISSING_REFERENCE,
+                    )
+                )
+            } else if (actualPreset == null || actualPreset.id != expectedId || actualPreset.ref != expectedPreset.ref) {
+                overrides.add(
+                    EnvironmentOverride(
+                        feature = feature,
+                        expectedPresetId = expectedId,
+                        expectedPreset = expectedPreset,
+                        actualPreset = actualPreset,
+                        reason = EnvironmentOverrideReason.SWITCHED_PRESET,
+                    )
+                )
+            } else if (feature in dirtyFeatures) {
+                overrides.add(
+                    EnvironmentOverride(
+                        feature = feature,
+                        expectedPresetId = expectedId,
+                        expectedPreset = expectedPreset,
+                        actualPreset = actualPreset,
+                        reason = EnvironmentOverrideReason.MODIFIED_FIELDS,
+                    )
+                )
+            }
+        }
+        return overrides.sortedBy { it.feature.ordinal }
+    }
 
     /**
      * Orders presets for the compact horizontal chip bar:
@@ -317,17 +418,23 @@ object PresetIdGenerator {
     private const val GENERATED_LENGTH = 8
     private val random = SecureRandom()
 
-    fun generate(existingIds: Set<String> = emptySet()): String {
+    fun generate(existingIds: Set<String> = emptySet()): String =
+        generateWithPrefix(prefix = "p", existingIds = existingIds)
+
+    fun generateEnvironment(existingIds: Set<String> = emptySet()): String =
+        generateWithPrefix(prefix = "env", existingIds = existingIds)
+
+    private fun generateWithPrefix(prefix: String, existingIds: Set<String>): String {
         repeat(64) {
             val suffix = buildString(GENERATED_LENGTH) {
                 repeat(GENERATED_LENGTH) {
                     append(BASE32_ALPHABET[random.nextInt(BASE32_ALPHABET.length)])
                 }
             }
-            val candidate = "p-$suffix"
+            val candidate = "$prefix-$suffix"
             if (candidate !in existingIds) return candidate
         }
-        error("Unable to generate unique preset ID")
+        error("Unable to generate unique $prefix ID")
     }
 }
 
@@ -441,6 +548,42 @@ object PresetValidator {
                 ipv6 = cleanIpv6,
                 description = cleanDesc,
                 tags = normalizedTags,
+            )
+        )
+    }
+
+    fun validateEnvironment(environment: PresetEnvironment): Result<PresetEnvironment> {
+        if (!isValidId(environment.id)) {
+            return Result.failure(IllegalArgumentException("Invalid environment id: ${environment.id}"))
+        }
+        val cleanName = environment.name.trim()
+        if (cleanName.isEmpty() || cleanName.length > MAX_NAME_LENGTH) {
+            return Result.failure(IllegalArgumentException("Environment name must be 1..$MAX_NAME_LENGTH characters"))
+        }
+        val cleanDesc = environment.description?.trim()?.ifEmpty { null }
+        if (cleanDesc != null && cleanDesc.length > MAX_DESCRIPTION_LENGTH) {
+            return Result.failure(IllegalArgumentException("Description must be at most $MAX_DESCRIPTION_LENGTH characters"))
+        }
+        val cleanSelections = linkedMapOf<PresetFeature, String>()
+        PresetFeature.entries.forEach { feature ->
+            val rawId = environment.selections[feature]?.trim()
+            if (!rawId.isNullOrEmpty()) {
+                if (!isValidId(rawId)) {
+                    return Result.failure(
+                        IllegalArgumentException("Invalid preset reference '$rawId' for ${feature.canonicalKey}")
+                    )
+                }
+                cleanSelections[feature] = rawId
+            }
+        }
+        if (cleanSelections.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Environment must assign at least one tool preset"))
+        }
+        return Result.success(
+            environment.copy(
+                name = cleanName,
+                description = cleanDesc,
+                selections = cleanSelections.toMap(),
             )
         )
     }

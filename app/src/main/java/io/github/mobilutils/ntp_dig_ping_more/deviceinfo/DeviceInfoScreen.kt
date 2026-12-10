@@ -526,6 +526,7 @@ private fun MdmStatusCard(
 
             val hasPresetDiagnostics =
                 presetDiagnostics.managedCount > 0 ||
+                    presetDiagnostics.managedEnvironmentCount > 0 ||
                     presetDiagnostics.schemaVersion != null ||
                     presetDiagnostics.lastAppliedTimestamp != null ||
                     presetDiagnostics.lastParseError != null
@@ -535,6 +536,13 @@ private fun MdmStatusCard(
                     label = stringResource(R.string.device_info_mdm_presets_count),
                     value = presetDiagnostics.managedCount.toString(),
                 )
+                if (presetDiagnostics.managedEnvironmentCount > 0) {
+                    Spacer(Modifier.height(6.dp))
+                    MdmDiagnosticRow(
+                        label = stringResource(R.string.device_info_mdm_environments_count),
+                        value = presetDiagnostics.managedEnvironmentCount.toString(),
+                    )
+                }
                 presetDiagnostics.schemaVersion?.let { version ->
                     Spacer(Modifier.height(6.dp))
                     MdmDiagnosticRow(

@@ -90,8 +90,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import io.github.mobilutils.ntp_dig_ping_more.presets.EnvironmentContextSubBar
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository
+import kotlinx.coroutines.launch
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -157,6 +161,17 @@ sealed class AppScreen(
     object AppLogs        : AppScreen("app_logs",         R.string.nav_app_logs,         Icons.Filled.Description)
     object MoreTools      : AppScreen("more_tools",       R.string.nav_more,             Icons.Filled.MoreHoriz)
 }
+
+private val environmentBarScreens = setOf(
+    AppScreen.NtpCheck,
+    AppScreen.DigTest,
+    AppScreen.Ping,
+    AppScreen.PortScanner,
+    AppScreen.HttpsCert,
+    AppScreen.Curl,
+    AppScreen.Traceroute,
+    AppScreen.Presets,
+)
 
 private fun appLogsRoute(category: LogCategory? = null): String =
     if (category == null) AppScreen.AppLogs.route else "${AppScreen.AppLogs.route}?category=${category.name}"
@@ -328,6 +343,9 @@ fun AppRoot(
     )
     val hasUnreadErrors by appLogger.hasUnreadErrorFlow.collectAsState()
     var showQuickLogsSheet by remember { mutableStateOf(false) }
+    val presetRepository = remember { PresetRepository.getInstance(context) }
+    val presetCatalog by presetRepository.catalog.collectAsState()
+    val rootCoroutineScope = rememberCoroutineScope()
 
     val showQuickPeekIcon = currentScreen != AppScreen.AppLogs && when (loggingConfig.quickPeekMode) {
         QuickLogPeekMode.OFF -> false
@@ -468,11 +486,35 @@ fun AppRoot(
             }
         },
     ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = AppScreen.NtpCheck.route,
-            modifier = Modifier.padding(innerPadding),
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
         ) {
+            if (currentScreen in environmentBarScreens && presetCatalog.environments.isNotEmpty()) {
+                EnvironmentContextSubBar(
+                    catalog = presetCatalog,
+                    onSelectEnvironment = { ref, forceReapply ->
+                        rootCoroutineScope.launch {
+                            presetRepository.selectEnvironment(ref, forceReapply = forceReapply)
+                        }
+                    },
+                    onManageEnvironments = if (currentScreen != AppScreen.Presets) {
+                        {
+                            navController.navigate(AppScreen.Presets.route) {
+                                launchSingleTop = true
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                )
+            }
+            NavHost(
+                navController = navController,
+                startDestination = AppScreen.NtpCheck.route,
+                modifier = Modifier.weight(1f),
+            ) {
             composable(AppScreen.NtpCheck.route) {
                 NtpCheckScreen()
             }
@@ -547,6 +589,7 @@ fun AppRoot(
             composable(AppScreen.ShowMdmConfigurations.route) {
                 ShowMDMConfigurationsScreen()
             }
+        }
         }
     }
 

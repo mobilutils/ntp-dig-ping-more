@@ -30,9 +30,16 @@ data class ParsedImportItem(
     val indexInFeature: Int,
 )
 
+data class ParsedImportEnvironment(
+    val explicitId: String?,
+    val environment: PresetEnvironment,
+    val index: Int,
+)
+
 sealed interface PresetImportParseResult {
     data class Success(
         val items: List<ParsedImportItem>,
+        val environments: List<ParsedImportEnvironment> = emptyList(),
         val schemaVersion: Int,
         val warnings: List<String>,
     ) : PresetImportParseResult
@@ -58,11 +65,27 @@ data class PresetImportPreviewItem(
         get() = if (conflictIsMdm) ConflictResolution.KEEP_BOTH else resolution
 }
 
+data class PresetImportEnvironmentPreviewItem(
+    val key: String,
+    val parsed: ParsedImportEnvironment,
+    val status: ImportItemStatus,
+    val existingConflict: PresetEnvironment? = null,
+    val resolution: ConflictResolution = ConflictResolution.KEEP_BOTH,
+    val missingReferences: Map<PresetFeature, String> = emptyMap(),
+) {
+    val conflictIsMdm: Boolean
+        get() = existingConflict?.source == PresetSource.MDM
+
+    val effectiveResolution: ConflictResolution
+        get() = if (conflictIsMdm) ConflictResolution.KEEP_BOTH else resolution
+}
+
 data class PresetImportPreview(
     val schemaVersion: Int,
     val mode: PresetImportMode,
     val globalConflictResolution: ConflictResolution,
     val items: List<PresetImportPreviewItem>,
+    val environments: List<PresetImportEnvironmentPreviewItem> = emptyList(),
     val warnings: List<String>,
 ) {
     val perFeatureCounts: Map<PresetFeature, Int> =
@@ -80,8 +103,24 @@ data class PresetImportPreview(
     val personalConflictCount: Int
         get() = items.count { it.status == ImportItemStatus.CONFLICT && !it.conflictIsMdm }
 
+    val environmentCount: Int
+        get() = environments.size
+
+    val newEnvironmentCount: Int
+        get() = environments.count { it.status == ImportItemStatus.NEW }
+
+    val skippedEnvironmentCount: Int
+        get() = environments.count { it.status == ImportItemStatus.IDENTICAL_SKIPPED }
+
+    val conflictEnvironmentCount: Int
+        get() = environments.count { it.status == ImportItemStatus.CONFLICT }
+
+    val personalEnvironmentConflictCount: Int
+        get() = environments.count { it.status == ImportItemStatus.CONFLICT && !it.conflictIsMdm }
+
     val actionableCount: Int
-        get() = items.count { it.status != ImportItemStatus.IDENTICAL_SKIPPED }
+        get() = items.count { it.status != ImportItemStatus.IDENTICAL_SKIPPED } +
+            environments.count { it.status != ImportItemStatus.IDENTICAL_SKIPPED }
 }
 
 data class ExportPayloadResult(
@@ -89,6 +128,7 @@ data class ExportPayloadResult(
     val exportedCount: Int,
     val excludedMdmCount: Int,
     val curlWithHeadersCount: Int,
+    val exportedEnvironmentCount: Int = 0,
 )
 
 /**
@@ -112,6 +152,7 @@ object PresetJsonCodec {
             is PresetImportParseResult.Failure -> ManagedPresetParseResult.Failure(internal.errorMessage)
             is PresetImportParseResult.Success -> ManagedPresetParseResult.Success(
                 presets = internal.items.map { it.preset },
+                environments = internal.environments.map { it.environment },
                 schemaVersion = internal.schemaVersion,
                 warnings = internal.warnings,
             )
@@ -304,11 +345,143 @@ object PresetJsonCodec {
             }
         }
 
+        val parsedEnvironments = parseEnvironmentsSection(
+            root = root,
+            requireIds = requireIds,
+            assignedSource = assignedSource,
+            warnings = warnings,
+        ).getOrElse { err ->
+            return PresetImportParseResult.Failure(err.message ?: "environments: invalid payload")
+        }
+
         return PresetImportParseResult.Success(
             items = parsedItems,
+            environments = parsedEnvironments,
             schemaVersion = schemaVersion,
             warnings = warnings,
         )
+    }
+
+    private fun parseEnvironmentsSection(
+        root: JSONObject,
+        requireIds: Boolean,
+        assignedSource: PresetSource,
+        warnings: MutableList<String>,
+    ): Result<List<ParsedImportEnvironment>> {
+        if (!root.has("environments") || root.isNull("environments")) {
+            return Result.success(emptyList())
+        }
+        val envArr = root.optJSONArray("environments")
+            ?: return Result.failure(IllegalArgumentException("environments: expected array"))
+        val knownEnvKeys = setOf("id", "name", "description", "selections", "source", "origin", "createdAt", "updatedAt")
+        val seenIds = mutableSetOf<String>()
+        val result = mutableListOf<ParsedImportEnvironment>()
+
+        for (i in 0 until envArr.length()) {
+            val pathPrefix = "environments[$i]"
+            val obj = envArr.optJSONObject(i)
+                ?: return Result.failure(IllegalArgumentException("$pathPrefix: expected object"))
+
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                if (key !in knownEnvKeys) {
+                    warnings.add("$pathPrefix: unknown field '$key'")
+                }
+            }
+
+            val explicitId: String? = if (obj.has("id") && !obj.isNull("id")) {
+                val rawId = obj.opt("id") as? String
+                    ?: return Result.failure(IllegalArgumentException("$pathPrefix.id: expected string"))
+                val cleanId = rawId.trim()
+                if (cleanId.isEmpty() || !PresetValidator.isValidId(cleanId)) {
+                    return Result.failure(IllegalArgumentException("$pathPrefix.id: invalid id '$cleanId'"))
+                }
+                if (!seenIds.add(cleanId)) {
+                    return Result.failure(IllegalArgumentException("$pathPrefix.id: duplicate id '$cleanId'"))
+                }
+                cleanId
+            } else {
+                if (requireIds) {
+                    return Result.failure(IllegalArgumentException("$pathPrefix.id: missing required id"))
+                }
+                null
+            }
+
+            val name = if (obj.has("name") && !obj.isNull("name")) {
+                val n = obj.opt("name") as? String
+                    ?: return Result.failure(IllegalArgumentException("$pathPrefix.name: expected string"))
+                n.trim()
+            } else ""
+            if (name.isEmpty() || name.length > PresetValidator.MAX_NAME_LENGTH) {
+                return Result.failure(
+                    IllegalArgumentException("$pathPrefix.name: must be 1..${PresetValidator.MAX_NAME_LENGTH} characters")
+                )
+            }
+
+            val description = if (obj.has("description") && !obj.isNull("description")) {
+                val d = obj.opt("description") as? String
+                    ?: return Result.failure(IllegalArgumentException("$pathPrefix.description: expected string"))
+                val trimmed = d.trim()
+                if (trimmed.length > PresetValidator.MAX_DESCRIPTION_LENGTH) {
+                    return Result.failure(
+                        IllegalArgumentException("$pathPrefix.description: exceeds ${PresetValidator.MAX_DESCRIPTION_LENGTH} characters")
+                    )
+                }
+                trimmed.ifEmpty { null }
+            } else null
+
+            if (!obj.has("selections") || obj.isNull("selections")) {
+                return Result.failure(IllegalArgumentException("$pathPrefix.selections: required object"))
+            }
+            val selectionsObj = obj.optJSONObject("selections")
+                ?: return Result.failure(IllegalArgumentException("$pathPrefix.selections: expected object"))
+            val selections = linkedMapOf<PresetFeature, String>()
+            val selKeys = selectionsObj.keys()
+            while (selKeys.hasNext()) {
+                val featureKey = selKeys.next()
+                val feature = PresetFeature.fromKey(featureKey)
+                if (feature == null) {
+                    warnings.add("$pathPrefix.selections.$featureKey: unrecognized feature key")
+                    continue
+                }
+                val rawPresetId = selectionsObj.opt(featureKey) as? String
+                    ?: return Result.failure(
+                        IllegalArgumentException("$pathPrefix.selections.$featureKey: expected preset id string")
+                    )
+                val cleanPresetId = rawPresetId.trim()
+                if (cleanPresetId.isEmpty() || !PresetValidator.isValidId(cleanPresetId)) {
+                    return Result.failure(
+                        IllegalArgumentException("$pathPrefix.selections.$featureKey: invalid preset id '$cleanPresetId'")
+                    )
+                }
+                selections[feature] = cleanPresetId
+            }
+            if (selections.isEmpty()) {
+                return Result.failure(
+                    IllegalArgumentException("$pathPrefix.selections: must assign at least one tool preset")
+                )
+            }
+
+            val candidate = PresetEnvironment(
+                id = explicitId ?: "tmp-env-$i",
+                name = name,
+                description = description,
+                selections = selections.toMap(),
+                source = assignedSource,
+            )
+            val validated = PresetValidator.validateEnvironment(candidate).getOrElse { err ->
+                return Result.failure(IllegalArgumentException("$pathPrefix: ${err.message}"))
+            }
+            result.add(
+                ParsedImportEnvironment(
+                    explicitId = explicitId,
+                    environment = validated,
+                    index = i,
+                )
+            )
+        }
+        return Result.success(result)
     }
 
     fun buildImportPreview(
@@ -404,11 +577,100 @@ object PresetJsonCodec {
             )
         }
 
+        val mdmEnvsById = existingCatalog.environments
+            .filter { it.source == PresetSource.MDM }
+            .associateBy { it.id }
+        val personalEnvsById = existingCatalog.environments
+            .filter { it.source != PresetSource.MDM }
+            .associateBy { it.id }
+
+        val availablePresetsByFeatureAndId = buildSet {
+            val basePool = if (mode == PresetImportMode.MERGE) {
+                existingCatalog.presets
+            } else {
+                existingCatalog.presets.filter { it.source == PresetSource.MDM }
+            }
+            basePool.forEach { add(it.feature to it.id) }
+            parsed.items.forEach { parsedItem ->
+                val id = parsedItem.explicitId ?: parsedItem.preset.id
+                add(parsedItem.preset.feature to id)
+            }
+        }
+
+        val previewEnvironments = parsed.environments.mapIndexed { idx, envItem ->
+            val env = envItem.environment
+            val mdmMatch = envItem.explicitId?.let { mdmEnvsById[it] }
+            val personalMatch = if (mode == PresetImportMode.MERGE) {
+                envItem.explicitId?.let { personalEnvsById[it] }
+            } else {
+                null
+            }
+            val idLessMatch = if (envItem.explicitId == null) {
+                val pool = if (mode == PresetImportMode.MERGE) {
+                    existingCatalog.environments
+                } else {
+                    existingCatalog.environments.filter { it.source == PresetSource.MDM }
+                }
+                pool.firstOrNull { existing -> matchesEnvContentForDedup(existing, env) }
+            } else {
+                null
+            }
+
+            val status: ImportItemStatus
+            val existingConflict: PresetEnvironment?
+            when {
+                idLessMatch != null -> {
+                    status = ImportItemStatus.IDENTICAL_SKIPPED
+                    existingConflict = null
+                }
+                mdmMatch != null -> {
+                    if (matchesEnvContentForDedup(mdmMatch, env)) {
+                        status = ImportItemStatus.IDENTICAL_SKIPPED
+                        existingConflict = null
+                    } else {
+                        status = ImportItemStatus.CONFLICT
+                        existingConflict = mdmMatch
+                    }
+                }
+                personalMatch != null -> {
+                    if (matchesEnvContentForDedup(personalMatch, env)) {
+                        status = ImportItemStatus.IDENTICAL_SKIPPED
+                        existingConflict = null
+                    } else {
+                        status = ImportItemStatus.CONFLICT
+                        existingConflict = personalMatch
+                    }
+                }
+                else -> {
+                    status = ImportItemStatus.NEW
+                    existingConflict = null
+                }
+            }
+
+            val missingRefs = env.selections.filter { (feature, presetId) ->
+                (feature to presetId) !in availablePresetsByFeatureAndId
+            }
+
+            PresetImportEnvironmentPreviewItem(
+                key = "env_${envItem.index}_$idx",
+                parsed = envItem,
+                status = status,
+                existingConflict = existingConflict,
+                resolution = if (existingConflict?.source == PresetSource.MDM) {
+                    ConflictResolution.KEEP_BOTH
+                } else {
+                    globalConflictResolution
+                },
+                missingReferences = missingRefs,
+            )
+        }
+
         return PresetImportPreview(
             schemaVersion = parsed.schemaVersion,
             mode = mode,
             globalConflictResolution = globalConflictResolution,
             items = previewItems,
+            environments = previewEnvironments,
             warnings = parsed.warnings,
         )
     }
@@ -424,6 +686,13 @@ object PresetJsonCodec {
                     item.copy(resolution = resolution)
                 } else {
                     item
+                }
+            },
+            environments = preview.environments.map { envItem ->
+                if (envItem.status == ImportItemStatus.CONFLICT && !envItem.conflictIsMdm) {
+                    envItem.copy(resolution = resolution)
+                } else {
+                    envItem
                 }
             },
         )
@@ -445,17 +714,62 @@ object PresetJsonCodec {
         )
     }
 
+    fun overrideEnvironmentConflictResolution(
+        preview: PresetImportPreview,
+        envKey: String,
+        resolution: ConflictResolution,
+    ): PresetImportPreview {
+        return preview.copy(
+            environments = preview.environments.map { envItem ->
+                if (envItem.key == envKey && envItem.status == ImportItemStatus.CONFLICT && !envItem.conflictIsMdm) {
+                    envItem.copy(resolution = resolution)
+                } else {
+                    envItem
+                }
+            },
+        )
+    }
+
     fun exportToJson(
         allPresets: List<Preset>,
         includeManaged: Boolean,
+        allEnvironments: List<PresetEnvironment> = emptyList(),
+        selectedEnvironments: List<PresetEnvironment>? = null,
+        includeReferencedPresets: Boolean = true,
     ): ExportPayloadResult {
-        val candidates = if (includeManaged) {
+        val envPool = selectedEnvironments ?: allEnvironments
+        val exportedEnvironments = if (includeManaged) {
+            envPool
+        } else {
+            envPool.filter { it.source != PresetSource.MDM }
+        }
+
+        val presetCandidates: List<Preset> = if (selectedEnvironments != null) {
+            if (!includeReferencedPresets) {
+                emptyList()
+            } else {
+                val referencedPairs = exportedEnvironments.flatMap { env ->
+                    env.selections.entries.map { it.key to it.value }
+                }.toSet()
+                referencedPairs.mapNotNull { (feature, presetId) ->
+                    val resolved = allPresets
+                        .filter { it.feature == feature && it.id == presetId }
+                        .let { matches ->
+                            matches.firstOrNull { it.source == PresetSource.MDM }
+                                ?: matches.firstOrNull { it.source == PresetSource.LOCAL }
+                                ?: matches.firstOrNull { it.source == PresetSource.IMPORTED }
+                        }
+                    resolved?.takeIf { includeManaged || it.source != PresetSource.MDM }
+                }
+            }
+        } else if (includeManaged) {
             allPresets
         } else {
             allPresets.filter { it.source != PresetSource.MDM }
         }
-        val excludedMdmCount = candidates.count { it.source == PresetSource.MDM && !it.exportable }
-        val exportable = candidates.filterNot { it.source == PresetSource.MDM && !it.exportable }
+
+        val excludedMdmCount = presetCandidates.count { it.source == PresetSource.MDM && !it.exportable }
+        val exportable = presetCandidates.filterNot { it.source == PresetSource.MDM && !it.exportable }
 
         val curlWithHeadersCount = exportable.count { preset ->
             (preset.configuration as? CurlPresetConfig)?.headers?.isNotEmpty() == true
@@ -477,6 +791,13 @@ object PresetJsonCodec {
             put("\$schema", SCHEMA_URI)
             put("schemaVersion", SUPPORTED_SCHEMA_VERSION)
             put("presets", presetsObj)
+            if (exportedEnvironments.isNotEmpty()) {
+                val envArr = JSONArray()
+                exportedEnvironments.forEach { env ->
+                    envArr.put(serializeSharedEnvironment(env))
+                }
+                put("environments", envArr)
+            }
         }
 
         return ExportPayloadResult(
@@ -484,8 +805,27 @@ object PresetJsonCodec {
             exportedCount = exportable.size,
             excludedMdmCount = excludedMdmCount,
             curlWithHeadersCount = curlWithHeadersCount,
+            exportedEnvironmentCount = exportedEnvironments.size,
         )
     }
+
+    private fun serializeSharedEnvironment(env: PresetEnvironment): JSONObject = JSONObject().apply {
+        put("id", env.id)
+        put("name", env.name)
+        if (!env.description.isNullOrBlank()) put("description", env.description)
+        val selectionsObj = JSONObject()
+        PresetFeature.entries.forEach { feature ->
+            env.selections[feature]?.let { presetId ->
+                selectionsObj.put(feature.canonicalKey, presetId)
+            }
+        }
+        put("selections", selectionsObj)
+    }
+
+    private fun matchesEnvContentForDedup(existing: PresetEnvironment, incoming: PresetEnvironment): Boolean =
+        existing.name == incoming.name &&
+            existing.description == incoming.description &&
+            existing.selections == incoming.selections
 
     private fun serializeSharedPreset(preset: Preset): JSONObject = JSONObject().apply {
         put("id", preset.id)

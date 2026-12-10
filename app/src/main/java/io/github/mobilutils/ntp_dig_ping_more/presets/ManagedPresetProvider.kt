@@ -25,6 +25,7 @@ data class MdmPresetDiff(
 
 data class MdmPresetDiagnostics(
     val managedCount: Int = 0,
+    val managedEnvironmentCount: Int = 0,
     val schemaVersion: Int? = null,
     val lastAppliedTimestamp: Long? = null,
     val lastParseError: String? = null,
@@ -34,6 +35,7 @@ data class MdmPresetDiagnostics(
 sealed interface ManagedPresetParseResult {
     data class Success(
         val presets: List<Preset>,
+        val environments: List<PresetEnvironment> = emptyList(),
         val schemaVersion: Int,
         val warnings: List<String> = emptyList(),
     ) : ManagedPresetParseResult
@@ -88,11 +90,12 @@ class ManagedPresetProvider(
         if (rawJson.isNullOrBlank()) {
             val removed = lastValidPresets.size
             lastValidPresets = emptyList()
-            presetRepository.replaceManagedPresets(emptyList())
+            presetRepository.replaceManagedCatalog(emptyList(), emptyList())
             val now = if (removed > 0) clockMillis() else _diagnostics.value.lastAppliedTimestamp
             val diff = if (removed > 0) MdmPresetDiff(removed = removed, timestampMillis = now ?: 0L) else null
             _diagnostics.value = MdmPresetDiagnostics(
                 managedCount = 0,
+                managedEnvironmentCount = 0,
                 schemaVersion = null,
                 lastAppliedTimestamp = now,
                 lastParseError = null,
@@ -117,9 +120,10 @@ class ManagedPresetProvider(
                 }
                 val diff = computeDiff(lastValidPresets, parsed.presets, clockMillis())
                 lastValidPresets = parsed.presets
-                presetRepository.replaceManagedPresets(parsed.presets)
+                presetRepository.replaceManagedCatalog(parsed.presets, parsed.environments)
                 _diagnostics.value = MdmPresetDiagnostics(
                     managedCount = parsed.presets.size,
+                    managedEnvironmentCount = parsed.environments.size,
                     schemaVersion = parsed.schemaVersion,
                     lastAppliedTimestamp = diff.timestampMillis,
                     lastParseError = null,
@@ -127,7 +131,7 @@ class ManagedPresetProvider(
                 )
                 AppLogger.i(
                     LogCategory.MDM,
-                    "Applied ${parsed.presets.size} managed preset(s) (added=${diff.added}, updated=${diff.updated}, removed=${diff.removed})",
+                    "Applied ${parsed.presets.size} managed preset(s) and ${parsed.environments.size} environment(s) (added=${diff.added}, updated=${diff.updated}, removed=${diff.removed})",
                 )
             }
         }

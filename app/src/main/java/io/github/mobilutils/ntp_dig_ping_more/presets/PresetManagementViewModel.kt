@@ -21,7 +21,21 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class PresetMgmtTab {
+    PRESETS,
+    ENVIRONMENTS,
+}
+
+private data class PendingExportState(
+    val result: ExportPayloadResult,
+    val includeManaged: Boolean,
+    val singleEnvironment: PresetEnvironment?,
+    val includeReferencedPresets: Boolean,
+    val showCredentialWarning: Boolean,
+)
+
 data class PresetManagementUiState(
+    val activeTab: PresetMgmtTab = PresetMgmtTab.PRESETS,
     val searchQuery: String = "",
     val selectedSourceFilter: PresetSource? = null,
     val selectedTag: String? = null,
@@ -31,12 +45,22 @@ data class PresetManagementUiState(
     val personalCount: Int = 0,
     val managedCount: Int = 0,
     val totalCount: Int = 0,
+    val catalogPresets: List<Preset> = emptyList(),
+    val filteredEnvironments: List<PresetEnvironment> = emptyList(),
+    val activeEnvironmentRef: PresetRef? = null,
+    val environmentMissingRefs: Map<PresetRef, Map<PresetFeature, String>> = emptyMap(),
+    val activeEnvironmentOverrides: List<EnvironmentOverride> = emptyList(),
+    val personalEnvironmentCount: Int = 0,
+    val managedEnvironmentCount: Int = 0,
+    val totalEnvironmentCount: Int = 0,
     val mdmDiagnostics: MdmPresetDiagnostics = MdmPresetDiagnostics(),
     val canUndoImport: Boolean = false,
     val importPreview: PresetImportPreview? = null,
     val importError: String? = null,
     val pendingExport: ExportPayloadResult? = null,
     val exportIncludesManaged: Boolean = false,
+    val exportSingleEnvironment: PresetEnvironment? = null,
+    val exportIncludeReferencedPresets: Boolean = true,
     val showCredentialWarning: Boolean = false,
 )
 
@@ -51,13 +75,14 @@ class PresetManagementViewModel(
     managedPresetProvider: ManagedPresetProvider? = null,
 ) : ViewModel() {
 
+    private val activeTabState = MutableStateFlow(PresetMgmtTab.PRESETS)
     private val searchInput = MutableStateFlow("")
     private val sourceFilter = MutableStateFlow<PresetSource?>(null)
     private val tagFilter = MutableStateFlow<String?>(null)
     private val pendingParsedImport = MutableStateFlow<PresetImportParseResult.Success?>(null)
     private val importPreviewState = MutableStateFlow<PresetImportPreview?>(null)
     private val importErrorState = MutableStateFlow<String?>(null)
-    private val pendingExportState = MutableStateFlow<Triple<ExportPayloadResult, Boolean, Boolean>?>(null)
+    private val pendingExportState = MutableStateFlow<PendingExportState?>(null)
 
     private val _uiState = MutableStateFlow(PresetManagementUiState())
     val uiState: StateFlow<PresetManagementUiState> = _uiState.asStateFlow()
@@ -82,6 +107,7 @@ class PresetManagementViewModel(
                 importPreviewState,
                 importErrorState,
                 pendingExportState,
+                activeTabState,
             ) { values ->
                 val catalog = values[0] as PresetCatalog
                 val diagnostics = values[1] as MdmPresetDiagnostics
@@ -92,8 +118,8 @@ class PresetManagementViewModel(
                 val tag = values[6] as String?
                 val preview = values[7] as PresetImportPreview?
                 val importErr = values[8] as String?
-                @Suppress("UNCHECKED_CAST")
-                val exportTriple = values[9] as Triple<ExportPayloadResult, Boolean, Boolean>?
+                val exportState = values[9] as PendingExportState?
+                val activeTab = values[10] as PresetMgmtTab
 
                 val all = catalog.presets
                 val availableTags = all.flatMap { it.tags }
@@ -126,7 +152,29 @@ class PresetManagementViewModel(
                     }
                 }
 
+                val allEnvs = catalog.environments
+                val filteredEnvs = allEnvs
+                    .filter { env ->
+                        val sourceOk = source == null || env.source == source
+                        val queryOk = query.isEmpty() ||
+                            env.name.lowercase().contains(query) ||
+                            (env.description?.lowercase()?.contains(query) == true) ||
+                            env.selections.any { (feature, presetId) ->
+                                presetId.lowercase().contains(query) ||
+                                    (catalog.resolvePresetForEnvironment(feature, presetId)?.name?.lowercase()?.contains(query) == true)
+                            }
+                        sourceOk && queryOk
+                    }
+                    .sortedWith(
+                        compareBy<PresetEnvironment> { sourcePriority(it.source) }
+                            .thenBy { it.name.lowercase() }
+                    )
+                val envMissingRefs = allEnvs
+                    .associate { env -> env.ref to catalog.missingEnvironmentReferences(env) }
+                    .filterValues { it.isNotEmpty() }
+
                 PresetManagementUiState(
+                    activeTab = activeTab,
                     searchQuery = rawQuery,
                     selectedSourceFilter = source,
                     selectedTag = effectiveTag,
@@ -136,18 +184,32 @@ class PresetManagementViewModel(
                     personalCount = all.count { it.source != PresetSource.MDM },
                     managedCount = all.count { it.source == PresetSource.MDM },
                     totalCount = all.size,
+                    catalogPresets = all,
+                    filteredEnvironments = filteredEnvs,
+                    activeEnvironmentRef = catalog.activeEnvironment,
+                    environmentMissingRefs = envMissingRefs,
+                    activeEnvironmentOverrides = catalog.environmentOverrides(),
+                    personalEnvironmentCount = allEnvs.count { it.source != PresetSource.MDM },
+                    managedEnvironmentCount = allEnvs.count { it.source == PresetSource.MDM },
+                    totalEnvironmentCount = allEnvs.size,
                     mdmDiagnostics = diagnostics,
                     canUndoImport = canUndo,
                     importPreview = preview,
                     importError = importErr,
-                    pendingExport = exportTriple?.first,
-                    exportIncludesManaged = exportTriple?.second ?: false,
-                    showCredentialWarning = exportTriple?.third ?: false,
+                    pendingExport = exportState?.result,
+                    exportIncludesManaged = exportState?.includeManaged ?: false,
+                    exportSingleEnvironment = exportState?.singleEnvironment,
+                    exportIncludeReferencedPresets = exportState?.includeReferencedPresets ?: true,
+                    showCredentialWarning = exportState?.showCredentialWarning ?: false,
                 )
             }.collect { next ->
                 _uiState.value = next
             }
         }
+    }
+
+    fun selectTab(tab: PresetMgmtTab) {
+        activeTabState.value = tab
     }
 
     fun onSearchQueryChange(query: String) {
@@ -261,6 +323,93 @@ class PresetManagementViewModel(
         }
     }
 
+    fun selectEnvironment(ref: PresetRef?, forceReapply: Boolean = false) {
+        viewModelScope.launch {
+            presetRepository.selectEnvironment(ref, forceReapply = forceReapply)
+        }
+    }
+
+    fun createEnvironment(
+        name: String,
+        description: String?,
+        selections: Map<PresetFeature, String>,
+        selectAfterCreate: Boolean = true,
+    ) {
+        viewModelScope.launch {
+            presetRepository.createLocalEnvironment(
+                name = name,
+                description = description,
+                selections = selections,
+                selectAfterCreate = selectAfterCreate,
+            ).onSuccess { created ->
+                _snackbarEvents.tryEmit(
+                    PresetMgmtSnackbar(UiText.Res(R.string.env_msg_saved, listOf(created.name)))
+                )
+            }.onFailure { err ->
+                _snackbarEvents.tryEmit(
+                    PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to create environment"))
+                )
+            }
+        }
+    }
+
+    fun updateEnvironment(
+        target: PresetEnvironment,
+        name: String,
+        description: String?,
+        selections: Map<PresetFeature, String>,
+    ) {
+        viewModelScope.launch {
+            presetRepository.updateEnvironment(
+                ref = target.ref,
+                name = name,
+                description = description,
+                updateDescription = true,
+                selections = selections,
+            ).onSuccess { updated ->
+                _snackbarEvents.tryEmit(
+                    PresetMgmtSnackbar(UiText.Res(R.string.env_msg_updated, listOf(updated.name)))
+                )
+            }.onFailure { err ->
+                _snackbarEvents.tryEmit(
+                    PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to update environment"))
+                )
+            }
+        }
+    }
+
+    fun duplicateEnvironment(env: PresetEnvironment) {
+        viewModelScope.launch {
+            presetRepository.duplicateEnvironment(env.ref)
+                .onSuccess { copy ->
+                    _snackbarEvents.tryEmit(
+                        PresetMgmtSnackbar(UiText.Res(R.string.env_msg_saved, listOf(copy.name)))
+                    )
+                }
+                .onFailure { err ->
+                    _snackbarEvents.tryEmit(
+                        PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to duplicate environment"))
+                    )
+                }
+        }
+    }
+
+    fun deleteEnvironment(env: PresetEnvironment) {
+        viewModelScope.launch {
+            presetRepository.deleteEnvironment(env.ref)
+                .onSuccess {
+                    _snackbarEvents.tryEmit(
+                        PresetMgmtSnackbar(UiText.Res(R.string.preset_msg_deleted, listOf(env.name)))
+                    )
+                }
+                .onFailure { err ->
+                    _snackbarEvents.tryEmit(
+                        PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to delete environment"))
+                    )
+                }
+        }
+    }
+
     fun loadSamplePack() {
         viewModelScope.launch {
             presetRepository.loadSamplePack()
@@ -325,6 +474,11 @@ class PresetManagementViewModel(
         importPreviewState.value = PresetJsonCodec.overrideItemConflictResolution(current, itemKey, resolution)
     }
 
+    fun overrideEnvironmentConflictResolution(envKey: String, resolution: ConflictResolution) {
+        val current = importPreviewState.value ?: return
+        importPreviewState.value = PresetJsonCodec.overrideEnvironmentConflictResolution(current, envKey, resolution)
+    }
+
     fun dismissImportPreview() {
         pendingParsedImport.value = null
         importPreviewState.value = null
@@ -341,14 +495,17 @@ class PresetManagementViewModel(
             presetRepository.applyImport(preview)
                 .onSuccess { summary ->
                     dismissImportPreview()
+                    val addedTotal = summary.addedCount + summary.addedEnvironmentsCount
+                    val updatedTotal = summary.updatedCount + summary.updatedEnvironmentsCount
+                    val skippedTotal = summary.skippedCount + summary.skippedEnvironmentsCount
                     _snackbarEvents.tryEmit(
                         PresetMgmtSnackbar(
                             message = UiText.Res(
                                 R.string.preset_import_applied_msg,
-                                listOf(summary.addedCount, summary.updatedCount, summary.skippedCount),
+                                listOf(addedTotal, updatedTotal, skippedTotal),
                             ),
-                            offersUndo = summary.addedCount > 0 ||
-                                summary.updatedCount > 0 ||
+                            offersUndo = addedTotal > 0 ||
+                                updatedTotal > 0 ||
                                 preview.mode == PresetImportMode.REPLACE_PERSONAL,
                         )
                     )
@@ -377,27 +534,54 @@ class PresetManagementViewModel(
         }
     }
 
-    fun prepareExport(includeManaged: Boolean) {
+    fun prepareExport(
+        includeManaged: Boolean,
+        singleEnvironment: PresetEnvironment? = null,
+        includeReferencedPresets: Boolean = true,
+    ) {
+        val catalog = presetRepository.catalog.value
         val result = PresetJsonCodec.exportToJson(
-            allPresets = presetRepository.catalog.value.presets,
+            allPresets = catalog.presets,
             includeManaged = includeManaged,
+            allEnvironments = catalog.environments,
+            selectedEnvironments = singleEnvironment?.let { listOf(it) },
+            includeReferencedPresets = includeReferencedPresets,
         )
-        if (result.exportedCount == 0 && result.excludedMdmCount == 0) {
+        if (result.exportedCount == 0 && result.exportedEnvironmentCount == 0 && result.excludedMdmCount == 0) {
             _snackbarEvents.tryEmit(
                 PresetMgmtSnackbar(UiText.Res(R.string.preset_export_empty_msg))
             )
             return
         }
-        pendingExportState.value = Triple(
-            result,
-            includeManaged,
-            result.curlWithHeadersCount > 0,
+        pendingExportState.value = PendingExportState(
+            result = result,
+            includeManaged = includeManaged,
+            singleEnvironment = singleEnvironment,
+            includeReferencedPresets = includeReferencedPresets,
+            showCredentialWarning = result.curlWithHeadersCount > 0,
+        )
+    }
+
+    fun setExportIncludeReferencedPresets(include: Boolean) {
+        val current = pendingExportState.value ?: return
+        val catalog = presetRepository.catalog.value
+        val updatedResult = PresetJsonCodec.exportToJson(
+            allPresets = catalog.presets,
+            includeManaged = current.includeManaged,
+            allEnvironments = catalog.environments,
+            selectedEnvironments = current.singleEnvironment?.let { listOf(it) },
+            includeReferencedPresets = include,
+        )
+        pendingExportState.value = current.copy(
+            result = updatedResult,
+            includeReferencedPresets = include,
+            showCredentialWarning = updatedResult.curlWithHeadersCount > 0,
         )
     }
 
     fun acknowledgeCredentialWarning() {
         pendingExportState.update { current ->
-            current?.copy(third = false)
+            current?.copy(showCredentialWarning = false)
         }
     }
 

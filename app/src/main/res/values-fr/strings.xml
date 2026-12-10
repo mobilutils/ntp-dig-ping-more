@@ -762,4 +762,55 @@
     <string name="preset_export_copied_msg">JSON des préréglages copié</string>
     <string name="preset_export_empty_msg">Aucun préréglage exportable disponible</string>
 
+    <!-- Environnements multi-outils / Profils de site -->
+    <string name="device_info_mdm_environments_count">Environnements gérés</string>
+    <string name="preset_mgmt_tab_presets">Préréglages (%1$d)</string>
+    <string name="preset_mgmt_tab_environments">Environnements (%1$d)</string>
+    <string name="env_mgmt_search_hint">Rechercher des environnements…</string>
+    <string name="env_mgmt_cd_create">Créer un environnement</string>
+    <string name="env_mgmt_mdm_count">%1$d environnement(s) géré(s) par l\'IT</string>
+    <string name="env_mgmt_no_matches">Aucun environnement ne correspond aux filtres</string>
+    <string name="env_mgmt_empty_title">Aucun environnement</string>
+    <string name="env_mgmt_empty_desc">Regroupez vos préréglages dans un environnement (ex. Production, DMZ ou Siège Paris) pour basculer d\'un seul geste.</string>
+    <string name="env_mgmt_btn_create">Créer un environnement</string>
+    <string name="env_badge_active">Actif</string>
+    <string name="env_action_activate">Activer</string>
+    <string name="env_action_deactivate">Désactiver</string>
+    <string name="env_action_reapply">Réappliquer l\'environnement</string>
+    <string name="env_action_repair">Réparer les références</string>
+    <string name="env_action_export">Exporter en JSON</string>
+    <string name="env_action_manage">Gérer les environnements</string>
+    <string name="env_delete_confirm_title">Supprimer l\'environnement ?</string>
+    <string name="env_delete_confirm_message">Supprimer « %1$s » ? Les préréglages associés ne seront pas supprimés.</string>
+    <string name="env_msg_saved">Environnement « %1$s » enregistré</string>
+    <string name="env_msg_updated">Environnement « %1$s » mis à jour</string>
+    <string name="env_form_title_create">Créer un environnement</string>
+    <string name="env_form_title_edit">Modifier l\'environnement</string>
+    <string name="env_field_name_hint">ex. Siège Paris ou API Prod</string>
+    <string name="env_form_assignments_label">Préréglages par outil</string>
+    <string name="env_form_unassigned">Non assigné (laisser tel quel)</string>
+    <string name="env_form_missing_selection">Préréglage manquant (%1$s)</string>
+    <string name="env_form_missing_hint">Le préréglage « %1$s » est introuvable. Choisissez un remplacement ou videz ce champ.</string>
+    <string name="env_form_activate_on_save">Activer immédiatement après l\'enregistrement</string>
+    <string name="env_bar_none_label">Environnement : Aucun</string>
+    <string name="env_bar_active_label">Env : %1$s</string>
+    <string name="env_bar_badge_overridden">Modifié (%1$d)</string>
+    <string name="env_bar_badge_missing">Réf. manquante (%1$d)</string>
+    <string name="env_bar_cd_switch">Changer d\'environnement</string>
+    <string name="env_switcher_title">Choisir un environnement</string>
+    <string name="env_switcher_status_header">Écarts dans « %1$s »</string>
+    <string name="env_switcher_none_title">Aucun (désactiver l\'environnement)</string>
+    <string name="env_switcher_none_desc">Conserve vos préréglages actifs et les valeurs saisies dans les outils.</string>
+    <string name="env_tools_summary">Outils : %1$s</string>
+    <string name="env_missing_ref_item">%1$s : aucun préréglage %2$s (%3$s)</string>
+    <string name="env_override_modified_item">%1$s : champs modifiés (attendu : %2$s)</string>
+    <string name="env_override_switched_item">%1$s : remplacé par %2$s (attendu : %3$s)</string>
+    <string name="env_override_none">aucun</string>
+    <string name="env_import_summary_counts">Environnements : %1$d nouveau(x) · %2$d ignoré(s) · %3$d conflit(s)</string>
+    <string name="env_import_section_header">Environnements (%1$d)</string>
+    <string name="env_export_title">Exporter l\'environnement</string>
+    <string name="env_export_summary_with_envs">%1$d préréglage(s) et %2$d environnement(s) prêts à exporter en JSON schemaVersion 1.</string>
+    <string name="env_export_include_referenced_label">Inclure les préréglages référencés</string>
+    <string name="env_export_include_referenced_desc">Intégrer les préréglages utilisés par cet environnement (les préréglages IT non exportables restent exclus).</string>
+
 </resources>

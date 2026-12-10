@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -41,7 +42,9 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.UploadFile
@@ -66,6 +69,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
@@ -119,6 +125,9 @@ fun PresetManagementScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingPreset by remember { mutableStateOf<Preset?>(null) }
     var pendingDeletePreset by remember { mutableStateOf<Preset?>(null) }
+    var showCreateEnvDialog by remember { mutableStateOf(false) }
+    var editingEnvironment by remember { mutableStateOf<PresetEnvironment?>(null) }
+    var pendingDeleteEnvironment by remember { mutableStateOf<PresetEnvironment?>(null) }
     var showPasteDialog by remember { mutableStateOf(false) }
 
     val importFileLauncher = rememberLauncherForActivityResult(
@@ -189,6 +198,34 @@ fun PresetManagementScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // ── Segmented Toggle: Presets | Environments ──────────────────────────
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            SegmentedButton(
+                selected = uiState.activeTab == PresetMgmtTab.PRESETS,
+                onClick = { viewModel.selectTab(PresetMgmtTab.PRESETS) },
+                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                label = {
+                    Text(
+                        text = stringResource(R.string.preset_mgmt_tab_presets, uiState.totalCount),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
+            SegmentedButton(
+                selected = uiState.activeTab == PresetMgmtTab.ENVIRONMENTS,
+                onClick = { viewModel.selectTab(PresetMgmtTab.ENVIRONMENTS) },
+                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                label = {
+                    Text(
+                        text = stringResource(R.string.preset_mgmt_tab_environments, uiState.totalEnvironmentCount),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
+        }
+
         // ── Search & top action toolbar ──────────────────────────────────────
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -198,7 +235,17 @@ fun PresetManagementScreen(
             OutlinedTextField(
                 value = uiState.searchQuery,
                 onValueChange = viewModel::onSearchQueryChange,
-                placeholder = { Text(stringResource(R.string.preset_mgmt_search_hint)) },
+                placeholder = {
+                    Text(
+                        stringResource(
+                            if (uiState.activeTab == PresetMgmtTab.ENVIRONMENTS) {
+                                R.string.env_mgmt_search_hint
+                            } else {
+                                R.string.preset_mgmt_search_hint
+                            }
+                        )
+                    )
+                },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
                     if (uiState.searchQuery.isNotEmpty()) {
@@ -212,12 +259,24 @@ fun PresetManagementScreen(
             )
 
             FilledTonalButton(
-                onClick = { showCreateDialog = true },
+                onClick = {
+                    if (uiState.activeTab == PresetMgmtTab.ENVIRONMENTS) {
+                        showCreateEnvDialog = true
+                    } else {
+                        showCreateDialog = true
+                    }
+                },
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
             ) {
                 Icon(
                     imageVector = Icons.Filled.Add,
-                    contentDescription = stringResource(R.string.preset_mgmt_cd_create),
+                    contentDescription = stringResource(
+                        if (uiState.activeTab == PresetMgmtTab.ENVIRONMENTS) {
+                            R.string.env_mgmt_cd_create
+                        } else {
+                            R.string.preset_mgmt_cd_create
+                        }
+                    ),
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -291,7 +350,7 @@ fun PresetManagementScreen(
 
         // ── MDM Managed Status Card (when managed or diagnostic error/diff exists) ──
         val diag = uiState.mdmDiagnostics
-        if (uiState.managedCount > 0 || diag.lastParseError != null || diag.lastDiff != null) {
+        if (uiState.managedCount > 0 || uiState.managedEnvironmentCount > 0 || diag.lastParseError != null || diag.lastDiff != null) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                 modifier = Modifier.fillMaxWidth(),
@@ -329,6 +388,16 @@ fun PresetManagementScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
+                    if (uiState.managedEnvironmentCount > 0) {
+                        Text(
+                            text = stringResource(
+                                R.string.env_mgmt_mdm_count,
+                                uiState.managedEnvironmentCount,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
                     diag.lastParseError?.let { err ->
                         Text(
                             text = stringResource(R.string.preset_mgmt_mdm_parse_error, err),
@@ -341,7 +410,12 @@ fun PresetManagementScreen(
         }
 
         // ── Source & Tag Filters ─────────────────────────────────────────────
-        if (uiState.totalCount > 0) {
+        val hasItemsInTab = if (uiState.activeTab == PresetMgmtTab.ENVIRONMENTS) {
+            uiState.totalEnvironmentCount > 0
+        } else {
+            uiState.totalCount > 0
+        }
+        if (hasItemsInTab) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -373,7 +447,7 @@ fun PresetManagementScreen(
                 )
             }
 
-            if (uiState.availableTags.isNotEmpty()) {
+            if (uiState.activeTab == PresetMgmtTab.PRESETS && uiState.availableTags.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -396,8 +470,66 @@ fun PresetManagementScreen(
             }
         }
 
-        // ── Main Content: Empty State vs Grouped LazyColumn ──────────────────
-        if (uiState.totalCount == 0) {
+        // ── Main Content: Presets vs Environments ────────────────────────────
+        if (uiState.activeTab == PresetMgmtTab.ENVIRONMENTS) {
+            if (uiState.totalEnvironmentCount == 0) {
+                EmptyEnvironmentsState(
+                    onCreate = { showCreateEnvDialog = true },
+                    onImportFile = { importFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                    onPasteJson = { showPasteDialog = true },
+                )
+            } else if (uiState.filteredEnvironments.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.env_mgmt_no_matches),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                ) {
+                    items(
+                        items = uiState.filteredEnvironments,
+                        key = { "env_${it.ref.toStorageKey()}" },
+                        contentType = { "environment_row" },
+                    ) { env ->
+                        val isActive = env.ref == uiState.activeEnvironmentRef
+                        val missing = uiState.environmentMissingRefs[env.ref].orEmpty()
+                        EnvironmentListCard(
+                            environment = env,
+                            catalogPresets = uiState.catalogPresets,
+                            isActive = isActive,
+                            overrides = if (isActive) uiState.activeEnvironmentOverrides else emptyList(),
+                            missingRefs = missing,
+                            onActivate = { viewModel.selectEnvironment(env.ref) },
+                            onReapply = { viewModel.selectEnvironment(env.ref, forceReapply = true) },
+                            onDeactivate = { viewModel.selectEnvironment(null) },
+                            onEdit = { editingEnvironment = env },
+                            onDuplicate = { viewModel.duplicateEnvironment(env) },
+                            onExport = {
+                                viewModel.prepareExport(
+                                    includeManaged = env.source == PresetSource.MDM,
+                                    singleEnvironment = env,
+                                    includeReferencedPresets = true,
+                                )
+                            },
+                            onDelete = { pendingDeleteEnvironment = env },
+                        )
+                    }
+                }
+            }
+        } else if (uiState.totalCount == 0) {
             EmptyPresetsState(
                 onCreate = { showCreateDialog = true },
                 onImportFile = { importFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
@@ -509,6 +641,55 @@ fun PresetManagementScreen(
         )
     }
 
+    // ── Create / Edit Environment Dialog ─────────────────────────────────────
+    if (showCreateEnvDialog || editingEnvironment != null) {
+        EnvironmentFormDialog(
+            editingEnvironment = editingEnvironment,
+            catalogPresets = uiState.catalogPresets,
+            onDismiss = {
+                showCreateEnvDialog = false
+                editingEnvironment = null
+            },
+            onSave = { name, desc, selections, selectAfterCreate ->
+                val target = editingEnvironment
+                if (target != null) {
+                    viewModel.updateEnvironment(target, name, desc, selections)
+                } else {
+                    viewModel.createEnvironment(name, desc, selections, selectAfterCreate)
+                }
+                showCreateEnvDialog = false
+                editingEnvironment = null
+            },
+        )
+    }
+
+    // ── Delete Environment Confirmation ──────────────────────────────────────
+    pendingDeleteEnvironment?.let { toDelete ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteEnvironment = null },
+            title = { Text(stringResource(R.string.env_delete_confirm_title)) },
+            text = { Text(stringResource(R.string.env_delete_confirm_message, toDelete.name)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteEnvironment(toDelete)
+                        pendingDeleteEnvironment = null
+                    }
+                ) {
+                    Text(
+                        text = stringResource(R.string.preset_action_delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteEnvironment = null }) {
+                    Text(stringResource(R.string.common_btn_cancel))
+                }
+            },
+        )
+    }
+
     // ── Paste JSON Import Dialog ─────────────────────────────────────────────
     if (showPasteDialog) {
         PasteImportJsonDialog(
@@ -548,6 +729,7 @@ fun PresetManagementScreen(
             onModeChange = viewModel::setImportMode,
             onGlobalConflictResolutionChange = viewModel::setGlobalConflictResolution,
             onItemConflictResolutionChange = viewModel::overrideItemConflictResolution,
+            onEnvConflictResolutionChange = viewModel::overrideEnvironmentConflictResolution,
             onApply = viewModel::applyImportPreview,
         )
     }
@@ -588,6 +770,9 @@ fun PresetManagementScreen(
             ExportPresetsDialog(
                 exportResult = exportResult,
                 includeManaged = uiState.exportIncludesManaged,
+                isEnvironmentExport = uiState.exportSingleEnvironment != null,
+                includeReferencedPresets = uiState.exportIncludeReferencedPresets,
+                onToggleIncludeReferencedPresets = viewModel::setExportIncludeReferencedPresets,
                 onDismiss = viewModel::dismissExportDialog,
                 onSaveToFile = {
                     val fileName = if (uiState.exportIncludesManaged) {
@@ -1343,6 +1528,7 @@ private fun ImportPreviewDialog(
     onModeChange: (PresetImportMode) -> Unit,
     onGlobalConflictResolutionChange: (ConflictResolution) -> Unit,
     onItemConflictResolutionChange: (String, ConflictResolution) -> Unit,
+    onEnvConflictResolutionChange: (String, ConflictResolution) -> Unit,
     onApply: () -> Unit,
 ) {
     AlertDialog(
@@ -1387,6 +1573,19 @@ private fun ImportPreviewDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
+                if (preview.environmentCount > 0) {
+                    Text(
+                        text = stringResource(
+                            R.string.env_import_summary_counts,
+                            preview.newEnvironmentCount,
+                            preview.skippedEnvironmentCount,
+                            preview.conflictEnvironmentCount,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
 
                 // Per-feature count chips
                 if (preview.perFeatureCounts.isNotEmpty()) {
@@ -1406,7 +1605,7 @@ private fun ImportPreviewDialog(
                 }
 
                 // Batch conflict toggle when personal conflicts exist
-                if (preview.personalConflictCount > 0) {
+                if (preview.personalConflictCount + preview.personalEnvironmentConflictCount > 0) {
                     Text(
                         text = stringResource(R.string.preset_import_conflict_all_label),
                         style = MaterialTheme.typography.labelMedium,
@@ -1533,6 +1732,95 @@ private fun ImportPreviewDialog(
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 }
+
+                if (preview.environments.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.env_import_section_header, preview.environments.size),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    preview.environments.forEach { envItem ->
+                        val env = envItem.parsed.environment
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = env.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(
+                                        when (envItem.status) {
+                                            ImportItemStatus.NEW -> R.string.preset_import_status_new
+                                            ImportItemStatus.IDENTICAL_SKIPPED -> R.string.preset_import_status_skipped
+                                            ImportItemStatus.CONFLICT -> R.string.preset_import_status_conflict
+                                        }
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = when (envItem.status) {
+                                        ImportItemStatus.NEW -> MaterialTheme.colorScheme.primary
+                                        ImportItemStatus.IDENTICAL_SKIPPED -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        ImportItemStatus.CONFLICT -> MaterialTheme.colorScheme.error
+                                    },
+                                )
+                            }
+                            if (envItem.missingReferences.isNotEmpty()) {
+                                envItem.missingReferences.forEach { (feature, presetId) ->
+                                    Text(
+                                        text = stringResource(
+                                            R.string.env_missing_ref_item,
+                                            env.name,
+                                            stringResource(featureLabelRes(feature)),
+                                            presetId,
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                            if (envItem.status == ImportItemStatus.CONFLICT) {
+                                if (envItem.conflictIsMdm) {
+                                    Text(
+                                        text = stringResource(R.string.preset_import_conflict_mdm_notice),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                } else {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FilterChip(
+                                            selected = envItem.resolution == ConflictResolution.KEEP_BOTH,
+                                            onClick = {
+                                                onEnvConflictResolutionChange(envItem.key, ConflictResolution.KEEP_BOTH)
+                                            },
+                                            label = { Text(stringResource(R.string.preset_import_conflict_keep_both)) },
+                                        )
+                                        FilterChip(
+                                            selected = envItem.resolution == ConflictResolution.UPDATE_EXISTING,
+                                            onClick = {
+                                                onEnvConflictResolutionChange(envItem.key, ConflictResolution.UPDATE_EXISTING)
+                                            },
+                                            label = { Text(stringResource(R.string.preset_import_conflict_update_existing)) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    }
+                }
             }
         },
         confirmButton = {
@@ -1555,6 +1843,9 @@ private fun ImportPreviewDialog(
 private fun ExportPresetsDialog(
     exportResult: ExportPayloadResult,
     includeManaged: Boolean,
+    isEnvironmentExport: Boolean,
+    includeReferencedPresets: Boolean,
+    onToggleIncludeReferencedPresets: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     onSaveToFile: () -> Unit,
     onCopyJson: () -> Unit,
@@ -1565,16 +1856,52 @@ private fun ExportPresetsDialog(
         title = {
             Text(
                 stringResource(
-                    if (includeManaged) R.string.preset_export_title_all else R.string.preset_export_title_personal
+                    when {
+                        isEnvironmentExport -> R.string.env_export_title
+                        includeManaged -> R.string.preset_export_title_all
+                        else -> R.string.preset_export_title_personal
+                    }
                 )
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = stringResource(R.string.preset_export_summary, exportResult.exportedCount),
+                    text = if (exportResult.exportedEnvironmentCount > 0) {
+                        stringResource(
+                            R.string.env_export_summary_with_envs,
+                            exportResult.exportedCount,
+                            exportResult.exportedEnvironmentCount,
+                        )
+                    } else {
+                        stringResource(R.string.preset_export_summary, exportResult.exportedCount)
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                if (isEnvironmentExport) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.env_export_include_referenced_label),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = stringResource(R.string.env_export_include_referenced_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = includeReferencedPresets,
+                            onCheckedChange = onToggleIncludeReferencedPresets,
+                        )
+                    }
+                }
                 if (exportResult.excludedMdmCount > 0) {
                     Text(
                         text = stringResource(R.string.preset_export_excluded_mdm, exportResult.excludedMdmCount),
@@ -1582,7 +1909,7 @@ private fun ExportPresetsDialog(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                if (exportResult.exportedCount > 0) {
+                if (exportResult.exportedCount > 0 || exportResult.exportedEnvironmentCount > 0) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = onSaveToFile,
@@ -1659,4 +1986,470 @@ private suspend fun readBoundedTextFromUri(
 private fun copyTextToClipboard(context: Context, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     clipboard?.setPrimaryClip(ClipData.newPlainText("Presets JSON", text))
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EmptyEnvironmentsState(
+    onCreate: () -> Unit,
+    onImportFile: () -> Unit,
+    onPasteJson: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Public,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(32.dp),
+            )
+            Text(
+                text = stringResource(R.string.env_mgmt_empty_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = stringResource(R.string.env_mgmt_empty_desc),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(onClick = onCreate) {
+                    Text(stringResource(R.string.env_mgmt_btn_create))
+                }
+                OutlinedButton(onClick = onImportFile) {
+                    Text(stringResource(R.string.preset_mgmt_menu_import_file))
+                }
+                OutlinedButton(onClick = onPasteJson) {
+                    Text(stringResource(R.string.preset_mgmt_menu_import_paste))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EnvironmentListCard(
+    environment: PresetEnvironment,
+    catalogPresets: List<Preset>,
+    isActive: Boolean,
+    overrides: List<EnvironmentOverride>,
+    missingRefs: Map<PresetFeature, String>,
+    onActivate: () -> Unit,
+    onReapply: () -> Unit,
+    onDeactivate: () -> Unit,
+    onEdit: () -> Unit,
+    onDuplicate: () -> Unit,
+    onExport: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        border = if (isActive) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (environment.isProtected) {
+                    Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = stringResource(R.string.preset_cd_managed_locked),
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Text(
+                    text = environment.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                ) {
+                    Text(
+                        text = when (environment.source) {
+                            PresetSource.MDM -> stringResource(R.string.preset_source_mdm)
+                            PresetSource.LOCAL -> stringResource(R.string.preset_source_local)
+                            PresetSource.IMPORTED -> stringResource(R.string.preset_source_imported)
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+                if (isActive) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.env_badge_active),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                Box {
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = stringResource(R.string.preset_mgmt_cd_more_actions),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                    ) {
+                        if (!environment.isProtected) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        stringResource(
+                                            if (missingRefs.isNotEmpty()) {
+                                                R.string.env_action_repair
+                                            } else {
+                                                R.string.preset_action_edit
+                                            }
+                                        )
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onEdit()
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.preset_action_duplicate)) },
+                            leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onDuplicate()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.env_action_export)) },
+                            leadingIcon = { Icon(Icons.Filled.UploadFile, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onExport()
+                            },
+                        )
+                        if (!environment.isProtected) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.preset_action_delete),
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onDelete()
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (!environment.description.isNullOrBlank()) {
+                Text(
+                    text = environment.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            val resolvedCatalog = remember(catalogPresets) { PresetCatalog(presets = catalogPresets) }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                PresetFeature.entries.forEach { feature ->
+                    val presetId = environment.selections[feature] ?: return@forEach
+                    val resolved = resolvedCatalog.resolvePresetForEnvironment(feature, presetId)
+                    val featureLabel = stringResource(featureLabelRes(feature))
+                    if (resolved != null) {
+                        Text(
+                            text = "$featureLabel: ${resolved.name}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Warning,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.env_missing_ref_item,
+                                    environment.name,
+                                    featureLabel,
+                                    presetId,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!isActive) {
+                    FilledTonalButton(onClick = onActivate) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.env_action_activate))
+                    }
+                } else {
+                    if (overrides.any { it.reason != EnvironmentOverrideReason.MISSING_REFERENCE }) {
+                        FilledTonalButton(onClick = onReapply) {
+                            Icon(
+                                imageVector = Icons.Filled.RestartAlt,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.env_action_reapply))
+                        }
+                    }
+                    OutlinedButton(onClick = onDeactivate) {
+                        Text(stringResource(R.string.env_action_deactivate))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EnvironmentFormDialog(
+    editingEnvironment: PresetEnvironment?,
+    catalogPresets: List<Preset>,
+    onDismiss: () -> Unit,
+    onSave: (
+        name: String,
+        description: String?,
+        selections: Map<PresetFeature, String>,
+        selectAfterCreate: Boolean,
+    ) -> Unit,
+) {
+    val isEdit = editingEnvironment != null
+    var name by remember(editingEnvironment) { mutableStateOf(editingEnvironment?.name ?: "") }
+    var description by remember(editingEnvironment) { mutableStateOf(editingEnvironment?.description ?: "") }
+    var selectAfterCreate by remember(editingEnvironment) { mutableStateOf(!isEdit) }
+    var selections by remember(editingEnvironment) {
+        mutableStateOf(editingEnvironment?.selections ?: emptyMap())
+    }
+
+    val resolvedCatalog = remember(catalogPresets) { PresetCatalog(presets = catalogPresets) }
+    val isSaveValid = name.trim().isNotEmpty() && selections.isNotEmpty()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                stringResource(
+                    if (isEdit) R.string.env_form_title_edit else R.string.env_form_title_create
+                )
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { if (it.length <= PresetValidator.MAX_NAME_LENGTH) name = it },
+                    label = { Text(stringResource(R.string.preset_label_name)) },
+                    placeholder = { Text(stringResource(R.string.env_field_name_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { if (it.length <= PresetValidator.MAX_DESCRIPTION_LENGTH) description = it },
+                    label = { Text(stringResource(R.string.preset_label_description)) },
+                    singleLine = false,
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Text(
+                    text = stringResource(R.string.env_form_assignments_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+
+                PresetFeature.entries.forEach { feature ->
+                    val presetsForFeature = remember(catalogPresets, feature) {
+                        catalogPresets
+                            .filter { it.feature == feature }
+                            .sortedBy { it.name.lowercase() }
+                    }
+                    val currentPresetId = selections[feature]
+                    val resolvedPreset = currentPresetId?.let {
+                        resolvedCatalog.resolvePresetForEnvironment(feature, it)
+                    }
+                    val isMissing = currentPresetId != null && resolvedPreset == null
+                    var expanded by remember(feature) { mutableStateOf(false) }
+
+                    val displayValue = when {
+                        currentPresetId == null -> stringResource(R.string.env_form_unassigned)
+                        resolvedPreset != null -> resolvedPreset.name
+                        else -> stringResource(R.string.env_form_missing_selection, currentPresetId)
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        ExposedDropdownMenuBox(
+                            expanded = expanded,
+                            onExpandedChange = { expanded = !expanded },
+                        ) {
+                            OutlinedTextField(
+                                value = displayValue,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text(stringResource(featureLabelRes(feature))) },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                                isError = isMissing,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                            )
+                            ExposedDropdownMenu(
+                                expanded = expanded,
+                                onDismissRequest = { expanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.env_form_unassigned)) },
+                                    onClick = {
+                                        expanded = false
+                                        selections = selections - feature
+                                    },
+                                )
+                                presetsForFeature.forEach { preset ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "${preset.name} (${
+                                                    when (preset.source) {
+                                                        PresetSource.MDM -> stringResource(R.string.preset_source_mdm)
+                                                        PresetSource.LOCAL -> stringResource(R.string.preset_source_local)
+                                                        PresetSource.IMPORTED -> stringResource(R.string.preset_source_imported)
+                                                    }
+                                                })"
+                                            )
+                                        },
+                                        onClick = {
+                                            expanded = false
+                                            selections = selections + (feature to preset.id)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        if (isMissing) {
+                            Text(
+                                text = stringResource(
+                                    R.string.env_form_missing_hint,
+                                    currentPresetId.orEmpty(),
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+
+                if (!isEdit) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.env_form_activate_on_save),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Switch(
+                            checked = selectAfterCreate,
+                            onCheckedChange = { selectAfterCreate = it },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        name.trim(),
+                        description.trim().ifEmpty { null },
+                        selections,
+                        selectAfterCreate,
+                    )
+                },
+                enabled = isSaveValid,
+            ) {
+                Text(stringResource(R.string.preset_btn_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_btn_cancel))
+            }
+        },
+    )
 }
