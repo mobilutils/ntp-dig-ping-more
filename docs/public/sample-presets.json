@@ -72,5 +72,18 @@
         "target": "example.com"
       }
     ]
-  }
+  },
+  "environments": [
+    {
+      "id": "sample-env-public",
+      "name": "Public Baseline",
+      "description": "Switches NTP, DIG, Ping, and cURL to public sample targets.",
+      "selections": {
+        "ntp": "sample-ntp-pool",
+        "dig": "sample-dig-cloudflare",
+        "ping": "sample-ping-cloudflare",
+        "curl": "sample-curl-example"
+      }
+    }
+  ]
 }

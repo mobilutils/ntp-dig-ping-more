@@ -1,15 +1,20 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.mobilutils.ntp_dig_ping_more.presets.EnvironmentContextSubBar
 import io.github.mobilutils.ntp_dig_ping_more.presets.PingPresetConfig
 import io.github.mobilutils.ntp_dig_ping_more.presets.Preset
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetEnvironment
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetFeature
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetManagementScreen
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetManagementViewModel
@@ -17,6 +22,7 @@ import io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetSelectionStore
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetSource
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetStore
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetTestTags
 import io.github.mobilutils.ntp_dig_ping_more.ui.theme.NtpDigPingMoreTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -154,5 +160,59 @@ class PresetManagementUiTest {
 
         composeRule.onNodeWithText(context.getString(R.string.more_tools_presets_title)).performClick()
         assertEquals(listOf(AppScreen.Presets.route), navigated)
+    }
+
+    @Test
+    fun environmentsTab_activatesProfile_and_subBarRendersOnlyWhenEnvironmentsExist() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dir = tempFolder.newFolder("mgmt-environments")
+        val ds = PreferenceDataStoreFactory.create { dir.resolve("sel.preferences_pb") }
+        val repo = PresetRepository(PresetStore(dir.resolve("personal.json")), PresetSelectionStore(ds))
+        repo.awaitLoaded()
+        val pingPreset = repo.createLocalPreset(
+            name = "Office GW",
+            feature = PresetFeature.PING,
+            configuration = PingPresetConfig("10.0.0.1"),
+            selectAfterCreate = false,
+        ).getOrThrow()
+        val vm = PresetManagementViewModel(presetRepository = repo)
+
+        composeRule.setContent {
+            NtpDigPingMoreTheme {
+                val catalog by repo.catalog.collectAsState()
+                EnvironmentContextSubBar(
+                    catalog = catalog,
+                    onSelectEnvironment = { ref, forceReapply ->
+                        runBlocking { repo.selectEnvironment(ref, forceReapply) }
+                    },
+                )
+                PresetManagementScreen(viewModel = vm)
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Sub-bar is completely absent when 0 environments exist
+        composeRule.onNodeWithTag(PresetTestTags.ENVIRONMENT_SUB_BAR).assertDoesNotExist()
+
+        // Create an environment in repository & switch to Environments tab
+        val env = repo.createLocalEnvironment(
+            name = "Paris Office",
+            selections = mapOf(PresetFeature.PING to pingPreset.id),
+            selectAfterCreate = false,
+        ).getOrThrow()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag(PresetTestTags.ENVIRONMENT_SUB_BAR).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.preset_mgmt_tab_environments, 1)).performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Paris Office").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.env_action_activate)).performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(env.ref, repo.catalog.value.activeEnvironment)
+        assertEquals(pingPreset.ref, repo.catalog.value.selectedPreset(PresetFeature.PING)?.ref)
+        composeRule.onNodeWithText(context.getString(R.string.env_bar_active_label, "Paris Office"))
+            .assertIsDisplayed()
     }
 }

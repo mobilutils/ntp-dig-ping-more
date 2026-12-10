@@ -34,6 +34,20 @@ Vous pouvez :
 - **Épingler** vos favoris pour les afficher en premier dans la barre d’outils.
 - **Créer, modifier, dupliquer et supprimer** des préréglages. Les préréglages gérés par l’IT (`🔒`) sont en lecture seule : utilisez **Dupliquer** pour en créer une copie personnelle modifiable.
 - **Charger le pack d’exemples** depuis l’état vide ou le menu (**⋮**) pour ajouter des cibles publiques sûres (`pool.ntp.org`, `1.1.1.1`, `example.com`).
+- Basculez sur l’onglet **Environnements** (`Préréglages | Environnements`) pour regrouper vos préréglages par outil en **Environnements / Profils de site**.
+
+---
+
+## Environnements multi-outils (Profils de site)
+
+Un **Environnement** associe jusqu’à un préréglage par outil (`ntp`, `dig`, `ping`, `port-scan`, `checkcert`, `curl`, `tracert`) afin de basculer d’un seul geste — par exemple *Production*, *DMZ* ou *Siège Paris*.
+
+- **Barre de contexte compacte :** Affichée sous la barre supérieure uniquement sur les 7 outils compatibles et sur **Préréglages**, dès qu’au moins un environnement existe (masquée ailleurs ou à 0 environnement).
+- **Application ciblée :** Seuls les outils assignés dans l’environnement sont mis à jour ; les outils non couverts conservent leur préréglage actuel.
+- **Détection des écarts :** Si vous changez un préréglage d’outil ou modifiez manuellement ses champs, la barre signale la surcharge et permet de **Réappliquer l’environnement**.
+- **Désactivation sans perte :** Choisir **Aucun** efface l’environnement actif tout en conservant vos préréglages et champs saisis.
+- **Références manquantes :** Un identifiant supprimé déclenche un avertissement explicite sans substitution silencieuse ; utilisez **Réparer les références** sur vos environnements personnels.
+- **Export d’environnement :** Propose l’option **Inclure les préréglages référencés** (activée par défaut) ; les préréglages IT marqués `"exportable": false` restent exclus.
 
 ---
 

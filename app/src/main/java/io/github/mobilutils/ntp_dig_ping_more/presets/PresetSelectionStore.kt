@@ -17,6 +17,7 @@ data class PresetSelectionData(
     val selections: Map<PresetFeature, PresetRef> = emptyMap(),
     val pinned: Set<PresetRef> = emptySet(),
     val recentOrder: List<PresetRef> = emptyList(),
+    val activeEnvironment: PresetRef? = null,
 )
 
 /**
@@ -34,6 +35,7 @@ class PresetSelectionStore(
             selections = parseSelections(prefs[KEY_SELECTIONS]),
             pinned = parseRefs(prefs[KEY_PINNED]).toSet(),
             recentOrder = parseRefs(prefs[KEY_RECENT_ORDER]),
+            activeEnvironment = PresetRef.fromStorageKey(prefs[KEY_ACTIVE_ENVIRONMENT] ?: ""),
         )
     }
 
@@ -42,6 +44,12 @@ class PresetSelectionStore(
             prefs[KEY_SELECTIONS] = serializeSelections(data.selections)
             prefs[KEY_PINNED] = serializeRefs(data.pinned)
             prefs[KEY_RECENT_ORDER] = serializeRefs(data.recentOrder.take(MAX_RECENT_ENTRIES))
+            val envKey = data.activeEnvironment?.toStorageKey()
+            if (envKey != null) {
+                prefs[KEY_ACTIVE_ENVIRONMENT] = envKey
+            } else {
+                prefs.remove(KEY_ACTIVE_ENVIRONMENT)
+            }
         }
     }
 
@@ -50,6 +58,7 @@ class PresetSelectionStore(
         private val KEY_SELECTIONS = stringPreferencesKey("selections_json")
         private val KEY_PINNED = stringPreferencesKey("pinned_json")
         private val KEY_RECENT_ORDER = stringPreferencesKey("recent_order_json")
+        private val KEY_ACTIVE_ENVIRONMENT = stringPreferencesKey("active_environment_ref")
 
         private fun serializeSelections(selections: Map<PresetFeature, PresetRef>): String =
             JSONObject().apply {

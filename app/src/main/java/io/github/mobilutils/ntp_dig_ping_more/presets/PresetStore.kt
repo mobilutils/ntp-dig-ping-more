@@ -12,8 +12,13 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
+data class PersonalPresetBundle(
+    val presets: List<Preset> = emptyList(),
+    val environments: List<PresetEnvironment> = emptyList(),
+)
+
 /**
- * Persists user-owned ([PresetSource.LOCAL] and [PresetSource.IMPORTED]) presets
+ * Persists user-owned ([PresetSource.LOCAL] and [PresetSource.IMPORTED]) presets and environments
  * as versioned JSON inside app-private `filesDir/presets/personal.json`.
  *
  * Uses temp-file + sync + `.bak` backup + atomic move so partial writes never corrupt
@@ -33,10 +38,12 @@ class PresetStore(
     internal val tempFile: File
         get() = File(file.parentFile, "${file.name}.tmp")
 
-    fun load(): List<Preset> {
+    fun load(): List<Preset> = loadBundle().presets
+
+    fun loadBundle(): PersonalPresetBundle {
         if (file.exists()) {
             try {
-                return parsePersonalJson(file.readText(Charsets.UTF_8))
+                return parsePersonalBundleJson(file.readText(Charsets.UTF_8))
             } catch (e: Exception) {
                 AppLogger.w(
                     LogCategory.APP,
@@ -46,7 +53,7 @@ class PresetStore(
         }
         if (backupFile.exists()) {
             try {
-                return parsePersonalJson(backupFile.readText(Charsets.UTF_8))
+                return parsePersonalBundleJson(backupFile.readText(Charsets.UTF_8))
             } catch (e: Exception) {
                 AppLogger.w(
                     LogCategory.APP,
@@ -54,12 +61,18 @@ class PresetStore(
                 )
             }
         }
-        return emptyList()
+        return PersonalPresetBundle()
     }
 
     fun save(presets: List<Preset>) {
-        val personal = presets.filter { it.source == PresetSource.LOCAL || it.source == PresetSource.IMPORTED }
-        val json = serializePersonalJson(personal)
+        val existingEnvs = if (file.exists() || backupFile.exists()) loadBundle().environments else emptyList()
+        saveBundle(presets, existingEnvs)
+    }
+
+    fun saveBundle(presets: List<Preset>, environments: List<PresetEnvironment>) {
+        val personalPresets = presets.filter { it.source == PresetSource.LOCAL || it.source == PresetSource.IMPORTED }
+        val personalEnvs = environments.filter { it.source == PresetSource.LOCAL || it.source == PresetSource.IMPORTED }
+        val json = serializePersonalJson(personalPresets, personalEnvs)
         file.parentFile?.mkdirs()
 
         if (file.exists()) {
@@ -74,12 +87,14 @@ class PresetStore(
 
     fun hasBackup(): Boolean = backupFile.exists()
 
-    fun restoreFromBackup(): List<Preset> {
+    fun restoreFromBackup(): List<Preset> = restoreBundleFromBackup().presets
+
+    fun restoreBundleFromBackup(): PersonalPresetBundle {
         if (!backupFile.exists()) {
-            return load()
+            return loadBundle()
         }
         val content = backupFile.readText(Charsets.UTF_8)
-        val restored = parsePersonalJson(content)
+        val restored = parsePersonalBundleJson(content)
         file.parentFile?.mkdirs()
         atomicWriter(tempFile, file, content)
         return restored
@@ -116,7 +131,10 @@ class PresetStore(
             }
         }
 
-        internal fun serializePersonalJson(presets: List<Preset>): String {
+        internal fun serializePersonalJson(
+            presets: List<Preset>,
+            environments: List<PresetEnvironment> = emptyList(),
+        ): String {
             val presetsObj = JSONObject()
             PresetFeature.entries.forEach { feature ->
                 val list = presets.filter { it.feature == feature }
@@ -131,7 +149,30 @@ class PresetStore(
             return JSONObject().apply {
                 put("schemaVersion", SCHEMA_VERSION)
                 put("presets", presetsObj)
+                if (environments.isNotEmpty()) {
+                    val envArr = JSONArray()
+                    environments.forEach { env ->
+                        envArr.put(serializeEnvironment(env))
+                    }
+                    put("environments", envArr)
+                }
             }.toString(2)
+        }
+
+        private fun serializeEnvironment(env: PresetEnvironment): JSONObject = JSONObject().apply {
+            put("id", env.id)
+            put("name", env.name)
+            put("origin", env.source.name)
+            if (!env.description.isNullOrBlank()) put("description", env.description)
+            val selectionsObj = JSONObject()
+            PresetFeature.entries.forEach { feature ->
+                env.selections[feature]?.let { presetId ->
+                    selectionsObj.put(feature.canonicalKey, presetId)
+                }
+            }
+            put("selections", selectionsObj)
+            if (env.createdAt != null) put("createdAt", env.createdAt)
+            if (env.updatedAt != null) put("updatedAt", env.updatedAt)
         }
 
         private fun serializePreset(preset: Preset): JSONObject = JSONObject().apply {
@@ -192,27 +233,75 @@ class PresetStore(
             }
         }
 
-        internal fun parsePersonalJson(raw: String): List<Preset> {
+        internal fun parsePersonalJson(raw: String): List<Preset> =
+            parsePersonalBundleJson(raw).presets
+
+        internal fun parsePersonalBundleJson(raw: String): PersonalPresetBundle {
             val root = JSONObject(raw)
             val version = root.optInt("schemaVersion", -1)
             require(version in 1..SCHEMA_VERSION) {
                 "Unsupported personal presets schemaVersion: $version"
             }
-            val presetsObj = root.optJSONObject("presets") ?: return emptyList()
-            val result = mutableListOf<Preset>()
-            val keys = presetsObj.keys()
-            while (keys.hasNext()) {
-                val featureKey = keys.next()
-                val feature = PresetFeature.fromKey(featureKey) ?: continue
-                val arr = presetsObj.optJSONArray(featureKey) ?: continue
-                for (i in 0 until arr.length()) {
-                    val item = arr.optJSONObject(i) ?: continue
-                    parsePreset(feature, item)?.let { preset ->
-                        PresetValidator.validate(preset).getOrNull()?.let { result.add(it) }
+            val presets = mutableListOf<Preset>()
+            val presetsObj = root.optJSONObject("presets")
+            if (presetsObj != null) {
+                val keys = presetsObj.keys()
+                while (keys.hasNext()) {
+                    val featureKey = keys.next()
+                    val feature = PresetFeature.fromKey(featureKey) ?: continue
+                    val arr = presetsObj.optJSONArray(featureKey) ?: continue
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        parsePreset(feature, item)?.let { preset ->
+                            PresetValidator.validate(preset).getOrNull()?.let { presets.add(it) }
+                        }
                     }
                 }
             }
-            return result
+            val environments = mutableListOf<PresetEnvironment>()
+            val envArr = root.optJSONArray("environments")
+            if (envArr != null) {
+                for (i in 0 until envArr.length()) {
+                    val item = envArr.optJSONObject(i) ?: continue
+                    parseEnvironment(item)?.let { env ->
+                        PresetValidator.validateEnvironment(env).getOrNull()?.let { environments.add(it) }
+                    }
+                }
+            }
+            return PersonalPresetBundle(presets = presets, environments = environments)
+        }
+
+        private fun parseEnvironment(obj: JSONObject): PresetEnvironment? {
+            val id = obj.optString("id", "").trim()
+            val name = obj.optString("name", "").trim()
+            if (id.isEmpty() || name.isEmpty()) return null
+            val origin = when (obj.optString("origin", "LOCAL")) {
+                PresetSource.IMPORTED.name -> PresetSource.IMPORTED
+                else -> PresetSource.LOCAL
+            }
+            val description = obj.optString("description", "").takeIf { it.isNotBlank() }
+            val selectionsObj = obj.optJSONObject("selections") ?: return null
+            val selections = linkedMapOf<PresetFeature, String>()
+            val selKeys = selectionsObj.keys()
+            while (selKeys.hasNext()) {
+                val rawFeature = selKeys.next()
+                val feature = PresetFeature.fromKey(rawFeature) ?: continue
+                val presetId = selectionsObj.optString(rawFeature, "").trim()
+                if (presetId.isNotEmpty()) {
+                    selections[feature] = presetId
+                }
+            }
+            val createdAt = if (obj.has("createdAt") && !obj.isNull("createdAt")) obj.optLong("createdAt") else null
+            val updatedAt = if (obj.has("updatedAt") && !obj.isNull("updatedAt")) obj.optLong("updatedAt") else null
+            return PresetEnvironment(
+                id = id,
+                name = name,
+                description = description,
+                selections = selections.toMap(),
+                source = origin,
+                createdAt = createdAt,
+                updatedAt = updatedAt,
+            )
         }
 
         private fun parsePreset(feature: PresetFeature, obj: JSONObject): Preset? {

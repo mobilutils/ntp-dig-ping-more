@@ -143,9 +143,9 @@ If both are set, the inline JSON is used and the URL is ignored.
 
 | Key | Type | Description |
 |---|---|---|
-| `presets_json` | String | Inline JSON (`schemaVersion: 1`) defining read-only IT-managed presets per tool (`ntp`, `dig`, `ping`, `port-scan`, `checkcert`, `curl`, `tracert`; legacy aliases accepted). Schema: [presets.schema.json](/presets.schema.json) |
+| `presets_json` | String | Inline JSON (`schemaVersion: 1`) defining read-only IT-managed presets per tool (`ntp`, `dig`, `ping`, `port-scan`, `checkcert`, `curl`, `tracert`; legacy aliases accepted) and optional `environments` profiles (`selections` resolved in `MDM → LOCAL → IMPORTED` order). Schema: [presets.schema.json](/presets.schema.json) |
 
-Push an updated `presets_json` payload at any time to add, update, or remove managed presets without touching users' local presets. Pushing `exportable: false` on sensitive presets hides their payload from the in-app MDM Configuration Viewer export and excludes them from **Export all JSON**.
+Push an updated `presets_json` payload at any time to add, update, or remove managed presets and environments without touching users' local presets. Pushing `exportable: false` on sensitive presets hides their payload from the in-app MDM Configuration Viewer export and excludes them from **Export all JSON** and referenced-preset environment exports.
 
 <Callout type="warning">
 **Security note (`exportable: false`):** Managed preset protection enforces integrity and prevents accidental export, not secrecy — users can inspect fields in tool screens or duplicate a managed preset into an editable local copy. `exportable: false` stops casual export and viewer disclosure, and is not a data-loss-prevention (DLP) control.

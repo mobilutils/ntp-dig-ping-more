@@ -9,13 +9,13 @@ description: Architecture of the central Presets store, shared schemaVersion 1 J
 
 | File | Responsibility |
 |---|---|
-| `PresetModels.kt` | `Preset`, `PresetSource` (`MDM`, `LOCAL`, `IMPORTED`), `PresetFeature` canonical Bulk keys + import aliases, per-tool sealed configs, `PresetValidator` |
-| `PresetStore.kt` | Atomic JSON persistence in `filesDir/presets/personal.json` with `.tmp` flush + `.bak` backup & `restoreFromBackup()` |
-| `PresetSelectionStore.kt` | DataStore Preferences persistence of active per-feature selection (`PresetRef`), pinned refs, and MRU chip order |
-| `PresetRepository.kt` | Process-wide thread-safe catalog (`StateFlow<PresetCatalog>`), CRUD with MDM immutability lock, `applyImport()`, `undoLastImport()`, `loadSamplePack()`, and `awaitReadyForMdmDefaults()` |
-| `PresetJsonCodec.kt` | Shared `schemaVersion: 1` parser (`parseMdmPayload` / `parseImportPayload`), 1 MB import cap, preview builder with conflict resolution & header masking (`••••••`), and canonical JSON exporter |
-| `ManagedPresetProvider.kt` | Observes `presets_json` via `ManagedConfigRepository`, retains last valid collection on error, publishes `MdmPresetDiagnostics` |
-| `PresetManagementViewModel.kt` & `PresetManagementScreen.kt` | Central manager with debounced search (`150ms`), source & tag filters, create/edit/duplicate/delete/pin, SAF file/paste import, preview, undo snackbar, and export |
+| `PresetModels.kt` | `Preset`, `PresetEnvironment`, `EnvironmentOverride`, `PresetSource` (`MDM`, `LOCAL`, `IMPORTED`), `PresetFeature` canonical Bulk keys + import aliases, per-tool sealed configs, `PresetValidator` |
+| `PresetStore.kt` | Atomic JSON persistence in `filesDir/presets/personal.json` (`presets` + `environments`) with `.tmp` flush + `.bak` backup & `restoreBundleFromBackup()` |
+| `PresetSelectionStore.kt` | DataStore Preferences persistence of active per-feature selection (`PresetRef`), pinned refs, MRU chip order, and active `PresetEnvironment` ref |
+| `PresetRepository.kt` | Process-wide thread-safe catalog (`StateFlow<PresetCatalog>`), preset & environment CRUD with MDM immutability lock, derived `dirtyFeatures` tracking, `applyImport()` (with same-import reference rewriting), `undoLastImport()`, `loadSamplePack()`, and `awaitReadyForMdmDefaults()` |
+| `PresetJsonCodec.kt` | Shared `schemaVersion: 1` parser (`parseMdmPayload` / `parseImportPayload`) supporting `presets` and optional `environments`, 1 MB import cap, conflict preview, and canonical JSON exporter (`includeReferencedPresets`) |
+| `ManagedPresetProvider.kt` | Observes `presets_json` via `ManagedConfigRepository`, pushes managed presets & environments atomically, retains last valid collection on error, publishes `MdmPresetDiagnostics` (`managedCount` + `managedEnvironmentCount`) |
+| `PresetManagementViewModel.kt` & `PresetManagementScreen.kt` | Central manager with `Presets | Environments` toggle, debounced search (`150ms`), source & tag filters, preset & environment CRUD/repair, SAF/paste import, preview, undo snackbar, and export |
 
 ---
 

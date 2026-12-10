@@ -50,6 +50,7 @@ class ToolPresetController(
     private var hasHydratedInitial = false
     private var lastAppliedRef: PresetRef? = null
     private var lastAppliedSnapshot: Preset? = null
+    private var lastEnvironmentReapplyVersion = 0L
 
     init {
         presetRepository?.let { repo ->
@@ -68,6 +69,8 @@ class ToolPresetController(
         val selected = catalog.selectedPreset(feature)
         val prevModified = _uiState.value.isModified
         var updatedByItWhileModified = _uiState.value.updatedByItWhileModified
+        val reapplyTriggered = catalog.environmentReapplyVersion != lastEnvironmentReapplyVersion
+        lastEnvironmentReapplyVersion = catalog.environmentReapplyVersion
 
         if (!hasHydratedInitial) {
             hasHydratedInitial = true
@@ -77,6 +80,11 @@ class ToolPresetController(
             if (selected != null) {
                 applyConfig(selected.configuration)
             }
+        } else if (reapplyTriggered && selected != null) {
+            lastAppliedRef = selected.ref
+            lastAppliedSnapshot = selected
+            updatedByItWhileModified = false
+            applyConfig(selected.configuration)
         } else if (selected?.ref != lastAppliedRef) {
             lastAppliedRef = selected?.ref
             lastAppliedSnapshot = selected
@@ -107,6 +115,13 @@ class ToolPresetController(
 
         val currentConfig = currentConfigProvider()
         val isModified = selected != null && !selected.configuration.matchesNormalized(currentConfig)
+        if (isModified != (feature in catalog.dirtyFeatures)) {
+            presetRepository?.let { repo ->
+                scope.launch {
+                    repo.setFeatureModified(feature, isModified)
+                }
+            }
+        }
         _uiState.value = ToolPresetUiState(
             feature = feature,
             presetsForFeature = featurePresets,
@@ -124,6 +139,11 @@ class ToolPresetController(
         val modified = !selected.configuration.matchesNormalized(currentConfigProvider())
         if (modified != _uiState.value.isModified) {
             _uiState.update { it.copy(isModified = modified) }
+            presetRepository?.let { repo ->
+                scope.launch {
+                    repo.setFeatureModified(feature, modified)
+                }
+            }
         }
     }
 
@@ -175,6 +195,11 @@ class ToolPresetController(
         applyConfig(selected.configuration)
         lastAppliedSnapshot = selected
         _uiState.update { it.copy(isModified = false, updatedByItWhileModified = false) }
+        presetRepository?.let { repo ->
+            scope.launch {
+                repo.setFeatureModified(feature, false)
+            }
+        }
     }
 
     fun saveNewPreset(

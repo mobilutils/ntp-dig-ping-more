@@ -34,6 +34,20 @@ From the manager you can:
 - **Pin** favorites so they stay first in tool chip bars.
 - **Create, Edit, Duplicate, and Delete** presets across all 7 tools. Managed presets pushed by IT (`🔒`) are read-only — use **Duplicate** if you want an editable personal copy.
 - **Load sample pack** from the empty state or the overflow menu to populate safe public endpoints (`pool.ntp.org`, `1.1.1.1`, `example.com`).
+- Switch to the **Environments** tab (`Presets | Environments`) to group per-tool presets into one-tap **Environments / Site Profiles**.
+
+---
+
+## Cross-Tool Environments (Site Profiles)
+
+An **Environment** bundles up to one preset per tool (`ntp`, `dig`, `ping`, `port-scan`, `checkcert`, `curl`, `tracert`) so you can switch diagnostic targets across tools in one tap — for example *Production*, *DMZ*, or *Paris Corp*.
+
+- **Slim Environment Context Sub-Bar:** Shown directly below the top app bar on the 7 preset-enabled tool screens and the **Presets** screen whenever at least one environment exists (hidden elsewhere or when 0 environments exist).
+- **Activating an environment:** Applies only the tools assigned by that environment; unassigned tools keep their current selection untouched.
+- **Derived overrides:** If you switch a single tool's preset or edit its fields manually while an environment is active, the sub-bar shows an override badge and lets you **Re-apply environment** cleanly.
+- **Clearing an environment:** Selecting **None** keeps your current per-tool preset selections and form field values intact.
+- **Missing references:** If a referenced preset was deleted, remaining tools still apply cleanly and an explicit missing-reference warning appears (no silent substitution). Use **Repair missing references** on personal environments to pick replacements.
+- **Exporting an environment:** Includes an **Include referenced presets** switch (enabled by default); IT-managed presets marked `"exportable": false` always remain excluded.
 
 ---
 

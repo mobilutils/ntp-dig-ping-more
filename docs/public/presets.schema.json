@@ -35,6 +35,11 @@
         "tracert": { "type": "array", "items": { "$ref": "#/$defs/traceroutePreset" } },
         "traceroute": { "type": "array", "items": { "$ref": "#/$defs/traceroutePreset" } }
       }
+    },
+    "environments": {
+      "type": "array",
+      "description": "Optional list of cross-tool environments / site profiles grouping at most one preset ID per tool feature.",
+      "items": { "$ref": "#/$defs/environmentProfile" }
     }
   },
   "$defs": {
@@ -223,6 +228,48 @@
           }
         }
       ]
+    },
+    "environmentProfile": {
+      "type": "object",
+      "required": ["name", "selections"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "description": "Stable environment identifier (required for MDM presets_json; optional on user JSON import)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display label shown in the environment bar and Presets -> Environments tab."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 280,
+          "description": "Optional notes describing the site or environment."
+        },
+        "selections": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "Map from tool feature key (ntp, dig, ping, port-scan, checkcert, curl, tracert) to preset id.",
+          "additionalProperties": false,
+          "properties": {
+            "ntp": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+            "dig": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+            "ping": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+            "port-scan": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+            "port_scanner": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+            "portscan": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+            "checkcert": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+            "https_cert": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+            "httpscert": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+            "curl": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+            "tracert": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+            "traceroute": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" }
+          }
+        }
+      }
     }
   }
 }
