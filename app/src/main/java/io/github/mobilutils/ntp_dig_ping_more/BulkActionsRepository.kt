@@ -66,6 +66,21 @@ sealed class BulkCommandResult {
     abstract val command: String
     abstract val isProxyfied: Boolean
     abstract val isIpv6: Boolean
+    abstract val originalCommand: String?
+
+    fun withOriginalCommand(original: String?): BulkCommandResult =
+        if (original == null) {
+            this
+        } else {
+            when (this) {
+                is BulkCommandSuccess -> copy(originalCommand = original)
+                is BulkCommandError -> copy(originalCommand = original)
+                is BulkCommandTimeout -> copy(originalCommand = original)
+                is BulkCommandClosed -> copy(originalCommand = original)
+                is BulkCommandWarning -> copy(originalCommand = original)
+                is BulkCommandComment -> copy(originalCommand = original)
+            }
+        }
 }
 
 data class BulkCommandSuccess(
@@ -75,6 +90,7 @@ data class BulkCommandSuccess(
     val durationMs: Long,
     override val isProxyfied: Boolean = false,
     override val isIpv6: Boolean = false,
+    override val originalCommand: String? = null,
 ) : BulkCommandResult()
 
 data class BulkCommandError(
@@ -83,6 +99,7 @@ data class BulkCommandError(
     val errorMessage: String,
     override val isProxyfied: Boolean = false,
     override val isIpv6: Boolean = false,
+    override val originalCommand: String? = null,
 ) : BulkCommandResult()
 
 data class BulkCommandTimeout(
@@ -90,6 +107,7 @@ data class BulkCommandTimeout(
     override val command: String,
     override val isProxyfied: Boolean = false,
     override val isIpv6: Boolean = false,
+    override val originalCommand: String? = null,
 ) : BulkCommandResult()
 
 data class BulkCommandClosed(
@@ -99,6 +117,7 @@ data class BulkCommandClosed(
     val durationMs: Long,
     override val isProxyfied: Boolean = false,
     override val isIpv6: Boolean = false,
+    override val originalCommand: String? = null,
 ) : BulkCommandResult()
 
 
@@ -113,6 +132,7 @@ data class BulkCommandWarning(
     val durationMs: Long,
     override val isProxyfied: Boolean = false,
     override val isIpv6: Boolean = false,
+    override val originalCommand: String? = null,
 ) : BulkCommandResult()
 
 /**
@@ -125,6 +145,7 @@ data class BulkCommandComment(
     val comment: String,
     override val isProxyfied: Boolean = false,
     override val isIpv6: Boolean = false,
+    override val originalCommand: String? = null,
 ) : BulkCommandResult()
 
 /** Progress callback emitted during bulk execution. */

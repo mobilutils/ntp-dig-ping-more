@@ -228,6 +228,18 @@ Insère une note lisible dans la liste des résultats de l'interface, le rapport
 
 ---
 
+## Expansion de préréglages (`--preset <id>`)
+
+Les commandes compatibles (`ntp`, `dig`, `ping`, `port-scan`, `checkcert`, `curl`, `tracert`) peuvent référencer des préréglages locaux ou gérés par MDM via `--preset <id>` (ou `--preset=<id>`) :
+
+- **Résolution déterministe :** résout l'identifiant une fois par lot dans l'ordre **`MDM` → `LOCAL` → `IMPORTED`**.
+- **Priorité aux options CLI :** les drapeaux et cibles passés sur la ligne de commande surchargent le préréglage (`ntp -p`, `dig @serveur`, `port-scan -p/-u/--tcp`, `--ipv6`/`--ipv4`, `curl -H`/`-A`/`--resolve`/URL). Les préréglages `curl` conservent leur schéma explicite `https://` ou `http://`.
+- **Isolation des erreurs :** un identifiant introuvable génère une `ERROR` sur cette seule ligne (`Preset '<id>' not found for <feature>`) sans interrompre le lot.
+- **Rapports & masquage :** les cartes UI et le rapport texte affichent la commande originale `--preset` ainsi que la ligne **Développée :** (avec les en-têtes `curl -H` sensibles masqués).
+- **Synchronisation MDM au démarrage :** lorsque `bulk_actions_auto_run` est activé, l'exécution attend l'initialisation complète de `presets_json`.
+
+---
+
 ## Légende des statuts de résultat
 
 {/* CANONICAL: link here, do not copy */}

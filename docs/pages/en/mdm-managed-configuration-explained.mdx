@@ -74,6 +74,8 @@ Push the configuration to your device group.
 The app will parse the inline JSON and automatically run all commands on next launch —
 no user interaction required.
 
+If you also push `presets_json` in the same policy and reference those preset IDs inside `bulk_actions_json` using `--preset <id>` (for example `"api_check": "curl --preset corp-health"`), the app automatically waits for the managed presets to initialize before running the auto-run batch.
+
 </Steps>
 
 ---

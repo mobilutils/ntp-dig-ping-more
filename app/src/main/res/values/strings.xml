@@ -425,6 +425,7 @@
     <string name="bulk_error_no_wifi">No active WiFi network found</string>
     <string name="bulk_error_host_not_found">HOST NOT FOUND</string>
     <string name="bulk_result_command_format">(%1$s)</string>
+    <string name="bulk_result_expanded_format">Expanded: %1$s</string>
     <string name="bulk_result_timeout_message">Command timed out after %1$s</string>
     <string name="bulk_result_default_timeout">30s</string>
     <string name="device_info_cert_type_user">User</string>

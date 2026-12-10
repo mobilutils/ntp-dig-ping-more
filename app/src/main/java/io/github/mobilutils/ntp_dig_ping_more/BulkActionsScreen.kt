@@ -914,15 +914,17 @@ private fun ResultItem(result: BulkCommandResult, configTimeoutMs: Long? = null)
                     fontWeight = FontWeight.Bold,
                     color = statusColor,
                 )
+                val headerCommandText = if (result is BulkCommandComment) {
+                    if (result.comment.isNotBlank()) "// ${result.comment}" else "//"
+                } else {
+                    val primaryCmd = result.originalCommand ?: result.command
+                    stringResource(
+                        R.string.bulk_result_command_format,
+                        SensitiveHeaderHelper.maskCurlCommand(primaryCmd),
+                    )
+                }
                 Text(
-                    text = if (result is BulkCommandComment) {
-                        if (result.comment.isNotBlank()) "// ${result.comment}" else "//"
-                    } else {
-                        stringResource(
-                            R.string.bulk_result_command_format,
-                            SensitiveHeaderHelper.maskCurlCommand(result.command),
-                        )
-                    },
+                    text = headerCommandText,
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = FontFamily.Monospace,
                         fontStyle = FontStyle.Italic,
@@ -946,6 +948,20 @@ private fun ResultItem(result: BulkCommandResult, configTimeoutMs: Long? = null)
                         tint = MaterialTheme.colorScheme.primary,
                     )
                 }
+            }
+
+            if (result !is BulkCommandComment && result.originalCommand != null) {
+                Text(
+                    text = stringResource(
+                        R.string.bulk_result_expanded_format,
+                        SensitiveHeaderHelper.maskCurlCommand(result.command),
+                    ),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                )
             }
 
             // Output lines
