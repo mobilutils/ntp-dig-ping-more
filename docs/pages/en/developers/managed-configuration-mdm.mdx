@@ -118,6 +118,12 @@ so the app behaves identically to before — no code path is affected.
 |---|---|---|---|
 | `presets_json` | `string` | `""` | Inline JSON (`schemaVersion: 1`) declaring read-only `MDM` tool presets; parsed by `ManagedPresetProvider` into `PresetRepository.replaceManagedPresets()` and exposed under Device Info diagnostics (`MdmPresetDiagnostics`) |
 
+### General / Language (`Settings` screen)
+
+| Key | Type | Default | Behaviour |
+|---|---|---|---|
+| `app_language` | `choice` | `"system"` | UI language override (`"system"`, `"en"`, `"fr"`); updates `SettingsUiState.appLanguage`, DataStore `APP_LANGUAGE`, and `AppLanguageManager` (plus Android 13+ `LocaleManager`) |
+
 ---
 
 ## Overridable defaults pattern

@@ -1,10 +1,15 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,6 +60,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogPeekMode
+import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsKeys
 import java.io.File
 import java.text.SimpleDateFormat
@@ -80,6 +86,7 @@ import java.util.Locale
  * The top app bar (title = "Settings") is rendered by [AppRoot]'s shared
  * [Scaffold] — this composable only fills the inner content area.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     onNavigateToLogs: (LogCategory?) -> Unit = {},
@@ -624,6 +631,43 @@ fun SettingsScreen(
                 Text(stringResource(R.string.settings_presets_manage_btn))
             }
         }
+
+        // ── 6. General / Language ────────────────────────────────────────────
+        val activity = remember(context) { context.findActivity() }
+        SettingsSectionCard(title = stringResource(R.string.settings_section_general)) {
+            Text(
+                text = stringResource(R.string.settings_language_label),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = stringResource(R.string.settings_language_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                AppLanguage.entries.forEach { language ->
+                    FilterChip(
+                        selected = uiState.appLanguage == language,
+                        onClick = {
+                            viewModel.onAppLanguageChange(language) {
+                                activity?.recreate()
+                            }
+                        },
+                        label = { Text(stringResource(language.labelResId)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                    )
+                }
+            }
+        }
      }
 
       // ── Clear logs confirmation dialog ────────────────────────────────────────
@@ -688,4 +732,10 @@ private fun SettingsSectionCard(
             content()
           }
       }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

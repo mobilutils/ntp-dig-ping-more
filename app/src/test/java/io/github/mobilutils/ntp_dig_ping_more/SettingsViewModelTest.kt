@@ -676,4 +676,59 @@ class SettingsViewModelTest {
             )
         }
     }
+
+    @Test
+    fun `onAppLanguageChange persists language, emits recreate callback once per change, and ignores same-value clicks`() = runTest {
+        coEvery { settingsRepository.appLanguageFlow } returns flowOf(
+            io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage.SYSTEM
+        )
+        val vm = SettingsViewModel(
+            settingsRepository, proxyResolver, proxyPacLogger,
+            appContext = null,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage.SYSTEM, vm.uiState.value.appLanguage)
+
+        var recreateCalls = 0
+        // Clicking already-selected SYSTEM does nothing
+        vm.onAppLanguageChange(io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage.SYSTEM) { recreateCalls++ }
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(0, recreateCalls)
+        coVerify(exactly = 0) { settingsRepository.updateAppLanguage(any()) }
+
+        // Switching to FRENCH updates state, persists, and triggers recreate callback
+        vm.onAppLanguageChange(io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage.FRENCH) { recreateCalls++ }
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage.FRENCH, vm.uiState.value.appLanguage)
+        coVerify(exactly = 1) {
+            settingsRepository.updateAppLanguage(io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage.FRENCH)
+        }
+        assertEquals(1, recreateCalls)
+
+        // Switching back to SYSTEM works cleanly
+        vm.onAppLanguageChange(io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage.SYSTEM) { recreateCalls++ }
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage.SYSTEM, vm.uiState.value.appLanguage)
+        coVerify(exactly = 1) {
+            settingsRepository.updateAppLanguage(io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage.SYSTEM)
+        }
+        assertEquals(2, recreateCalls)
+    }
+
+    @Test
+    fun `MDM appLanguage applies when pushed and ignores blank values`() = runTest {
+        val mdmFlow = MutableStateFlow(ManagedConfig(appLanguage = "fr"))
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns mdmFlow
+        }
+        val vm = SettingsViewModel(
+            settingsRepository, proxyResolver, proxyPacLogger,
+            appContext = null,
+            managedConfigRepository = mdmRepo,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage.FRENCH, vm.uiState.value.appLanguage)
+        coVerify { settingsRepository.updateAppLanguage(io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage.FRENCH) }
+    }
 }

@@ -170,4 +170,16 @@
         android:restrictionType="string"
         android:defaultValue="" />
 
+    <!-- ════════════════════════════════════════════════════════════════
+         10. Settings — General / Language
+         ════════════════════════════════════════════════════════════════ -->
+
+    <restriction
+        android:key="app_language"
+        android:title="@string/mdm_app_language_title"
+        android:restrictionType="choice"
+        android:entries="@array/mdm_app_language_entries"
+        android:entryValues="@array/mdm_app_language_values"
+        android:defaultValue="system" />
+
 </restrictions>

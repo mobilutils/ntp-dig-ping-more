@@ -269,6 +269,12 @@
     <string name="settings_proxy_last_tested">Dernier test : %1$s</string>
     <string name="settings_log_dialog_title">Journaux PAC du proxy</string>
     <string name="settings_log_dialog_empty">Aucun journal enregistré pour le moment.</string>
+    <string name="settings_section_general">Général / Langue</string>
+    <string name="settings_language_label">Langue de l\'application</string>
+    <string name="settings_language_desc">Choisir la langue de l\'interface</string>
+    <string name="settings_language_system">Système par défaut</string>
+    <string name="settings_language_english">English</string>
+    <string name="settings_language_french">Français</string>
 
     <!-- ══════════════════════════════════════════════════════════════ -->
     <!-- Bulk Actions screen                                            -->
@@ -382,6 +388,7 @@
     <string name="mdm_section_proxy">Paramètres — Proxy PAC</string>
     <string name="mdm_section_bulk_actions">Actions Groupées (Provisionnement Zero-Touch)</string>
     <string name="mdm_section_presets">Préréglages Gérés</string>
+    <string name="mdm_section_general">Paramètres — Général / Langue</string>
     <string name="mdm_status_configured">Configuré</string>
     <string name="mdm_status_not_set">(non défini)</string>
     <string name="mdm_stat_configured_count">%1$d sur %2$d configurés</string>
@@ -416,6 +423,12 @@
     <string name="mdm_bulk_url_title">URL config Actions Groupées</string>
     <string name="mdm_bulk_auto_run_title">Exécution auto Actions Groupées</string>
     <string name="mdm_presets_json_title">JSON Préréglages Gérés</string>
+    <string name="mdm_app_language_title">Langue de l\'application</string>
+    <string-array name="mdm_app_language_entries">
+        <item>Système par défaut</item>
+        <item>English</item>
+        <item>Français</item>
+    </string-array>
 
     <!-- ══════════════════════════════════════════════════════════════ -->
     <!-- Additional hardcoded strings moved to resources              -->

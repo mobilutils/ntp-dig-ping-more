@@ -79,4 +79,9 @@ object SettingsKeys {
 
     /** Whether process system logcat is appended when exporting logs. Defaults to `true`. */
     val EXPORT_INCLUDE_LOGCAT = booleanPreferencesKey("export_include_logcat")
+
+    // ── General / Appearance keys ────────────────────────────────────────────
+
+    /** Persisted UI language override (`system`, `en`, `fr`). Defaults to `system`. */
+    val APP_LANGUAGE = stringPreferencesKey("app_language")
 }

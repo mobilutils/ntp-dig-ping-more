@@ -26,7 +26,7 @@ class ShowMDMConfigurationsViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
 
-    private val expected19Keys = listOf(
+    private val expected20Keys = listOf(
         "ntp_default_server",
         "ntp_default_port",
         "dig_default_server",
@@ -46,6 +46,7 @@ class ShowMDMConfigurationsViewModelTest {
         "app_logging_enabled",
         "app_verbose_logging_enabled",
         "presets_json",
+        "app_language",
     )
 
     @Before
@@ -63,11 +64,11 @@ class ShowMDMConfigurationsViewModelTest {
         val viewModel = ShowMDMConfigurationsViewModel(managedConfigRepository = null)
         val state = viewModel.uiState.value
 
-        assertEquals(19, state.totalCount)
-        assertEquals(19, state.allFields.size)
+        assertEquals(20, state.totalCount)
+        assertEquals(20, state.allFields.size)
 
         val actualKeys = state.allFields.map { it.key }
-        assertEquals(expected19Keys, actualKeys)
+        assertEquals(expected20Keys, actualKeys)
     }
 
     @Test
@@ -85,7 +86,7 @@ class ShowMDMConfigurationsViewModelTest {
         val state = viewModel.uiState.value
         assertFalse(state.isManaged)
         assertEquals(0, state.configuredCount)
-        assertEquals(19, state.displayedFields.size)
+        assertEquals(20, state.displayedFields.size)
         assertTrue(state.allFields.all { !it.isSet })
     }
 
@@ -152,7 +153,7 @@ class ShowMDMConfigurationsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         // Filter ALL
-        assertEquals(19, viewModel.uiState.value.displayedFields.size)
+        assertEquals(20, viewModel.uiState.value.displayedFields.size)
 
         // Filter CONFIGURED
         viewModel.setFilter(ShowMdmConfigFilter.CONFIGURED)
@@ -165,7 +166,7 @@ class ShowMDMConfigurationsViewModelTest {
         // Filter NOT_SET
         viewModel.setFilter(ShowMdmConfigFilter.NOT_SET)
         val notSetFields = viewModel.uiState.value.displayedFields
-        assertEquals(17, notSetFields.size)
+        assertEquals(18, notSetFields.size)
         assertTrue(notSetFields.all { !it.isSet })
     }
 
@@ -357,5 +358,24 @@ class ShowMDMConfigurationsViewModelTest {
         assertFalse(exported.contains("ntp.secret.internal"))
         assertFalse(exported.contains("secret.corp.internal"))
         assertFalse(exported.contains("secret-123"))
+    }
+
+    @Test
+    fun `app_language field maps choice value under GENERAL category`() = runTest {
+        val mockRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns MutableStateFlow(ManagedConfig(appLanguage = "fr"))
+            every { hasMdmConfig } returns true
+            every { isAppManagedFlow } returns MutableStateFlow(true)
+        }
+        val viewModel = ShowMDMConfigurationsViewModel(managedConfigRepository = mockRepo)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val field = viewModel.uiState.value.allFields.first { it.key == "app_language" }
+        assertEquals("choice", field.type)
+        assertEquals("system", field.defaultValue)
+        assertEquals("fr", field.value)
+        assertTrue(field.isSet)
+        assertEquals(MdmFieldCategory.GENERAL, field.category)
+        assertTrue(ManagedConfig(appLanguage = "fr").hasAnyConfig())
     }
 }

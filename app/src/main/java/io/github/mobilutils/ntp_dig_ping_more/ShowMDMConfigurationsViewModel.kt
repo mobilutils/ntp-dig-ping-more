@@ -27,6 +27,7 @@ enum class MdmFieldCategory(@get:StringRes val titleResId: Int) {
     BULK_ACTIONS(R.string.mdm_section_bulk_actions),
     LOGGING(R.string.mdm_section_logging),
     PRESETS(R.string.mdm_section_presets),
+    GENERAL(R.string.mdm_section_general),
 }
 
 /**
@@ -60,7 +61,7 @@ data class ShowMdmConfigUiState(
     val displayedFields: List<MdmRestrictionField> = emptyList(),
     val groupedFields: Map<MdmFieldCategory, List<MdmRestrictionField>> = emptyMap(),
     val configuredCount: Int = 0,
-    val totalCount: Int = 18,
+    val totalCount: Int = 20,
     val selectedFilter: ShowMdmConfigFilter = ShowMdmConfigFilter.ALL,
     val searchQuery: String = "",
 )
@@ -394,6 +395,17 @@ class ShowMDMConfigurationsViewModel(
                         SensitiveHeaderHelper.redactPresetsJson(it)
                     },
                     isSet = config.presetsJson != null,
+                ),
+
+                // 10. General / Language
+                MdmRestrictionField(
+                    key = "app_language",
+                    titleResId = R.string.mdm_app_language_title,
+                    type = "choice",
+                    category = MdmFieldCategory.GENERAL,
+                    defaultValue = "system",
+                    value = config.appLanguage,
+                    isSet = config.appLanguage != null,
                 ),
             )
         }

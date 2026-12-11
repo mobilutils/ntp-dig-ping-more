@@ -217,6 +217,7 @@ All global settings live in a single DataStore file named `"app_settings"`:
 | `app_verbose_logging_enabled` | `Boolean` | false | Capture `DEBUG` diagnostic logs |
 | `quick_log_peek_mode` | `String` | `"smart"` | TopAppBar Quick-Peek visibility (`"smart"`, `"always"`, `"off"`) |
 | `export_include_logcat` | `Boolean` | true | Append same-PID `logcat` tail when exporting logs |
+| `app_language` | `String` | `"system"` | App UI language override (`"system"`, `"en"`, `"fr"`) |
 
 ```kotlin
 // SettingsRepository provides reactive Flow reads + suspend writes

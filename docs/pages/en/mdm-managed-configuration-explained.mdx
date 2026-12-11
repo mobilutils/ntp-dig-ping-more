@@ -146,6 +146,12 @@ If both are set, the inline JSON is used and the URL is ignored.
 |---|---|---|
 | `presets_json` | String | Inline JSON (`schemaVersion: 1`) defining read-only IT-managed presets per tool (`ntp`, `dig`, `ping`, `port-scan`, `checkcert`, `curl`, `tracert`; legacy aliases accepted) and optional `environments` profiles (`selections` resolved in `MDM → LOCAL → IMPORTED` order). Schema: [presets.schema.json](/presets.schema.json) |
 
+### Settings — General / Language
+
+| Key | Type | Description | Example |
+|---|---|---|---|
+| `app_language` | Choice (`system`, `en`, `fr`) | Override UI language (`system`, `en`, or `fr`; defaults to `system`) | `fr` |
+
 Push an updated `presets_json` payload at any time to add, update, or remove managed presets and environments without touching users' local presets. Pushing `exportable: false` on sensitive presets hides their payload from the in-app MDM Configuration Viewer export and excludes them from **Export all JSON** and referenced-preset environment exports.
 
 <Callout type="warning">
