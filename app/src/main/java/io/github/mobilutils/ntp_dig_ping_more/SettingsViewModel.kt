@@ -13,6 +13,8 @@ import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogPeekMode
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyPacLogger
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
 import io.github.mobilutils.ntp_dig_ping_more.proxy.QuickJsEngine
+import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage
+import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguageManager
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsKeys
@@ -97,6 +99,8 @@ data class SettingsUiState(
     val includeLogcatOnExport: Boolean = true,
     val logEntryCount: Int = 0,
     val logFileSizeBytes: Long = 0L,
+    // General / Language fields
+    val appLanguage: AppLanguage = AppLanguage.Default,
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -130,7 +134,11 @@ class SettingsViewModel(
     },
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(SettingsUiState())
+    private val _uiState = MutableStateFlow(
+        SettingsUiState(
+            appLanguage = appContext?.let { AppLanguageManager.readEffectiveLanguage(it) } ?: AppLanguage.Default,
+        )
+    )
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
      /** Debounce job for PAC URL validation. */
@@ -186,6 +194,12 @@ class SettingsViewModel(
                     quickLogPeekMode = loggingConfig.quickPeekMode,
                     includeLogcatOnExport = loggingConfig.includeLogcatOnExport,
                 )
+            }
+        }
+
+        viewModelScope.launch {
+            settingsRepository.appLanguageFlow.collect { persisted ->
+                _uiState.value = _uiState.value.copy(appLanguage = persisted)
             }
         }
 
@@ -321,6 +335,15 @@ class SettingsViewModel(
                     appLogger?.verboseEnabled = mdmVerbose
                     _uiState.update { it.copy(appVerboseLoggingEnabled = mdmVerbose) }
                     settingsRepository.updateVerboseLoggingEnabled(mdmVerbose)
+                }
+            }
+
+            repo.collectKey(viewModelScope, { it.appLanguage }) { rawLang ->
+                val mdmLang = AppLanguage.fromStorageValue(rawLang)
+                if (mdmLang != _uiState.value.appLanguage) {
+                    _uiState.update { it.copy(appLanguage = mdmLang) }
+                    appContext?.let { AppLanguageManager.applyLanguage(it, mdmLang) }
+                    settingsRepository.updateAppLanguage(mdmLang)
                 }
             }
         }
@@ -559,6 +582,25 @@ class SettingsViewModel(
         _uiState.value = _uiState.value.copy(includeLogcatOnExport = include)
         viewModelScope.launch {
             settingsRepository.updateIncludeLogcatOnExport(include)
+        }
+    }
+
+    /**
+     * Switches the app UI language between [AppLanguage.SYSTEM], [AppLanguage.ENGLISH],
+     * and [AppLanguage.FRENCH], persisting it and invoking [onRecreateRequired] when an explicit
+     * Activity recreation is needed (API 26–32).
+     */
+    fun onAppLanguageChange(language: AppLanguage, onRecreateRequired: () -> Unit = {}) {
+        if (language == _uiState.value.appLanguage) return
+        _uiState.value = _uiState.value.copy(appLanguage = language)
+        val handledBySystemLocaleManager = appContext?.let { ctx ->
+            AppLanguageManager.applyLanguage(ctx, language)
+        } ?: false
+        viewModelScope.launch {
+            settingsRepository.updateAppLanguage(language)
+            if (!handledBySystemLocaleManager) {
+                onRecreateRequired()
+            }
         }
     }
 

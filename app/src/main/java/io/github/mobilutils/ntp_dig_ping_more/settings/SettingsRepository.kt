@@ -180,6 +180,24 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    // ── General / Language ───────────────────────────────────────────────────
+
+    /**
+     * Emits the persisted [AppLanguage] override (`SYSTEM`, `ENGLISH`, or `FRENCH`).
+     */
+    val appLanguageFlow: Flow<AppLanguage> = context.settingsDataStore.data.map { prefs ->
+        AppLanguage.fromStorageValue(prefs[SettingsKeys.APP_LANGUAGE])
+    }
+
+    /**
+     * Persists [language] in DataStore and updates the synchronous cache for cold-start wrapping.
+     */
+    suspend fun updateAppLanguage(language: AppLanguage) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[SettingsKeys.APP_LANGUAGE] = language.storageValue
+        }
+    }
+
     companion object {
         /**
          * Resolves the current global [DnsAddressFamily] via [SettingsRepository] flows so

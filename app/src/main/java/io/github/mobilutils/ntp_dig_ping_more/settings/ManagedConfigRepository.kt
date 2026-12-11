@@ -69,9 +69,13 @@ data class ManagedConfig(
     // ── Managed Presets ───────────────────────────────────────────────
     /** JSON payload delivering administrator-owned read-only presets. */
     val presetsJson: String? = null,
+
+    // ── General / Language ────────────────────────────────────────────
+    /** Optional language override (`system`, `en`, `fr`). */
+    val appLanguage: String? = null,
 ) {
     /**
-     * Returns true if any of the 18 MDM configuration fields has been set.
+     * Returns true if any of the 20 MDM configuration fields has been set.
      */
     fun hasAnyConfig(): Boolean =
         !ntpServer.isNullOrBlank() ||
@@ -93,7 +97,8 @@ data class ManagedConfig(
         bulkActionsAutoRun ||
         appLoggingEnabled != null ||
         appVerboseLoggingEnabled != null ||
-        !presetsJson.isNullOrBlank()
+        !presetsJson.isNullOrBlank() ||
+        !appLanguage.isNullOrBlank()
 }
 
 /**
@@ -250,6 +255,8 @@ class ManagedConfigRepository(private val context: Context) {
                                       bundle.getBoolean("app_verbose_logging_enabled") else null,
             // Managed Presets
             presetsJson         = bundle.getString("presets_json")?.takeIfNotBlank(),
+            // General / Language
+            appLanguage         = bundle.getString("app_language")?.takeIfNotBlank(),
         )
     }
 

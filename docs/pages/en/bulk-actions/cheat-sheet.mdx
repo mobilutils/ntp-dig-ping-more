@@ -34,17 +34,17 @@ Dense, print-friendly summary generated from the canonical command set. For full
 
 ## All 12 Pseudo-Commands
 
-| Keyword | Syntax | Key flags | Example | IPv4 / IPv6 |
+| Keyword | Syntax | Key flags | Example | IPv6 |
 |---|---|---|---|---|
-| `ping` | `ping [-c N] [-t N] [--ipv4|--ipv6] <host>` | `-c N` packet count (default 4); `-t N` per-packet wait & command timeout (s); `--ipv4` force A lookup; `--ipv6` force AAAA lookup / ICMPv6 | `ping -c 4 --ipv6 google.com` | Yes |
+| `ping` | `ping [-c N] [-t N] [--ipv6] <host>` | `-c N` packet count (default 4); `-t N` per-packet wait & command timeout (s); `--ipv6` force AAAA lookup / ICMPv6 | `ping -c 4 --ipv6 google.com` | Yes |
 | `dig` | `dig [@server] [-t N] <fqdn>` | `@server` DNS resolver (default 8.8.8.8); `-t N` command timeout (s) | `dig @1.1.1.1 example.com` | No |
-| `ntp` | `ntp [-p port] [-t N] [--ipv4|--ipv6] [server]` | `-p port` UDP port (1–65535, default 123; also `--port`); `-t N` command timeout (s); `--ipv4` force A lookup; `--ipv6` force AAAA lookup; `server` NTP host (default pool.ntp.org) | `ntp -p 1230 --ipv6 time.cloudflare.com` | Yes |
-| `port-scan` | `port-scan [-p <ports>] [-u] [-t N] [--ipv4|--ipv6] <host>` | `-p <ports>` list/ranges (default 22; also `--ports`); `-u / --udp` scan UDP instead of TCP; `-t N` per-port timeout (default 2 s TCP / 1 s UDP) & command timeout; `--ipv4` / `--ipv6` force A / AAAA lookup | `port-scan -p 80,443 google.com` | Yes |
-| `checkcert` | `checkcert [-p port] [-t N] [--ipv4|--ipv6] <host>` | `-p port` TCP port (default 443); `-t N` command timeout (s); `--ipv4` / `--ipv6` force A / AAAA lookup | `checkcert -p 443 --ipv6 google.com` | Yes |
-| `curl` | `curl [options] [--ipv4|--ipv6] [--resolve <host:port:ip[,ip2]>] <url-or-host>` | `--secure` force HTTPS on bare host; `-v / -I / -i / -L / -k / -w` verbose / HEAD / headers / redirects / insecure / timing; `--compressed` request compressed response; `-m N` max time & command timeout (s); `-X / -H / -A` method / header / User-Agent; `--resolve <[+]host:port:addr[,addr]>` pin host:port to literal IP(s) (repeatable; * wildcard; DIRECT proxy bypass); `--ipv4` / `--ipv6` force A / AAAA lookup | `curl -IL --secure example.com` | Yes |
+| `ntp` | `ntp [-p port] [-t N] [--ipv6] [server]` | `-p port` UDP port (1–65535, default 123; also `--port`); `-t N` command timeout (s); `--ipv6` force AAAA lookup; `server` NTP host (default pool.ntp.org) | `ntp -p 1230 --ipv6 time.cloudflare.com` | Yes |
+| `port-scan` | `port-scan [-p <ports>] [-u] [-t N] [--ipv6] <host>` | `-p <ports>` list/ranges (default 22; also `--ports`); `-u / --udp` scan UDP instead of TCP; `-t N` per-port timeout (default 2 s TCP / 1 s UDP) & command timeout; `--ipv6` force AAAA lookup | `port-scan -p 80,443 google.com` | Yes |
+| `checkcert` | `checkcert [-p port] [-t N] [--ipv6] <host>` | `-p port` TCP port (default 443); `-t N` command timeout (s); `--ipv6` force AAAA lookup | `checkcert -p 443 --ipv6 google.com` | Yes |
+| `curl` | `curl [options] [--ipv6] [--resolve <host:port:ip[,ip2]>] <url-or-host>` | `--secure` force HTTPS on bare host; `-v / -I / -i / -L / -k / -w` verbose / HEAD / headers / redirects / insecure / timing; `--compressed` request compressed response; `-m N` max time & command timeout (s); `-X / -H / -A` method / header / User-Agent; `--resolve <[+]host:port:addr[,addr]>` pin host:port to literal IP(s) (repeatable; * wildcard; DIRECT proxy bypass); `--ipv6` force AAAA lookup | `curl -IL --secure example.com` | Yes |
 | `device-info` | `device-info` | No options. | `device-info` | No |
-| `tracert` | `tracert [-m maxHops] [-t N] [--ipv4|--ipv6] <host>` | `-m maxHops` max TTL hops (1–255, default 30; also `--max-hops`); `-t N` command timeout (s); also sets max hops if `-m` omitted; `--ipv4` / `--ipv6` force A / AAAA lookup | `tracert -m 20 -t 30 google.com` | Yes |
-| `google-timesync` | `google-timesync [--ipv4|--ipv6] [url] [-t N]` | `url` custom HTTP/HTTPS URL (default clients2.google.com); `-t N` command timeout (s); place after url; `--ipv4` / `--ipv6` force A / AAAA lookup | `google-timesync --ipv6` | Yes |
+| `tracert` | `tracert [-m maxHops] [-t N] [--ipv6] <host>` | `-m maxHops` max TTL hops (1–255, default 30; also `--max-hops`); `-t N` command timeout (s); also sets max hops if `-m` omitted; `--ipv6` force AAAA lookup | `tracert -m 20 -t 30 google.com` | Yes |
+| `google-timesync` | `google-timesync [--ipv6] [url] [-t N]` | `url` custom HTTP/HTTPS URL (default clients2.google.com); `-t N` command timeout (s); place after url; `--ipv6` force AAAA lookup | `google-timesync --ipv6` | Yes |
 | `lan-scan` | `lan-scan [-t N]` | `-t N` command timeout (s) | `lan-scan -t 60` | No |
 | `sleep` | `sleep <seconds>` | 1–3600 s (>3600 clamped); bound by config `timeout` (default 30 s). | `sleep 5` | No |
 | `comment` | `comment <text>` | Matching surrounding quotes stripped; not counted as an action. | `comment '--- Phase 2 ---'` | No |
@@ -104,7 +104,7 @@ adb shell "run-as $APP_ID cat $PRIVATE_DIR/results.txt" > ./results.txt
 
 ## Canonical Details
 
-- [Pseudo-Commands Reference](/en/bulk-actions/pseudo-commands) — full flag semantics, `--ipv4`/`--ipv6` rules, raw-fallback caveat, and status legend
+- [Pseudo-Commands Reference](/en/bulk-actions/pseudo-commands) — full flag semantics, `--ipv6` rules, raw-fallback caveat, and status legend
 - [Bulk File Reference](/en/bulk-actions/bulk-file-reference) — complete JSON schema, `~/` path expansion, Proxy PAC rules, and validation errors
 - [Bulk Actions Quickstart](/en/bulk-actions/bulk-actions-create-use-jsonconfig) — UI walkthrough, manual ADB steps, and automation script
 - [Sample Files & Coverage](/en/bulk-actions/sample-files-and-coverage) — bundled sample configs and test coverage

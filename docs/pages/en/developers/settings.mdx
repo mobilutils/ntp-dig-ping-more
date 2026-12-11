@@ -67,6 +67,9 @@ object SettingsKeys {
     val APP_VERBOSE_LOGGING_ENABLED = booleanPreferencesKey("app_verbose_logging_enabled")
     val QUICK_LOG_PEEK_MODE         = stringPreferencesKey("quick_log_peek_mode")
     val EXPORT_INCLUDE_LOGCAT       = booleanPreferencesKey("export_include_logcat")
+
+    // General / Language
+    val APP_LANGUAGE                = stringPreferencesKey("app_language")
 }
 ```
 
@@ -219,6 +222,7 @@ data class SettingsUiState(
     val exportIncludeLogcat: Boolean = true,
     val logEntryCount: Int = 0,
     val logFileSizeBytes: Long = 0L,
+    val appLanguage: AppLanguage = AppLanguage.Default,
 )
 ```
 
@@ -228,6 +232,7 @@ data class SettingsUiState(
 | **IPv6 / IPv4 DNS** | `ipv6DnsResolution`, `ipv4DnsResolution`, `hasDeviceIpv6`, `hasDeviceIpv4` | Mutually exclusive AAAA / A toggles and active-network routable address checks (drive inline warnings) |
 | **Proxy / PAC** | `proxyEnabled`, `pacSourceMode`, `proxyPacUrl`, `proxyPacUrlError`, `isTestingProxy`, `proxyTestResult`, `proxyLastTested`, `proxyLoggingEnabled` | Proxy toggle, source mode, PAC input, validation, test state, PAC log flag |
 | **Diagnostics & Logging** | `appLoggingEnabled`, `appVerboseLoggingEnabled`, `quickLogPeekMode`, `exportIncludeLogcat`, `logEntryCount`, `logFileSizeBytes` | Persistent app logging, `DEBUG` verbosity, TopAppBar sheet mode, logcat export, live buffer stats |
+| **General / Language** | `appLanguage` | Per-app language override (`SYSTEM`, `ENGLISH`, `FRENCH`), backed by DataStore + synchronous `AppLanguageManager` cache + Android 13+ `LocaleManager` & `locales_config.xml` |
 
 ### PacSourceMode
 

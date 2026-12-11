@@ -269,6 +269,12 @@
     <string name="settings_proxy_last_tested">Last tested: %1$s</string>
     <string name="settings_log_dialog_title">Proxy PAC Logs</string>
     <string name="settings_log_dialog_empty">No logs recorded yet.</string>
+    <string name="settings_section_general">General / Language</string>
+    <string name="settings_language_label">App language</string>
+    <string name="settings_language_desc">Override the interface language</string>
+    <string name="settings_language_system">System default</string>
+    <string name="settings_language_english">English</string>
+    <string name="settings_language_french">Français</string>
 
     <!-- ══════════════════════════════════════════════════════════════ -->
     <!-- Bulk Actions screen                                            -->
@@ -386,6 +392,7 @@
     <string name="mdm_section_proxy">Settings — Proxy PAC</string>
     <string name="mdm_section_bulk_actions">Bulk Actions (Zero-Touch Provisioning)</string>
     <string name="mdm_section_presets">Managed Presets</string>
+    <string name="mdm_section_general">Settings — General / Language</string>
     <string name="mdm_status_configured">Configured</string>
     <string name="mdm_status_not_set">(not set)</string>
     <string name="mdm_stat_configured_count">%1$d of %2$d configured</string>
@@ -420,6 +427,17 @@
     <string name="mdm_bulk_url_title">Bulk Actions Config URL</string>
     <string name="mdm_bulk_auto_run_title">Bulk Actions Auto-Run</string>
     <string name="mdm_presets_json_title">Managed Presets JSON</string>
+    <string name="mdm_app_language_title">App Language</string>
+    <string-array name="mdm_app_language_entries">
+        <item>System default</item>
+        <item>English</item>
+        <item>Français</item>
+    </string-array>
+    <string-array name="mdm_app_language_values" translatable="false">
+        <item>system</item>
+        <item>en</item>
+        <item>fr</item>
+    </string-array>
 
     <!-- ══════════════════════════════════════════════════════════════ -->
     <!-- Additional hardcoded strings moved to resources              -->

@@ -1,5 +1,6 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -14,6 +15,8 @@ import io.github.mobilutils.ntp_dig_ping_more.presets.PresetStarActionButton
 import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetModalsHost
 import io.github.mobilutils.ntp_dig_ping_more.presets.rememberToolPresetModalState
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyPacLogger
+import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage
+import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguageManager
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -224,6 +227,10 @@ private val bottomNavItems = listOf(
 // ─────────────────────────────────────────────────────────────────────────────
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguageManager.wrapContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -300,6 +307,26 @@ class MainActivity : ComponentActivity() {
                 packageManager.getPackageInfo(packageName, 0).versionName
             }.getOrNull() ?: "unknown"
             appLogger.i(LogCategory.APP, "Application started (v$versionName)")
+
+            val systemLang = AppLanguageManager.readSystemAppLocale(applicationContext)
+            val persistedLang = settingsRepo.appLanguageFlow.first()
+            val mdmLang = mdmConfig.appLanguage?.let { AppLanguage.fromStorageValue(it) }
+            if (mdmLang != null && mdmLang != persistedLang) {
+                val previousEffective = AppLanguageManager.readEffectiveLanguage(applicationContext)
+                settingsRepo.updateAppLanguage(mdmLang)
+                val handledBySystem = AppLanguageManager.applyLanguage(applicationContext, mdmLang)
+                if (!handledBySystem && mdmLang != previousEffective) {
+                    recreate()
+                }
+            } else if (systemLang != null && systemLang != persistedLang) {
+                settingsRepo.updateAppLanguage(systemLang)
+                AppLanguageManager.applyLanguage(applicationContext, systemLang)
+            } else if (systemLang == null) {
+                val cachedLang = AppLanguageManager.readCachedLanguage(applicationContext)
+                if (persistedLang != cachedLang) {
+                    AppLanguageManager.applyLanguage(applicationContext, persistedLang)
+                }
+            }
         }
 
         val configUri = intent?.data?.toString()

@@ -3,11 +3,13 @@ package io.github.mobilutils.ntp_dig_ping_more
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.mobilutils.ntp_dig_ping_more.ui.theme.NtpDigPingMoreTheme
 import org.junit.Rule
@@ -64,5 +66,29 @@ class DnsFamilyUiTest {
         composeRule.waitForIdle()
         toggles[0].assertIsOff()
         toggles[1].assertIsOff()
+    }
+
+    @Test
+    fun settingsScreen_generalLanguageSectionRendersAllThreeChips() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        composeRule.setContent {
+            NtpDigPingMoreTheme {
+                SettingsScreen()
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.settings_section_general))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.settings_language_system))
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsSelected()
+        composeRule.onNodeWithText(context.getString(R.string.settings_language_english))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.settings_language_french))
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 }
