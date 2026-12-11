@@ -61,6 +61,7 @@ data class PortScannerUiState(
     val errorUiText: UiText? = null,
     val resolvedIp: String? = null,
     val isIpv6: Boolean = false,
+    val isForcedIpv4: Boolean = false,
 )
 
 class PortScannerViewModel(
@@ -80,6 +81,7 @@ class PortScannerViewModel(
 
     private var scanJob: Job? = null
     private var activeRunIpv6: Boolean = false
+    private var activeRunForcedIpv4: Boolean = false
 
     val presetController: ToolPresetController = ToolPresetController(
         feature = PresetFeature.PORT_SCANNER,
@@ -195,6 +197,7 @@ class PortScannerViewModel(
         val canonicalSpec = parsedPorts.canonicalSpec
 
         activeRunIpv6 = replayEntry?.isIpv6 ?: DnsResolutionHelper.isEffectiveIpv6(host, false)
+        activeRunForcedIpv4 = replayEntry?.forceIpv4 ?: false
         _uiState.value = _uiState.value.copy(
             isRunning = true,
             isScanFinished = false,
@@ -204,6 +207,7 @@ class PortScannerViewModel(
             errorUiText = null,
             resolvedIp = null,
             isIpv6 = activeRunIpv6,
+            isForcedIpv4 = activeRunForcedIpv4,
             portsSpecError = null,
         )
 
@@ -213,15 +217,25 @@ class PortScannerViewModel(
                     settingsRepository = settingsRepository,
                     hostOrUrl = replayEntry.host,
                     wantIpv6 = replayEntry.isIpv6,
+                    wantForceIpv4 = replayEntry.forceIpv4,
                 )?.let { _snackbarEvents.tryEmit(it) }
             }
 
             val baseTimeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
-            val globalIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
-            val forceIpv6 = if (replayEntry != null) globalIpv6 else presetController.effectiveIpv6(globalIpv6)
-            val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(host, forceIpv6)
+            val globalFamily = SettingsRepository.resolveDnsAddressFamily(settingsRepository)
+            val targetFamily = if (replayEntry != null) {
+                globalFamily
+            } else {
+                presetController.effectiveAddressFamily(globalFamily)
+            }
+            val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(host, targetFamily)
+            val effectiveForcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(host, targetFamily)
             activeRunIpv6 = effectiveIpv6
-            _uiState.value = _uiState.value.copy(isIpv6 = effectiveIpv6)
+            activeRunForcedIpv4 = effectiveForcedIpv4
+            _uiState.value = _uiState.value.copy(
+                isIpv6 = effectiveIpv6,
+                isForcedIpv4 = effectiveForcedIpv4,
+            )
             val portCount = portsToScan.size
             // Port scanning takes longer than ping/dig/ntp — calculate a minimum timeout
             // based on port count, capped at 5 minutes to avoid hanging forever.
@@ -230,7 +244,7 @@ class PortScannerViewModel(
             try {
                 withTimeout(timeoutMs) {
                     val resolvedAddress: InetAddress = try {
-                        hostResolver.resolve(host, forceIpv6)
+                        hostResolver.resolve(host, targetFamily)
                     } catch (e: NoIpv6NetworkException) {
                         val msg = e.message ?: "Device has no routable IPv6 address"
                         AppLogger.e(LogCategory.PORT_SCAN, "PortScan $host ($canonicalSpec/$protocol) failed: $msg")
@@ -241,7 +255,20 @@ class PortScannerViewModel(
                                 errorMessage = msg,
                                 errorUiText = UiText.Res(R.string.error_no_device_ipv6),
                             )
-                            saveHistory(host, canonicalSpec, protocol, effectiveIpv6)
+                            saveHistory(host, canonicalSpec, protocol, effectiveIpv6, effectiveForcedIpv4)
+                        }
+                        return@withTimeout
+                    } catch (e: NoIpv4NetworkException) {
+                        val msg = e.message ?: "Device has no routable IPv4 address"
+                        AppLogger.e(LogCategory.PORT_SCAN, "PortScan $host ($canonicalSpec/$protocol) failed: $msg")
+                        withContext(Dispatchers.Main) {
+                            _uiState.value = _uiState.value.copy(
+                                isRunning = false,
+                                isScanFinished = true,
+                                errorMessage = msg,
+                                errorUiText = UiText.Res(R.string.error_no_device_ipv4),
+                            )
+                            saveHistory(host, canonicalSpec, protocol, effectiveIpv6, effectiveForcedIpv4)
                         }
                         return@withTimeout
                     } catch (e: NoAaaaRecordException) {
@@ -254,7 +281,20 @@ class PortScannerViewModel(
                                 errorMessage = msg,
                                 errorUiText = UiText.Res(R.string.error_no_aaaa_record, listOf(e.host)),
                             )
-                            saveHistory(host, canonicalSpec, protocol, effectiveIpv6)
+                            saveHistory(host, canonicalSpec, protocol, effectiveIpv6, effectiveForcedIpv4)
+                        }
+                        return@withTimeout
+                    } catch (e: NoARecordException) {
+                        val msg = e.message ?: "No A record found for \"${e.host}\""
+                        AppLogger.e(LogCategory.PORT_SCAN, "PortScan $host ($canonicalSpec/$protocol) failed: $msg")
+                        withContext(Dispatchers.Main) {
+                            _uiState.value = _uiState.value.copy(
+                                isRunning = false,
+                                isScanFinished = true,
+                                errorMessage = msg,
+                                errorUiText = UiText.Res(R.string.error_no_a_record, listOf(e.host)),
+                            )
+                            saveHistory(host, canonicalSpec, protocol, effectiveIpv6, effectiveForcedIpv4)
                         }
                         return@withTimeout
                     } catch (e: UnknownHostException) {
@@ -266,7 +306,7 @@ class PortScannerViewModel(
                                 errorMessage = e.message ?: "Cannot resolve \"$host\"",
                                 errorUiText = UiText.Res(R.string.ntp_error_dns_failure, listOf(host)),
                             )
-                            saveHistory(host, canonicalSpec, protocol, effectiveIpv6)
+                            saveHistory(host, canonicalSpec, protocol, effectiveIpv6, effectiveForcedIpv4)
                         }
                         return@withTimeout
                     }
@@ -337,14 +377,14 @@ class PortScannerViewModel(
                             progress = 1f,
                             errorMessage = if (discovered.isEmpty()) networkUnreachableError else null,
                         )
-                        saveHistory(host, canonicalSpec, protocol, effectiveIpv6)
+                        saveHistory(host, canonicalSpec, protocol, effectiveIpv6, effectiveForcedIpv4)
                     }
                 }
             } catch (_: TimeoutCancellationException) {
                 AppLogger.w(LogCategory.PORT_SCAN, "PortScan $host $canonicalSpec/$protocol timed out")
                 withContext(Dispatchers.Main) {
                     _uiState.value = _uiState.value.copy(isRunning = false, isScanFinished = true)
-                    saveHistory(host, canonicalSpec, protocol, effectiveIpv6)
+                    saveHistory(host, canonicalSpec, protocol, effectiveIpv6, effectiveForcedIpv4)
                 }
             }
         }
@@ -353,12 +393,13 @@ class PortScannerViewModel(
     fun stopScan() {
         scanJob?.cancel()
         val isIpv6 = activeRunIpv6
+        val forceIpv4 = activeRunForcedIpv4
         _uiState.value = _uiState.value.copy(isRunning = false, isScanFinished = true)
         viewModelScope.launch {
             val s = _uiState.value
             val canonical = (PortSpecParser.parse(s.portsSpec) as? PortSpecParseResult.Valid)?.canonicalSpec
                 ?: s.portsSpec.trim()
-            saveHistory(s.host.trim(), canonical, s.protocol, isIpv6)
+            saveHistory(s.host.trim(), canonical, s.protocol, isIpv6, forceIpv4)
         }
     }
 
@@ -453,6 +494,7 @@ class PortScannerViewModel(
         portsSpec: String,
         protocol: PortScannerProtocol,
         isIpv6: Boolean,
+        forceIpv4: Boolean = false,
     ) {
         if (host.isBlank() || portsSpec.isBlank()) return
         val timestamp = LocalDateTime.now()
@@ -464,11 +506,12 @@ class PortScannerViewModel(
             protocol = protocol,
             openPortsCount = _uiState.value.discoveredPorts.size,
             isIpv6 = isIpv6,
+            forceIpv4 = forceIpv4,
         )
         val updatedHistory = (listOf(newEntry) + _uiState.value.history
             .filter {
                 it.host != host || it.protocol != protocol ||
-                    it.portsSpec != portsSpec || it.isIpv6 != isIpv6
+                    it.portsSpec != portsSpec || it.isIpv6 != isIpv6 || it.forceIpv4 != forceIpv4
             })
             .take(5)
         _uiState.value = _uiState.value.copy(history = updatedHistory)

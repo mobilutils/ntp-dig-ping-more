@@ -185,6 +185,46 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
+
+            Spacer(Modifier.height(8.dp))
+
+            // IPv4 DNS resolution checkbox (mutually exclusive with IPv6)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        viewModel.onIpv4DnsResolutionChange(!uiState.ipv4DnsResolution)
+                    }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = uiState.ipv4DnsResolution,
+                    onCheckedChange = viewModel::onIpv4DnsResolutionChange,
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_ipv4_dns_resolution_label),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_ipv4_dns_resolution_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            if (uiState.ipv4DnsResolution && !uiState.hasDeviceIpv4) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.settings_ipv4_no_device_ipv4_warning),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
          }
 
           // ── Proxy Configuration section ───────────────────────────────────────

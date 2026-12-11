@@ -36,6 +36,7 @@ data class NtpHistoryEntry(
     val port: Int,
     val success: Boolean,
     val isIpv6: Boolean = false,
+    val forceIpv4: Boolean = false,
 )
 
 /**
@@ -52,7 +53,9 @@ data class NtpUiState(
     val result: NtpResult? = null,
     /** Whether the displayed [result] effectively ran over IPv6. */
     val resultIsIpv6: Boolean = false,
-    /** Up to 5 most recent distinct (server, port, isIpv6) queries, newest first. */
+    /** Whether the displayed [result] ran with strict IPv4 resolution forced on an FQDN. */
+    val resultIsForcedIpv4: Boolean = false,
+    /** Up to 5 most recent distinct (server, port, isIpv6, forceIpv4) queries, newest first. */
     val history: List<NtpHistoryEntry> = emptyList(),
 )
 
@@ -173,7 +176,12 @@ class SimpleNtpViewModel(
         // Cancel any previous in-flight request.
         checkJob?.cancel()
 
-        _uiState.value = _uiState.value.copy(isLoading = true, result = null, resultIsIpv6 = false)
+        _uiState.value = _uiState.value.copy(
+            isLoading = true,
+            result = null,
+            resultIsIpv6 = false,
+            resultIsForcedIpv4 = false,
+        )
 
         checkJob = viewModelScope.launch {
             if (replayEntry != null) {
@@ -181,19 +189,25 @@ class SimpleNtpViewModel(
                     settingsRepository = settingsRepository,
                     hostOrUrl = replayEntry.server,
                     wantIpv6 = replayEntry.isIpv6,
+                    wantForceIpv4 = replayEntry.forceIpv4,
                 )?.let { _snackbarEvents.tryEmit(it) }
             }
 
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
-            val globalIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
-            val forceIpv6 = if (replayEntry != null) globalIpv6 else presetController.effectiveIpv6(globalIpv6)
-            val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(host, forceIpv6)
+            val globalFamily = SettingsRepository.resolveDnsAddressFamily(settingsRepository)
+            val targetFamily = if (replayEntry != null) {
+                globalFamily
+            } else {
+                presetController.effectiveAddressFamily(globalFamily)
+            }
+            val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(host, targetFamily)
+            val effectiveForcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(host, targetFamily)
             val result = try {
                 withTimeout(timeoutMs) {
-                    if (forceIpv6) {
-                        repository.query(host, port, true)
-                    } else {
-                        repository.query(host, port)
+                    when (targetFamily) {
+                        DnsAddressFamily.IPV6_ONLY -> repository.query(host, port, true)
+                        DnsAddressFamily.IPV4_ONLY -> repository.query(host, port, DnsAddressFamily.IPV4_ONLY)
+                        DnsAddressFamily.SYSTEM -> repository.query(host, port)
                     }
                 }
             } catch (_: TimeoutCancellationException) {
@@ -209,15 +223,22 @@ class SimpleNtpViewModel(
                 port = port,
                 success = result is NtpResult.Success,
                 isIpv6 = effectiveIpv6,
+                forceIpv4 = effectiveForcedIpv4,
             )
             val updatedHistory = (listOf(newEntry) + _uiState.value.history
-                .filter { it.server != host || it.port != port || it.isIpv6 != effectiveIpv6 })
+                .filter {
+                    it.server != host ||
+                        it.port != port ||
+                        it.isIpv6 != effectiveIpv6 ||
+                        it.forceIpv4 != effectiveForcedIpv4
+                })
                 .take(5)
 
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
                 result = result,
                 resultIsIpv6 = effectiveIpv6,
+                resultIsForcedIpv4 = effectiveForcedIpv4,
                 history = updatedHistory,
             )
 

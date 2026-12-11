@@ -33,6 +33,7 @@ data class DiagnosticMetadata(
     val proxyEnabled: Boolean,
     val isMdmManaged: Boolean,
     val exportedAt: String,
+    val ipv4DnsEnabled: Boolean = false,
 )
 
 /**
@@ -82,6 +83,7 @@ object LogExporter {
         val transport = detectActiveTransport(context)
         val settingsRepo = SettingsRepository(context.applicationContext)
         val ipv6Enabled = runCatching { settingsRepo.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
+        val ipv4Enabled = if (ipv6Enabled) false else runCatching { settingsRepo.ipv4DnsResolutionFlow.first() }.getOrDefault(false)
         val proxyEnabled = runCatching { settingsRepo.proxyConfigFlow.first().enabled }.getOrDefault(false)
         val isMdmManaged = runCatching {
             val mdm = ManagedConfigRepository(context.applicationContext)
@@ -105,6 +107,7 @@ object LogExporter {
             proxyEnabled = proxyEnabled,
             isMdmManaged = isMdmManaged,
             exportedAt = exportedAt,
+            ipv4DnsEnabled = ipv4Enabled,
         )
     }
 
@@ -128,6 +131,7 @@ object LogExporter {
             sb.appendLine("Device           : ${metadata.deviceModel}")
             sb.appendLine("Active Transport : ${metadata.activeTransport}")
             sb.appendLine("IPv6 DNS Forced  : ${metadata.ipv6DnsEnabled}")
+            sb.appendLine("IPv4 DNS Forced  : ${metadata.ipv4DnsEnabled}")
             sb.appendLine("Proxy Enabled    : ${metadata.proxyEnabled}")
             sb.appendLine("MDM Managed      : ${metadata.isMdmManaged}")
             sb.appendLine("Exported At      : ${metadata.exportedAt}")

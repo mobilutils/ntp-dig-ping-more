@@ -115,11 +115,12 @@ If you also push `presets_json` in the same policy and reference those preset ID
 | `https_cert_default_host` | String | Hostname for TLS inspection | `internal.corp.example.com` |
 | `https_cert_default_port` | String | HTTPS port | `443` |
 
-### Settings — IPv6 DNS Resolution, Proxy PAC & Diagnostics Logging
+### Settings — IPv6/IPv4 DNS Resolution, Proxy PAC & Diagnostics Logging
 
 | Key | Type | Description | Example |
 |---|---|---|---|
-| `ipv6_dns_resolution` | Boolean | Force FQDN resolution via AAAA records on supported tools | `true` |
+| `ipv6_dns_resolution` | Boolean | Force FQDN resolution via AAAA records on supported tools (takes precedence over `ipv4_dns_resolution` if both are `true`) | `true` |
+| `ipv4_dns_resolution` | Boolean | Force FQDN resolution via A records on supported tools (mutually exclusive with `ipv6_dns_resolution`) | `true` |
 | `proxy_enabled` | Boolean | Enable proxy PAC routing | `true` |
 | `proxy_pac_url` | String | URL to the PAC script | `http://proxy.corp.com/proxy.pac` |
 | `proxy_logging_enabled` | Boolean | Enable PAC event logging | `false` |

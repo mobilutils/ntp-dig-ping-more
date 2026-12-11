@@ -197,4 +197,31 @@ class HttpsCertRepositoryTest {
         assertTrue(directRes is HttpsCertResult.HostnameUnresolved)
         org.junit.Assert.assertFalse(directRes.isProxyfied)
     }
+
+    @Test
+    fun `fetchCertificate with IPV4_ONLY surfaces NoIpv4Network and HostnameUnresolved noARecord`() = runTest {
+        val noV4NetRepo = HttpsCertRepository(
+            hostResolver = object : HostResolver {
+                override suspend fun resolve(host: String, forceIpv6: Boolean) = throw NoIpv4NetworkException()
+                override suspend fun resolve(host: String, addressFamily: DnsAddressFamily) = throw NoIpv4NetworkException()
+                override fun hasDeviceIpv6Address(): Boolean = true
+                override fun hasDeviceIpv4Address(): Boolean = false
+            }
+        )
+        val noNetRes = noV4NetRepo.fetchCertificate("google.com", 443, DnsAddressFamily.IPV4_ONLY)
+        assertTrue(noNetRes is HttpsCertResult.NoIpv4Network)
+        org.junit.Assert.assertEquals("Device has no routable IPv4 address", (noNetRes as HttpsCertResult.NoIpv4Network).message)
+
+        val noARepo = HttpsCertRepository(
+            hostResolver = object : HostResolver {
+                override suspend fun resolve(host: String, forceIpv6: Boolean) = throw NoARecordException(host)
+                override suspend fun resolve(host: String, addressFamily: DnsAddressFamily) = throw NoARecordException(host)
+                override fun hasDeviceIpv6Address(): Boolean = true
+                override fun hasDeviceIpv4Address(): Boolean = true
+            }
+        )
+        val noARes = noARepo.fetchCertificate("ipv6-only.example.com", 443, DnsAddressFamily.IPV4_ONLY)
+        assertTrue(noARes is HttpsCertResult.HostnameUnresolved)
+        assertTrue((noARes as HttpsCertResult.HostnameUnresolved).noARecord)
+    }
 }

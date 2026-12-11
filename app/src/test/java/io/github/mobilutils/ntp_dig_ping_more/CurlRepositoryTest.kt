@@ -287,7 +287,7 @@ class CurlRepositoryTest {
         }
     ) { proxyPort ->
         val proxyResolver = mockk<ProxyResolver>()
-        coEvery { proxyResolver.resolveProxyStrict("http://internal.corp.local/api", any()) } returns
+        coEvery { proxyResolver.resolveProxyStrict("http://internal.corp.local/api", any<Boolean>()) } returns
             ProxyResolutionResult.Resolved(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", proxyPort)))
 
         val hostResolver = mockk<HostResolver>()
@@ -299,8 +299,8 @@ class CurlRepositoryTest {
         assertEquals(0, result.curlExitCode)
         assertTrue(result.proxyUsed)
         assertTrue(result.toPlainText().contains("GET http://internal.corp.local/api HTTP/1.1"))
-        coVerify(exactly = 0) { hostResolver.resolveAll(any(), any()) }
-        coVerify(exactly = 0) { hostResolver.resolve(any(), any()) }
+        coVerify(exactly = 0) { hostResolver.resolveAll(any(), any<DnsAddressFamily>()) }
+        coVerify(exactly = 0) { hostResolver.resolve(any(), any<DnsAddressFamily>()) }
     }
 
     @Test
@@ -611,9 +611,9 @@ class CurlRepositoryTest {
         assertTrue(plain.contains("* Connected to pinned.example.com (127.0.0.1) port $port"))
         assertTrue(plain.contains("Host: pinned.example.com:$port"))
 
-        coVerify(exactly = 0) { hostResolver.resolveAll(any(), any()) }
-        coVerify(exactly = 0) { hostResolver.resolve(any(), any()) }
-        coVerify(exactly = 0) { proxyResolver.resolveProxyStrict(any(), any()) }
+        coVerify(exactly = 0) { hostResolver.resolveAll(any(), any<DnsAddressFamily>()) }
+        coVerify(exactly = 0) { hostResolver.resolve(any(), any<DnsAddressFamily>()) }
+        coVerify(exactly = 0) { proxyResolver.resolveProxyStrict(any(), any<DnsAddressFamily>()) }
     }
 
     @Test
@@ -660,7 +660,7 @@ class CurlRepositoryTest {
         assertEquals(0, result.curlExitCode)
         assertEquals(200, result.httpStatus)
         assertTrue(result.toPlainText().contains("Host: virtual-b.local:$port"))
-        coVerify(exactly = 0) { hostResolver.resolveAll(any(), any()) }
+        coVerify(exactly = 0) { hostResolver.resolveAll(any(), any<DnsAddressFamily>()) }
 
         // Strict --ipv6 CLI flag with IPv4-only --resolve fails with exit code 6
         val strictV6Fail = repo.execute(
@@ -723,5 +723,49 @@ class CurlRepositoryTest {
         assertTrue(CurlRepository.parseResolveTarget("example.com/path:443:not-an-ip") is ResolveTargetParseResult.Error.InvalidIp)
         assertTrue(CurlRepository.parseResolveTarget("*:443:127.0.0.1") is ResolveTargetParseResult.Error.InvalidHost)
         assertTrue(CurlRepository.parseResolveTarget("ftp://example.com:21:127.0.0.1") is ResolveTargetParseResult.Error.UnsupportedScheme)
+    }
+
+    @Test
+    fun `execute with forceIpv4 uses IPV4_ONLY DNS for FQDN, bypasses for literal IP, and enforces strictIpv4Flag on --resolve`() = withServer(
+        handler = { server ->
+            server.accept().use { c ->
+                val req = readHttpRequestHeaders(c)
+                assertTrue(req.any { it.startsWith("GET /v4 ") })
+                c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".toByteArray(Charsets.US_ASCII))
+            }
+        }
+    ) { port ->
+        val recordedFamilies = mutableListOf<DnsAddressFamily>()
+        val hostResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): InetAddress =
+                error("Expected resolveAll")
+            override suspend fun resolveAll(host: String, addressFamily: DnsAddressFamily): List<InetAddress> {
+                recordedFamilies.add(addressFamily)
+                return listOf(InetAddress.getByName("127.0.0.1"))
+            }
+            override fun hasDeviceIpv6Address(): Boolean = true
+            override fun hasDeviceIpv4Address(): Boolean = true
+        }
+        val repo = CurlRepository(hostResolver = hostResolver)
+
+        // FQDN under forceIpv4 stamps isForcedIpv4 = true
+        val fqdnRes = repo.execute(CurlRequest(host = "v4.example.local", port = port, path = "/v4", https = false, forceIpv4 = true))
+        assertEquals(0, fqdnRes.curlExitCode)
+        assertTrue(fqdnRes.isForcedIpv4)
+        assertFalse(fqdnRes.isIpv6)
+        assertEquals(listOf(DnsAddressFamily.IPV4_ONLY), recordedFamilies)
+
+        // Strict --ipv4 --resolve with IPv6-only rule fails with exit code 6
+        val strictV4Fail = repo.execute(
+            CurlRequest(
+                host = "v4.example.local",
+                port = port,
+                https = false,
+                forceIpv4 = true,
+                strictIpv4Flag = true,
+                resolveRules = listOf(CurlResolveRule("v4.example.local", port, listOf("2001:db8::1"))),
+            )
+        )
+        assertEquals(6, strictV4Fail.curlExitCode)
     }
 }

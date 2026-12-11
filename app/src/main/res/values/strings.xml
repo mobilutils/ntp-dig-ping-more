@@ -239,6 +239,9 @@
     <string name="settings_ipv6_dns_resolution_label">IPv6 dns resolution</string>
     <string name="settings_ipv6_dns_resolution_desc">Force FQDN resolution via AAAA records</string>
     <string name="settings_ipv6_no_device_ipv6_warning">Warning: No routable IPv6 address detected on the active network. IPv6 connections may fail.</string>
+    <string name="settings_ipv4_dns_resolution_label">IPv4 dns resolution</string>
+    <string name="settings_ipv4_dns_resolution_desc">Force FQDN resolution via A records</string>
+    <string name="settings_ipv4_no_device_ipv4_warning">Warning: No routable IPv4 address detected on the active network. IPv4 connections may fail.</string>
     <string name="settings_proxy_enable_label">Enable Proxy</string>
     <string name="settings_proxy_enable_desc">Route traffic through a PAC-resolved proxy</string>
     <string name="settings_proxy_pac_mode_url">URL</string>
@@ -409,6 +412,7 @@
     <string name="mdm_https_cert_host_title">HTTPS Cert Default Host</string>
     <string name="mdm_https_cert_port_title">HTTPS Cert Default Port</string>
     <string name="mdm_ipv6_dns_resolution_title">IPv6 DNS Resolution</string>
+    <string name="mdm_ipv4_dns_resolution_title">IPv4 DNS Resolution</string>
     <string name="mdm_proxy_enabled_title">Enable Proxy PAC</string>
     <string name="mdm_proxy_pac_url_title">Proxy PAC URL</string>
     <string name="mdm_proxy_logging_title">Enable Proxy PAC Logging</string>
@@ -466,13 +470,20 @@
     <string name="badge_ipv6">IPv6</string>
     <string name="cd_ipv6_active">IPv6 DNS resolution active</string>
     <string name="cd_ipv6_used">Executed with IPv6 DNS resolution</string>
+    <string name="badge_ipv4">IPv4</string>
+    <string name="cd_ipv4_active">IPv4 DNS resolution active</string>
+    <string name="cd_ipv4_used">Executed with IPv4 DNS resolution</string>
     <string name="history_sync_ipv6_enabled">Global IPv6 DNS resolution enabled</string>
     <string name="history_sync_ipv6_disabled">Global IPv6 DNS resolution disabled</string>
+    <string name="history_sync_ipv4_enabled">Global IPv4 DNS resolution enabled</string>
+    <string name="history_sync_ipv4_disabled">Global IPv4 DNS resolution disabled</string>
     <string name="history_sync_proxy_enabled">Global Proxy enabled</string>
     <string name="history_sync_proxy_disabled">Global Proxy disabled</string>
     <string name="history_sync_proxy_no_pac">Proxy not enabled: no PAC configured in Settings</string>
     <string name="error_no_device_ipv6">Device has no routable IPv6 address</string>
     <string name="error_no_aaaa_record">No AAAA record found for \"%1$s\"</string>
+    <string name="error_no_device_ipv4">Device has no routable IPv4 address</string>
+    <string name="error_no_a_record">No A record found for \"%1$s\"</string>
     <string name="common_label_resolved_ip">Resolved IP</string>
 
     <!-- ══════════════════════════════════════════════════════════════ -->

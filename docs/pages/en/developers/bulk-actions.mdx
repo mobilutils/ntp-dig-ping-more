@@ -17,7 +17,7 @@ The feature is also designed for **headless automation** via ADB intents — a c
 The feature supports:
 
 - **12 command types** — `ping`, `dig`, `ntp`, `port-scan`, `checkcert`, `curl`, `device-info`, `tracert`, `google-timesync`, `lan-scan`, `sleep`, `comment` (plus raw shell execution as a catch-all)
-- **Per-command IPv6 resolution (`--ipv6`)** — `ping`, `ntp`, `port-scan` (no `portscan` alias), `checkcert`, `curl`, `tracert`, and `google-timesync` accept `--ipv6` to force explicit AAAA lookup via `HostResolver` (bypassing DNS for literal IPs, failing explicitly on IPv4-only networks or missing AAAA records), rendered with an `IPv6` badge in UI and `( IPv6 )` in text output reports
+- **Per-command IPv6 / IPv4 resolution (`--ipv6`, `--ipv4`)** — `ping`, `ntp`, `port-scan` (no `portscan` alias), `checkcert`, `curl`, `tracert`, and `google-timesync` accept mutually exclusive `--ipv6` or `--ipv4` flags to force explicit `AAAA` or `A` lookup via `HostResolver` (bypassing DNS for literal IPs, failing explicitly when the required address family or record is absent), rendered with an `IPv6` / `IPv4` badge in UI and `( IPv6 )` / `( IPv4 )` in text output reports
 - **Per-command timeouts** — `-t N` in the command string overrides the config-level timeout
 - **Config-level timeout** — `timeout` in the JSON root (seconds)
 - **Proxy routing** — optional PAC URL or file path for `checkcert` and `google-timesync` commands
@@ -514,7 +514,7 @@ private suspend fun executeNtp(name: String, cmd: String, timeoutMs: Long?): Bul
 }
 ```
 
-Parses flags and `[server]` in any order, supporting `-p <port>` / `--port <port>` (`1..65535`, default `123`), `-t N`, and `--ipv6`, defaulting `[server]` to `pool.ntp.org`.
+Parses flags and `[server]` in any order, supporting `-p <port>` / `--port <port>` (`1..65535`, default `123`), `-t N`, and mutually exclusive `--ipv4` / `--ipv6`, defaulting `[server]` to `pool.ntp.org`.
 
 #### `port-scan` — concurrent TCP/UDP port scan
 
@@ -1107,11 +1107,15 @@ private fun generateOutputContent(results: List<BulkCommandResult>): String {
     lines.add("── COMMAND RESULTS ──────────────────────────────────")
     lines.add("")
     results.forEachIndexed { index, result ->
-        val ipv6Suffix = if (result.isIpv6) " ( IPv6 )" else ""
+        val ipFamilySuffix = when {
+            result.isIpv6 -> " ( IPv6 )"
+            result.isForcedIpv4 -> " ( IPv4 )"
+            else -> ""
+        }
         val proxySuffix = if (result.isProxyfied) " ( PROXYFIED )" else ""
         when (result) {
             is BulkCommandSuccess -> {
-                lines.add("[${index + 1}] ${result.commandName}: ${result.command}$ipv6Suffix$proxySuffix")
+                lines.add("[${index + 1}] ${result.commandName}: ${result.command}$ipFamilySuffix$proxySuffix")
                 lines.add("    Status: SUCCESS (${result.durationMs}ms)")
                 result.outputLines.forEach { line -> lines.add("  $line") }
             }

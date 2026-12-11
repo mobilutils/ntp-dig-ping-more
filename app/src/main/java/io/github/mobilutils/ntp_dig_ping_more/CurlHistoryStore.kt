@@ -34,8 +34,9 @@ data class CurlHistoryEntry(
     val isIpv6: Boolean = false,
     val resolveOption: Boolean = false,
     val resolveRules: List<String> = emptyList(),
+    val forceIpv4: Boolean = false,
 ) {
-    /** Returns true when target, option flags, Advanced fields, and IPv6/Proxy mode match [other]. */
+    /** Returns true when target, option flags, Advanced fields, and IPv6/IPv4/Proxy mode match [other]. */
     fun hasSameParameters(other: CurlHistoryEntry): Boolean =
         target == other.target &&
             https == other.https &&
@@ -50,6 +51,7 @@ data class CurlHistoryEntry(
             userAgent == other.userAgent &&
             proxyUsed == other.proxyUsed &&
             isIpv6 == other.isIpv6 &&
+            forceIpv4 == other.forceIpv4 &&
             resolveOption == other.resolveOption &&
             resolveRules == other.resolveRules
 }
@@ -83,6 +85,9 @@ class CurlHistoryStore(private val context: Context) {
                     put("statusLabel", e.statusLabel)
                     put("proxyUsed", e.proxyUsed)
                     put("isIpv6", e.isIpv6)
+                    if (e.forceIpv4) {
+                        put("forceIpv4", true)
+                    }
                     if (e.resolveOption) {
                         put("resolveOption", true)
                     }
@@ -132,6 +137,7 @@ class CurlHistoryStore(private val context: Context) {
                             isIpv6 = obj.optBoolean("isIpv6", false),
                             resolveOption = obj.optBoolean("resolveOption", false),
                             resolveRules = resolveRules,
+                            forceIpv4 = obj.optBoolean("forceIpv4", false),
                         )
                     )
                 }

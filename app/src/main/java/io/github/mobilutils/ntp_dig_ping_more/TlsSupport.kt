@@ -3,6 +3,7 @@ package io.github.mobilutils.ntp_dig_ping_more
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetSocketAddress
 import java.net.Proxy
@@ -137,10 +138,36 @@ internal object TlsSupport {
         connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
         readTimeoutMs: Int = DEFAULT_READ_TIMEOUT_MS,
         onSocketCreated: ((Socket) -> Unit)? = null,
+    ): SSLSocket = createProxiedSSLSocket(
+        targetHost = targetHost,
+        targetPort = targetPort,
+        proxy = proxy,
+        sslFactory = sslFactory,
+        hostResolver = hostResolver,
+        addressFamily = if (forceIpv6) DnsAddressFamily.IPV6_ONLY else DnsAddressFamily.SYSTEM,
+        connectTimeoutMs = connectTimeoutMs,
+        readTimeoutMs = readTimeoutMs,
+        onSocketCreated = onSocketCreated,
+    )
+
+    suspend fun createProxiedSSLSocket(
+        targetHost: String,
+        targetPort: Int,
+        proxy: Proxy,
+        sslFactory: SSLSocketFactory,
+        hostResolver: HostResolver,
+        addressFamily: DnsAddressFamily,
+        connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
+        readTimeoutMs: Int = DEFAULT_READ_TIMEOUT_MS,
+        onSocketCreated: ((Socket) -> Unit)? = null,
     ): SSLSocket {
         val proxyAddr = proxy.address() as InetSocketAddress
-        val resolvedProxyAddr = if (proxyAddr.isUnresolved || (forceIpv6 && proxyAddr.address !is Inet6Address)) {
-            hostResolver.resolve(proxyAddr.hostString, forceIpv6)
+        val resolvedProxyAddr = if (
+            proxyAddr.isUnresolved ||
+            (addressFamily == DnsAddressFamily.IPV6_ONLY && proxyAddr.address !is Inet6Address) ||
+            (addressFamily == DnsAddressFamily.IPV4_ONLY && proxyAddr.address !is Inet4Address)
+        ) {
+            hostResolver.resolve(proxyAddr.hostString, addressFamily)
         } else {
             proxyAddr.address
         }

@@ -14,6 +14,7 @@ import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetUiState
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
 import io.github.mobilutils.ntp_dig_ping_more.settings.HistorySettingsSync
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
+import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.collectKey
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -43,6 +44,7 @@ sealed class HttpsCertUiState {
         val info: CertificateInfo,
         val isProxyfied: Boolean = false,
         val isIpv6: Boolean = false,
+        val isForcedIpv4: Boolean = false,
     ) : HttpsCertUiState()
 
     /**
@@ -54,6 +56,7 @@ sealed class HttpsCertUiState {
         val warningMessage: UiText,
         val isProxyfied: Boolean = false,
         val isIpv6: Boolean = false,
+        val isForcedIpv4: Boolean = false,
     ) : HttpsCertUiState()
 
     /** A hard failure — no certificate data to display. */
@@ -61,6 +64,7 @@ sealed class HttpsCertUiState {
         val message: UiText,
         val isProxyfied: Boolean = false,
         val isIpv6: Boolean = false,
+        val isForcedIpv4: Boolean = false,
     ) : HttpsCertUiState()
 }
 
@@ -201,21 +205,32 @@ class HttpsCertViewModel(
                     wantProxy = replayEntry.isProxyfied,
                     proxyResolver = proxyResolver,
                     proxyTargetUrl = "https://${replayEntry.host}:${replayEntry.port}",
+                    wantForceIpv4 = replayEntry.forceIpv4,
                 )?.let { _snackbarEvents.tryEmit(it) }
             }
 
-            val globalIpv6 = runCatching { settingsRepository?.ipv6DnsResolutionFlow?.first() == true }.getOrDefault(false)
-            val forceIpv6 = if (replayEntry != null) globalIpv6 else presetController.effectiveIpv6(globalIpv6)
-            val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(h, forceIpv6)
-            val result = if (forceIpv6) {
-                repository.fetchCertificate(h, p, true)
+            val globalFamily = SettingsRepository.resolveDnsAddressFamily(settingsRepository)
+            val targetFamily = if (replayEntry != null) {
+                globalFamily
             } else {
-                repository.fetchCertificate(h, p)
+                presetController.effectiveAddressFamily(globalFamily)
+            }
+            val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(h, targetFamily)
+            val effectiveForcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(h, targetFamily)
+            val result = when (targetFamily) {
+                DnsAddressFamily.IPV6_ONLY -> repository.fetchCertificate(h, p, true)
+                DnsAddressFamily.IPV4_ONLY -> repository.fetchCertificate(h, p, DnsAddressFamily.IPV4_ONLY)
+                DnsAddressFamily.SYSTEM -> repository.fetchCertificate(h, p)
             }
             val isProxyfied = result.isProxyfied
             val newState = when (result) {
                 is HttpsCertResult.Success ->
-                    HttpsCertUiState.Success(result.info, isProxyfied = isProxyfied, isIpv6 = effectiveIpv6)
+                    HttpsCertUiState.Success(
+                        result.info,
+                        isProxyfied = isProxyfied,
+                        isIpv6 = effectiveIpv6,
+                        isForcedIpv4 = effectiveForcedIpv4,
+                    )
 
                 is HttpsCertResult.CertExpired ->
                     HttpsCertUiState.PartialSuccess(
@@ -226,6 +241,7 @@ class HttpsCertViewModel(
                         ),
                         isProxyfied = isProxyfied,
                         isIpv6 = effectiveIpv6,
+                        isForcedIpv4 = effectiveForcedIpv4,
                     )
 
                 is HttpsCertResult.UntrustedChain ->
@@ -237,6 +253,7 @@ class HttpsCertViewModel(
                         ),
                         isProxyfied = isProxyfied,
                         isIpv6 = effectiveIpv6,
+                        isForcedIpv4 = effectiveForcedIpv4,
                     )
 
                 is HttpsCertResult.NoNetwork ->
@@ -244,16 +261,22 @@ class HttpsCertViewModel(
                         UiText.Res(R.string.https_cert_error_no_network),
                         isProxyfied = isProxyfied,
                         isIpv6 = effectiveIpv6,
+                        isForcedIpv4 = effectiveForcedIpv4,
                     )
 
                 is HttpsCertResult.HostnameUnresolved ->
                     HttpsCertUiState.Error(
                         UiText.Res(
-                            if (result.noAaaaRecord) R.string.error_no_aaaa_record else R.string.https_cert_error_hostname_unresolved,
+                            when {
+                                result.noAaaaRecord -> R.string.error_no_aaaa_record
+                                result.noARecord -> R.string.error_no_a_record
+                                else -> R.string.https_cert_error_hostname_unresolved
+                            },
                             listOf(result.host),
                         ),
                         isProxyfied = isProxyfied,
                         isIpv6 = effectiveIpv6,
+                        isForcedIpv4 = effectiveForcedIpv4,
                     )
 
                 is HttpsCertResult.Timeout ->
@@ -261,6 +284,7 @@ class HttpsCertViewModel(
                         UiText.Res(R.string.https_cert_error_timeout, listOf(result.host)),
                         isProxyfied = isProxyfied,
                         isIpv6 = effectiveIpv6,
+                        isForcedIpv4 = effectiveForcedIpv4,
                     )
 
                 is HttpsCertResult.Error ->
@@ -268,6 +292,7 @@ class HttpsCertViewModel(
                         UiText.Res(R.string.common_label_error),
                         isProxyfied = isProxyfied,
                         isIpv6 = effectiveIpv6,
+                        isForcedIpv4 = effectiveForcedIpv4,
                     )
 
                 is HttpsCertResult.ProxyError ->
@@ -275,6 +300,7 @@ class HttpsCertViewModel(
                         UiText.Plain("Proxy error: ${result.reason}"),
                         isProxyfied = isProxyfied,
                         isIpv6 = effectiveIpv6,
+                        isForcedIpv4 = effectiveForcedIpv4,
                     )
 
                 is HttpsCertResult.NoIpv6Network ->
@@ -282,11 +308,27 @@ class HttpsCertViewModel(
                         UiText.Plain(result.message),
                         isProxyfied = isProxyfied,
                         isIpv6 = effectiveIpv6,
+                        isForcedIpv4 = effectiveForcedIpv4,
+                    )
+
+                is HttpsCertResult.NoIpv4Network ->
+                    HttpsCertUiState.Error(
+                        UiText.Plain(result.message),
+                        isProxyfied = isProxyfied,
+                        isIpv6 = effectiveIpv6,
+                        isForcedIpv4 = effectiveForcedIpv4,
                     )
             }
 
             _uiState.value = newState
-            saveHistory(h, p, newState, isProxyfied = isProxyfied, isIpv6 = effectiveIpv6)
+            saveHistory(
+                h,
+                p,
+                newState,
+                isProxyfied = isProxyfied,
+                isIpv6 = effectiveIpv6,
+                forceIpv4 = effectiveForcedIpv4,
+            )
         }
     }
 
@@ -312,6 +354,7 @@ class HttpsCertViewModel(
         state: HttpsCertUiState,
         isProxyfied: Boolean = false,
         isIpv6: Boolean = false,
+        forceIpv4: Boolean = false,
     ) {
         if (host.isBlank()) return
 
@@ -351,12 +394,17 @@ class HttpsCertViewModel(
             summary     = summary,
             isProxyfied = isProxyfied,
             isIpv6      = isIpv6,
+            forceIpv4   = forceIpv4,
         )
 
-        // Deduplicate by (host, port, isIpv6, isProxyfied) — keep newer entry on top
+        // Deduplicate by (host, port, isIpv6, forceIpv4, isProxyfied) — keep newer entry on top
         val updatedHistory = (listOf(newEntry) +
                 _history.value.filter {
-                    it.host != host || it.port != port || it.isIpv6 != isIpv6 || it.isProxyfied != isProxyfied
+                    it.host != host ||
+                        it.port != port ||
+                        it.isIpv6 != isIpv6 ||
+                        it.forceIpv4 != forceIpv4 ||
+                        it.isProxyfied != isProxyfied
                 })
             .take(5)
 

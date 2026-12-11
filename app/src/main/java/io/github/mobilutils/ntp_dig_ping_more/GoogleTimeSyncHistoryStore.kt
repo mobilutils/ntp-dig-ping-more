@@ -30,6 +30,7 @@ data class GoogleTimeSyncHistoryEntry(
     val success: Boolean,
     val isProxyfied: Boolean = false,
     val isIpv6: Boolean = false,
+    val forceIpv4: Boolean = false,
 )
 
 /**
@@ -68,7 +69,8 @@ class GoogleTimeSyncHistoryStore(private val context: Context) {
                 "${entry.rttMs}$FIELD_SEP" +
                 "${entry.success}$FIELD_SEP" +
                 "${entry.isProxyfied}$FIELD_SEP" +
-                "${entry.isIpv6}"
+                "${entry.isIpv6}$FIELD_SEP" +
+                "${entry.forceIpv4}"
             }
         }
     }
@@ -87,6 +89,7 @@ class GoogleTimeSyncHistoryStore(private val context: Context) {
                     val success  = parts.getOrNull(4)?.toBooleanStrictOrNull() ?: false
                     val isProxyfied = parts.getOrNull(5)?.toBooleanStrictOrNull() ?: false
                     val isIpv6 = parts.getOrNull(6)?.toBooleanStrictOrNull() ?: false
+                    val forceIpv4 = parts.getOrNull(7)?.toBooleanStrictOrNull() ?: false
                     GoogleTimeSyncHistoryEntry(
                         timestamp   = parts[0],
                         url         = parts[1],
@@ -95,6 +98,7 @@ class GoogleTimeSyncHistoryStore(private val context: Context) {
                         success     = success,
                         isProxyfied = isProxyfied,
                         isIpv6      = isIpv6,
+                        forceIpv4   = forceIpv4,
                     )
                 } else null
             }

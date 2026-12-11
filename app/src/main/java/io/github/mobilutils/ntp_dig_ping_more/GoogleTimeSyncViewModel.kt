@@ -39,6 +39,7 @@ sealed class GoogleTimeSyncUiState {
         val result: TimeSyncResult,
         val isProxyfied: Boolean = false,
         val isIpv6: Boolean = false,
+        val isForcedIpv4: Boolean = false,
     ) : GoogleTimeSyncUiState()
 
     /** The sync failed for any reason. */
@@ -46,6 +47,7 @@ sealed class GoogleTimeSyncUiState {
         val message: String,
         val isProxyfied: Boolean = false,
         val isIpv6: Boolean = false,
+        val isForcedIpv4: Boolean = false,
     ) : GoogleTimeSyncUiState()
 }
 
@@ -124,18 +126,20 @@ class GoogleTimeSyncViewModel(
                     wantProxy = replayEntry.isProxyfied,
                     proxyResolver = proxyResolver,
                     proxyTargetUrl = replayEntry.url,
+                    wantForceIpv4 = replayEntry.forceIpv4,
                 )?.let { _snackbarEvents.tryEmit(it) }
             }
 
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
-            val forceIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
-            val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(effectiveUrl, forceIpv6)
+            val targetFamily = SettingsRepository.resolveDnsAddressFamily(settingsRepository)
+            val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(effectiveUrl, targetFamily)
+            val effectiveForcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(effectiveUrl, targetFamily)
             val result = try {
                 withTimeout(timeoutMs) {
-                    if (forceIpv6) {
-                        repository.fetchGoogleTime(effectiveUrl, true)
-                    } else {
-                        repository.fetchGoogleTime(effectiveUrl)
+                    when (targetFamily) {
+                        DnsAddressFamily.IPV6_ONLY -> repository.fetchGoogleTime(effectiveUrl, true)
+                        DnsAddressFamily.IPV4_ONLY -> repository.fetchGoogleTime(effectiveUrl, DnsAddressFamily.IPV4_ONLY)
+                        DnsAddressFamily.SYSTEM -> repository.fetchGoogleTime(effectiveUrl)
                     }
                 }
             } catch (_: TimeoutCancellationException) {
@@ -155,6 +159,7 @@ class GoogleTimeSyncViewModel(
                         result = result.data,
                         isProxyfied = isProxyfied,
                         isIpv6 = effectiveIpv6,
+                        isForcedIpv4 = effectiveForcedIpv4,
                     )
                     newEntry  = GoogleTimeSyncHistoryEntry(
                         timestamp   = timestamp,
@@ -164,6 +169,7 @@ class GoogleTimeSyncViewModel(
                         success     = true,
                         isProxyfied = isProxyfied,
                         isIpv6      = effectiveIpv6,
+                        forceIpv4   = effectiveForcedIpv4,
                     )
                 }
                 else -> {
@@ -180,6 +186,7 @@ class GoogleTimeSyncViewModel(
                         message = message,
                         isProxyfied = isProxyfied,
                         isIpv6 = effectiveIpv6,
+                        isForcedIpv4 = effectiveForcedIpv4,
                     )
                     newEntry  = GoogleTimeSyncHistoryEntry(
                         timestamp   = timestamp,
@@ -189,13 +196,19 @@ class GoogleTimeSyncViewModel(
                         success     = false,
                         isProxyfied = isProxyfied,
                         isIpv6      = effectiveIpv6,
+                        forceIpv4   = effectiveForcedIpv4,
                     )
                 }
             }
 
-            // Prepend new entry; keep distinct (url, isIpv6, isProxyfied) variants side-by-side; cap at 5.
+            // Prepend new entry; keep distinct (url, isIpv6, forceIpv4, isProxyfied) variants side-by-side; cap at 5.
             val updatedHistory = (listOf(newEntry) + _uiState.value.history
-                .filter { it.url != effectiveUrl || it.isIpv6 != effectiveIpv6 || it.isProxyfied != isProxyfied })
+                .filter {
+                    it.url != effectiveUrl ||
+                        it.isIpv6 != effectiveIpv6 ||
+                        it.forceIpv4 != effectiveForcedIpv4 ||
+                        it.isProxyfied != isProxyfied
+                })
                 .take(5)
 
             _uiState.value = _uiState.value.copy(

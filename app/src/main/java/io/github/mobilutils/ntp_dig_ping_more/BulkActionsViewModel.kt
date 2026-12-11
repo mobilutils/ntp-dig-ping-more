@@ -560,13 +560,17 @@ class BulkActionsViewModel(
                     actionIndex++
                     val displayCmd = SensitiveHeaderHelper.maskCurlCommand(result.command)
                     val displayOrig = result.originalCommand?.let { SensitiveHeaderHelper.maskCurlCommand(it) }
-                    val ipv6Suffix = if (result.isIpv6) " ( IPv6 )" else ""
+                    val ipFamilySuffix = when {
+                        result.isIpv6 -> " ( IPv6 )"
+                        result.isForcedIpv4 -> " ( IPv4 )"
+                        else -> ""
+                    }
                     val proxySuffix = if (result.isProxyfied) " ( PROXYFIED )" else ""
                     if (displayOrig != null && displayOrig != displayCmd) {
-                        lines.add("[$actionIndex] ${result.commandName}: $displayOrig$ipv6Suffix$proxySuffix")
+                        lines.add("[$actionIndex] ${result.commandName}: $displayOrig$ipFamilySuffix$proxySuffix")
                         lines.add("    Expanded: $displayCmd")
                     } else {
-                        lines.add("[$actionIndex] ${result.commandName}: $displayCmd$ipv6Suffix$proxySuffix")
+                        lines.add("[$actionIndex] ${result.commandName}: $displayCmd$ipFamilySuffix$proxySuffix")
                     }
                     when (result) {
                         is BulkCommandSuccess -> {

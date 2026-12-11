@@ -6,11 +6,13 @@ import io.github.mobilutils.ntp_dig_ping_more.CurlRepository
 import io.github.mobilutils.ntp_dig_ping_more.CurlRequest
 import io.github.mobilutils.ntp_dig_ping_more.CurlResult
 import io.github.mobilutils.ntp_dig_ping_more.CurlViewModel
+import io.github.mobilutils.ntp_dig_ping_more.DnsAddressFamily
 import io.github.mobilutils.ntp_dig_ping_more.HostResolver
 import io.github.mobilutils.ntp_dig_ping_more.HttpsCertHistoryStore
 import io.github.mobilutils.ntp_dig_ping_more.HttpsCertRepository
 import io.github.mobilutils.ntp_dig_ping_more.HttpsCertResult
 import io.github.mobilutils.ntp_dig_ping_more.HttpsCertViewModel
+import io.github.mobilutils.ntp_dig_ping_more.NoIpv4NetworkException
 import io.github.mobilutils.ntp_dig_ping_more.NoIpv6NetworkException
 import io.github.mobilutils.ntp_dig_ping_more.NtpHistoryStore
 import io.github.mobilutils.ntp_dig_ping_more.NtpRepository
@@ -210,8 +212,9 @@ class ToolPresetViewModelsTest {
         curlVm.run()
         advanceUntilIdle()
         assertFalse(capturedRequest.single().forceIpv6)
+        assertTrue(capturedRequest.single().forceIpv4)
 
-        // 3. HTTPS Cert: global=true overridden by ipv6=false -> calls fetchCertificate(h, p) (not forceIpv6=true)
+        // 3. HTTPS Cert: global=true overridden by ipv6=false -> calls fetchCertificate(h, p, IPV4_ONLY)
         val certPresets = newPresetRepository()
         certPresets.createLocalPreset(
             name = "Cert IPv4",
@@ -221,7 +224,7 @@ class ToolPresetViewModelsTest {
             selectAfterCreate = true,
         )
         val certRepo = mockk<HttpsCertRepository>(relaxed = true).also {
-            coEvery { it.fetchCertificate("example.com", 8443) } returns HttpsCertResult.NoNetwork
+            coEvery { it.fetchCertificate("example.com", 8443, DnsAddressFamily.IPV4_ONLY) } returns HttpsCertResult.NoNetwork
         }
         val certHistory = mockk<HttpsCertHistoryStore>(relaxed = true).also {
             coEvery { it.historyFlow } returns flowOf(emptyList())
@@ -230,10 +233,10 @@ class ToolPresetViewModelsTest {
         advanceUntilIdle()
         certVm.fetchCert()
         advanceUntilIdle()
-        coVerify(exactly = 1) { certRepo.fetchCertificate("example.com", 8443) }
+        coVerify(exactly = 1) { certRepo.fetchCertificate("example.com", 8443, DnsAddressFamily.IPV4_ONLY) }
         coVerify(exactly = 0) { certRepo.fetchCertificate("example.com", 8443, true) }
 
-        // 4. Port Scanner: global=true overridden by ipv6=false -> HostResolver called with forceIpv6=false
+        // 4. Port Scanner: global=true overridden by ipv6=false -> HostResolver called with IPV4_ONLY
         val portPresets = newPresetRepository()
         portPresets.createLocalPreset(
             name = "Scan IPv4",
@@ -242,13 +245,16 @@ class ToolPresetViewModelsTest {
             ipv6 = false,
             selectAfterCreate = true,
         )
-        val capturedPortResolve = mutableListOf<Boolean>()
+        val capturedPortResolve = mutableListOf<DnsAddressFamily>()
         val fakeResolver = object : HostResolver {
-            override suspend fun resolve(host: String, forceIpv6: Boolean): InetAddress {
-                capturedPortResolve.add(forceIpv6)
-                throw NoIpv6NetworkException()
+            override suspend fun resolve(host: String, forceIpv6: Boolean): InetAddress =
+                error("Expected resolve(host, DnsAddressFamily)")
+            override suspend fun resolve(host: String, addressFamily: DnsAddressFamily): InetAddress {
+                capturedPortResolve.add(addressFamily)
+                throw NoIpv4NetworkException()
             }
             override fun hasDeviceIpv6Address(): Boolean = true
+            override fun hasDeviceIpv4Address(): Boolean = true
         }
         val portHistory = mockk<PortScannerHistoryStore>(relaxed = true).also {
             coEvery { it.historyFlow } returns flowOf(emptyList())
@@ -257,7 +263,7 @@ class ToolPresetViewModelsTest {
         advanceUntilIdle()
         portVm.startScan()
         advanceUntilIdle()
-        assertEquals(listOf(false), capturedPortResolve)
+        assertEquals(listOf(DnsAddressFamily.IPV4_ONLY), capturedPortResolve)
 
         // 5. Ping & 6. Traceroute: global=false overridden by ipv6=true -> effectiveIpv6=true
         globalIpv6Flow.value = false

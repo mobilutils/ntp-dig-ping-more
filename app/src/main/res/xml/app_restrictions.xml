@@ -99,6 +99,12 @@
         android:defaultValue="false" />
 
     <restriction
+        android:key="ipv4_dns_resolution"
+        android:title="@string/mdm_ipv4_dns_resolution_title"
+        android:restrictionType="bool"
+        android:defaultValue="false" />
+
+    <restriction
         android:key="proxy_enabled"
         android:title="@string/mdm_proxy_enabled_title"
         android:restrictionType="bool"

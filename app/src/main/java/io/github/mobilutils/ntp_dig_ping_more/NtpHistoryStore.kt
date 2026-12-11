@@ -37,7 +37,7 @@ class NtpHistoryStore(private val context: Context) {
     suspend fun save(history: List<NtpHistoryEntry>) {
         context.historyDataStore.edit { prefs ->
             prefs[KEY] = history.take(MAX_ENTRIES).joinToString(ENTRY_SEP) { entry ->
-                "${entry.timestamp}$FIELD_SEP${entry.server}$FIELD_SEP${entry.port}$FIELD_SEP${entry.success}$FIELD_SEP${entry.isIpv6}"
+                "${entry.timestamp}$FIELD_SEP${entry.server}$FIELD_SEP${entry.port}$FIELD_SEP${entry.success}$FIELD_SEP${entry.isIpv6}$FIELD_SEP${entry.forceIpv4}"
             }
         }
     }
@@ -54,12 +54,14 @@ class NtpHistoryStore(private val context: Context) {
                     // parts[3] and parts[4] may be absent in older entries
                     val success = parts.getOrNull(3)?.toBooleanStrictOrNull() ?: false
                     val isIpv6 = parts.getOrNull(4)?.toBooleanStrictOrNull() ?: false
+                    val forceIpv4 = parts.getOrNull(5)?.toBooleanStrictOrNull() ?: false
                     NtpHistoryEntry(
                         timestamp = parts[0],
                         server = parts[1],
                         port = port,
                         success = success,
                         isIpv6 = isIpv6,
+                        forceIpv4 = forceIpv4,
                     )
                 } else null
             }

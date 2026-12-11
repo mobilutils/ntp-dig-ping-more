@@ -35,7 +35,7 @@ Vous cherchez le schéma JSON, les 12 pseudo-commandes, l'automatisation ADB ou 
 | Interrupteur **CSV output** | Exporte au format CSV plutôt qu'en rapport texte (préférence mémorisée ; également activable via `"output-as-csv": true` dans l'en-tête JSON). |
 | **Écrire dans le fichier** | Lance le sélecteur SAF pour enregistrer manuellement le rapport. |
 | Timeouts & erreurs | Chaque commande dispose par défaut de 30 s (surchargeable par `"timeout"` ou `-t` / `-m`) ; les erreurs et dépassements sont capturés par commande sans interrompre le lot. |
-| `--ipv6` par commande | Supporté sur `ping`, `ntp`, `port-scan`, `checkcert`, `curl`, `tracert` et `google-timesync` (badge `IPv6` à l'écran et `( IPv6 )` dans les rapports texte). |
+| `--ipv6` / `--ipv4` par commande | Supporté sur `ping`, `ntp`, `port-scan`, `checkcert`, `curl`, `tracert` et `google-timesync` (mutuellement exclusifs sur une même commande ; badge `IPv6` ou `IPv4` à l'écran et `( IPv6 )` ou `( IPv4 )` dans les rapports texte). |
 | Mots-clés inconnus | Les préfixes non reconnus retombent sur l'exécution shell brute. |
 
 ## Conseils & limites

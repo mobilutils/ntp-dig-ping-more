@@ -177,4 +177,95 @@ class DnsResolutionHelperTest {
         assertFalse(DnsResolutionHelper.isLiteralAddress("http://clients2.google.com/time/1/current"))
         assertFalse(DnsResolutionHelper.isLiteralAddress("pool.ntp.org"))
     }
+
+    @Test
+    fun `isEffectiveForcedIpv4 returns true only for FQDNs under IPV4_ONLY`() {
+        assertTrue(DnsResolutionHelper.isEffectiveForcedIpv4("pool.ntp.org", DnsAddressFamily.IPV4_ONLY))
+        assertTrue(DnsResolutionHelper.isEffectiveForcedIpv4("https://example.com:8443/path", DnsAddressFamily.IPV4_ONLY))
+        assertFalse(DnsResolutionHelper.isEffectiveForcedIpv4("8.8.8.8", DnsAddressFamily.IPV4_ONLY))
+        assertFalse(DnsResolutionHelper.isEffectiveForcedIpv4("[2001:db8::1]:443", DnsAddressFamily.IPV4_ONLY))
+        assertFalse(DnsResolutionHelper.isEffectiveForcedIpv4("pool.ntp.org", DnsAddressFamily.SYSTEM))
+        assertFalse(DnsResolutionHelper.isEffectiveForcedIpv4("pool.ntp.org", DnsAddressFamily.IPV6_ONLY))
+    }
+
+    private fun mockContextWithLinkAddresses(addresses: List<InetAddress>): Context {
+        val linkAddresses = addresses.map { addr ->
+            mockk<LinkAddress> { every { address } returns addr }
+        }
+        val linkProps = mockk<LinkProperties> {
+            every { this@mockk.linkAddresses } returns linkAddresses
+        }
+        val network = mockk<Network>()
+        val cm = mockk<ConnectivityManager> {
+            every { activeNetwork } returns network
+            every { getLinkProperties(network) } returns linkProps
+        }
+        return mockk<Context> {
+            every { getSystemService(Context.CONNECTIVITY_SERVICE) } returns cm
+        }
+    }
+
+    @Test
+    fun `hasDeviceIpv4Address detects active non-loopback IPv4 and excludes loopback or IPv6-only`() {
+        val v4OnlyCtx = mockContextWithLinkAddresses(
+            listOf(InetAddress.getByName("192.168.1.25"))
+        )
+        assertTrue(DnsResolutionHelper.hasDeviceIpv4Address(v4OnlyCtx))
+
+        val v6OnlyCtx = mockContextWithLinkAddresses(
+            listOf(InetAddress.getByName("2001:db8::25"))
+        )
+        assertFalse(DnsResolutionHelper.hasDeviceIpv4Address(v6OnlyCtx))
+
+        val loopbackOnlyCtx = mockContextWithLinkAddresses(
+            listOf(InetAddress.getByName("127.0.0.1"))
+        )
+        assertFalse(DnsResolutionHelper.hasDeviceIpv4Address(loopbackOnlyCtx))
+    }
+
+    @Test
+    fun `resolveAllHosts with ipv6-only ConnectivityManager allows IPv6 literal and loopback and rejects non-loopback IPv4 and FQDN`() = runTest {
+        val ctx = mockContextWithLinkAddresses(
+            listOf(InetAddress.getByName("2001:db8::1"))
+        )
+        // IPv6 literal bypasses DNS and device-IPv4 check
+        val literal6 = DnsResolutionHelper.resolveAllHosts(
+            context = ctx,
+            host = "2001:4860:4860::8888",
+            addressFamily = DnsAddressFamily.IPV4_ONLY,
+        )
+        assertEquals(1, literal6.size)
+        assertTrue(literal6.single() is Inet6Address)
+
+        // Loopback IPv4 succeeds
+        val loopback4 = DnsResolutionHelper.resolveAllHosts(
+            context = ctx,
+            host = "127.0.0.1",
+            addressFamily = DnsAddressFamily.IPV4_ONLY,
+        )
+        assertEquals(1, loopback4.size)
+        assertTrue(loopback4.single() is Inet4Address)
+
+        // Non-loopback IPv4 literal fails with NoIpv4NetworkException on IPv6-only device
+        val literal4Err = runCatching {
+            DnsResolutionHelper.resolveAllHosts(
+                context = ctx,
+                host = "1.1.1.1",
+                addressFamily = DnsAddressFamily.IPV4_ONLY,
+            )
+        }.exceptionOrNull()
+        assertTrue(literal4Err is NoIpv4NetworkException)
+    }
+
+    @Test(expected = NoIpv4NetworkException::class)
+    fun `resolveHost throws NoIpv4NetworkException for FQDN with IPV4_ONLY on IPv6-only device`() = runTest {
+        val ctx = mockContextWithLinkAddresses(
+            listOf(InetAddress.getByName("2001:db8::1"))
+        )
+        DnsResolutionHelper.resolveHost(
+            context = ctx,
+            host = "example.com",
+            addressFamily = DnsAddressFamily.IPV4_ONLY,
+        )
+    }
 }

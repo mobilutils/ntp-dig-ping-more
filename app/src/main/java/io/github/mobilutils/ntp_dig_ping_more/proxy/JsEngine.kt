@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more.proxy
 
+import io.github.mobilutils.ntp_dig_ping_more.DnsAddressFamily
+
 /**
  * Abstraction over a JavaScript engine used to evaluate PAC scripts.
  *
@@ -31,4 +33,20 @@ interface JsEngine {
         targetHost: String,
         forceIpv6: Boolean,
     ): String = evaluatePac(pacScript, targetUrl, targetHost)
+
+    /**
+     * Evaluates a PAC script's `FindProxyForURL` function with explicit [addressFamily]
+     * resolution for `dnsResolve()` / `isInNet()`.
+     */
+    suspend fun evaluatePac(
+        pacScript: String,
+        targetUrl: String,
+        targetHost: String,
+        addressFamily: DnsAddressFamily,
+    ): String = evaluatePac(
+        pacScript = pacScript,
+        targetUrl = targetUrl,
+        targetHost = targetHost,
+        forceIpv6 = addressFamily == DnsAddressFamily.IPV6_ONLY,
+    )
 }

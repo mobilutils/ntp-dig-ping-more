@@ -133,4 +133,39 @@ class HistorySettingsSyncTest {
             (notice as UiText.Joined).parts,
         )
     }
+
+    @Test
+    fun `enables global IPv4 DNS resolution when replaying forced-IPv4 FQDN entry`() = runTest {
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true) {
+            coEvery { ipv6DnsResolutionFlow } returns flowOf(true)
+            coEvery { ipv4DnsResolutionFlow } returns flowOf(false)
+        }
+        val notice = HistorySettingsSync.syncForReplay(
+            settingsRepository = settingsRepo,
+            hostOrUrl = "pool.ntp.org",
+            wantIpv6 = false,
+            wantForceIpv4 = true,
+            wantProxy = null,
+        )
+        coVerify(exactly = 1) { settingsRepo.updateIpv4DnsResolution(true) }
+        assertEquals(UiText.Res(R.string.history_sync_ipv4_enabled), notice)
+    }
+
+    @Test
+    fun `disables global IPv4 DNS resolution when replaying System-DNS FQDN entry`() = runTest {
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true) {
+            coEvery { ipv6DnsResolutionFlow } returns flowOf(false)
+            coEvery { ipv4DnsResolutionFlow } returns flowOf(true)
+        }
+        val notice = HistorySettingsSync.syncForReplay(
+            settingsRepository = settingsRepo,
+            hostOrUrl = "example.com",
+            wantIpv6 = false,
+            wantForceIpv4 = false,
+            wantProxy = null,
+        )
+        coVerify(exactly = 1) { settingsRepo.updateIpv4DnsResolution(false) }
+        coVerify(exactly = 0) { settingsRepo.updateIpv6DnsResolution(any()) }
+        assertEquals(UiText.Res(R.string.history_sync_ipv4_disabled), notice)
+    }
 }

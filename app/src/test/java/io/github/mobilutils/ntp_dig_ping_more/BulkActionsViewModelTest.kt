@@ -697,4 +697,33 @@ class BulkActionsViewModelTest {
         ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(vm)
         verify(exactly = 1) { mockMdmRepo.unregister() }
     }
+
+    @Test
+    fun `generateOutputContent stamps IPv4 suffix when isForcedIpv4 is true`() = runTest {
+        val vm = BulkActionsViewModel(
+            context = mockk(relaxed = true),
+            repository = mockk(relaxed = true),
+        )
+        val results = listOf(
+            BulkCommandSuccess(
+                commandName = "ntp_v4",
+                command = "ntp --ipv4 pool.ntp.org",
+                outputLines = listOf("Status: SUCCESS (12ms)"),
+                durationMs = 12L,
+                isIpv6 = false,
+                isForcedIpv4 = true,
+            ),
+            BulkCommandSuccess(
+                commandName = "ntp_v6",
+                command = "ntp --ipv6 pool.ntp.org",
+                outputLines = listOf("Status: SUCCESS (14ms)"),
+                durationMs = 14L,
+                isIpv6 = true,
+                isForcedIpv4 = false,
+            ),
+        )
+        val report = vm.generateOutputContent(results)
+        assertTrue(report.contains("[1] ntp_v4: ntp --ipv4 pool.ntp.org ( IPv4 )"))
+        assertTrue(report.contains("[2] ntp_v6: ntp --ipv6 pool.ntp.org ( IPv6 )"))
+    }
 }

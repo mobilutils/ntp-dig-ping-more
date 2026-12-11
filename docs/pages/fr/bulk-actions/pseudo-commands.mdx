@@ -37,14 +37,14 @@ Il existe **12 pseudo-commandes** au total : **10 commandes d'outils + 2 mots-cl
 
 ## Règles transversales
 
-### IPv6 forcé (`--ipv6`)
+### IPv6 forcé (`--ipv6`) et IPv4 forcé (`--ipv4`)
 
-Les commandes **`ping`**, **`ntp`**, **`port-scan`**, **`checkcert`**, **`curl`**, **`tracert`** et **`google-timesync`** acceptent l'option `--ipv6` :
+Les commandes **`ping`**, **`ntp`**, **`port-scan`**, **`checkcert`**, **`curl`**, **`tracert`** et **`google-timesync`** acceptent l'option `--ipv6` ou `--ipv4` (mutuellement exclusives — les combiner sur une même commande échoue immédiatement avec `ERROR`) :
 
-- **Pré-vérification :** vérifie que l'appareil dispose d'une adresse IPv6 routable ; échoue immédiatement avec `ERROR` sur un réseau IPv4 uniquement.
+- **Pré-vérification :** `--ipv6` vérifie que l'appareil dispose d'une adresse IPv6 routable ; `--ipv4` vérifie que l'appareil dispose d'une adresse IPv4 routable (échec immédiat avec `ERROR` sinon).
 - **IP littérales :** les adresses IPv4/IPv6 littérales contournent la résolution DNS.
-- **Noms d'hôte :** résolution `AAAA` uniquement (sans repli IPv4) ; échoue explicitement si aucun enregistrement `AAAA` n'existe.
-- **Rapports :** badge `IPv6` dans l'interface et marqueur `( IPv6 )` dans les rapports texte.
+- **Noms d'hôte :** `--ipv6` résout uniquement via `AAAA` (sans repli IPv4) ; `--ipv4` résout uniquement via `A` (sans repli IPv6). Les deux échouent explicitement si l'enregistrement demandé n'existe pas.
+- **Rapports :** badge `IPv6` ou `IPv4` dans l'interface et marqueur `( IPv6 )` ou `( IPv4 )` dans les rapports texte pour les FQDN résolus avec un mode forcé.
 
 ### Repli shell brut (fallback)
 
@@ -60,10 +60,11 @@ Tout mot-clé non reconnu est exécuté via le shell système brut. Le code de s
 
 Envoie des requêtes ICMP (ou ICMPv6 avec `--ipv6`) via le binaire `ping` / `ping6` de l'appareil.
 
-- **Syntaxe :** `ping [-c N] [-t N] [--ipv6] <hôte>`
+- **Syntaxe :** `ping [-c N] [-t N] [--ipv4|--ipv6] <hôte>`
 - **Options :**
   - `-c N` — nombre de paquets (par défaut `4`)
   - `-t N` — délai d'attente par paquet en secondes (`-W N` passé à `ping`) **et** surcharge du timeout de la commande
+  - `--ipv4` — force la résolution `A` / IPv4
   - `--ipv6` — force la résolution `AAAA` / ICMPv6
   - Les autres options `ping` standards (`-s`, `-i`, `-W`, etc.) placées avant `<hôte>` sont acceptées.
 - **Exemple :** `ping -c 4 -t 10 --ipv6 google.com`
@@ -88,10 +89,11 @@ Effectue une résolution DNS sur un serveur DNS choisi.
 
 Interroge un serveur NTP en UDP (port `123` par défaut) pour obtenir l'heure serveur, le décalage d'horloge et la latence aller-retour.
 
-- **Syntaxe :** `ntp [-p port] [-t N] [--ipv6] [serveur]`
+- **Syntaxe :** `ntp [-p port] [-t N] [--ipv4|--ipv6] [serveur]`
 - **Options & défauts :**
   - `-p port` / `--port port` — port UDP (`1–65535`, par défaut `123`)
   - `-t N` — surcharge du timeout de commande en secondes
+  - `--ipv4` — force la résolution `A`
   - `--ipv6` — force la résolution `AAAA`
   - `serveur` — hôte NTP (par défaut `pool.ntp.org` ; options et `serveur` peuvent être placés dans n'importe quel ordre)
 - **Exemple :** `ntp -p 1230 --ipv6 time.cloudflare.com`
@@ -106,13 +108,13 @@ Le mot-clé est strictement `port-scan` — il n'existe pas d'alias `portscan`.
 </Callout>
 
 - **Syntaxe :**
-  - `port-scan -p <ports> [-u] [-t N] [--ipv6] <hôte>`
-  - `port-scan <ports> [-u] [-t N] [--ipv6] <hôte>` (ports positionnels ; sans `<ports>`, défaut au port `22`)
+  - `port-scan -p <ports> [-u] [-t N] [--ipv4|--ipv6] <hôte>`
+  - `port-scan <ports> [-u] [-t N] [--ipv4|--ipv6] <hôte>` (ports positionnels ; sans `<ports>`, défaut au port `22`)
 - **Options & défauts :**
   - `-p <ports>` / `--ports <ports>` ou `<ports>` positionnel — ports séparés par des virgules et/ou plages `début-fin` (par défaut `22`), ex. `80,443,8000-8010`, validés via `PortSpecParser` (`1–65535`, `début <= fin`, dédupliqués en conservant l'ordre)
   - `-u` / `--udp` — sonde en UDP au lieu de TCP
   - `-t N` — timeout par port en secondes (par défaut `2` s TCP, `1` s UDP) **et** surcharge du timeout global de la commande
-  - `--ipv6` — force la résolution `AAAA`
+  - `--ipv4` / `--ipv6` — force la résolution `A` / `AAAA`
 - **Exemples :**
   - `port-scan -p 80,443 google.com`
   - `port-scan -u -p 53,123 8.8.8.8`
@@ -123,11 +125,11 @@ Le mot-clé est strictement `port-scan` — il n'existe pas d'alias `portscan`.
 
 Établit une connexion TLS et inspecte la chaîne de certificats du serveur (sujet, émetteur, validité, jours restants, numéro de série, empreinte SHA-256). Utilise le proxy PAC du lot si `url-proxypac` ou `file-proxypac` est configuré dans l'en-tête.
 
-- **Syntaxe :** `checkcert [-p port] [-t N] [--ipv6] <hôte>`
+- **Syntaxe :** `checkcert [-p port] [-t N] [--ipv4|--ipv6] <hôte>`
 - **Options & défauts :**
   - `-p port` — port TCP (par défaut `443`)
   - `-t N` — surcharge du timeout de commande en secondes
-  - `--ipv6` — force la résolution `AAAA`
+  - `--ipv4` / `--ipv6` — force la résolution `A` / `AAAA`
 - **Exemple :** `checkcert -p 443 --ipv6 google.com`
 - **Statuts :** `SUCCESS` (chaîne valide et approuvée), `WARNING` (certificat expiré ou chaîne non approuvée), `ERROR` (pas de réseau, hôte non résolu, timeout, erreur proxy ou absence d'IPv6), `TIMEOUT`.
 
@@ -145,6 +147,7 @@ Exécute une requête HTTP/1.1 ou HTTPS avec en-têtes, méthode, redirections, 
   - `-k` / `--insecure` — ignore la vérification du certificat / nom d'hôte TLS (produit un `WARNING`)
   - `-w` — ajoute un résumé des temps de réponse
   - `--compressed` — demande une réponse compressée (`Accept-Encoding`)
+  - `--ipv4` — force la résolution `A`
   - `--ipv6` — force la résolution `AAAA`
   - `-m N` / `--max-time N` (ou `--max-time=N`) — durée maximale en secondes (surcharge aussi le timeout de la config, avec une marge de grâce de 1,5 s)
   - `-X <méthode>` / `--request <méthode>` — méthode HTTP (`GET`, `HEAD`, `POST`, etc.)
@@ -171,11 +174,11 @@ Collecte les informations de l'appareil : nom, version Android/API, IPv4/IPv6, m
 
 Trace le chemin réseau vers un hôte via des pings ICMP à TTL croissant de `1` jusqu'à `maxHops`.
 
-- **Syntaxe :** `tracert [-m maxHops] [-t N] [--ipv6] <hôte>`
+- **Syntaxe :** `tracert [-m maxHops] [-t N] [--ipv4|--ipv6] <hôte>`
 - **Options & défauts :**
   - `-m maxHops` / `--max-hops maxHops` — nombre maximal de sauts TTL (`1–255`, par défaut `30`)
   - `-t N` — surcharge du timeout de commande en secondes (définit aussi `maxHops` par rétrocompatibilité si `-m` est omis)
-  - `--ipv6` — force la résolution `AAAA`
+  - `--ipv4` / `--ipv6` — force la résolution `A` / `AAAA`
 - **Exemple :** `tracert -m 20 -t 30 google.com`
 - **Statuts :** `SUCCESS` (`COMPLETE`), `ERROR` (hôte manquant, `-m` invalide, hôte inconnu ou erreur), `TIMEOUT`.
 
@@ -183,11 +186,11 @@ Trace le chemin réseau vers un hôte via des pings ICMP à TTL croissant de `1`
 
 Interroge le point de terminaison HTTP Google Time Sync (en-tête `Date`) et calcule la latence, le décalage et l'heure corrigée. Utilise le proxy PAC du lot si configuré.
 
-- **Syntaxe :** `google-timesync [--ipv6] [url] [-t N]`
+- **Syntaxe :** `google-timesync [--ipv4|--ipv6] [url] [-t N]`
 - **Options & défauts :**
   - `url` — URL `http://` ou `https://` personnalisée (par défaut `http://clients2.google.com/time/1/current`)
   - `-t N` — surcharge du timeout en secondes (placez-le après `url` si vous indiquez une URL personnalisée)
-  - `--ipv6` — force la résolution `AAAA`
+  - `--ipv4` / `--ipv6` — force la résolution `A` / `AAAA`
 - **Exemple :** `google-timesync --ipv6`
 - **Statuts :** `SUCCESS`, `ERROR` (pas de réseau, erreur HTTP, erreur d'analyse, erreur proxy ou timeout), `TIMEOUT`.
 
@@ -254,7 +257,7 @@ Chaque commande d'un lot se termine avec l'un de ces six statuts, représentés 
 | `CLOSED` | Triangle rouge | `port-scan` terminé sans aucun port ouvert, ou `sleep` annulé en cours d'attente. |
 | `COMMENT` | Bulle neutre | Annotation ajoutée via `comment` ; exclue du total d'actions. |
 
-Les résultats affichent également un badge bleu **`IPv6`** (`( IPv6 )` dans le rapport texte) lorsque `--ipv6` est utilisé, et un badge **`PROXY`** (`( PROXYFIED )`) en cas de passage par un proxy PAC.
+Les résultats affichent également un badge **`IPv6`** ou **`IPv4`** (`( IPv6 )` ou `( IPv4 )` dans le rapport texte) lorsque `--ipv6` ou `--ipv4` a forcé la résolution DNS d'un FQDN, et un badge **`PROXY`** (`( PROXYFIED )`) en cas de passage par un proxy PAC.
 
 ---
 

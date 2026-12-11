@@ -101,6 +101,7 @@ sealed class HttpsCertResult {
         val host: String,
         override val isProxyfied: Boolean = false,
         val noAaaaRecord: Boolean = false,
+        val noARecord: Boolean = false,
     ) : HttpsCertResult()
 
     /** Connection or handshake timed out. */
@@ -147,6 +148,12 @@ sealed class HttpsCertResult {
         val message: String,
         override val isProxyfied: Boolean = false,
     ) : HttpsCertResult()
+
+    /** Device lacks a routable IPv4 address while forced IPv4 DNS resolution is enabled. */
+    data class NoIpv4Network(
+        val message: String,
+        override val isProxyfied: Boolean = false,
+    ) : HttpsCertResult()
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -190,7 +197,7 @@ class HttpsCertRepository(
     suspend fun fetchCertificate(
         host: String,
         port: Int = 443,
-    ): HttpsCertResult = fetchCertificate(host = host, port = port, forceIpv6 = false)
+    ): HttpsCertResult = fetchCertificate(host = host, port = port, addressFamily = DnsAddressFamily.SYSTEM)
 
     /**
      * Fetches and parses the TLS certificate for [host]:[port] with optional forced
@@ -200,6 +207,19 @@ class HttpsCertRepository(
         host: String,
         port: Int,
         forceIpv6: Boolean,
+    ): HttpsCertResult = fetchCertificate(
+        host = host,
+        port = port,
+        addressFamily = if (forceIpv6) DnsAddressFamily.IPV6_ONLY else DnsAddressFamily.SYSTEM,
+    )
+
+    /**
+     * Fetches and parses the TLS certificate for [host]:[port] honoring [addressFamily].
+     */
+    suspend fun fetchCertificate(
+        host: String,
+        port: Int,
+        addressFamily: DnsAddressFamily,
     ): HttpsCertResult = withContext(Dispatchers.IO) {
 
         // Check for cancellation before SSL context setup
@@ -229,10 +249,10 @@ class HttpsCertRepository(
             // ── Establish connection (direct or proxied) ─────────────────
             val proxy = if (proxyResolver != null) {
                 val targetUrl = "https://$host:$port"
-                val resolution = if (forceIpv6) {
-                    proxyResolver.resolveProxyStrict(targetUrl, true)
-                } else {
-                    proxyResolver.resolveProxyStrict(targetUrl)
+                val resolution = when (addressFamily) {
+                    DnsAddressFamily.IPV6_ONLY -> proxyResolver.resolveProxyStrict(targetUrl, true)
+                    DnsAddressFamily.IPV4_ONLY -> proxyResolver.resolveProxyStrict(targetUrl, DnsAddressFamily.IPV4_ONLY)
+                    DnsAddressFamily.SYSTEM -> proxyResolver.resolveProxyStrict(targetUrl)
                 }
                 when (resolution) {
                     is ProxyResolutionResult.Resolved -> resolution.proxy
@@ -255,14 +275,14 @@ class HttpsCertRepository(
                     proxy            = proxy,
                     sslFactory       = sslContext.socketFactory,
                     hostResolver     = hostResolver,
-                    forceIpv6        = forceIpv6,
+                    addressFamily    = addressFamily,
                     connectTimeoutMs = CONNECT_TIMEOUT_MS,
                     readTimeoutMs    = READ_TIMEOUT_MS,
                 )
             } else {
                 // Direct connection (no proxy, or SOCKS proxy handled by Socket)
                 val targetSocketAddr = if (proxy == null || proxy.type() == Proxy.Type.DIRECT) {
-                    val resolvedAddr = hostResolver.resolve(host, forceIpv6)
+                    val resolvedAddr = hostResolver.resolve(host, addressFamily)
                     resolvedTargetIp = resolvedAddr.hostAddress
                     InetSocketAddress(resolvedAddr, port)
                 } else {
@@ -322,6 +342,10 @@ class HttpsCertRepository(
             AppLogger.e(LogCategory.HTTPS_CERT, "Cert $host:$port failed: ${e.message ?: "Device has no routable IPv6 address"}")
             HttpsCertResult.NoIpv6Network(e.message ?: "Device has no routable IPv6 address", isProxyfied = usedProxy)
 
+        } catch (e: NoIpv4NetworkException) {
+            AppLogger.e(LogCategory.HTTPS_CERT, "Cert $host:$port failed: ${e.message ?: "Device has no routable IPv4 address"}")
+            HttpsCertResult.NoIpv4Network(e.message ?: "Device has no routable IPv4 address", isProxyfied = usedProxy)
+
         } catch (e: SocketTimeoutException) {
             AppLogger.w(LogCategory.HTTPS_CERT, "Cert $host:$port timed out")
             HttpsCertResult.Timeout(host, isProxyfied = usedProxy)
@@ -329,6 +353,10 @@ class HttpsCertRepository(
         } catch (e: NoAaaaRecordException) {
             AppLogger.e(LogCategory.HTTPS_CERT, "Cert $host:$port failed: No AAAA record found for \"${e.host}\"")
             HttpsCertResult.HostnameUnresolved(host, isProxyfied = usedProxy, noAaaaRecord = true)
+
+        } catch (e: NoARecordException) {
+            AppLogger.e(LogCategory.HTTPS_CERT, "Cert $host:$port failed: No A record found for \"${e.host}\"")
+            HttpsCertResult.HostnameUnresolved(host, isProxyfied = usedProxy, noARecord = true)
 
         } catch (e: UnknownHostException) {
             AppLogger.e(LogCategory.HTTPS_CERT, "Cert $host:$port failed: Cannot resolve hostname \"$host\"")

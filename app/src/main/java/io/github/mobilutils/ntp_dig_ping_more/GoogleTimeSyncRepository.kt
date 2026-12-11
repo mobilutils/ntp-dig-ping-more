@@ -119,7 +119,7 @@ class GoogleTimeSyncRepository(
      */
     suspend fun fetchGoogleTime(
         url: String = DEFAULT_URL,
-    ): GoogleTimeSyncResult = fetchGoogleTime(url = url, forceIpv6 = false)
+    ): GoogleTimeSyncResult = fetchGoogleTime(url = url, addressFamily = DnsAddressFamily.SYSTEM)
 
     /**
      * Performs a synchronous HTTP GET on the IO dispatcher with optional forced
@@ -128,6 +128,17 @@ class GoogleTimeSyncRepository(
     suspend fun fetchGoogleTime(
         url: String,
         forceIpv6: Boolean,
+    ): GoogleTimeSyncResult = fetchGoogleTime(
+        url = url,
+        addressFamily = if (forceIpv6) DnsAddressFamily.IPV6_ONLY else DnsAddressFamily.SYSTEM,
+    )
+
+    /**
+     * Performs a synchronous HTTP GET on the IO dispatcher honoring [addressFamily].
+     */
+    suspend fun fetchGoogleTime(
+        url: String,
+        addressFamily: DnsAddressFamily,
     ): GoogleTimeSyncResult = withContext(Dispatchers.IO) {
         var connection: HttpURLConnection? = null
         var usedProxy = false
@@ -141,10 +152,10 @@ class GoogleTimeSyncRepository(
 
             // Resolve proxy (if configured); use strict resolution to detect PAC failures
             val proxy = if (proxyResolver != null) {
-                val resolution = if (forceIpv6) {
-                    proxyResolver.resolveProxyStrict(url, true)
-                } else {
-                    proxyResolver.resolveProxyStrict(url)
+                val resolution = when (addressFamily) {
+                    DnsAddressFamily.IPV6_ONLY -> proxyResolver.resolveProxyStrict(url, true)
+                    DnsAddressFamily.IPV4_ONLY -> proxyResolver.resolveProxyStrict(url, DnsAddressFamily.IPV4_ONLY)
+                    DnsAddressFamily.SYSTEM -> proxyResolver.resolveProxyStrict(url)
                 }
                 when (resolution) {
                     is ProxyResolutionResult.Resolved -> resolution.proxy
@@ -164,7 +175,7 @@ class GoogleTimeSyncRepository(
             val (openedConn, resolvedIp) = DnsResolutionHelper.openHttpConnection(
                 urlStr = url,
                 proxy = proxy,
-                forceIpv6 = forceIpv6,
+                addressFamily = addressFamily,
                 hostResolver = hostResolver,
                 method = "GET",
                 connectTimeoutMs = CONNECT_TIMEOUT_MS,
@@ -243,12 +254,21 @@ class GoogleTimeSyncRepository(
             AppLogger.e(LogCategory.TIME_SYNC, "TimeSync $url failed: ${e.message ?: "Device has no routable IPv6 address"}")
             GoogleTimeSyncResult.Error(e.message ?: "Device has no routable IPv6 address", isProxyfied = usedProxy)
 
+        } catch (e: NoIpv4NetworkException) {
+            AppLogger.e(LogCategory.TIME_SYNC, "TimeSync $url failed: ${e.message ?: "Device has no routable IPv4 address"}")
+            GoogleTimeSyncResult.Error(e.message ?: "Device has no routable IPv4 address", isProxyfied = usedProxy)
+
         } catch (e: SocketTimeoutException) {
             AppLogger.w(LogCategory.TIME_SYNC, "TimeSync $url timed out")
             GoogleTimeSyncResult.Timeout(url, isProxyfied = usedProxy)
 
         } catch (e: NoAaaaRecordException) {
             val msg = e.message ?: "No AAAA record found for \"${e.host}\""
+            AppLogger.e(LogCategory.TIME_SYNC, "TimeSync $url failed: $msg")
+            GoogleTimeSyncResult.Error(msg, isProxyfied = usedProxy)
+
+        } catch (e: NoARecordException) {
+            val msg = e.message ?: "No A record found for \"${e.host}\""
             AppLogger.e(LogCategory.TIME_SYNC, "TimeSync $url failed: $msg")
             GoogleTimeSyncResult.Error(msg, isProxyfied = usedProxy)
 

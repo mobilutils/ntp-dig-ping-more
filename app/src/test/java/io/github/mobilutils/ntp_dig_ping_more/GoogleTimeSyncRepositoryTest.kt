@@ -195,4 +195,31 @@ class GoogleTimeSyncRepositoryTest {
         assertTrue(directRes is GoogleTimeSyncResult.Error)
         org.junit.Assert.assertFalse(directRes.isProxyfied)
     }
+
+    @Test
+    fun `fetchGoogleTime with IPV4_ONLY surfaces NoIpv4NetworkException and NoARecordException`() = runTest {
+        val noV4Repo = GoogleTimeSyncRepository(
+            hostResolver = object : HostResolver {
+                override suspend fun resolve(host: String, forceIpv6: Boolean) = throw NoIpv4NetworkException()
+                override suspend fun resolve(host: String, addressFamily: DnsAddressFamily) = throw NoIpv4NetworkException()
+                override fun hasDeviceIpv6Address(): Boolean = true
+                override fun hasDeviceIpv4Address(): Boolean = false
+            }
+        )
+        val netErr = noV4Repo.fetchGoogleTime("http://example.com/time/1/current", DnsAddressFamily.IPV4_ONLY)
+        assertTrue(netErr is GoogleTimeSyncResult.Error)
+        org.junit.Assert.assertEquals("Device has no routable IPv4 address", (netErr as GoogleTimeSyncResult.Error).message)
+
+        val noARepo = GoogleTimeSyncRepository(
+            hostResolver = object : HostResolver {
+                override suspend fun resolve(host: String, forceIpv6: Boolean) = throw NoARecordException(host)
+                override suspend fun resolve(host: String, addressFamily: DnsAddressFamily) = throw NoARecordException(host)
+                override fun hasDeviceIpv6Address(): Boolean = true
+                override fun hasDeviceIpv4Address(): Boolean = true
+            }
+        )
+        val aErr = noARepo.fetchGoogleTime("http://ipv6-only.example.com/time/1/current", DnsAddressFamily.IPV4_ONLY)
+        assertTrue(aErr is GoogleTimeSyncResult.Error)
+        assertTrue((aErr as GoogleTimeSyncResult.Error).message.contains("No A record"))
+    }
 }

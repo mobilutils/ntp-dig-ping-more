@@ -1,0 +1,68 @@
+package io.github.mobilutils.ntp_dig_ping_more
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.mobilutils.ntp_dig_ping_more.ui.theme.NtpDigPingMoreTheme
+import org.junit.Rule
+import org.junit.Test
+
+class DnsFamilyUiTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun ipv4Badge_displaysTextAndContentDescription() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        composeRule.setContent {
+            NtpDigPingMoreTheme {
+                Ipv4Badge(contentDescriptionText = context.getString(R.string.cd_ipv4_used))
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.badge_ipv4)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.cd_ipv4_used)).assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsScreen_ipv4AndIpv6CheckboxesAreMutuallyExclusive() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        composeRule.setContent {
+            NtpDigPingMoreTheme {
+                SettingsScreen()
+            }
+        }
+
+        val v6Label = context.getString(R.string.settings_ipv6_dns_resolution_label)
+        val v4Label = context.getString(R.string.settings_ipv4_dns_resolution_label)
+
+        composeRule.onNodeWithText(v6Label).assertIsDisplayed()
+        composeRule.onNodeWithText(v4Label).assertIsDisplayed()
+
+        // First two toggleable controls on SettingsScreen are IPv6 then IPv4 checkboxes
+        val toggles = composeRule.onAllNodes(isToggleable())
+        composeRule.onNodeWithText(v4Label).performClick()
+        composeRule.waitForIdle()
+        toggles[0].assertIsOff()
+        toggles[1].assertIsOn()
+
+        // Enabling IPv6 automatically unchecks IPv4
+        composeRule.onNodeWithText(v6Label).performClick()
+        composeRule.waitForIdle()
+        toggles[0].assertIsOn()
+        toggles[1].assertIsOff()
+
+        // Unchecking IPv6 leaves both unchecked (System DNS)
+        composeRule.onNodeWithText(v6Label).performClick()
+        composeRule.waitForIdle()
+        toggles[0].assertIsOff()
+        toggles[1].assertIsOff()
+    }
+}

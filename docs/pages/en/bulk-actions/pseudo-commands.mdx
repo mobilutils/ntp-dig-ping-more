@@ -37,14 +37,14 @@ There are **12 pseudo-commands** in total: **10 tool commands + 2 control keywor
 
 ## Cross-Cutting Rules
 
-### Forced IPv6 (`--ipv6`)
+### Forced IPv6 (`--ipv6`) & Forced IPv4 (`--ipv4`)
 
-The commands **`ping`**, **`ntp`**, **`port-scan`**, **`checkcert`**, **`curl`**, **`tracert`**, and **`google-timesync`** accept `--ipv6`:
+The commands **`ping`**, **`ntp`**, **`port-scan`**, **`checkcert`**, **`curl`**, **`tracert`**, and **`google-timesync`** accept either `--ipv6` or `--ipv4` (mutually exclusive — combining both on a single command fails fast with `ERROR`):
 
-- **Pre-check:** verifies that the device currently has a routable IPv6 address; fails fast with `ERROR` on IPv4-only networks.
+- **Pre-check:** `--ipv6` verifies that the device has a routable IPv6 address; `--ipv4` verifies that the device has a routable IPv4 address (failing fast with `ERROR` otherwise).
 - **Literal IPs:** literal IPv4/IPv6 addresses bypass DNS lookup.
-- **Hostnames:** resolved via `AAAA` records only (no IPv4 fallback); fails explicitly if no `AAAA` record exists.
-- **Reporting:** UI shows an `IPv6` badge and text reports tag the entry with `( IPv6 )`.
+- **Hostnames:** `--ipv6` resolves via `AAAA` records only (no IPv4 fallback); `--ipv4` resolves via `A` records only (no IPv6 fallback). Both fail explicitly if the required record type does not exist.
+- **Reporting:** UI shows an `IPv6` or `IPv4` badge and text reports tag the entry with `( IPv6 )` or `( IPv4 )` when an FQDN is resolved with forced IPv6 or forced IPv4.
 
 ### Raw Shell Fallback
 
@@ -60,11 +60,12 @@ Unrecognized command prefixes fall through to a raw system shell command. The ex
 
 Send ICMP (or ICMPv6 with `--ipv6`) echo requests using the device's `ping` / `ping6` binary.
 
-- **Syntax:** `ping [-c N] [-t N] [--ipv6] <host>`
+- **Syntax:** `ping [-c N] [-t N] [--ipv4|--ipv6] <host>`
 - **Flags:**
   - `-c N` — packet count (default `4`)
   - `-t N` — per-packet wait timeout in seconds (`-W N` passed to `ping`) **and** per-command timeout override
-  - `--ipv6` — force AAAA resolution / ICMPv6
+  - `--ipv4` — force `A` resolution / IPv4
+  - `--ipv6` — force `AAAA` resolution / ICMPv6
   - Other standard `ping` flags (such as `-s`, `-i`, `-W`) placed before `<host>` are accepted.
 - **Example:** `ping -c 4 -t 10 --ipv6 google.com`
 - **Statuses:** `SUCCESS` (exit code 0), `ERROR` (non-zero exit code, unknown host, or missing IPv6), `TIMEOUT` (exceeded command timeout).
@@ -88,11 +89,12 @@ Perform a DNS lookup (A/AAAA/CNAME depending on resolver query) against a specif
 
 Query an NTP server over UDP (default port `123`) for server time, clock offset, and round-trip delay.
 
-- **Syntax:** `ntp [-p port] [-t N] [--ipv6] [server]`
+- **Syntax:** `ntp [-p port] [-t N] [--ipv4|--ipv6] [server]`
 - **Flags & defaults:**
   - `-p port` / `--port port` — UDP port (`1–65535`, default `123`)
   - `-t N` — per-command timeout override in seconds
-  - `--ipv6` — force AAAA lookup
+  - `--ipv4` — force `A` lookup
+  - `--ipv6` — force `AAAA` lookup
   - `server` — NTP host (default `pool.ntp.org`; flags and `server` can appear in any order)
 - **Example:** `ntp -p 1230 --ipv6 time.cloudflare.com`
 - **Statuses:** `SUCCESS`, `ERROR` (invalid port/flag, DNS failure, socket timeout, no network, or error), `TIMEOUT`.
@@ -106,13 +108,13 @@ The keyword is strictly `port-scan` — there is no `portscan` alias.
 </Callout>
 
 - **Syntax:**
-  - `port-scan -p <ports> [-u] [-t N] [--ipv6] <host>`
-  - `port-scan <ports> [-u] [-t N] [--ipv6] <host>` (positional ports; omitting `<ports>` defaults to port `22`)
+  - `port-scan -p <ports> [-u] [-t N] [--ipv4|--ipv6] <host>`
+  - `port-scan <ports> [-u] [-t N] [--ipv4|--ipv6] <host>` (positional ports; omitting `<ports>` defaults to port `22`)
 - **Flags & defaults:**
   - `-p <ports>` / `--ports <ports>` or positional `<ports>` — comma-separated ports and/or `start-end` ranges (default `22`), e.g. `80,443,8000-8010`, validated via `PortSpecParser` (`1–65535`, `start <= end`, duplicates removed while preserving order)
   - `-u` / `--udp` — probe UDP instead of TCP
   - `-t N` — per-port timeout in seconds (default `2` s TCP, `1` s UDP) **and** outer per-command timeout override
-  - `--ipv6` — force AAAA resolution
+  - `--ipv4` / `--ipv6` — force `A` / `AAAA` resolution
 - **Examples:**
   - `port-scan -p 80,443 google.com`
   - `port-scan -u -p 53,123 8.8.8.8`
@@ -123,11 +125,11 @@ The keyword is strictly `port-scan` — there is no `portscan` alias.
 
 Connect over TLS and inspect the server certificate chain (subject, issuer, validity window, days until expiry, serial, SHA-256 fingerprint). Uses the batch PAC proxy when `url-proxypac` or `file-proxypac` is set in the config header.
 
-- **Syntax:** `checkcert [-p port] [-t N] [--ipv6] <host>`
+- **Syntax:** `checkcert [-p port] [-t N] [--ipv4|--ipv6] <host>`
 - **Flags & defaults:**
   - `-p port` — TCP port (default `443`)
   - `-t N` — per-command timeout override in seconds
-  - `--ipv6` — force AAAA resolution
+  - `--ipv4` / `--ipv6` — force `A` / `AAAA` resolution
 - **Example:** `checkcert -p 443 --ipv6 google.com`
 - **Statuses:** `SUCCESS` (valid, trusted chain), `WARNING` (expired certificate or untrusted chain), `ERROR` (no network, unresolved host, timeout, proxy error, or missing IPv6), `TIMEOUT`.
 
@@ -145,7 +147,8 @@ Execute an HTTP/1.1 or HTTPS request with optional headers, method, redirects, t
   - `-k` / `--insecure` — bypass TLS certificate/hostname verification (produces `WARNING`)
   - `-w` — append timing summary
   - `--compressed` — request compressed response (`Accept-Encoding`)
-  - `--ipv6` — force AAAA resolution
+  - `--ipv4` — force `A` resolution
+  - `--ipv6` — force `AAAA` resolution
   - `-m N` / `--max-time N` (or `--max-time=N`) — max transfer time in seconds (also overrides the config timeout, with a 1.5 s outer grace margin so curl reports its own timeout error)
   - `-X <method>` / `--request <method>` — HTTP method (e.g. `GET`, `HEAD`, `POST`)
   - `-H "Name: value"` / `--header "Name: value"` — custom request header (repeatable)
@@ -171,11 +174,11 @@ Collect device identity, Android version/API, IPv4/IPv6 addresses, subnet/gatewa
 
 Probe the network path to a host using ICMP pings with incrementing TTL from `1` up to `maxHops`.
 
-- **Syntax:** `tracert [-m maxHops] [-t N] [--ipv6] <host>`
+- **Syntax:** `tracert [-m maxHops] [-t N] [--ipv4|--ipv6] <host>`
 - **Flags & defaults:**
   - `-m maxHops` / `--max-hops maxHops` — maximum TTL hops (`1–255`, default `30`)
   - `-t N` — per-command timeout override in seconds (also acts as legacy `maxHops` if `-m` is omitted)
-  - `--ipv6` — force AAAA resolution
+  - `--ipv4` / `--ipv6` — force `A` / `AAAA` resolution
 - **Example:** `tracert -m 20 -t 30 google.com`
 - **Statuses:** `SUCCESS` (`COMPLETE`), `ERROR` (missing host, invalid `-m`, unknown host, or error), `TIMEOUT`.
 
@@ -183,11 +186,11 @@ Probe the network path to a host using ICMP pings with incrementing TTL from `1`
 
 Fetch Google's HTTP time endpoint (`Date` header) and compute round-trip time, offset, and corrected time. Uses the batch PAC proxy when configured.
 
-- **Syntax:** `google-timesync [--ipv6] [url] [-t N]`
+- **Syntax:** `google-timesync [--ipv4|--ipv6] [url] [-t N]`
 - **Flags & defaults:**
   - `url` — custom `http://` or `https://` URL (default `http://clients2.google.com/time/1/current`)
   - `-t N` — per-command timeout override in seconds (place after `url` when specifying a custom URL)
-  - `--ipv6` — force AAAA resolution
+  - `--ipv4` / `--ipv6` — force `A` / `AAAA` resolution
 - **Example:** `google-timesync --ipv6`
 - **Statuses:** `SUCCESS`, `ERROR` (no network, HTTP error, parse error, proxy error, or timeout), `TIMEOUT`.
 
@@ -268,7 +271,7 @@ Every command in a batch ends with one of six statuses, displayed with matching 
 | `CLOSED` | Red warning triangle | `port-scan` finished with no open ports, or `sleep` was cancelled mid-wait. |
 | `COMMENT` | Neutral comment bubble | Annotation added via `comment`; not counted in action totals. |
 
-In addition, results carry a blue **`IPv6`** badge (reported as `( IPv6 )` in text output) when `--ipv6` was used, and a **`PROXY`** badge (`( PROXYFIED )` in text output) when routed through a PAC proxy.
+In addition, results carry an **`IPv6`** or **`IPv4`** badge (reported as `( IPv6 )` or `( IPv4 )` in text output) when `--ipv6` or `--ipv4` forced DNS resolution on an FQDN, and a **`PROXY`** badge (`( PROXYFIED )` in text output) when routed through a PAC proxy.
 
 ---
 

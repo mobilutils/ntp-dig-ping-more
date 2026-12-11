@@ -77,6 +77,8 @@ data class PingUiState(
     val stats: PingStats = PingStats(),
     /** Whether the current/last ping run effectively targeted IPv6. */
     val isIpv6: Boolean = false,
+    /** Whether the current/last ping run forced IPv4 A-record resolution on an FQDN. */
+    val isForcedIpv4: Boolean = false,
     /** Set when the run timed out; resolved to a string by the UI layer. */
     val timeoutMessage: UiText? = null,
     /** Set when DNS / IPv6 pre-resolution fails before spawning ping; rendered in error red. */
@@ -116,6 +118,7 @@ class PingViewModel(
     private var pingJob: Job? = null
     private var pingProcess: Process? = null
     private var activeRunIpv6: Boolean = false
+    private var activeRunForcedIpv4: Boolean = false
 
     val presetController: ToolPresetController = ToolPresetController(
         feature = PresetFeature.PING,
@@ -176,11 +179,13 @@ class PingViewModel(
         if (host.isBlank() || _uiState.value.isRunning) return
 
         activeRunIpv6 = replayEntry?.isIpv6 ?: DnsResolutionHelper.isEffectiveIpv6(host, false)
+        activeRunForcedIpv4 = replayEntry?.forceIpv4 ?: false
         _uiState.value = _uiState.value.copy(
             isRunning = true,
             outputLines = emptyList(),
             stats = PingStats(),
             isIpv6 = activeRunIpv6,
+            isForcedIpv4 = activeRunForcedIpv4,
             timeoutMessage = null,
             errorMessage = null,
         )
@@ -192,20 +197,30 @@ class PingViewModel(
                     settingsRepository = settingsRepository,
                     hostOrUrl = replayEntry.host,
                     wantIpv6 = replayEntry.isIpv6,
+                    wantForceIpv4 = replayEntry.forceIpv4,
                 )?.let { _snackbarEvents.tryEmit(it) }
             }
 
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
-            val globalIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
-            val forceIpv6 = if (replayEntry != null) globalIpv6 else presetController.effectiveIpv6(globalIpv6)
-            val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(host, forceIpv6)
+            val globalFamily = SettingsRepository.resolveDnsAddressFamily(settingsRepository)
+            val targetFamily = if (replayEntry != null) {
+                globalFamily
+            } else {
+                presetController.effectiveAddressFamily(globalFamily)
+            }
+            val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(host, targetFamily)
+            val effectiveForcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(host, targetFamily)
             activeRunIpv6 = effectiveIpv6
-            _uiState.value = _uiState.value.copy(isIpv6 = effectiveIpv6)
+            activeRunForcedIpv4 = effectiveForcedIpv4
+            _uiState.value = _uiState.value.copy(
+                isIpv6 = effectiveIpv6,
+                isForcedIpv4 = effectiveForcedIpv4,
+            )
             try {
                 withTimeout(timeoutMs) {
                     val literalAddr = DnsResolutionHelper.parseLiteralAddress(host)
-                    val resolvedTarget: InetAddress? = if (forceIpv6 || literalAddr != null) {
-                        withContext(ioDispatcher) { hostResolver.resolve(host, forceIpv6) }
+                    val resolvedTarget: InetAddress? = if (targetFamily != DnsAddressFamily.SYSTEM || literalAddr != null) {
+                        withContext(ioDispatcher) { hostResolver.resolve(host, targetFamily) }
                     } else {
                         null
                     }
@@ -255,6 +270,14 @@ class PingViewModel(
                     outputLines = listOf(msg),
                     errorMessage = UiText.Res(R.string.error_no_device_ipv6),
                 )
+            } catch (e: NoIpv4NetworkException) {
+                preResolutionFailed = true
+                val msg = e.message ?: "Device has no routable IPv4 address"
+                AppLogger.e(LogCategory.PING, "Ping $host failed: $msg")
+                _uiState.value = _uiState.value.copy(
+                    outputLines = listOf(msg),
+                    errorMessage = UiText.Res(R.string.error_no_device_ipv4),
+                )
             } catch (e: NoAaaaRecordException) {
                 preResolutionFailed = true
                 val msg = e.message ?: "No AAAA record found for \"${e.host}\""
@@ -262,6 +285,14 @@ class PingViewModel(
                 _uiState.value = _uiState.value.copy(
                     outputLines = listOf(msg),
                     errorMessage = UiText.Res(R.string.error_no_aaaa_record, listOf(e.host)),
+                )
+            } catch (e: NoARecordException) {
+                preResolutionFailed = true
+                val msg = e.message ?: "No A record found for \"${e.host}\""
+                AppLogger.e(LogCategory.PING, "Ping $host failed: $msg")
+                _uiState.value = _uiState.value.copy(
+                    outputLines = listOf(msg),
+                    errorMessage = UiText.Res(R.string.error_no_a_record, listOf(e.host)),
                 )
             } catch (e: UnknownHostException) {
                 preResolutionFailed = true
@@ -297,7 +328,7 @@ class PingViewModel(
                             "Ping $host finished ($status, sent=${s.sent}, recv=${s.received}, loss=${s.lossPercent.toInt()}%)",
                         )
                     }
-                    saveHistory(host, status, activeRunIpv6)
+                    saveHistory(host, status, activeRunIpv6, activeRunForcedIpv4)
                 }
             }
         }
@@ -312,9 +343,10 @@ class PingViewModel(
         val host = _uiState.value.host.trim()
         val status = computeStatus(_uiState.value.outputLines)
         val isIpv6 = activeRunIpv6
+        val forceIpv4 = activeRunForcedIpv4
 
         _uiState.value = _uiState.value.copy(isRunning = false)
-        viewModelScope.launch { saveHistory(host, status, isIpv6) }
+        viewModelScope.launch { saveHistory(host, status, isIpv6, forceIpv4) }
     }
 
     /** Populates the host field from a history entry, syncs global IPv6 if needed, and starts a ping. */
@@ -394,13 +426,24 @@ class PingViewModel(
         )
     }
 
-    private suspend fun saveHistory(host: String, status: PingStatus, isIpv6: Boolean) {
+    private suspend fun saveHistory(
+        host: String,
+        status: PingStatus,
+        isIpv6: Boolean,
+        forceIpv4: Boolean = false,
+    ) {
         if (host.isBlank()) return
         val timestamp = LocalDateTime.now()
             .format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss"))
-        val newEntry = PingHistoryEntry(timestamp = timestamp, host = host, status = status, isIpv6 = isIpv6)
+        val newEntry = PingHistoryEntry(
+            timestamp = timestamp,
+            host = host,
+            status = status,
+            isIpv6 = isIpv6,
+            forceIpv4 = forceIpv4,
+        )
         val updatedHistory = (listOf(newEntry) + _uiState.value.history
-            .filter { it.host != host || it.isIpv6 != isIpv6 })
+            .filter { it.host != host || it.isIpv6 != isIpv6 || it.forceIpv4 != forceIpv4 })
             .take(5)
         _uiState.value = _uiState.value.copy(history = updatedHistory)
         historyStore.save(updatedHistory)

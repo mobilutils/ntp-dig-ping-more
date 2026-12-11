@@ -411,4 +411,39 @@ class TracerouteViewModelTest {
         assertTrue(state.isIpv6)
         assertTrue(state.history.first().isIpv6)
     }
+
+    @Test
+    fun `startTraceroute with ipv4DnsResolution resolves A record and maps NoARecordException`() = runTest {
+        val historyStore = mockk<TracerouteHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(5)
+            coEvery { it.ipv6DnsResolutionFlow } returns flowOf(false)
+            coEvery { it.ipv4DnsResolutionFlow } returns flowOf(true)
+        }
+        val noAResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress =
+                error("Expected resolve(host, DnsAddressFamily)")
+            override suspend fun resolve(host: String, addressFamily: DnsAddressFamily): java.net.InetAddress {
+                assertEquals(DnsAddressFamily.IPV4_ONLY, addressFamily)
+                throw NoARecordException(host)
+            }
+            override fun hasDeviceIpv6Address(): Boolean = true
+            override fun hasDeviceIpv4Address(): Boolean = true
+        }
+        val viewModel = TracerouteViewModel(historyStore, settingsRepo, testDispatcher, noAResolver)
+        viewModel.onHostChange("ipv6-only.example.com")
+
+        viewModel.startTraceroute()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isRunning)
+        assertTrue(state.errorMessage is UiText.Res)
+        assertEquals(R.string.error_no_a_record, (state.errorMessage as UiText.Res).resId)
+        assertTrue(state.isForcedIpv4)
+        assertFalse(state.isIpv6)
+        assertTrue(state.history.first().forceIpv4)
+    }
 }

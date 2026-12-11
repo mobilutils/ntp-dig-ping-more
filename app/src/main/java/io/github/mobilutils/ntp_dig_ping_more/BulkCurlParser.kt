@@ -146,6 +146,7 @@ object BulkCurlCommandParser {
         var timing = false
         var compressed = false
         var forceIpv6 = false
+        var forceIpv4 = false
         var explicitMaxTimeSec: Int? = null
         var method: String? = null
         var userAgent: String? = null
@@ -165,6 +166,7 @@ object BulkCurlCommandParser {
                 tok == "--insecure" -> insecure = true
                 tok == "--compressed" -> compressed = true
                 tok == "--ipv6" -> forceIpv6 = true
+                tok == "--ipv4" -> forceIpv4 = true
 
                 tok == "-m" || tok == "--max-time" -> {
                     val value = tokens.getOrNull(++i)
@@ -280,6 +282,10 @@ object BulkCurlCommandParser {
         val targetStr = rawTarget
             ?: return BulkCurlParseResult.Error("Usage: curl [options] <url-or-host>")
 
+        if (forceIpv4 && forceIpv6) {
+            return BulkCurlParseResult.Error("Cannot combine --ipv4 and --ipv6 flags on the same command")
+        }
+
         val parsedTarget = try {
             CurlRepository.parseTarget(targetStr)
         } catch (e: Exception) {
@@ -313,6 +319,8 @@ object BulkCurlCommandParser {
             compressed = compressed,
             forceIpv6 = forceIpv6,
             strictIpv6Flag = forceIpv6,
+            forceIpv4 = forceIpv4,
+            strictIpv4Flag = forceIpv4,
             method = method,
             headers = headers,
             userAgent = userAgent,

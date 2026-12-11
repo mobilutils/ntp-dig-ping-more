@@ -35,7 +35,7 @@ Looking for JSON schemas, all 12 pseudo-commands, ADB automation, or bundled sam
 | **CSV output** toggle | Exports results as CSV instead of plain text (persisted preference; also activated by `"output-as-csv": true` in the JSON header). |
 | **Write to File** | Launches the system file picker for manual save location selection. |
 | Timeouts & failures | Each command defaults to 30 s (overridable via `"timeout"` or inline `-t` / `-m`); failures and timeouts are captured per command without stopping the batch. |
-| Per-command `--ipv6` | Supported on `ping`, `ntp`, `port-scan`, `checkcert`, `curl`, `tracert`, and `google-timesync` (shows an `IPv6` badge in UI and `( IPv6 )` in exported text reports). |
+| Per-command `--ipv6` / `--ipv4` | Supported on `ping`, `ntp`, `port-scan`, `checkcert`, `curl`, `tracert`, and `google-timesync` (mutually exclusive per command; shows an `IPv6` or `IPv4` badge in UI and `( IPv6 )` or `( IPv4 )` in exported text reports). |
 | Unknown keywords | Unrecognized command prefixes fall back to raw shell execution. |
 
 ## Tips & Limits

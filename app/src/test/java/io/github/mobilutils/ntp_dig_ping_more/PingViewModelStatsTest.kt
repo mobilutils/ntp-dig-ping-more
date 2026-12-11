@@ -399,4 +399,39 @@ class PingViewModelStatsTest {
         ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(vm)
         verify(exactly = 1) { mdmRepo.unregister() }
     }
+
+    @Test
+    fun `startPing with ipv4DnsResolution enabled fails explicitly on NoARecordException and records forceIpv4 history`() = runTest {
+        val historyStore = mockk<PingHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(5)
+            coEvery { it.ipv6DnsResolutionFlow } returns flowOf(false)
+            coEvery { it.ipv4DnsResolutionFlow } returns flowOf(true)
+        }
+        val noAResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress =
+                error("Expected resolve(host, DnsAddressFamily)")
+            override suspend fun resolve(host: String, addressFamily: DnsAddressFamily): java.net.InetAddress {
+                assertEquals(DnsAddressFamily.IPV4_ONLY, addressFamily)
+                throw NoARecordException(host)
+            }
+            override fun hasDeviceIpv6Address(): Boolean = true
+            override fun hasDeviceIpv4Address(): Boolean = true
+        }
+
+        val vm = PingViewModel(historyStore, settingsRepo, hostResolver = noAResolver, ioDispatcher = testDispatcher)
+        vm.onHostChange("ipv6-only.example.com")
+        vm.startPing()
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertFalse(state.isRunning)
+        assertTrue(state.errorMessage is UiText.Res)
+        assertEquals(R.string.error_no_a_record, (state.errorMessage as UiText.Res).resId)
+        assertTrue(state.isForcedIpv4)
+        assertFalse(state.isIpv6)
+        assertTrue(state.history.first().forceIpv4)
+    }
 }

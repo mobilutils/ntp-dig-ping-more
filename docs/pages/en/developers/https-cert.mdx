@@ -30,7 +30,7 @@ The **HTTPS Cert** feature performs a real TLS handshake against a target host a
 
 - Default endpoint: `google.com:443` (connect timeout `10_000 ms`, read timeout `10_000 ms`).
 - Supports both interactive inspection (`HttpsCertScreen`) and batch execution (`checkcert` in [Bulk Actions](/en/developers/bulk-actions)).
-- Preserves SNI when connecting via resolved IP (including forced `--ipv6` / `AAAA` resolution via `HostResolver`).
+- Preserves SNI when connecting via resolved IP (including forced `--ipv6` / `AAAA` and `--ipv4` / `A` resolution via `HostResolver`).
 
 {/* TODO: Document default MDM restriction keys (`https_cert_default_host`, `https_cert_default_port`) and history variant deduplication. */}
 
@@ -69,8 +69,9 @@ The **HTTPS Cert** feature performs a real TLS handshake against a target host a
 - `CertExpired(chain, reason, isProxyfied)` — leaf certificate expired; full chain exposed
 - `UntrustedChain(chain, reason, isProxyfied)` — PKIX validation failed; full chain exposed (`[Leaf]`, `[Intermediate N]`, `[Root]`)
 - `NoNetwork` — no active network
-- `HostnameUnresolved(host, isProxyfied, noAaaaRecord)` — DNS failure (or missing `AAAA` record when IPv6 is forced)
+- `HostnameUnresolved(host, isProxyfied, noAaaaRecord, noARecord)` — DNS failure (or missing `AAAA` / `A` record when IPv6 / IPv4 is forced)
 - `NoIpv6Network(message, isProxyfied)` — device lacks a routable IPv6 address
+- `NoIpv4Network(message, isProxyfied)` — device lacks a routable IPv4 address
 - `Timeout(host, isProxyfied)` — connection or TLS handshake timed out
 - `ProxyError(reason, isProxyfied)` — PAC fetch or evaluation failed
 - `Error(message, isProxyfied)` — other handshake or parsing errors
