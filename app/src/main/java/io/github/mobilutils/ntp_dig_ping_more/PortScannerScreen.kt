@@ -272,6 +272,8 @@ fun PortScannerScreen(
                         )
                         if (uiState.isIpv6) {
                             Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
+                        } else if (uiState.isForcedIpv4) {
+                            Ipv4Badge(contentDescriptionText = stringResource(R.string.cd_ipv4_used))
                         }
                     }
                     uiState.resolvedIp?.let { ip ->
@@ -356,6 +358,7 @@ fun PortScannerScreen(
                         ),
                         isIpv6 = entry.isIpv6,
                         hostOrTarget = entry.host,
+                        isForcedIpv4 = entry.forceIpv4,
                     )
                 },
             )
@@ -467,7 +470,7 @@ private fun PortScannerHistoryRow(
               )
           }
         Spacer(Modifier.width(8.dp))
-        HistoryContextBadges(isIpv6 = entry.isIpv6)
+        HistoryContextBadges(isIpv6 = entry.isIpv6, isForcedIpv4 = entry.forceIpv4)
         val badgeColor = if (entry.openPortsCount > 0)
             MaterialTheme.colorScheme.primary
         else

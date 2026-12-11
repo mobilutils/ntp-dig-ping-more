@@ -2,9 +2,11 @@ package io.github.mobilutils.ntp_dig_ping_more.settings
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import io.github.mobilutils.ntp_dig_ping_more.DnsAddressFamily
 import io.github.mobilutils.ntp_dig_ping_more.logging.LoggingConfig
 import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogPeekMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -54,7 +56,7 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    // ── IPv6 DNS resolution ──────────────────────────────────────────────────
+    // ── IPv6 / IPv4 DNS resolution ───────────────────────────────────────────
 
     /**
      * Emits whether FQDN resolution across supported features should explicitly
@@ -65,11 +67,44 @@ class SettingsRepository(private val context: Context) {
     }
 
     /**
+     * Emits whether FQDN resolution across supported features should explicitly
+     * query A (IPv4) records. Mutually exclusive with [ipv6DnsResolutionFlow]; defaults to `false`.
+     */
+    val ipv4DnsResolutionFlow: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        val ipv6 = prefs[SettingsKeys.IPV6_DNS_RESOLUTION] ?: false
+        if (ipv6) false else (prefs[SettingsKeys.IPV4_DNS_RESOLUTION] ?: false)
+    }
+
+    /**
+     * Resolves the current global [DnsAddressFamily] safely (even if only
+     * [ipv6DnsResolutionFlow] is stubbed in tests).
+     */
+    suspend fun readGlobalDnsAddressFamily(): DnsAddressFamily =
+        resolveDnsAddressFamily(this)
+
+    /**
      * Persists [enabled] for forced IPv6 AAAA DNS resolution.
+     * Enabling IPv6 automatically clears forced IPv4 (mutually exclusive).
      */
     suspend fun updateIpv6DnsResolution(enabled: Boolean) {
         context.settingsDataStore.edit { prefs ->
             prefs[SettingsKeys.IPV6_DNS_RESOLUTION] = enabled
+            if (enabled) {
+                prefs[SettingsKeys.IPV4_DNS_RESOLUTION] = false
+            }
+        }
+    }
+
+    /**
+     * Persists [enabled] for forced IPv4 A-record DNS resolution.
+     * Enabling IPv4 automatically clears forced IPv6 (mutually exclusive).
+     */
+    suspend fun updateIpv4DnsResolution(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[SettingsKeys.IPV4_DNS_RESOLUTION] = enabled
+            if (enabled) {
+                prefs[SettingsKeys.IPV6_DNS_RESOLUTION] = false
+            }
         }
     }
 
@@ -142,6 +177,20 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateIncludeLogcatOnExport(include: Boolean) {
         context.settingsDataStore.edit { prefs ->
             prefs[SettingsKeys.EXPORT_INCLUDE_LOGCAT] = include
+        }
+    }
+
+    companion object {
+        /**
+         * Resolves the current global [DnsAddressFamily] via [SettingsRepository] flows so
+         * relaxed MockK stubs that only stub [ipv6DnsResolutionFlow] still honor it.
+         */
+        suspend fun resolveDnsAddressFamily(repository: SettingsRepository?): DnsAddressFamily {
+            if (repository == null) return DnsAddressFamily.SYSTEM
+            val ipv6 = runCatching { repository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
+            if (ipv6) return DnsAddressFamily.IPV6_ONLY
+            val ipv4 = runCatching { repository.ipv4DnsResolutionFlow.first() }.getOrDefault(false)
+            return if (ipv4) DnsAddressFamily.IPV4_ONLY else DnsAddressFamily.SYSTEM
         }
     }
 }

@@ -1,6 +1,6 @@
 ---
 title: Settings
-description: Configure global operation timeout, IPv6-only DNS resolution, Proxy PAC routing, and diagnostics logging
+description: Configure global operation timeout, IPv6-only or IPv4-only DNS resolution, Proxy PAC routing, and diagnostics logging
 ---
 
 import { Callout } from 'nextra/components'
@@ -8,7 +8,7 @@ import Img from '../../../components/Img'
 
 # Settings
 
-Configure app-wide network behavior: global **Operation Timeout**, forced **IPv6 dns resolution**, **Proxy PAC Configuration**, and **Diagnostics & Logging**.
+Configure app-wide network behavior: global **Operation Timeout**, mutually exclusive forced **IPv6 dns resolution** / **IPv4 dns resolution**, **Proxy PAC Configuration**, and **Diagnostics & Logging**.
 
 ## Screenshots
 
@@ -27,7 +27,7 @@ Configure app-wide network behavior: global **Operation Timeout**, forced **IPv6
 
 1. Open **...More → Settings**.
 2. Set **Operation Timeout** (`1–60` seconds): changes save immediately on valid input and revert on focus-loss if invalid.
-3. Toggle **IPv6 dns resolution** if you want FQDNs resolved via explicit `AAAA` records only.
+3. Toggle **IPv6 dns resolution** (explicit `AAAA` only) or **IPv4 dns resolution** (explicit `A` only) under Network Configuration; leave both unchecked to use standard system DNS resolution.
 4. Configure **Proxy PAC Configuration** (toggle on/off, enter an `http`/`https` PAC URL or local file path, and tap **Test Proxy/PAC** to verify latency).
 5. Adjust **Diagnostics & Logging** toggles or tap **Open App Logs** to inspect recorded events.
 
@@ -36,7 +36,7 @@ Configure app-wide network behavior: global **Operation Timeout**, forced **IPv6
 | Section | Options & Behavior |
 |---|---|
 | **Operation Timeout** | Global timeout (`1–60` s) applied across all network tools; saves immediately when valid, reverts on focus-loss if invalid. |
-| **IPv6 dns resolution** | Forces explicit `AAAA`-only DNS lookups (no `A` fallback) across NTP, Ping, Port Scan, Google Time Sync, HTTPS Cert, Traceroute, Curl, and Proxy PAC (PAC fetch, `dnsResolve()`, proxy host lookup, and **Test Proxy/PAC**). Literal IPv4/IPv6 addresses bypass DNS completely (IPv4 literals work even on IPv4-only networks). FQDNs and IPv6 literals fail explicitly with `"Device has no routable IPv6 address"` when no routable IPv6 address exists, with an inline warning in Settings. Displays a top-right `IPv6` badge on tool screens, stamps effective `IPv6` and `Proxy` badges on results/history, and restores target IPv6/Proxy mode when tapping history (with a Snackbar notice, skipping literal-IP IPv6 changes, blank-PAC activation, and `DIRECT` overrides). |
+| **IPv6 dns resolution** / **IPv4 dns resolution** | Mutually exclusive checkboxes forcing explicit `AAAA`-only (IPv6) or `A`-only (IPv4) DNS lookups (unchecking both uses standard system DNS via `InetAddress.getByName`) across NTP, Ping, Port Scan, Google Time Sync, HTTPS Cert, Traceroute, Curl, and Proxy PAC (PAC fetch, `dnsResolve()`, proxy host lookup, and **Test Proxy/PAC**). Literal IPv4/IPv6 addresses bypass DNS completely. FQDNs/IPv6 literals fail with `"Device has no routable IPv6 address"` when no routable IPv6 address exists, and FQDNs fail with `"Device has no routable IPv4 address"` when no routable IPv4 address exists under forced IPv4 (with inline Settings warnings for both). Displays a top-right `IPv6` or `IPv4` badge on the 7 supported tools, stamps effective `IPv6`/`IPv4` and `Proxy` badges on results/history, and restores target IPv6/IPv4/System DNS mode when tapping history (with a Snackbar notice, skipping literal-IP DNS changes, blank-PAC activation, and `DIRECT` overrides). |
 | **Proxy PAC Configuration** | App-level proxy override independent of the Android system proxy. Evaluates PAC scripts via AndroidX JavaScriptEngine with a 5-minute result cache; supports `PROXY`, `SOCKS`, and `DIRECT` fallback chains. **Test Proxy/PAC** sends a `HEAD` request through the resolved proxy and persists the last test result and latency across restarts. Applies to **Google Time Sync** (HTTP), **HTTPS Cert** (`SSL CONNECT` tunnel), and **Curl** (`HTTP CONNECT`, absolute-form HTTP, `SOCKS`). Proxy failures fall back silently to `DIRECT` so proxy errors never block normal usage. |
 | **Diagnostics & Logging** | **App logging** (default ON, rolling 2,000-entry log with secret redaction and crash capture); **Verbose debug logging** (default OFF, adds `DEBUG` traces); **Quick Log Peek** (`Smart`, `Always`, `Off`; default `Smart`); **Include system logcat in export** (default ON, `-t 500` same-PID tail); **Open App Logs** button (`Proxy Logs` are unified inside App Logs under category `PROXY`). |
 

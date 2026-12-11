@@ -22,6 +22,7 @@ data class PingHistoryEntry(
     val host: String,
     val status: PingStatus,
     val isIpv6: Boolean = false,
+    val forceIpv4: Boolean = false,
 )
 
 /**
@@ -48,7 +49,7 @@ class PingHistoryStore(private val context: Context) {
     suspend fun save(history: List<PingHistoryEntry>) {
         context.pingHistoryDataStore.edit { prefs ->
             prefs[KEY] = history.take(MAX_ENTRIES).joinToString(ENTRY_SEP) { entry ->
-                "${entry.timestamp}$FIELD_SEP${entry.host}$FIELD_SEP${entry.status.name}$FIELD_SEP${entry.isIpv6}"
+                "${entry.timestamp}$FIELD_SEP${entry.host}$FIELD_SEP${entry.status.name}$FIELD_SEP${entry.isIpv6}$FIELD_SEP${entry.forceIpv4}"
             }
         }
     }
@@ -68,7 +69,14 @@ class PingHistoryStore(private val context: Context) {
                         else                   -> PingStatus.ALL_FAILED
                     }
                     val isIpv6 = parts.getOrNull(3)?.toBooleanStrictOrNull() ?: false
-                    PingHistoryEntry(timestamp = parts[0], host = parts[1], status = status, isIpv6 = isIpv6)
+                    val forceIpv4 = parts.getOrNull(4)?.toBooleanStrictOrNull() ?: false
+                    PingHistoryEntry(
+                        timestamp = parts[0],
+                        host = parts[1],
+                        status = status,
+                        isIpv6 = isIpv6,
+                        forceIpv4 = forceIpv4,
+                    )
                 } else null
             }
             .take(MAX_ENTRIES)

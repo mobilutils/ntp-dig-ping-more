@@ -92,7 +92,8 @@ so the app behaves identically to before — no code path is affected.
 
 | Key | Type | Default | ViewModel field / Effect |
 |---|---|---|---|
-| `ipv6_dns_resolution` | `bool` | `false` | `SettingsUiState.ipv6DnsResolution` |
+| `ipv6_dns_resolution` | `bool` | `false` | `SettingsUiState.ipv6DnsResolution` (`true` clears `ipv4DnsResolution` and wins on conflict) |
+| `ipv4_dns_resolution` | `bool` | `false` | `SettingsUiState.ipv4DnsResolution` (mutually exclusive with `ipv6_dns_resolution`) |
 | `proxy_enabled` | `bool` | `false` | `SettingsUiState.proxyEnabled` |
 | `proxy_pac_url` | `string` | `""` | `SettingsUiState.proxyPacUrl` |
 | `proxy_logging_enabled` | `bool` | `false` | `SettingsUiState.proxyLoggingEnabled` |

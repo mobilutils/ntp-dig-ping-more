@@ -531,4 +531,59 @@ class NtpViewModelTest {
         ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(viewModel)
         verify(exactly = 1) { mdmRepo.unregister() }
     }
+
+    @Test
+    fun `checkReachability with ipv4DnsResolution keeps 3-way history and syncs replay`() = runTest {
+        val repository = mockk<NtpRepository>(relaxed = true)
+        val historyStore = mockk<NtpHistoryStore>(relaxed = true)
+        coEvery { historyStore.historyFlow } returns flowOf(emptyList())
+
+        var ipv6Enabled = false
+        var ipv4Enabled = true
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(5)
+            coEvery { it.ipv6DnsResolutionFlow } answers { flowOf(ipv6Enabled) }
+            coEvery { it.ipv4DnsResolutionFlow } answers { flowOf(ipv4Enabled) }
+            coEvery { it.updateIpv4DnsResolution(any()) } answers {
+                ipv4Enabled = firstArg()
+                if (ipv4Enabled) ipv6Enabled = false
+            }
+            coEvery { it.updateIpv6DnsResolution(any()) } answers {
+                ipv6Enabled = firstArg()
+                if (ipv6Enabled) ipv4Enabled = false
+            }
+        }
+        coEvery { repository.query("pool.ntp.org", 123, DnsAddressFamily.IPV4_ONLY) } returns
+            NtpResult.Success("v4", 1L, 8L)
+        coEvery { repository.query("pool.ntp.org", 123) } returns
+            NtpResult.Success("sys", 2L, 9L)
+
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val viewModel = SimpleNtpViewModel(repository, historyStore, settingsRepo)
+        viewModel.onServerAddressChange("pool.ntp.org")
+        viewModel.checkReachability()
+        advanceUntilIdle()
+
+        coVerify { repository.query("pool.ntp.org", 123, DnsAddressFamily.IPV4_ONLY) }
+        assertTrue(viewModel.uiState.value.resultIsForcedIpv4)
+        assertFalse(viewModel.uiState.value.resultIsIpv6)
+        assertTrue(viewModel.uiState.value.history.single().forceIpv4)
+
+        // Second run with System DNS creates a distinct history variant
+        ipv4Enabled = false
+        viewModel.checkReachability()
+        advanceUntilIdle()
+        assertEquals(2, viewModel.uiState.value.history.size)
+        assertFalse(viewModel.uiState.value.history[0].forceIpv4)
+        assertTrue(viewModel.uiState.value.history[1].forceIpv4)
+
+        // Replaying the forced-IPv4 entry re-enables global ipv4DnsResolution
+        viewModel.selectHistoryEntry(viewModel.uiState.value.history[1])
+        advanceUntilIdle()
+        assertTrue(ipv4Enabled)
+        assertFalse(ipv6Enabled)
+        assertTrue(viewModel.uiState.value.resultIsForcedIpv4)
+    }
 }

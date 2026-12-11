@@ -611,4 +611,69 @@ class SettingsViewModelTest {
         ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(vm)
         verify(exactly = 1) { mdmRepo.unregister() }
     }
+
+    @Test
+    fun `IPv4 and IPv6 DNS resolution checkboxes are mutually exclusive and unchecking both restores System DNS`() = runTest {
+        val vm = SettingsViewModel(
+            settingsRepository, proxyResolver, proxyPacLogger,
+            appContext = null,
+            deviceIpv6Checker = { true },
+            deviceIpv4Checker = { false },
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.onIpv4DnsResolutionChange(true)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.ipv4DnsResolution)
+        assertFalse(vm.uiState.value.ipv6DnsResolution)
+        assertFalse(vm.uiState.value.hasDeviceIpv4)
+        coVerify { settingsRepository.updateIpv4DnsResolution(true) }
+
+        vm.onIpv6DnsResolutionChange(true)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.ipv6DnsResolution)
+        assertFalse(vm.uiState.value.ipv4DnsResolution)
+        coVerify { settingsRepository.updateIpv6DnsResolution(true) }
+
+        vm.onIpv6DnsResolutionChange(false)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.ipv6DnsResolution)
+        assertFalse(vm.uiState.value.ipv4DnsResolution)
+        coVerify { settingsRepository.updateIpv6DnsResolution(false) }
+    }
+
+    @Test
+    fun `MDM ipv4DnsResolution applies and ipv6 wins with warning when both pushed true`() = runTest {
+        val mdmFlow = MutableStateFlow(ManagedConfig(ipv4DnsResolution = true))
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns mdmFlow
+        }
+        val vm = SettingsViewModel(
+            settingsRepository, proxyResolver, proxyPacLogger,
+            appContext = null,
+            managedConfigRepository = mdmRepo,
+            appLogger = appLogger,
+            deviceIpv6Checker = { true },
+            deviceIpv4Checker = { true },
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.ipv4DnsResolution)
+        assertFalse(vm.uiState.value.ipv6DnsResolution)
+        coVerify { settingsRepository.updateIpv4DnsResolution(true) }
+
+        // If MDM pushes both true simultaneously, IPv6 wins and logs a warning
+        mdmFlow.value = ManagedConfig(ipv6DnsResolution = true, ipv4DnsResolution = true)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.ipv6DnsResolution)
+        assertFalse(vm.uiState.value.ipv4DnsResolution)
+        coVerify { settingsRepository.updateIpv6DnsResolution(true) }
+        verify {
+            appLogger.w(
+                io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory.MDM,
+                match { it.contains("ipv6_dns_resolution") && it.contains("ipv4_dns_resolution") },
+            )
+        }
+    }
 }

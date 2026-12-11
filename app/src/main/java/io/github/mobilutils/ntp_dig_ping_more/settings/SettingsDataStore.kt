@@ -46,6 +46,9 @@ object SettingsKeys {
     /** Whether FQDN resolution across supported tools should force AAAA (IPv6) records. */
     val IPV6_DNS_RESOLUTION = booleanPreferencesKey("ipv6_dns_resolution")
 
+    /** Whether FQDN resolution across supported tools should force A (IPv4) records. */
+    val IPV4_DNS_RESOLUTION = booleanPreferencesKey("ipv4_dns_resolution")
+
     // ── Proxy / PAC keys ─────────────────────────────────────────────────────
 
     /** Whether proxy routing is enabled. */

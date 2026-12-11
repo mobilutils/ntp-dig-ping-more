@@ -524,4 +524,60 @@ class ProxyResolverTest {
         assertTrue(result is ProxyResolutionResult.PacFetchFailed)
         assertTrue((result as ProxyResolutionResult.PacFetchFailed).reason.contains("No AAAA record"))
     }
+
+    @Test
+    fun `resolveProxyStrict with IPV4_ONLY resolves proxy host via A record and fails explicitly on NoARecordException`() = runTest {
+        val tempPac = java.io.File.createTempFile("test-ipv4-", ".pac").apply {
+            writeText("function FindProxyForURL(url, host) { return 'PROXY proxy4.example.com:3128'; }")
+            deleteOnExit()
+        }
+        val mockContext = mockk<android.content.Context>(relaxed = true)
+        val capturedFamilies = mutableListOf<DnsAddressFamily>()
+        val fakeHostResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress =
+                error("Expected resolve(host, DnsAddressFamily)")
+            override suspend fun resolve(host: String, addressFamily: DnsAddressFamily): java.net.InetAddress {
+                capturedFamilies.add(addressFamily)
+                return java.net.InetAddress.getByAddress(host, byteArrayOf(127, 0, 0, 1))
+            }
+            override fun hasDeviceIpv6Address(): Boolean = true
+            override fun hasDeviceIpv4Address(): Boolean = true
+        }
+
+        coEvery { settingsRepository.proxyConfigFlow } returns flowOf(
+            ProxyConfig(enabled = true, pacUrl = tempPac.absolutePath)
+        )
+        coEvery { jsEngine.evaluatePac(any(), any(), any(), DnsAddressFamily.IPV4_ONLY) } returns "PROXY proxy4.example.com:3128"
+
+        val ipv4Resolver = ProxyResolver(
+            settingsRepository = settingsRepository,
+            jsEngine = jsEngine,
+            appContext = mockContext,
+            hostResolver = fakeHostResolver,
+        )
+
+        val ok = ipv4Resolver.resolveProxyStrict("http://target.example.com", DnsAddressFamily.IPV4_ONLY)
+        assertTrue("Expected Resolved but got $ok", ok is ProxyResolutionResult.Resolved)
+        val addr = (ok as ProxyResolutionResult.Resolved).proxy.address() as java.net.InetSocketAddress
+        assertTrue(addr.address is java.net.Inet4Address)
+        assertEquals(3128, addr.port)
+        assertEquals(listOf(DnsAddressFamily.IPV4_ONLY), capturedFamilies)
+
+        val noAResolver = ProxyResolver(
+            settingsRepository = settingsRepository,
+            jsEngine = jsEngine,
+            appContext = mockContext,
+            hostResolver = object : HostResolver {
+                override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress =
+                    throw NoARecordException(host)
+                override suspend fun resolve(host: String, addressFamily: DnsAddressFamily): java.net.InetAddress =
+                    throw NoARecordException(host)
+                override fun hasDeviceIpv6Address(): Boolean = true
+                override fun hasDeviceIpv4Address(): Boolean = true
+            },
+        )
+        val fail = noAResolver.resolveProxyStrict("http://target.example.com", DnsAddressFamily.IPV4_ONLY)
+        assertTrue(fail is ProxyResolutionResult.PacFetchFailed)
+        assertTrue((fail as ProxyResolutionResult.PacFetchFailed).reason.contains("No A record"))
+    }
 }

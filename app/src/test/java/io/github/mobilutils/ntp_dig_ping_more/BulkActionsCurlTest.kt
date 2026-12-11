@@ -47,9 +47,14 @@ class BulkActionsCurlTest {
         assertEquals("HEAD", req.method)
         assertEquals("/p", req.path)
 
+        val ipv4Parsed = BulkCurlCommandParser.parse("curl --ipv4 example.com") as BulkCurlParseResult.Success
+        assertTrue(ipv4Parsed.request.forceIpv4)
+        assertTrue(ipv4Parsed.request.strictIpv4Flag)
+        assertFalse(ipv4Parsed.request.forceIpv6)
+
         listOf(
             "curl -4 example.com",
-            "curl --ipv4 example.com",
+            "curl --ipv4 --ipv6 example.com",
             "curl -d body example.com",
             "curl -u user:pass example.com",
             "curl -x http://proxy:8080 example.com",
@@ -201,5 +206,38 @@ class BulkActionsCurlTest {
         ).forEach { bad ->
             assertTrue("Expected error for $bad", BulkCurlCommandParser.parse(bad) is BulkCurlParseResult.Error)
         }
+    }
+
+    @Test
+    fun `executeSingleCommand propagates --ipv4 and stamps isForcedIpv4 only for FQDNs`() = runTest {
+        val curlRepo = mockk<CurlRepository>()
+        coEvery { curlRepo.execute(any()) } answers {
+            val req = firstArg<CurlRequest>()
+            val forcedV4 = DnsResolutionHelper.isEffectiveForcedIpv4(req.host, req.effectiveDnsFamily)
+            CurlResult(
+                lines = listOf(CurlLine(CurlLineKind.BODY, "ok")),
+                httpStatus = 200,
+                curlExitCode = 0,
+                isForcedIpv4 = forcedV4,
+            )
+        }
+        val resolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean) = java.net.InetAddress.getLoopbackAddress()
+            override fun hasDeviceIpv6Address(): Boolean = true
+            override fun hasDeviceIpv4Address(): Boolean = true
+        }
+        val repo = BulkActionsRepository(mockk(relaxed = true), hostResolver = resolver, curlRepo = curlRepo)
+
+        val fqdnRes = repo.executeSingleCommand("v4_fqdn", "curl --ipv4 https://example.com")
+        assertTrue(fqdnRes is BulkCommandSuccess)
+        assertTrue(fqdnRes.isForcedIpv4)
+        assertFalse(fqdnRes.isIpv6)
+
+        val litRes = repo.executeSingleCommand("v4_lit", "curl --ipv4 http://127.0.0.1")
+        assertTrue(litRes is BulkCommandSuccess)
+        assertFalse(litRes.isForcedIpv4)
+
+        val conflictRes = repo.executeSingleCommand("conflict", "curl --ipv4 --ipv6 https://example.com")
+        assertTrue(conflictRes is BulkCommandError)
     }
 }

@@ -47,6 +47,7 @@ data class ManagedConfig(
 
     // ── Settings / Network & Proxy PAC ────────────────────────────────
     val ipv6DnsResolution: Boolean? = null,
+    val ipv4DnsResolution: Boolean? = null,
     val proxyEnabled: Boolean? = null,
     val proxyPacUrl: String? = null,
     val proxyLoggingEnabled: Boolean? = null,
@@ -82,6 +83,7 @@ data class ManagedConfig(
         !httpsCertHost.isNullOrBlank() ||
         !httpsCertPort.isNullOrBlank() ||
         ipv6DnsResolution != null ||
+        ipv4DnsResolution != null ||
         proxyEnabled != null ||
         !proxyPacUrl.isNullOrBlank() ||
         proxyLoggingEnabled != null ||
@@ -229,6 +231,8 @@ class ManagedConfigRepository(private val context: Context) {
             // Settings — Network & Proxy PAC (nullable Booleans: only non-null when explicitly pushed)
             ipv6DnsResolution   = if (bundle.containsKey("ipv6_dns_resolution"))
                                       bundle.getBoolean("ipv6_dns_resolution") else null,
+            ipv4DnsResolution   = if (bundle.containsKey("ipv4_dns_resolution"))
+                                      bundle.getBoolean("ipv4_dns_resolution") else null,
             proxyEnabled        = if (bundle.containsKey("proxy_enabled"))
                                       bundle.getBoolean("proxy_enabled") else null,
             proxyPacUrl         = bundle.getString("proxy_pac_url")?.takeIfNotBlank(),

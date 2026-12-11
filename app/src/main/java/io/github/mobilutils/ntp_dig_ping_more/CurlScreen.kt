@@ -626,6 +626,7 @@ fun CurlScreen(
                             config = vm.presetConfigFromHistory(entry),
                             isIpv6 = entry.isIpv6,
                             hostOrTarget = DnsResolutionHelper.extractHostFromInput(entry.target),
+                            isForcedIpv4 = entry.forceIpv4,
                         )
                     },
                 )
@@ -806,6 +807,11 @@ private fun CurlOutputCard(result: CurlResult) {
                         Ipv6Badge(
                             modifier = Modifier.align(Alignment.CenterVertically),
                             contentDescriptionText = stringResource(R.string.cd_ipv6_used),
+                        )
+                    } else if (result.isForcedIpv4) {
+                        Ipv4Badge(
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                            contentDescriptionText = stringResource(R.string.cd_ipv4_used),
                         )
                     }
                     if (result.proxyUsed) {
@@ -1033,7 +1039,11 @@ private fun CurlHistoryRow(
             }
         }
         Spacer(Modifier.width(8.dp))
-        HistoryContextBadges(isIpv6 = entry.isIpv6, isProxyfied = entry.proxyUsed)
+        HistoryContextBadges(
+            isIpv6 = entry.isIpv6,
+            isProxyfied = entry.proxyUsed,
+            isForcedIpv4 = entry.forceIpv4,
+        )
         if (entry.statusLabel.isNotBlank()) {
             val isFailure = entry.statusLabel.startsWith("curl (") || entry.statusLabel == "Error"
             val httpCode = entry.statusLabel.removePrefix("HTTP ").toIntOrNull()

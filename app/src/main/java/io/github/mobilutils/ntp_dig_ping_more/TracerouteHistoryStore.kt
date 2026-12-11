@@ -22,6 +22,7 @@ data class TracerouteHistoryEntry(
     val host: String,
     val status: TracerouteStatus,
     val isIpv6: Boolean = false,
+    val forceIpv4: Boolean = false,
 )
 
 /**
@@ -49,7 +50,7 @@ class TracerouteHistoryStore(private val context: Context) {
     suspend fun save(history: List<TracerouteHistoryEntry>) {
         context.tracerouteHistoryDataStore.edit { prefs ->
             prefs[KEY] = history.take(MAX_ENTRIES).joinToString(ENTRY_SEP) { entry ->
-                "${entry.timestamp}$FIELD_SEP${entry.host}$FIELD_SEP${entry.status.name}$FIELD_SEP${entry.isIpv6}"
+                "${entry.timestamp}$FIELD_SEP${entry.host}$FIELD_SEP${entry.status.name}$FIELD_SEP${entry.isIpv6}$FIELD_SEP${entry.forceIpv4}"
             }
         }
     }
@@ -68,11 +69,13 @@ class TracerouteHistoryStore(private val context: Context) {
                         else          -> TracerouteStatus.ALL_FAILED
                     }
                     val isIpv6 = parts.getOrNull(3)?.toBooleanStrictOrNull() ?: false
+                    val forceIpv4 = parts.getOrNull(4)?.toBooleanStrictOrNull() ?: false
                     TracerouteHistoryEntry(
                         timestamp = parts[0],
                         host      = parts[1],
                         status    = status,
                         isIpv6    = isIpv6,
+                        forceIpv4 = forceIpv4,
                     )
                 } else null
             }

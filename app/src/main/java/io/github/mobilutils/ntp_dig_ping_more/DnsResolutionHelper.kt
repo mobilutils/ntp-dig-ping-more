@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.xbill.DNS.AAAARecord
+import org.xbill.DNS.ARecord
 import org.xbill.DNS.DClass
 import org.xbill.DNS.Message
 import org.xbill.DNS.Name
@@ -35,20 +36,35 @@ import javax.net.ssl.SSLSocketFactory
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+enum class DnsAddressFamily {
+    SYSTEM,
+    IPV4_ONLY,
+    IPV6_ONLY,
+}
+
 /** Thrown when explicit AAAA DNS resolution finds no IPv6 (AAAA) record for [host]. */
 class NoAaaaRecordException(val host: String) :
     UnknownHostException("No AAAA record found for \"$host\"")
+
+/** Thrown when explicit A DNS resolution finds no IPv4 (A) record for [host]. */
+class NoARecordException(val host: String) :
+    UnknownHostException("No A record found for \"$host\"")
 
 /** Thrown when IPv6 operation is requested on a device/network without a routable IPv6 address. */
 class NoIpv6NetworkException(
     message: String = "Device has no routable IPv6 address",
 ) : IOException(message)
 
+/** Thrown when IPv4 operation is requested on a device/network without a routable IPv4 address. */
+class NoIpv4NetworkException(
+    message: String = "Device has no routable IPv4 address",
+) : IOException(message)
+
 /**
- * Abstraction for host resolution and device IPv6 availability checks.
+ * Abstraction for host resolution and device IPv6/IPv4 availability checks.
  *
  * Extracted as an interface so repositories, ViewModels, and unit tests can
- * verify literal IP bypass, AAAA-only resolution, and IPv4-only device handling.
+ * verify literal IP bypass, AAAA-only / A-only resolution, and single-stack device handling.
  */
 interface HostResolver {
     /**
@@ -61,6 +77,21 @@ interface HostResolver {
     suspend fun resolve(host: String, forceIpv6: Boolean): InetAddress
 
     /**
+     * Resolves [host] to an [InetAddress] honoring [addressFamily].
+     */
+    suspend fun resolve(host: String, addressFamily: DnsAddressFamily): InetAddress = when (addressFamily) {
+        DnsAddressFamily.IPV6_ONLY -> resolve(host, true)
+        DnsAddressFamily.SYSTEM -> resolve(host, false)
+        DnsAddressFamily.IPV4_ONLY -> {
+            val resolved = resolve(host, false)
+            if (resolved !is Inet4Address && !DnsResolutionHelper.isLiteralAddress(host)) {
+                throw NoARecordException(host)
+            }
+            resolved
+        }
+    }
+
+    /**
      * Resolves [host] to all matching [InetAddress] records in order.
      *
      * Default delegates to [resolve] so existing test fakes remain compatible.
@@ -69,15 +100,39 @@ interface HostResolver {
         listOf(resolve(host, forceIpv6))
 
     /**
+     * Resolves [host] to all matching [InetAddress] records honoring [addressFamily].
+     */
+    suspend fun resolveAll(host: String, addressFamily: DnsAddressFamily): List<InetAddress> = when (addressFamily) {
+        DnsAddressFamily.IPV6_ONLY -> resolveAll(host, true)
+        DnsAddressFamily.SYSTEM -> resolveAll(host, false)
+        DnsAddressFamily.IPV4_ONLY -> {
+            val resolved = resolveAll(host, false)
+            if (DnsResolutionHelper.isLiteralAddress(host)) {
+                resolved
+            } else {
+                val ipv4 = resolved.filterIsInstance<Inet4Address>()
+                if (ipv4.isEmpty()) throw NoARecordException(host)
+                ipv4
+            }
+        }
+    }
+
+    /**
      * Returns `true` if the device's active network (or interfaces) currently has
      * at least one routable (non-link-local, non-loopback) IPv6 address.
      */
     fun hasDeviceIpv6Address(): Boolean
+
+    /**
+     * Returns `true` if the device's active network (or interfaces) currently has
+     * at least one non-loopback IPv4 address.
+     */
+    fun hasDeviceIpv4Address(): Boolean = true
 }
 
 /**
  * Default [HostResolver] implementation using Android [DnsResolver] (API 29+)
- * and `dnsjava` `Type.AAAA` against the active network's DNS servers (API 26–28).
+ * and `dnsjava` `Type.AAAA` / `Type.A` against the active network's DNS servers (API 26–28).
  */
 class AndroidHostResolver(
     private val context: Context? = null,
@@ -86,11 +141,20 @@ class AndroidHostResolver(
     override suspend fun resolve(host: String, forceIpv6: Boolean): InetAddress =
         DnsResolutionHelper.resolveHost(host = host, forceIpv6 = forceIpv6, context = context)
 
+    override suspend fun resolve(host: String, addressFamily: DnsAddressFamily): InetAddress =
+        DnsResolutionHelper.resolveHost(host = host, addressFamily = addressFamily, context = context)
+
     override suspend fun resolveAll(host: String, forceIpv6: Boolean): List<InetAddress> =
         DnsResolutionHelper.resolveAllHosts(host = host, forceIpv6 = forceIpv6, context = context)
 
+    override suspend fun resolveAll(host: String, addressFamily: DnsAddressFamily): List<InetAddress> =
+        DnsResolutionHelper.resolveAllHosts(host = host, addressFamily = addressFamily, context = context)
+
     override fun hasDeviceIpv6Address(): Boolean =
         DnsResolutionHelper.hasDeviceIpv6Address(context)
+
+    override fun hasDeviceIpv4Address(): Boolean =
+        DnsResolutionHelper.hasDeviceIpv4Address(context)
 }
 
 /**
@@ -159,14 +223,36 @@ object DnsResolutionHelper {
      *  - IPv4 literal -> `false` (even if global [forceIpv6] is `true`)
      *  - FQDN -> [forceIpv6]
      */
-    fun isEffectiveIpv6(hostOrUrl: String, forceIpv6: Boolean): Boolean {
+    fun isEffectiveIpv6(hostOrUrl: String, forceIpv6: Boolean): Boolean =
+        isEffectiveIpv6(
+            hostOrUrl = hostOrUrl,
+            addressFamily = if (forceIpv6) DnsAddressFamily.IPV6_ONLY else DnsAddressFamily.SYSTEM,
+        )
+
+    /**
+     * Computes whether an operation targeting [hostOrUrl] effectively runs as IPv6
+     * under [addressFamily].
+     */
+    fun isEffectiveIpv6(hostOrUrl: String, addressFamily: DnsAddressFamily): Boolean {
         val host = extractHostFromInput(hostOrUrl)
-        if (host.isEmpty()) return forceIpv6
+        val wantIpv6 = addressFamily == DnsAddressFamily.IPV6_ONLY
+        if (host.isEmpty()) return wantIpv6
         return when (parseLiteralAddress(host)) {
             is Inet6Address -> true
             is Inet4Address -> false
-            else -> forceIpv6
+            else -> wantIpv6
         }
+    }
+
+    /**
+     * Returns `true` when [addressFamily] is [DnsAddressFamily.IPV4_ONLY] and [hostOrUrl]
+     * is an FQDN (not a literal IPv4/IPv6 address, which bypasses DNS).
+     */
+    fun isEffectiveForcedIpv4(hostOrUrl: String, addressFamily: DnsAddressFamily): Boolean {
+        if (addressFamily != DnsAddressFamily.IPV4_ONLY) return false
+        val host = extractHostFromInput(hostOrUrl)
+        if (host.isEmpty()) return true
+        return parseLiteralAddress(host) == null
     }
 
     /**
@@ -213,30 +299,56 @@ object DnsResolutionHelper {
         host: String,
         forceIpv6: Boolean,
         context: Context? = null,
+    ): InetAddress = resolveHost(
+        host = host,
+        addressFamily = if (forceIpv6) DnsAddressFamily.IPV6_ONLY else DnsAddressFamily.SYSTEM,
+        context = context,
+    )
+
+    /**
+     * Resolves [host] to an [InetAddress] honoring [addressFamily].
+     *
+     * - Literal IPv4/IPv6 strings bypass DNS lookup completely.
+     * - [DnsAddressFamily.SYSTEM] uses standard [InetAddress.getByName].
+     * - [DnsAddressFamily.IPV6_ONLY] queries AAAA records with no IPv4 fallback.
+     * - [DnsAddressFamily.IPV4_ONLY] queries A records with no IPv6 fallback.
+     */
+    suspend fun resolveHost(
+        host: String,
+        addressFamily: DnsAddressFamily,
+        context: Context? = null,
     ): InetAddress {
         val trimmed = host.trim()
         if (trimmed.isEmpty()) throw UnknownHostException("Empty host")
 
         val literal = parseLiteralAddress(trimmed)
         if (literal != null) {
-            if (forceIpv6 && literal !is Inet4Address && context != null && !hasDeviceIpv6Address(context)) {
+            if (addressFamily == DnsAddressFamily.IPV6_ONLY && literal !is Inet4Address && context != null && !hasDeviceIpv6Address(context)) {
                 throw NoIpv6NetworkException()
+            }
+            if (addressFamily == DnsAddressFamily.IPV4_ONLY && literal is Inet4Address && !literal.isLoopbackAddress && context != null && !hasDeviceIpv4Address(context)) {
+                throw NoIpv4NetworkException()
             }
             return literal
         }
 
-        if (forceIpv6 && context != null && !hasDeviceIpv6Address(context)) {
+        if (addressFamily == DnsAddressFamily.IPV6_ONLY && context != null && !hasDeviceIpv6Address(context)) {
             throw NoIpv6NetworkException()
+        }
+        if (addressFamily == DnsAddressFamily.IPV4_ONLY && context != null && !hasDeviceIpv4Address(context)) {
+            throw NoIpv4NetworkException()
         }
 
         return withContext(Dispatchers.IO) {
-            if (!forceIpv6) {
-                InetAddress.getByName(trimmed).also { resolved ->
+            when (addressFamily) {
+                DnsAddressFamily.SYSTEM -> InetAddress.getByName(trimmed).also { resolved ->
                     AppLogger.d(LogCategory.DNS, "Resolved $trimmed -> ${resolved.hostAddress}")
                 }
-            } else {
-                resolveAaaa(trimmed, context).also { resolved ->
+                DnsAddressFamily.IPV6_ONLY -> resolveAaaa(trimmed, context).also { resolved ->
                     AppLogger.d(LogCategory.DNS, "Resolved AAAA $trimmed -> ${resolved.hostAddress}")
+                }
+                DnsAddressFamily.IPV4_ONLY -> resolveA(trimmed, context).also { resolved ->
+                    AppLogger.d(LogCategory.DNS, "Resolved A $trimmed -> ${resolved.hostAddress}")
                 }
             }
         }
@@ -253,29 +365,50 @@ object DnsResolutionHelper {
         host: String,
         forceIpv6: Boolean,
         context: Context? = null,
+    ): List<InetAddress> = resolveAllHosts(
+        host = host,
+        addressFamily = if (forceIpv6) DnsAddressFamily.IPV6_ONLY else DnsAddressFamily.SYSTEM,
+        context = context,
+    )
+
+    /**
+     * Resolves [host] to all matching [InetAddress] records honoring [addressFamily].
+     */
+    suspend fun resolveAllHosts(
+        host: String,
+        addressFamily: DnsAddressFamily,
+        context: Context? = null,
     ): List<InetAddress> {
         val trimmed = host.trim()
         if (trimmed.isEmpty()) throw UnknownHostException("Empty host")
 
         val literal = parseLiteralAddress(trimmed)
         if (literal != null) {
-            if (forceIpv6 && literal !is Inet4Address && context != null && !hasDeviceIpv6Address(context)) {
+            if (addressFamily == DnsAddressFamily.IPV6_ONLY && literal !is Inet4Address && context != null && !hasDeviceIpv6Address(context)) {
                 throw NoIpv6NetworkException()
+            }
+            if (addressFamily == DnsAddressFamily.IPV4_ONLY && literal is Inet4Address && !literal.isLoopbackAddress && context != null && !hasDeviceIpv4Address(context)) {
+                throw NoIpv4NetworkException()
             }
             return listOf(literal)
         }
 
-        if (forceIpv6 && context != null && !hasDeviceIpv6Address(context)) {
+        if (addressFamily == DnsAddressFamily.IPV6_ONLY && context != null && !hasDeviceIpv6Address(context)) {
             throw NoIpv6NetworkException()
+        }
+        if (addressFamily == DnsAddressFamily.IPV4_ONLY && context != null && !hasDeviceIpv4Address(context)) {
+            throw NoIpv4NetworkException()
         }
 
         return withContext(Dispatchers.IO) {
-            if (!forceIpv6) {
-                val all = InetAddress.getAllByName(trimmed).toList()
-                if (all.isEmpty()) throw UnknownHostException(trimmed)
-                all
-            } else {
-                resolveAllAaaa(trimmed, context)
+            when (addressFamily) {
+                DnsAddressFamily.SYSTEM -> {
+                    val all = InetAddress.getAllByName(trimmed).toList()
+                    if (all.isEmpty()) throw UnknownHostException(trimmed)
+                    all
+                }
+                DnsAddressFamily.IPV6_ONLY -> resolveAllAaaa(trimmed, context)
+                DnsAddressFamily.IPV4_ONLY -> resolveAllA(trimmed, context)
             }
         }
     }
@@ -305,6 +438,33 @@ object DnsResolutionHelper {
 
         if (resolved.isEmpty()) throw NoAaaaRecordException(host)
         resolved.map { addr -> Inet6Address.getByAddress(host, addr.address, null) }
+    }
+
+    /**
+     * Explicitly resolves [host] via A DNS record only (no IPv6 fallback).
+     * Wraps the resulting IPv4 bytes with the original [host] name so callers
+     * preserve TLS SNI and HTTP `Host` headers without triggering another DNS lookup.
+     */
+    suspend fun resolveA(
+        host: String,
+        context: Context? = null,
+    ): Inet4Address = resolveAllA(host, context).first()
+
+    /**
+     * Explicitly resolves all A DNS records for [host] (no IPv6 fallback).
+     */
+    suspend fun resolveAllA(
+        host: String,
+        context: Context? = null,
+    ): List<Inet4Address> = withContext(Dispatchers.IO) {
+        val resolved: List<Inet4Address> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && context != null) {
+            resolveAllAViaPlatformDnsResolver(host, context)
+        } else {
+            resolveAllAViaDnsJava(host, context)
+        }
+
+        if (resolved.isEmpty()) throw NoARecordException(host)
+        resolved.map { addr -> InetAddress.getByAddress(host, addr.address) as Inet4Address }
     }
 
     /**
@@ -344,6 +504,45 @@ object DnsResolutionHelper {
         return !address.isLoopbackAddress &&
             !address.isLinkLocalAddress &&
             !address.isSiteLocalAddress &&
+            !address.isAnyLocalAddress &&
+            !address.isMulticastAddress
+    }
+
+    /**
+     * Returns `true` if the device has at least one non-loopback IPv4 address
+     * on the active network (or any non-loopback interface when [context] is null
+     * or `LinkProperties` is unavailable).
+     */
+    fun hasDeviceIpv4Address(context: Context?): Boolean {
+        if (context != null) {
+            val fromConnectivity = runCatching {
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                val activeNetwork = cm?.activeNetwork
+                val linkProps = if (activeNetwork != null) cm.getLinkProperties(activeNetwork) else null
+                linkProps?.linkAddresses?.any { isRoutableIpv4(it.address) }
+            }.getOrNull()
+            if (fromConnectivity != null) {
+                return fromConnectivity
+            }
+        }
+
+        return runCatching {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return false
+            while (interfaces.hasMoreElements()) {
+                val nif = interfaces.nextElement()
+                if (!nif.isUp || nif.isLoopback) continue
+                val addrs = nif.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    if (isRoutableIpv4(addrs.nextElement())) return true
+                }
+            }
+            false
+        }.getOrDefault(false)
+    }
+
+    internal fun isRoutableIpv4(address: InetAddress?): Boolean {
+        if (address !is Inet4Address) return false
+        return !address.isLoopbackAddress &&
             !address.isAnyLocalAddress &&
             !address.isMulticastAddress
     }
@@ -393,6 +592,54 @@ object DnsResolutionHelper {
             } catch (e: Exception) {
                 if (continuation.isActive) {
                     continuation.resumeWithException(NoAaaaRecordException(host))
+                }
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private suspend fun resolveAllAViaPlatformDnsResolver(
+        host: String,
+        context: Context,
+    ): List<Inet4Address> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return emptyList()
+
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val activeNetwork = cm?.activeNetwork
+        val executor = Executor { runnable -> runnable.run() }
+
+        return suspendCancellableCoroutine { continuation ->
+            val signal = CancellationSignal()
+            continuation.invokeOnCancellation { signal.cancel() }
+
+            val callback = object : DnsResolver.Callback<List<InetAddress>> {
+                override fun onAnswer(answer: List<InetAddress>, rcode: Int) {
+                    val ipv4s = answer.filterIsInstance<Inet4Address>()
+                    if (continuation.isActive) {
+                        continuation.resume(ipv4s)
+                    }
+                }
+
+                override fun onError(error: DnsResolver.DnsException) {
+                    if (continuation.isActive) {
+                        continuation.resumeWithException(NoARecordException(host))
+                    }
+                }
+            }
+
+            try {
+                DnsResolver.getInstance().query(
+                    activeNetwork,
+                    host,
+                    DnsResolver.TYPE_A,
+                    DnsResolver.FLAG_EMPTY,
+                    executor,
+                    signal,
+                    callback,
+                )
+            } catch (e: Exception) {
+                if (continuation.isActive) {
+                    continuation.resumeWithException(NoARecordException(host))
                 }
             }
         }
@@ -460,6 +707,59 @@ object DnsResolutionHelper {
         }.getOrDefault(emptyList())
     }
 
+    // ── dnsjava Type.A fallback (API 26–28 & JVM tests) ───────────────────────
+
+    internal fun resolveAViaDnsJava(
+        host: String,
+        context: Context?,
+    ): Inet4Address? = resolveAllAViaDnsJava(host, context).firstOrNull()
+
+    internal fun resolveAllAViaDnsJava(
+        host: String,
+        context: Context?,
+    ): List<Inet4Address> {
+        val name = try {
+            val raw = if (host.endsWith(".")) host else "$host."
+            Name.fromString(raw)
+        } catch (_: Exception) {
+            return emptyList()
+        }
+
+        val dnsServers = getActiveDnsServers(context)
+        if (dnsServers.isNotEmpty()) {
+            for (dnsServer in dnsServers) {
+                val results = queryDnsServerForAllA(name, dnsServer)
+                if (results.isNotEmpty()) return results
+            }
+            return emptyList()
+        }
+
+        val defaultResults = queryDnsServerForAllA(name, null)
+        if (defaultResults.isNotEmpty()) return defaultResults
+
+        return runCatching {
+            InetAddress.getAllByName(host).filterIsInstance<Inet4Address>()
+        }.getOrDefault(emptyList())
+    }
+
+    private fun queryDnsServerForAllA(name: Name, dnsServer: InetAddress?): List<Inet4Address> {
+        return runCatching {
+            val resolver = if (dnsServer != null) {
+                SimpleResolver().apply {
+                    setAddress(InetSocketAddress(dnsServer, 53))
+                }
+            } else {
+                SimpleResolver()
+            }
+            resolver.setTimeout(DNS_TIMEOUT)
+            val query = Message.newQuery(Record.newRecord(name, Type.A, DClass.IN))
+            val response = resolver.send(query)
+            val answers = response.getSection(Section.ANSWER) ?: emptyList()
+            answers.filterIsInstance<ARecord>()
+                .mapNotNull { it.address as? Inet4Address }
+        }.getOrDefault(emptyList())
+    }
+
     // ── HTTP/HTTPS IPv6 connection helpers (for HttpURLConnection callers) ────
 
     /**
@@ -506,8 +806,8 @@ object DnsResolutionHelper {
     }
 
     /**
-     * Opens an [HttpURLConnection] to [urlStr], enforcing [hostResolver] AAAA resolution,
-     * [java.net.Proxy.NO_PROXY] (preventing system ProxySelector IPv4 fallback), and manual
+     * Opens an [HttpURLConnection] to [urlStr], enforcing [hostResolver] AAAA/A resolution,
+     * [java.net.Proxy.NO_PROXY] (preventing system ProxySelector address-family fallback), and manual
      * redirect resolution when [forceIpv6] is `true` on a direct connection.
      */
     suspend fun openHttpConnection(
@@ -519,18 +819,44 @@ object DnsResolutionHelper {
         connectTimeoutMs: Int = 10_000,
         readTimeoutMs: Int = 10_000,
         configure: (java.net.HttpURLConnection) -> Unit = {},
+    ): Pair<java.net.HttpURLConnection, String?> = openHttpConnection(
+        urlStr = urlStr,
+        proxy = proxy,
+        addressFamily = if (forceIpv6) DnsAddressFamily.IPV6_ONLY else DnsAddressFamily.SYSTEM,
+        hostResolver = hostResolver,
+        method = method,
+        connectTimeoutMs = connectTimeoutMs,
+        readTimeoutMs = readTimeoutMs,
+        configure = configure,
+    )
+
+    /**
+     * Opens an [HttpURLConnection] to [urlStr], enforcing [hostResolver] AAAA or A resolution
+     * according to [addressFamily], [java.net.Proxy.NO_PROXY] (preventing system ProxySelector
+     * address-family fallback), and manual redirect resolution on direct connections.
+     */
+    suspend fun openHttpConnection(
+        urlStr: String,
+        proxy: java.net.Proxy?,
+        addressFamily: DnsAddressFamily,
+        hostResolver: HostResolver,
+        method: String = "GET",
+        connectTimeoutMs: Int = 10_000,
+        readTimeoutMs: Int = 10_000,
+        configure: (java.net.HttpURLConnection) -> Unit = {},
     ): Pair<java.net.HttpURLConnection, String?> {
         var currentUrl = java.net.URL(urlStr)
         var currentMethod = method
         val maxRedirects = 5
+        val enforceFamily = addressFamily != DnsAddressFamily.SYSTEM
 
         for (hop in 0..maxRedirects) {
             val isDirect = proxy == null || proxy.type() == java.net.Proxy.Type.DIRECT
             val literal = parseLiteralAddress(currentUrl.host)
             var resolvedIp: String? = literal?.hostAddress
 
-            val conn: java.net.HttpURLConnection = if (forceIpv6 && isDirect) {
-                val resolvedAddr = hostResolver.resolve(currentUrl.host, true)
+            val conn: java.net.HttpURLConnection = if (enforceFamily && isDirect) {
+                val resolvedAddr = hostResolver.resolve(currentUrl.host, addressFamily)
                 resolvedIp = resolvedAddr.hostAddress
                 val connUrl = if (literal == null) {
                     rewriteUrlHost(currentUrl, resolvedAddr)
@@ -566,7 +892,7 @@ object DnsResolutionHelper {
             conn.readTimeout = readTimeoutMs
             configure(conn)
 
-            if (!(forceIpv6 && isDirect)) {
+            if (!(enforceFamily && isDirect)) {
                 return conn to resolvedIp
             }
 

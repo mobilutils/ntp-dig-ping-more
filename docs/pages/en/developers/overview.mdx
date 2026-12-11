@@ -207,6 +207,7 @@ All global settings live in a single DataStore file named `"app_settings"`:
 |---|---|---|---|
 | `timeout_seconds` | `Int` | 30 | Global operation timeout (1–60s) |
 | `ipv6_dns_resolution` | `Boolean` | false | Force AAAA-only DNS lookup across supported tools |
+| `ipv4_dns_resolution` | `Boolean` | false | Force A-only DNS lookup across supported tools (mutually exclusive with `ipv6_dns_resolution`) |
 | `proxy_enabled` | `Boolean` | false | Proxy routing toggle |
 | `proxy_pac_url` | `String` | `""` | PAC script URL |
 | `proxy_last_tested` | `Long` | `0L` | Last proxy test epoch millis |

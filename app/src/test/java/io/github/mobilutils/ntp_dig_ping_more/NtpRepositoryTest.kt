@@ -146,4 +146,35 @@ class NtpRepositoryTest {
         assertTrue(result is NtpResult.Error)
         assertEquals("Device has no routable IPv6 address", (result as NtpResult.Error).message)
     }
+
+    @Test
+    fun `query with IPV4_ONLY returns DnsFailure noARecord and handles NoIpv4NetworkException`() = runTest {
+        val noAResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress =
+                java.net.InetAddress.getLoopbackAddress()
+            override suspend fun resolve(host: String, addressFamily: DnsAddressFamily): java.net.InetAddress {
+                if (addressFamily == DnsAddressFamily.IPV4_ONLY) throw NoARecordException(host)
+                return java.net.InetAddress.getLoopbackAddress()
+            }
+            override fun hasDeviceIpv6Address(): Boolean = true
+            override fun hasDeviceIpv4Address(): Boolean = true
+        }
+        val repo1 = NtpRepository(hostResolver = noAResolver)
+        val dnsRes = repo1.query("ipv6-only.example.com", 123, DnsAddressFamily.IPV4_ONLY)
+        assertTrue(dnsRes is NtpResult.DnsFailure)
+        assertTrue((dnsRes as NtpResult.DnsFailure).noARecord)
+
+        val noV4NetResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress =
+                throw NoIpv4NetworkException()
+            override suspend fun resolve(host: String, addressFamily: DnsAddressFamily): java.net.InetAddress =
+                throw NoIpv4NetworkException()
+            override fun hasDeviceIpv6Address(): Boolean = true
+            override fun hasDeviceIpv4Address(): Boolean = false
+        }
+        val repo2 = NtpRepository(hostResolver = noV4NetResolver)
+        val netRes = repo2.query("time.google.com", 123, DnsAddressFamily.IPV4_ONLY)
+        assertTrue(netRes is NtpResult.Error)
+        assertEquals("Device has no routable IPv4 address", (netRes as NtpResult.Error).message)
+    }
 }

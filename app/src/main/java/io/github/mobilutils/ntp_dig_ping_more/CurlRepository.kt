@@ -173,12 +173,21 @@ data class CurlRequest(
     val compressed: Boolean = false,
     val forceIpv6: Boolean = false,
     val strictIpv6Flag: Boolean = false,
+    val forceIpv4: Boolean = false,
+    val strictIpv4Flag: Boolean = false,
     val method: String? = null,
     val headers: List<Pair<String, String>> = emptyList(),
     val userAgent: String? = null,
     val maxTimeSec: Int = 30,
     val resolveRules: List<CurlResolveRule> = emptyList(),
-)
+) {
+    internal val effectiveDnsFamily: DnsAddressFamily
+        get() = when {
+            forceIpv6 -> DnsAddressFamily.IPV6_ONLY
+            forceIpv4 -> DnsAddressFamily.IPV4_ONLY
+            else -> DnsAddressFamily.SYSTEM
+        }
+}
 
 data class CurlResult(
     val lines: List<CurlLine>,
@@ -190,6 +199,7 @@ data class CurlResult(
     val durationMs: Long = 0L,
     val truncated: Boolean = false,
     val resolveOverrideIp: String? = null,
+    val isForcedIpv4: Boolean = false,
 ) {
     fun toPlainText(): String = lines.joinToString("\n") { it.text }
 }
@@ -600,7 +610,9 @@ class CurlRepository(
         var currentHeaders = request.headers
         var redirectCount = 0
         var proxyUsed = false
-        var effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(currentHost, request.forceIpv6)
+        val targetDnsFamily = request.effectiveDnsFamily
+        var effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(currentHost, targetDnsFamily)
+        var effectiveForcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(currentHost, targetDnsFamily)
         var tlsBypassedWarning = false
         var lastRemoteIp: String? = null
         var resolveOverrideIp: String? = null
@@ -636,7 +648,12 @@ class CurlRepository(
                 val proxy: Proxy? = if (matchedResolveRule != null) {
                     null
                 } else if (proxyResolver != null) {
-                    when (val resolution = proxyResolver.resolveProxyStrict(hopUrl, forceIpv6Override = request.forceIpv6)) {
+                    val resolution = when (targetDnsFamily) {
+                        DnsAddressFamily.IPV6_ONLY -> proxyResolver.resolveProxyStrict(hopUrl, forceIpv6Override = true)
+                        DnsAddressFamily.IPV4_ONLY -> proxyResolver.resolveProxyStrict(hopUrl, addressFamilyOverride = DnsAddressFamily.IPV4_ONLY)
+                        DnsAddressFamily.SYSTEM -> proxyResolver.resolveProxyStrict(hopUrl, forceIpv6Override = false)
+                    }
+                    when (resolution) {
                         is ProxyResolutionResult.Resolved -> resolution.proxy
                         is ProxyResolutionResult.NoProxyConfigured -> null
                         is ProxyResolutionResult.PacFetchFailed -> {
@@ -662,8 +679,11 @@ class CurlRepository(
                         targetHost = currentHost,
                         strictIpv6Flag = request.strictIpv6Flag,
                         preferIpv6 = request.forceIpv6,
+                        strictIpv4Flag = request.strictIpv4Flag,
+                        preferIpv4 = request.forceIpv4,
                     )
                     effectiveIpv6 = pinnedAddrs.firstOrNull() is Inet6Address
+                    effectiveForcedIpv4 = false
                     if (resolveOverrideIp == null) {
                         resolveOverrideIp = pinnedAddrs.firstOrNull()?.hostAddress
                             ?: matchedResolveRule.addresses.firstOrNull()
@@ -676,15 +696,16 @@ class CurlRepository(
                     }
                     pinnedAddrs
                 } else if (!isProxied) {
-                    effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(currentHost, request.forceIpv6)
+                    effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(currentHost, targetDnsFamily)
+                    effectiveForcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(currentHost, targetDnsFamily)
                     val addrs = try {
-                        hostResolver.resolveAll(currentHost, request.forceIpv6)
+                        hostResolver.resolveAll(currentHost, targetDnsFamily)
                     } catch (e: Throwable) {
                         if (request.verbose) {
                             outputLines.add(
                                 CurlLine(
                                     CurlLineKind.INFO,
-                                    "* DNS lookup failed for $currentHost (ipv6Only=${request.forceIpv6}): ${e.message ?: e::class.java.simpleName}",
+                                    "* DNS lookup failed for $currentHost (dnsFamily=$targetDnsFamily): ${e.message ?: e::class.java.simpleName}",
                                 )
                             )
                         }
@@ -710,7 +731,8 @@ class CurlRepository(
                     }
                     addrs
                 } else {
-                    effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(currentHost, request.forceIpv6)
+                    effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(currentHost, targetDnsFamily)
+                    effectiveForcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(currentHost, targetDnsFamily)
                     timeNamelookup = elapsedSec()
                     emptyList()
                 }
@@ -747,7 +769,7 @@ class CurlRepository(
                                 proxy = proxy,
                                 sslFactory = sslCtx.socketFactory,
                                 hostResolver = hostResolver,
-                                forceIpv6 = request.forceIpv6,
+                                addressFamily = targetDnsFamily,
                                 connectTimeoutMs = connectTimeout,
                                 readTimeoutMs = readTimeout,
                                 onSocketCreated = { activeSocketRef.set(it) },
@@ -770,9 +792,13 @@ class CurlRepository(
 
                     isHttpProxy && !currentHttps -> {
                         val proxyAddr = proxy!!.address() as InetSocketAddress
-                        val resolvedProxyAddr = if (proxyAddr.isUnresolved || (request.forceIpv6 && proxyAddr.address !is Inet6Address)) {
+                        val resolvedProxyAddr = if (
+                            proxyAddr.isUnresolved ||
+                            (targetDnsFamily == DnsAddressFamily.IPV6_ONLY && proxyAddr.address !is Inet6Address) ||
+                            (targetDnsFamily == DnsAddressFamily.IPV4_ONLY && proxyAddr.address !is Inet4Address)
+                        ) {
                             try {
-                                hostResolver.resolve(proxyAddr.hostString, request.forceIpv6)
+                                hostResolver.resolve(proxyAddr.hostString, targetDnsFamily)
                             } catch (e: UnknownHostException) {
                                 throw CurlProxyException("Could not resolve proxy host ${proxyAddr.hostString}: ${e.message ?: "unknown host"}")
                             }
@@ -1158,6 +1184,7 @@ class CurlRepository(
                 durationMs = totalDurationMs,
                 truncated = lastTruncated,
                 resolveOverrideIp = resolveOverrideIp,
+                isForcedIpv4 = effectiveForcedIpv4,
             )
         } catch (e: CancellationException) {
             throw e
@@ -1180,6 +1207,7 @@ class CurlRepository(
                 durationMs = elapsedMs().coerceAtLeast(0L),
                 truncated = lastTruncated,
                 resolveOverrideIp = resolveOverrideIp,
+                isForcedIpv4 = effectiveForcedIpv4,
             )
         } finally {
             completionHandle.dispose()
@@ -1207,6 +1235,8 @@ class CurlRepository(
         targetHost: String,
         strictIpv6Flag: Boolean,
         preferIpv6: Boolean,
+        strictIpv4Flag: Boolean = false,
+        preferIpv4: Boolean = false,
     ): List<InetAddress> {
         val parsed = rule.addresses.map { addrStr ->
             val literal = DnsResolutionHelper.parseLiteralAddress(addrStr)
@@ -1227,10 +1257,22 @@ class CurlRepository(
                 }
                 v6
             }
+            strictIpv4Flag -> {
+                val v4 = parsed.filterIsInstance<Inet4Address>()
+                if (v4.isEmpty()) {
+                    throw UnknownHostException("No IPv4 address in --resolve for $targetHost")
+                }
+                v4
+            }
             preferIpv6 -> {
                 val v6 = parsed.filterIsInstance<Inet6Address>()
                 val v4 = parsed.filter { it !is Inet6Address }
                 v6 + v4
+            }
+            preferIpv4 -> {
+                val v4 = parsed.filterIsInstance<Inet4Address>()
+                val v6 = parsed.filterIsInstance<Inet6Address>()
+                v4 + v6
             }
             else -> parsed
         }
@@ -1633,8 +1675,12 @@ class CurlRepository(
     ): Pair<Int, String> = when (error) {
         is NoIpv6NetworkException ->
             6 to (error.message ?: "Device has no routable IPv6 address")
+        is NoIpv4NetworkException ->
+            6 to (error.message ?: "Device has no routable IPv4 address")
         is NoAaaaRecordException ->
             6 to "curl: (6) ${error.message ?: "No AAAA record found for \"$host\""}"
+        is NoARecordException ->
+            6 to "curl: (6) ${error.message ?: "No A record found for \"$host\""}"
         is UnknownHostException -> {
             val detail = error.message?.takeIf { it.isNotBlank() && !it.equals(host, ignoreCase = true) }
             val msg = if (detail != null) {

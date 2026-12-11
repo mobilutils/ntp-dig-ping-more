@@ -292,6 +292,15 @@ class ShowMDMConfigurationsViewModel(
                     isSet = config.ipv6DnsResolution != null,
                 ),
                 MdmRestrictionField(
+                    key = "ipv4_dns_resolution",
+                    titleResId = R.string.mdm_ipv4_dns_resolution_title,
+                    type = "bool",
+                    category = MdmFieldCategory.NETWORK,
+                    defaultValue = "false",
+                    value = config.ipv4DnsResolution?.toString(),
+                    isSet = config.ipv4DnsResolution != null,
+                ),
+                MdmRestrictionField(
                     key = "proxy_enabled",
                     titleResId = R.string.mdm_proxy_enabled_title,
                     type = "bool",

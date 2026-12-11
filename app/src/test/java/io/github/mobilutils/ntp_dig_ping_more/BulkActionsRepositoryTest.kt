@@ -532,7 +532,8 @@ class BulkActionsRepositoryTest {
         val result = repo.executeSingleCommand("NTP_BAD", "ntp -p 70000 time.cloudflare.com")
 
         assertTrue(result is BulkCommandError)
-        coVerify(exactly = 0) { mockNtpRepo.query(any(), any(), any()) }
+        coVerify(exactly = 0) { mockNtpRepo.query(any(), any(), any<DnsAddressFamily>()) }
+        coVerify(exactly = 0) { mockNtpRepo.query(any(), any(), any<Boolean>()) }
     }
 
     // ────────────────────────────────────────────────────────────────
@@ -590,9 +591,59 @@ class BulkActionsRepositoryTest {
             "port-scan 500-100 example.com",
             "port-scan -p 80 -t abc example.com",
             "port-scan --bogus example.com",
+            "port-scan --ipv4 --ipv6 example.com",
         ).forEach { cmd ->
             val res = BulkActionsRepository.parsePortScanCommand(cmd)
             assertTrue("Expected Error for '$cmd', got $res", res is BulkActionsRepository.Companion.PortScanCommandParseResult.Error)
+        }
+    }
+
+    @Test
+    fun `ipv4 flag supported on all 7 tools and combining --ipv4 with --ipv6 fails fast`() = runTest {
+        val ntpV4 = BulkActionsRepository.parseNtpCommand("ntp --ipv4 -p 123 time.google.com")
+            as BulkActionsRepository.Companion.NtpCommandParseResult.Success
+        assertEquals(DnsAddressFamily.IPV4_ONLY, ntpV4.addressFamily)
+
+        val scanV4 = BulkActionsRepository.parsePortScanCommand("port-scan -p 80,443 --ipv4 example.com")
+            as BulkActionsRepository.Companion.PortScanCommandParseResult.Success
+        assertEquals(DnsAddressFamily.IPV4_ONLY, scanV4.addressFamily)
+
+        val traceV4 = BulkActionsRepository.parseTracertCommand("tracert --ipv4 -m 10 example.com")
+            as BulkActionsRepository.Companion.TracertCommandParseResult.Success
+        assertEquals(DnsAddressFamily.IPV4_ONLY, traceV4.addressFamily)
+
+        val noV4Resolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean) = java.net.InetAddress.getLoopbackAddress()
+            override fun hasDeviceIpv6Address(): Boolean = true
+            override fun hasDeviceIpv4Address(): Boolean = false
+        }
+        val repo = BulkActionsRepository(mockk(relaxed = true), hostResolver = noV4Resolver)
+
+        listOf(
+            "ping --ipv4 example.com",
+            "ntp --ipv4 time.google.com",
+            "port-scan --ipv4 -p 80 example.com",
+            "checkcert --ipv4 example.com",
+            "curl --ipv4 https://example.com",
+            "tracert --ipv4 example.com",
+            "google-timesync --ipv4",
+        ).forEach { cmd ->
+            val missingV4 = repo.executeSingleCommand("v4_check", cmd)
+            assertTrue("Expected error when no IPv4 on '$cmd', got $missingV4", missingV4 is BulkCommandError)
+            assertTrue("Expected isForcedIpv4 on '$cmd'", missingV4.isForcedIpv4)
+        }
+
+        listOf(
+            "ping --ipv4 --ipv6 example.com",
+            "ntp --ipv4 --ipv6 example.com",
+            "port-scan --ipv4 --ipv6 example.com",
+            "checkcert --ipv4 --ipv6 example.com",
+            "curl --ipv4 --ipv6 https://example.com",
+            "tracert --ipv4 --ipv6 example.com",
+            "google-timesync --ipv4 --ipv6",
+        ).forEach { cmd ->
+            val conflict = repo.executeSingleCommand("conflict", cmd)
+            assertTrue("Expected conflict error on '$cmd', got $conflict", conflict is BulkCommandError)
         }
     }
 }

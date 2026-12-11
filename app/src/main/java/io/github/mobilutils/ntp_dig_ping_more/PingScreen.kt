@@ -118,6 +118,7 @@ private fun Modifier.verticalScrollbar(
 private fun PingStatsBar(
     stats: PingStats,
     isIpv6: Boolean = false,
+    isForcedIpv4: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val lossColor = when {
@@ -158,6 +159,8 @@ private fun PingStatsBar(
                     )
                     if (isIpv6) {
                         Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
+                    } else if (isForcedIpv4) {
+                        Ipv4Badge(contentDescriptionText = stringResource(R.string.cd_ipv4_used))
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -351,7 +354,11 @@ fun PingScreen(
             enter = fadeIn(tween(300)),
             exit = fadeOut(tween(200)),
         ) {
-            PingStatsBar(stats = uiState.stats, isIpv6 = uiState.isIpv6)
+            PingStatsBar(
+                stats = uiState.stats,
+                isIpv6 = uiState.isIpv6,
+                isForcedIpv4 = uiState.isForcedIpv4,
+            )
         }
 
         // ── Output terminal card (weight(1f) = fills all remaining space)
@@ -447,6 +454,7 @@ fun PingScreen(
                         config = PingPresetConfig(host = entry.host),
                         isIpv6 = entry.isIpv6,
                         hostOrTarget = entry.host,
+                        isForcedIpv4 = entry.forceIpv4,
                     )
                 },
             )
@@ -548,7 +556,7 @@ private fun PingHistoryRow(
             )
         }
         Spacer(Modifier.width(8.dp))
-        HistoryContextBadges(isIpv6 = entry.isIpv6)
+        HistoryContextBadges(isIpv6 = entry.isIpv6, isForcedIpv4 = entry.forceIpv4)
         Text(
             text = when (entry.status) {
                 PingStatus.ALL_SUCCESS -> "✅"

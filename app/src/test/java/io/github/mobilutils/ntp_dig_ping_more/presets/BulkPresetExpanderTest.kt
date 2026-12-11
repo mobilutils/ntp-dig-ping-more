@@ -220,9 +220,9 @@ class BulkPresetExpanderTest {
     fun `expand_cliFlagsAndArgsOverridePresetValues`() {
         val catalog = sampleCatalog()
 
-        // --ipv4 cancels preset.ipv6 == true
+        // --ipv4 overrides preset.ipv6 == true -> emits explicit --ipv4 flag
         val pingOverride = BulkPresetExpander.expand("ping --preset corp-ping --ipv4 -c 2 8.8.8.8", catalog) as BulkPresetExpansionResult.Expanded
-        assertEquals("ping -c 2 8.8.8.8", pingOverride.expandedCommand)
+        assertEquals("ping --ipv4 -c 2 8.8.8.8", pingOverride.expandedCommand)
 
         // NTP CLI port & server override
         val ntpOverride = BulkPresetExpander.expand("ntp --preset corp-ntp -p 9123 --ipv6 time.google.com", catalog) as BulkPresetExpansionResult.Expanded
@@ -391,5 +391,52 @@ class BulkPresetExpanderTest {
         assertFalse(report.contains("top-secret-mdm"))
 
         provider.close()
+    }
+
+    @Test
+    fun `expand_emitsIpv4FlagWhenPresetForcesIpv4_andRejectsConflictingCliFlags`() {
+        val catalog = PresetCatalog(
+            presets = listOf(
+                Preset(
+                    id = "ntp-v4",
+                    name = "NTP IPv4",
+                    feature = PresetFeature.NTP,
+                    source = PresetSource.LOCAL,
+                    configuration = NtpPresetConfig("pool.ntp.org", 123),
+                    ipv6 = false,
+                ),
+                Preset(
+                    id = "cert-v4",
+                    name = "Cert IPv4",
+                    feature = PresetFeature.HTTPS_CERT,
+                    source = PresetSource.LOCAL,
+                    configuration = HttpsCertPresetConfig("example.com", 443),
+                    ipv6 = false,
+                ),
+                Preset(
+                    id = "curl-v4",
+                    name = "Curl IPv4",
+                    feature = PresetFeature.CURL,
+                    source = PresetSource.LOCAL,
+                    configuration = CurlPresetConfig("example.com/health", https = true),
+                    ipv6 = false,
+                ),
+            )
+        )
+
+        val ntpExp = BulkPresetExpander.expand("ntp --preset ntp-v4", catalog) as BulkPresetExpansionResult.Expanded
+        assertEquals("ntp --ipv4 pool.ntp.org", ntpExp.expandedCommand)
+
+        val certExp = BulkPresetExpander.expand("checkcert --preset cert-v4", catalog) as BulkPresetExpansionResult.Expanded
+        assertEquals("checkcert --ipv4 -p 443 example.com", certExp.expandedCommand)
+
+        val curlExp = BulkPresetExpander.expand("curl --preset curl-v4", catalog) as BulkPresetExpansionResult.Expanded
+        assertTrue(curlExp.expandedCommand.startsWith("curl --ipv4 "))
+
+        val v6Override = BulkPresetExpander.expand("ntp --preset ntp-v4 --ipv6", catalog) as BulkPresetExpansionResult.Expanded
+        assertEquals("ntp --ipv6 pool.ntp.org", v6Override.expandedCommand)
+
+        val conflict = BulkPresetExpander.expand("ntp --preset ntp-v4 --ipv4 --ipv6", catalog)
+        assertTrue(conflict is BulkPresetExpansionResult.Error)
     }
 }

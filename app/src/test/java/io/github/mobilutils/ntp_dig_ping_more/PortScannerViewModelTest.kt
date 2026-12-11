@@ -379,4 +379,50 @@ class PortScannerViewModelTest {
         ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(viewModel)
         verify(exactly = 1) { mdmRepo.unregister() }
     }
+
+    @Test
+    fun `startScan with ipv4DnsResolution maps NoARecordException and stamps isForcedIpv4 history`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(5)
+            coEvery { it.ipv6DnsResolutionFlow } returns flowOf(false)
+            coEvery { it.ipv4DnsResolutionFlow } returns flowOf(true)
+        }
+        val historyStore = mockk<PortScannerHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val noAResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress =
+                error("Expected resolve(host, DnsAddressFamily)")
+            override suspend fun resolve(host: String, addressFamily: DnsAddressFamily): java.net.InetAddress {
+                assertEquals(DnsAddressFamily.IPV4_ONLY, addressFamily)
+                throw NoARecordException(host)
+            }
+            override fun hasDeviceIpv6Address(): Boolean = true
+            override fun hasDeviceIpv4Address(): Boolean = true
+        }
+
+        val viewModel = PortScannerViewModel(
+            historyStore = historyStore,
+            settingsRepository = settingsRepo,
+            scanDispatcher = testDispatcher,
+            hostResolver = noAResolver,
+        )
+        viewModel.onHostChange("ipv6-only.example.com")
+        viewModel.onPortsSpecChange("80")
+
+        viewModel.startScan()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isRunning)
+        assertTrue(state.isScanFinished)
+        assertTrue(state.errorUiText is UiText.Res)
+        assertEquals(R.string.error_no_a_record, (state.errorUiText as UiText.Res).resId)
+        assertTrue(state.isForcedIpv4)
+        assertFalse(state.isIpv6)
+        assertTrue(state.history.first().forceIpv4)
+    }
 }

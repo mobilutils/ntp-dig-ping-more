@@ -932,13 +932,20 @@ private fun ResultItem(result: BulkCommandResult, configTimeoutMs: Long? = null)
                     ),
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                if (result.isIpv6 || result.isProxyfied) {
+                if (result.isIpv6 || result.isForcedIpv4 || result.isProxyfied) {
                     Spacer(Modifier.weight(1f))
                 }
-                if (result.isIpv6) {
-                    Ipv6Badge(
-                        contentDescriptionText = stringResource(R.string.cd_ipv6_used),
-                    )
+                when {
+                    result.isIpv6 -> {
+                        Ipv6Badge(
+                            contentDescriptionText = stringResource(R.string.cd_ipv6_used),
+                        )
+                    }
+                    result.isForcedIpv4 -> {
+                        Ipv4Badge(
+                            contentDescriptionText = stringResource(R.string.cd_ipv4_used),
+                        )
+                    }
                 }
                 if (result.isProxyfied) {
                     Icon(

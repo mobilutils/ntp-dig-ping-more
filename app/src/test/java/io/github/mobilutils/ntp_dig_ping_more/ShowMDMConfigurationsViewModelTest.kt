@@ -26,7 +26,7 @@ class ShowMDMConfigurationsViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
 
-    private val expected18Keys = listOf(
+    private val expected19Keys = listOf(
         "ntp_default_server",
         "ntp_default_port",
         "dig_default_server",
@@ -36,6 +36,7 @@ class ShowMDMConfigurationsViewModelTest {
         "https_cert_default_host",
         "https_cert_default_port",
         "ipv6_dns_resolution",
+        "ipv4_dns_resolution",
         "proxy_enabled",
         "proxy_pac_url",
         "proxy_logging_enabled",
@@ -62,11 +63,11 @@ class ShowMDMConfigurationsViewModelTest {
         val viewModel = ShowMDMConfigurationsViewModel(managedConfigRepository = null)
         val state = viewModel.uiState.value
 
-        assertEquals(18, state.totalCount)
-        assertEquals(18, state.allFields.size)
+        assertEquals(19, state.totalCount)
+        assertEquals(19, state.allFields.size)
 
         val actualKeys = state.allFields.map { it.key }
-        assertEquals(expected18Keys, actualKeys)
+        assertEquals(expected19Keys, actualKeys)
     }
 
     @Test
@@ -84,7 +85,7 @@ class ShowMDMConfigurationsViewModelTest {
         val state = viewModel.uiState.value
         assertFalse(state.isManaged)
         assertEquals(0, state.configuredCount)
-        assertEquals(18, state.displayedFields.size)
+        assertEquals(19, state.displayedFields.size)
         assertTrue(state.allFields.all { !it.isSet })
     }
 
@@ -151,7 +152,7 @@ class ShowMDMConfigurationsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         // Filter ALL
-        assertEquals(18, viewModel.uiState.value.displayedFields.size)
+        assertEquals(19, viewModel.uiState.value.displayedFields.size)
 
         // Filter CONFIGURED
         viewModel.setFilter(ShowMdmConfigFilter.CONFIGURED)
@@ -164,7 +165,7 @@ class ShowMDMConfigurationsViewModelTest {
         // Filter NOT_SET
         viewModel.setFilter(ShowMdmConfigFilter.NOT_SET)
         val notSetFields = viewModel.uiState.value.displayedFields
-        assertEquals(16, notSetFields.size)
+        assertEquals(17, notSetFields.size)
         assertTrue(notSetFields.all { !it.isSet })
     }
 

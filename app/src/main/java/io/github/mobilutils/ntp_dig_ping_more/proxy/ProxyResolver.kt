@@ -2,8 +2,10 @@ package io.github.mobilutils.ntp_dig_ping_more.proxy
 
 import android.content.Context
 import io.github.mobilutils.ntp_dig_ping_more.AndroidHostResolver
+import io.github.mobilutils.ntp_dig_ping_more.DnsAddressFamily
 import io.github.mobilutils.ntp_dig_ping_more.DnsResolutionHelper
 import io.github.mobilutils.ntp_dig_ping_more.HostResolver
+import io.github.mobilutils.ntp_dig_ping_more.NoIpv4NetworkException
 import io.github.mobilutils.ntp_dig_ping_more.NoIpv6NetworkException
 import io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
@@ -230,7 +232,7 @@ class ProxyResolver(
      *          (proxy disabled, resolution failure, or PAC says DIRECT).
      */
     suspend fun resolveProxy(targetUrl: String): Proxy? =
-        resolveProxy(targetUrl = targetUrl, forceIpv6Override = null)
+        resolveProxy(targetUrl = targetUrl, addressFamilyOverride = null)
 
     /**
      * Resolves the proxy to use for [targetUrl], optionally overriding the global
@@ -239,6 +241,20 @@ class ProxyResolver(
     suspend fun resolveProxy(
         targetUrl: String,
         forceIpv6Override: Boolean?,
+    ): Proxy? = resolveProxy(
+        targetUrl = targetUrl,
+        addressFamilyOverride = forceIpv6Override?.let {
+            if (it) DnsAddressFamily.IPV6_ONLY else DnsAddressFamily.SYSTEM
+        },
+    )
+
+    /**
+     * Resolves the proxy to use for [targetUrl], optionally overriding the global
+     * DNS address-family mode via [addressFamilyOverride].
+     */
+    suspend fun resolveProxy(
+        targetUrl: String,
+        addressFamilyOverride: DnsAddressFamily?,
     ): Proxy? = withContext(Dispatchers.IO) {
         try {
             // Determine the effective PAC URL: static override or persisted config
@@ -251,8 +267,8 @@ class ProxyResolver(
             }
 
             val host = extractHost(targetUrl) ?: return@withContext null
-            val forceIpv6 = isForceIpv6(forceIpv6Override)
-            val cacheKey = "$host|ipv6=$forceIpv6"
+            val addressFamily = resolveAddressFamily(addressFamilyOverride)
+            val cacheKey = "$host|family=${addressFamily.name}"
 
             // Check per-host cache
             val now = System.currentTimeMillis()
@@ -268,8 +284,11 @@ class ProxyResolver(
             val pacScript = when {
                 effectivePacUrl.startsWith("http://") || effectivePacUrl.startsWith("https://") ->
                     try {
-                        fetchPacScript(effectivePacUrl, forceIpv6)
+                        fetchPacScript(effectivePacUrl, addressFamily)
                     } catch (e: NoIpv6NetworkException) {
+                        logIfEnabled("PROXY_ERROR step=fetchPacScript reason=${e.message}")
+                        return@withContext null
+                    } catch (e: NoIpv4NetworkException) {
                         logIfEnabled("PROXY_ERROR step=fetchPacScript reason=${e.message}")
                         return@withContext null
                     }
@@ -285,10 +304,10 @@ class ProxyResolver(
 
             // Evaluate FindProxyForURL
             val pacResult = try {
-                if (forceIpv6) {
-                    jsEngine.evaluatePac(pacScript, targetUrl, host, true)
-                } else {
-                    jsEngine.evaluatePac(pacScript, targetUrl, host)
+                when (addressFamily) {
+                    DnsAddressFamily.SYSTEM -> jsEngine.evaluatePac(pacScript, targetUrl, host)
+                    DnsAddressFamily.IPV6_ONLY -> jsEngine.evaluatePac(pacScript, targetUrl, host, true)
+                    DnsAddressFamily.IPV4_ONLY -> jsEngine.evaluatePac(pacScript, targetUrl, host, DnsAddressFamily.IPV4_ONLY)
                 }
             } catch (e: Exception) {
                 logIfEnabled("PROXY_ERROR step=evaluatePac reason=${e.message}")
@@ -300,8 +319,8 @@ class ProxyResolver(
             // connection (bypassing the system ProxySelector) via
             // URL.openConnection(Proxy.NO_PROXY).
             val parsedProxy = parsePacResult(pacResult) ?: Proxy.NO_PROXY
-            val proxy = if (forceIpv6 && parsedProxy.type() != Proxy.Type.DIRECT) {
-                resolveProxyAddressIpv6(parsedProxy)
+            val proxy = if (addressFamily != DnsAddressFamily.SYSTEM && parsedProxy.type() != Proxy.Type.DIRECT) {
+                resolveProxyAddress(parsedProxy, addressFamily)
             } else {
                 parsedProxy
             }
@@ -325,7 +344,7 @@ class ProxyResolver(
      * "no proxy configured" and "PAC fetch/eval failed".
      */
     suspend fun resolveProxyStrict(targetUrl: String): ProxyResolutionResult =
-        resolveProxyStrict(targetUrl = targetUrl, forceIpv6Override = null)
+        resolveProxyStrict(targetUrl = targetUrl, addressFamilyOverride = null)
 
     /**
      * Strict variant of [resolveProxy] with optional [forceIpv6Override].
@@ -333,6 +352,19 @@ class ProxyResolver(
     suspend fun resolveProxyStrict(
         targetUrl: String,
         forceIpv6Override: Boolean?,
+    ): ProxyResolutionResult = resolveProxyStrict(
+        targetUrl = targetUrl,
+        addressFamilyOverride = forceIpv6Override?.let {
+            if (it) DnsAddressFamily.IPV6_ONLY else DnsAddressFamily.SYSTEM
+        },
+    )
+
+    /**
+     * Strict variant of [resolveProxy] with optional [addressFamilyOverride].
+     */
+    suspend fun resolveProxyStrict(
+        targetUrl: String,
+        addressFamilyOverride: DnsAddressFamily?,
     ): ProxyResolutionResult = withContext(Dispatchers.IO) {
         try {
             // Determine the effective PAC URL: static override or persisted config
@@ -348,8 +380,8 @@ class ProxyResolver(
 
             val host = extractHost(targetUrl)
                 ?: return@withContext ProxyResolutionResult.PacFetchFailed("Cannot extract host from URL: $targetUrl")
-            val forceIpv6 = isForceIpv6(forceIpv6Override)
-            val cacheKey = "$host|ipv6=$forceIpv6"
+            val addressFamily = resolveAddressFamily(addressFamilyOverride)
+            val cacheKey = "$host|family=${addressFamily.name}"
 
             // Check per-host cache
             val now = System.currentTimeMillis()
@@ -365,10 +397,14 @@ class ProxyResolver(
             val pacScript = when {
                 effectivePacUrl.startsWith("http://") || effectivePacUrl.startsWith("https://") ->
                     try {
-                        fetchPacScript(effectivePacUrl, forceIpv6)
+                        fetchPacScript(effectivePacUrl, addressFamily)
                     } catch (e: NoIpv6NetworkException) {
                         return@withContext ProxyResolutionResult.PacFetchFailed(
                             e.message ?: "Device has no routable IPv6 address"
+                        )
+                    } catch (e: NoIpv4NetworkException) {
+                        return@withContext ProxyResolutionResult.PacFetchFailed(
+                            e.message ?: "Device has no routable IPv4 address"
                         )
                     }
                 else ->
@@ -388,10 +424,10 @@ class ProxyResolver(
 
             // Evaluate FindProxyForURL
             val pacResult = try {
-                if (forceIpv6) {
-                    jsEngine.evaluatePac(pacScript, targetUrl, host, true)
-                } else {
-                    jsEngine.evaluatePac(pacScript, targetUrl, host)
+                when (addressFamily) {
+                    DnsAddressFamily.SYSTEM -> jsEngine.evaluatePac(pacScript, targetUrl, host)
+                    DnsAddressFamily.IPV6_ONLY -> jsEngine.evaluatePac(pacScript, targetUrl, host, true)
+                    DnsAddressFamily.IPV4_ONLY -> jsEngine.evaluatePac(pacScript, targetUrl, host, DnsAddressFamily.IPV4_ONLY)
                 }
             } catch (e: Exception) {
                 logIfEnabled("PROXY_ERROR step=evaluatePac reason=${e.message}")
@@ -402,18 +438,23 @@ class ProxyResolver(
 
             // Parse PAC result into a Proxy
             val parsedProxy = parsePacResult(pacResult) ?: Proxy.NO_PROXY
-            val proxy = if (forceIpv6 && parsedProxy.type() != Proxy.Type.DIRECT) {
+            val proxy = if (addressFamily != DnsAddressFamily.SYSTEM && parsedProxy.type() != Proxy.Type.DIRECT) {
                 try {
-                    resolveProxyAddressIpv6(parsedProxy)
+                    resolveProxyAddress(parsedProxy, addressFamily)
                 } catch (e: NoIpv6NetworkException) {
                     logIfEnabled("PROXY_ERROR step=resolveProxyHostIpv6 reason=${e.message}")
                     return@withContext ProxyResolutionResult.PacFetchFailed(
                         e.message ?: "Device has no routable IPv6 address"
                     )
-                } catch (e: UnknownHostException) {
-                    logIfEnabled("PROXY_ERROR step=resolveProxyHostIpv6 reason=${e.message}")
+                } catch (e: NoIpv4NetworkException) {
+                    logIfEnabled("PROXY_ERROR step=resolveProxyHostIpv4 reason=${e.message}")
                     return@withContext ProxyResolutionResult.PacFetchFailed(
-                        e.message ?: "Cannot resolve proxy host via AAAA"
+                        e.message ?: "Device has no routable IPv4 address"
+                    )
+                } catch (e: UnknownHostException) {
+                    logIfEnabled("PROXY_ERROR step=resolveProxyHost reason=${e.message}")
+                    return@withContext ProxyResolutionResult.PacFetchFailed(
+                        e.message ?: "Cannot resolve proxy host"
                     )
                 }
             } else {
@@ -443,8 +484,8 @@ class ProxyResolver(
     suspend fun testProxy(): ProxyTestResult = withContext(Dispatchers.IO) {
         var connection: HttpURLConnection? = null
         try {
-            val forceIpv6 = isForceIpv6(null)
-            val proxy = when (val res = resolveProxyStrict(TEST_URL, forceIpv6)) {
+            val addressFamily = resolveAddressFamily(null)
+            val proxy = when (val res = resolveProxyStrict(TEST_URL, addressFamily)) {
                 is ProxyResolutionResult.Resolved -> res.proxy
                 is ProxyResolutionResult.NoProxyConfigured -> null
                 is ProxyResolutionResult.PacFetchFailed -> {
@@ -460,7 +501,7 @@ class ProxyResolver(
             val (openedConn, _) = DnsResolutionHelper.openHttpConnection(
                 urlStr = TEST_URL,
                 proxy = proxy,
-                forceIpv6 = forceIpv6,
+                addressFamily = addressFamily,
                 hostResolver = hostResolver,
                 method = "HEAD",
                 connectTimeoutMs = CONNECT_TIMEOUT_MS,
@@ -511,19 +552,27 @@ class ProxyResolver(
 
     // ── Private helpers ──────────────────────────────────────────────────────
 
-    private suspend fun isForceIpv6(override: Boolean?): Boolean =
-        override ?: runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
+    private suspend fun resolveAddressFamily(override: DnsAddressFamily?): DnsAddressFamily {
+        if (override != null) return override
+        val ipv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
+        if (ipv6) return DnsAddressFamily.IPV6_ONLY
+        val ipv4 = runCatching { settingsRepository.ipv4DnsResolutionFlow.first() }.getOrDefault(false)
+        return if (ipv4) DnsAddressFamily.IPV4_ONLY else DnsAddressFamily.SYSTEM
+    }
 
-    private suspend fun resolveProxyAddressIpv6(proxy: Proxy): Proxy {
+    private suspend fun resolveProxyAddress(proxy: Proxy, addressFamily: DnsAddressFamily): Proxy {
         val addr = proxy.address() as? InetSocketAddress ?: return proxy
-        val resolved = hostResolver.resolve(addr.hostString, true)
+        val resolved = hostResolver.resolve(addr.hostString, addressFamily)
         return Proxy(proxy.type(), InetSocketAddress(resolved, addr.port))
     }
 
     /**
      * Fetches the PAC script from [pacUrl], using a 5-minute in-memory cache.
      */
-    private suspend fun fetchPacScript(pacUrl: String, forceIpv6: Boolean = false): String? {
+    private suspend fun fetchPacScript(
+        pacUrl: String,
+        addressFamily: DnsAddressFamily = DnsAddressFamily.SYSTEM,
+    ): String? {
         val now = System.currentTimeMillis()
         if (cachedPacScript != null &&
             cachedPacUrl == pacUrl &&
@@ -537,7 +586,7 @@ class ProxyResolver(
             val (openedConn, _) = DnsResolutionHelper.openHttpConnection(
                 urlStr = pacUrl,
                 proxy = null,
-                forceIpv6 = forceIpv6,
+                addressFamily = addressFamily,
                 hostResolver = hostResolver,
                 method = "GET",
                 connectTimeoutMs = CONNECT_TIMEOUT_MS,
@@ -557,6 +606,9 @@ class ProxyResolver(
             logIfEnabled("PAC_FETCH_SUCCESS url=$pacUrl")
             script
         } catch (e: NoIpv6NetworkException) {
+            logIfEnabled("PAC_FETCH_FAIL url=$pacUrl reason=${e.message}")
+            throw e
+        } catch (e: NoIpv4NetworkException) {
             logIfEnabled("PAC_FETCH_FAIL url=$pacUrl reason=${e.message}")
             throw e
         } catch (e: Exception) {

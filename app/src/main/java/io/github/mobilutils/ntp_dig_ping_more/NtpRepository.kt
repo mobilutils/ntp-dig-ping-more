@@ -39,6 +39,7 @@ sealed class NtpResult {
     data class DnsFailure(
         val host: String,
         val noAaaaRecord: Boolean = false,
+        val noARecord: Boolean = false,
     ) : NtpResult()
 
     /**
@@ -86,9 +87,20 @@ class NtpRepository(
      * (e.g. [Dispatchers.IO]).
      */
     suspend fun query(host: String, port: Int = NTP_PORT): NtpResult =
-        query(host = host, port = port, forceIpv6 = false)
+        query(host = host, port = port, addressFamily = DnsAddressFamily.SYSTEM)
 
-    suspend fun query(host: String, port: Int, forceIpv6: Boolean): NtpResult = withContext(Dispatchers.IO) {
+    suspend fun query(host: String, port: Int, forceIpv6: Boolean): NtpResult =
+        query(
+            host = host,
+            port = port,
+            addressFamily = if (forceIpv6) DnsAddressFamily.IPV6_ONLY else DnsAddressFamily.SYSTEM,
+        )
+
+    suspend fun query(
+        host: String,
+        port: Int,
+        addressFamily: DnsAddressFamily,
+    ): NtpResult = withContext(Dispatchers.IO) {
         val client = NTPUDPClient()
         client.setDefaultTimeout(TIMEOUT)   // Duration overload – not deprecated
         try {
@@ -98,16 +110,22 @@ class NtpRepository(
             ensureActive()
 
             val address: InetAddress = try {
-                hostResolver.resolve(host, forceIpv6)
+                hostResolver.resolve(host, addressFamily)
             } catch (e: NoIpv6NetworkException) {
                 AppLogger.e(LogCategory.NTP, "NTP $host:$port failed: ${e.message ?: "Device has no routable IPv6 address"}")
                 return@withContext NtpResult.Error(e.message ?: "Device has no routable IPv6 address")
+            } catch (e: NoIpv4NetworkException) {
+                AppLogger.e(LogCategory.NTP, "NTP $host:$port failed: ${e.message ?: "Device has no routable IPv4 address"}")
+                return@withContext NtpResult.Error(e.message ?: "Device has no routable IPv4 address")
             } catch (e: NoAaaaRecordException) {
                 AppLogger.e(LogCategory.NTP, "NTP $host:$port failed: No AAAA record found for \"${e.host}\"")
                 return@withContext NtpResult.DnsFailure(host, noAaaaRecord = true)
+            } catch (e: NoARecordException) {
+                AppLogger.e(LogCategory.NTP, "NTP $host:$port failed: No A record found for \"${e.host}\"")
+                return@withContext NtpResult.DnsFailure(host, noARecord = true)
             } catch (e: UnknownHostException) {
                 AppLogger.e(LogCategory.NTP, "NTP $host:$port failed: Cannot resolve \"$host\"")
-                return@withContext NtpResult.DnsFailure(host, noAaaaRecord = false)
+                return@withContext NtpResult.DnsFailure(host)
             }
 
             // Check for cancellation before the blocking getTime() call

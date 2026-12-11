@@ -1,5 +1,6 @@
 package io.github.mobilutils.ntp_dig_ping_more.presets
 
+import io.github.mobilutils.ntp_dig_ping_more.DnsAddressFamily
 import io.github.mobilutils.ntp_dig_ping_more.R
 import io.github.mobilutils.ntp_dig_ping_more.UiText
 import kotlinx.coroutines.CoroutineScope
@@ -155,6 +156,21 @@ class ToolPresetController(
     fun effectiveIpv6(globalIpv6: Boolean): Boolean {
         if (!feature.supportsIpv6Override) return globalIpv6
         return _uiState.value.selectedPreset?.ipv6 ?: globalIpv6
+    }
+
+    /**
+     * Resolves execution-time [DnsAddressFamily] honoring any active preset override:
+     * - `preset.ipv6 == true`  -> [DnsAddressFamily.IPV6_ONLY]
+     * - `preset.ipv6 == false` -> [DnsAddressFamily.IPV4_ONLY]
+     * - `preset.ipv6 == null`  -> [globalFamily] (Follow Settings)
+     */
+    fun effectiveAddressFamily(globalFamily: DnsAddressFamily): DnsAddressFamily {
+        if (!feature.supportsIpv6Override) return globalFamily
+        return when (_uiState.value.selectedPreset?.ipv6) {
+            true -> DnsAddressFamily.IPV6_ONLY
+            false -> DnsAddressFamily.IPV4_ONLY
+            null -> globalFamily
+        }
     }
 
     fun selectPreset(preset: Preset, toggleOffIfActiveAndClean: Boolean = true) {

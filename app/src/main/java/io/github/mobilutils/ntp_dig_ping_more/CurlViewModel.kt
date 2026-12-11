@@ -567,13 +567,16 @@ class CurlViewModel(
                     wantProxy = replayEntry.proxyUsed,
                     proxyResolver = proxyResolver,
                     proxyTargetUrl = "$scheme${replayEntry.target}",
+                    wantForceIpv4 = replayEntry.forceIpv4,
                 )?.let { _snackbarEvents.tryEmit(it) }
             }
 
-            val globalIpv6 = runCatching {
-                settingsRepository?.ipv6DnsResolutionFlow?.first() == true
-            }.getOrDefault(false)
-            val forceIpv6 = if (replayEntry != null) globalIpv6 else presetController.effectiveIpv6(globalIpv6)
+            val globalFamily = SettingsRepository.resolveDnsAddressFamily(settingsRepository)
+            val targetFamily = if (replayEntry != null) {
+                globalFamily
+            } else {
+                presetController.effectiveAddressFamily(globalFamily)
+            }
             val globalTimeoutSec = runCatching {
                 settingsRepository?.timeoutSecondsFlow?.first()
             }.getOrNull() ?: SettingsKeys.DEFAULT_TIMEOUT_SECONDS
@@ -590,7 +593,8 @@ class CurlViewModel(
                 insecure = snapshotInsecure,
                 timing = snapshotTiming,
                 compressed = snapshotCompressed,
-                forceIpv6 = forceIpv6,
+                forceIpv6 = targetFamily == DnsAddressFamily.IPV6_ONLY,
+                forceIpv4 = targetFamily == DnsAddressFamily.IPV4_ONLY,
                 method = null,
                 headers = parseCustomHeaders(snapshotHeadersRaw),
                 userAgent = snapshotUserAgent.trim().ifEmpty { defaultUserAgent },
@@ -738,6 +742,7 @@ class CurlViewModel(
             isIpv6 = result.isIpv6,
             resolveOption = resolveOption,
             resolveRules = resolveRules.map { it.toCliSpec() },
+            forceIpv4 = result.isForcedIpv4,
         )
         val updated = (listOf(entry) + _history.value.filterNot { it.hasSameParameters(entry) })
             .take(CurlHistoryStore.MAX_ENTRIES)

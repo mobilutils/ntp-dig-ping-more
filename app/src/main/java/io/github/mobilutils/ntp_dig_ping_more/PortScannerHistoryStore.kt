@@ -22,6 +22,7 @@ data class PortScannerHistoryEntry(
     val protocol: PortScannerProtocol,
     val openPortsCount: Int = 0,
     val isIpv6: Boolean = false,
+    val forceIpv4: Boolean = false,
 )
 
 class PortScannerHistoryStore(private val context: Context) {
@@ -31,10 +32,11 @@ class PortScannerHistoryStore(private val context: Context) {
         private const val FIELD_SEP = "|"
         private const val ENTRY_SEP = "\n"
         private const val IPV6_PREFIX = "ipv6="
+        private const val IPV4_PREFIX = "ipv4="
 
         internal fun serialise(history: List<PortScannerHistoryEntry>): String =
             history.take(MAX_ENTRIES).joinToString(ENTRY_SEP) { entry ->
-                "${entry.timestamp}$FIELD_SEP${entry.host}$FIELD_SEP${entry.portsSpec}$FIELD_SEP${entry.protocol.name}$FIELD_SEP${entry.openPortsCount}$FIELD_SEP$IPV6_PREFIX${entry.isIpv6}"
+                "${entry.timestamp}$FIELD_SEP${entry.host}$FIELD_SEP${entry.portsSpec}$FIELD_SEP${entry.protocol.name}$FIELD_SEP${entry.openPortsCount}$FIELD_SEP$IPV6_PREFIX${entry.isIpv6}$FIELD_SEP$IPV4_PREFIX${entry.forceIpv4}"
             }
 
         internal fun deserialise(raw: String): List<PortScannerHistoryEntry> =
@@ -77,6 +79,12 @@ class PortScannerHistoryStore(private val context: Context) {
                             } else {
                                 false
                             }
+                            val forceIpv4Field = parts.getOrNull(6)
+                            val forceIpv4 = if (forceIpv4Field != null && forceIpv4Field.startsWith(IPV4_PREFIX)) {
+                                forceIpv4Field.removePrefix(IPV4_PREFIX).toBooleanStrictOrNull() ?: false
+                            } else {
+                                false
+                            }
                             PortScannerHistoryEntry(
                                 timestamp = parts[0],
                                 host = parts[1],
@@ -84,6 +92,7 @@ class PortScannerHistoryStore(private val context: Context) {
                                 protocol = protocol,
                                 openPortsCount = openPortsCount,
                                 isIpv6 = isIpv6,
+                                forceIpv4 = forceIpv4,
                             )
                         }
                         else -> null

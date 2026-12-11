@@ -504,13 +504,17 @@ class ToolPresetModalState {
         config: PresetConfiguration,
         isIpv6: Boolean,
         hostOrTarget: String,
+        isForcedIpv4: Boolean = false,
     ) {
         val initialIpv6 = if (
             config.feature.supportsIpv6Override &&
-            isIpv6 &&
             !DnsResolutionHelper.isLiteralAddress(hostOrTarget)
         ) {
-            true
+            when {
+                isIpv6 -> true
+                isForcedIpv4 -> false
+                else -> null
+            }
         } else {
             null
         }

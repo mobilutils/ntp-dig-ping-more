@@ -243,9 +243,9 @@ fun HttpsCertScreen(
                 exit    = fadeOut(tween(200)),
             ) {
                 when (val state = uiState) {
-                    is HttpsCertUiState.Success        -> CertResultContent(info = state.info, chain = listOf(state.info), warning = null, isProxyfied = state.isProxyfied, isIpv6 = state.isIpv6, onRetry = { vm.fetchCert() })
-                    is HttpsCertUiState.PartialSuccess -> CertResultContent(info = state.chain.first(), chain = state.chain, warning = state.warningMessage.resolve(), isProxyfied = state.isProxyfied, isIpv6 = state.isIpv6, onRetry = { vm.fetchCert() })
-                    is HttpsCertUiState.Error          -> CertErrorCard(message = state.message.resolve(), isProxyfied = state.isProxyfied, isIpv6 = state.isIpv6, onRetry = { vm.fetchCert() })
+                    is HttpsCertUiState.Success        -> CertResultContent(info = state.info, chain = listOf(state.info), warning = null, isProxyfied = state.isProxyfied, isIpv6 = state.isIpv6, isForcedIpv4 = state.isForcedIpv4, onRetry = { vm.fetchCert() })
+                    is HttpsCertUiState.PartialSuccess -> CertResultContent(info = state.chain.first(), chain = state.chain, warning = state.warningMessage.resolve(), isProxyfied = state.isProxyfied, isIpv6 = state.isIpv6, isForcedIpv4 = state.isForcedIpv4, onRetry = { vm.fetchCert() })
+                    is HttpsCertUiState.Error          -> CertErrorCard(message = state.message.resolve(), isProxyfied = state.isProxyfied, isIpv6 = state.isIpv6, isForcedIpv4 = state.isForcedIpv4, onRetry = { vm.fetchCert() })
                     else                               -> {}
                 }
             }
@@ -272,6 +272,7 @@ fun HttpsCertScreen(
                             config = HttpsCertPresetConfig(host = entry.host, port = entry.port),
                             isIpv6 = entry.isIpv6,
                             hostOrTarget = entry.host,
+                            isForcedIpv4 = entry.forceIpv4,
                         )
                     },
                 )
@@ -299,6 +300,7 @@ private fun CertResultContent(
     warning: String?,
     isProxyfied: Boolean = false,
     isIpv6: Boolean = false,
+    isForcedIpv4: Boolean = false,
     onRetry: () -> Unit,
 ) {
     val clipboardManager = LocalClipboardManager.current
@@ -336,7 +338,7 @@ private fun CertResultContent(
         CertSection(
             title = stringResource(R.string.https_cert_section_subject),
             icon = Icons.Filled.Badge,
-            trailing = if (isIpv6 || isProxyfied) {
+            trailing = if (isIpv6 || isForcedIpv4 || isProxyfied) {
                 {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -344,6 +346,8 @@ private fun CertResultContent(
                     ) {
                         if (isIpv6) {
                             Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
+                        } else if (isForcedIpv4) {
+                            Ipv4Badge(contentDescriptionText = stringResource(R.string.cd_ipv4_used))
                         }
                         if (isProxyfied) {
                             ProxyBadge(size = 22.dp)
@@ -863,6 +867,7 @@ private fun CertErrorCard(
     message: String,
     isProxyfied: Boolean = false,
     isIpv6: Boolean = false,
+    isForcedIpv4: Boolean = false,
     onRetry: () -> Unit,
 ) {
     Card(
@@ -896,13 +901,15 @@ private fun CertErrorCard(
                         color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f),
                     )
                 }
-                if (isIpv6 || isProxyfied) {
+                if (isIpv6 || isForcedIpv4 || isProxyfied) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         if (isIpv6) {
                             Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
+                        } else if (isForcedIpv4) {
+                            Ipv4Badge(contentDescriptionText = stringResource(R.string.cd_ipv4_used))
                         }
                         if (isProxyfied) {
                             ProxyBadge(tint = MaterialTheme.colorScheme.error, size = 24.dp)
@@ -1020,7 +1027,11 @@ private fun HttpsCertHistoryRow(
             }
         }
         Spacer(Modifier.width(8.dp))
-        HistoryContextBadges(isIpv6 = entry.isIpv6, isProxyfied = entry.isProxyfied)
+        HistoryContextBadges(
+            isIpv6 = entry.isIpv6,
+            isProxyfied = entry.isProxyfied,
+            isForcedIpv4 = entry.forceIpv4,
+        )
         Text(
             text  = when (entry.status) {
                 CertHistoryStatus.VALID         -> "🟢"

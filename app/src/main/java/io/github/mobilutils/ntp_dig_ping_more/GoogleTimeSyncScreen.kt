@@ -201,6 +201,7 @@ fun GoogleTimeSyncScreen() {
                         result = syncState.result,
                         isProxyfied = syncState.isProxyfied,
                         isIpv6 = syncState.isIpv6,
+                        isForcedIpv4 = syncState.isForcedIpv4,
                         copied = copied,
                         onCopy = {
                             val sign = if (syncState.result.offsetMillis >= 0) "+" else ""
@@ -216,6 +217,7 @@ fun GoogleTimeSyncScreen() {
                         message = syncState.message,
                         isProxyfied = syncState.isProxyfied,
                         isIpv6 = syncState.isIpv6,
+                        isForcedIpv4 = syncState.isForcedIpv4,
                         onRetry = {
                             if (url.isBlank()) url = GoogleTimeSyncRepository.DEFAULT_URL
                             vm.syncTime(url)
@@ -259,6 +261,7 @@ private fun TimeSyncResultCard(
     result: TimeSyncResult,
     isProxyfied: Boolean = false,
     isIpv6: Boolean = false,
+    isForcedIpv4: Boolean = false,
     copied: Boolean,
     onCopy: () -> Unit,
 ) {
@@ -314,13 +317,15 @@ private fun TimeSyncResultCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (isIpv6 || isProxyfied) {
+                if (isIpv6 || isForcedIpv4 || isProxyfied) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         if (isIpv6) {
                             Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
+                        } else if (isForcedIpv4) {
+                            Ipv4Badge(contentDescriptionText = stringResource(R.string.cd_ipv4_used))
                         }
                         if (isProxyfied) {
                             ProxyBadge(tint = MaterialTheme.colorScheme.secondary, size = 24.dp)
@@ -409,6 +414,7 @@ private fun ErrorCard(
     message: String,
     isProxyfied: Boolean = false,
     isIpv6: Boolean = false,
+    isForcedIpv4: Boolean = false,
     onRetry: () -> Unit,
 ) {
     Card(
@@ -444,13 +450,15 @@ private fun ErrorCard(
                         color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f),
                     )
                 }
-                if (isIpv6 || isProxyfied) {
+                if (isIpv6 || isForcedIpv4 || isProxyfied) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         if (isIpv6) {
                             Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
+                        } else if (isForcedIpv4) {
+                            Ipv4Badge(contentDescriptionText = stringResource(R.string.cd_ipv4_used))
                         }
                         if (isProxyfied) {
                             ProxyBadge(tint = MaterialTheme.colorScheme.error, size = 24.dp)
@@ -562,7 +570,11 @@ private fun HistoryRow(
             }
         }
         Spacer(Modifier.width(8.dp))
-        HistoryContextBadges(isIpv6 = entry.isIpv6, isProxyfied = entry.isProxyfied)
+        HistoryContextBadges(
+            isIpv6 = entry.isIpv6,
+            isProxyfied = entry.isProxyfied,
+            isForcedIpv4 = entry.forceIpv4,
+        )
         Icon(
             imageVector        = if (entry.success) Icons.Filled.CheckCircle else Icons.Filled.Error,
             contentDescription = if (entry.success) stringResource(R.string.common_cd_success) else stringResource(R.string.common_cd_failed),

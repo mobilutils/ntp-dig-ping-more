@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import io.github.mobilutils.ntp_dig_ping_more.logging.LoggingConfig
 import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogPeekMode
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyPacLogger
@@ -77,6 +78,8 @@ data class SettingsUiState(
     val savedTimeout: Int = SettingsKeys.DEFAULT_TIMEOUT_SECONDS,
     val ipv6DnsResolution: Boolean = false,
     val hasDeviceIpv6: Boolean = true,
+    val ipv4DnsResolution: Boolean = false,
+    val hasDeviceIpv4: Boolean = true,
      // Proxy / PAC fields
     val proxyEnabled: Boolean = false,
     val pacSourceMode: PacSourceMode = PacSourceMode.Default,
@@ -122,6 +125,9 @@ class SettingsViewModel(
         appContext?.let { DnsResolutionHelper.hasDeviceIpv6Address(it) } ?: true
     },
     private val appLogger: AppLogger? = null,
+    private val deviceIpv4Checker: () -> Boolean = {
+        appContext?.let { DnsResolutionHelper.hasDeviceIpv4Address(it) } ?: true
+    },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -155,7 +161,18 @@ class SettingsViewModel(
             settingsRepository.ipv6DnsResolutionFlow.collect { persisted ->
                 _uiState.value = _uiState.value.copy(
                     ipv6DnsResolution = persisted,
+                    ipv4DnsResolution = if (persisted) false else _uiState.value.ipv4DnsResolution,
                     hasDeviceIpv6 = deviceIpv6Checker(),
+                )
+            }
+        }
+
+        viewModelScope.launch {
+            settingsRepository.ipv4DnsResolutionFlow.collect { persisted ->
+                _uiState.value = _uiState.value.copy(
+                    ipv4DnsResolution = persisted,
+                    ipv6DnsResolution = if (persisted) false else _uiState.value.ipv6DnsResolution,
+                    hasDeviceIpv4 = deviceIpv4Checker(),
                 )
             }
         }
@@ -226,15 +243,68 @@ class SettingsViewModel(
          }
 
         managedConfigRepository?.let { repo ->
-            repo.collectKey(viewModelScope, { it.ipv6DnsResolution }) { mdmIpv6 ->
-                if (mdmIpv6 != _uiState.value.ipv6DnsResolution) {
-                    _uiState.update {
-                        it.copy(
-                            ipv6DnsResolution = mdmIpv6,
-                            hasDeviceIpv6 = deviceIpv6Checker(),
-                        )
+            repo.collectKey(
+                viewModelScope,
+                { cfg ->
+                    if (cfg.ipv6DnsResolution == null && cfg.ipv4DnsResolution == null) null
+                    else cfg.ipv6DnsResolution to cfg.ipv4DnsResolution
+                },
+            ) { (rawMdmIpv6, rawMdmIpv4) ->
+                val mdmIpv6 = rawMdmIpv6
+                val mdmIpv4 = if (rawMdmIpv6 == true && rawMdmIpv4 == true) {
+                    appLogger?.w(
+                        LogCategory.MDM,
+                        "MDM pushed both ipv6_dns_resolution and ipv4_dns_resolution as true; ipv6_dns_resolution takes precedence",
+                    )
+                    false
+                } else {
+                    rawMdmIpv4
+                }
+                when {
+                    mdmIpv6 == true -> {
+                        if (!_uiState.value.ipv6DnsResolution || _uiState.value.ipv4DnsResolution) {
+                            _uiState.update {
+                                it.copy(
+                                    ipv6DnsResolution = true,
+                                    ipv4DnsResolution = false,
+                                    hasDeviceIpv6 = deviceIpv6Checker(),
+                                )
+                            }
+                            settingsRepository.updateIpv6DnsResolution(true)
+                        }
                     }
-                    settingsRepository.updateIpv6DnsResolution(mdmIpv6)
+                    mdmIpv4 == true -> {
+                        if (!_uiState.value.ipv4DnsResolution || _uiState.value.ipv6DnsResolution) {
+                            _uiState.update {
+                                it.copy(
+                                    ipv4DnsResolution = true,
+                                    ipv6DnsResolution = false,
+                                    hasDeviceIpv4 = deviceIpv4Checker(),
+                                )
+                            }
+                            settingsRepository.updateIpv4DnsResolution(true)
+                        }
+                    }
+                    else -> {
+                        if (mdmIpv6 == false && mdmIpv6 != _uiState.value.ipv6DnsResolution) {
+                            _uiState.update {
+                                it.copy(
+                                    ipv6DnsResolution = false,
+                                    hasDeviceIpv6 = deviceIpv6Checker(),
+                                )
+                            }
+                            settingsRepository.updateIpv6DnsResolution(false)
+                        }
+                        if (mdmIpv4 == false && mdmIpv4 != _uiState.value.ipv4DnsResolution) {
+                            _uiState.update {
+                                it.copy(
+                                    ipv4DnsResolution = false,
+                                    hasDeviceIpv4 = deviceIpv4Checker(),
+                                )
+                            }
+                            settingsRepository.updateIpv4DnsResolution(false)
+                        }
+                    }
                 }
             }
 
@@ -304,20 +374,35 @@ class SettingsViewModel(
          )
      }
 
-     // ── IPv6 DNS resolution actions ──────────────────────────────────────────
+     // ── IPv6 / IPv4 DNS resolution actions ──────────────────────────────────
 
      /**
       * Toggles forced IPv6 AAAA DNS resolution and persists immediately.
-      * Refreshes [SettingsUiState.hasDeviceIpv6] so the UI can warn if the active
-      * network currently lacks a routable IPv6 address.
+      * Enabling IPv6 automatically clears forced IPv4 (mutually exclusive).
       */
     fun onIpv6DnsResolutionChange(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(
             ipv6DnsResolution = enabled,
+            ipv4DnsResolution = if (enabled) false else _uiState.value.ipv4DnsResolution,
             hasDeviceIpv6 = deviceIpv6Checker(),
         )
         viewModelScope.launch {
             settingsRepository.updateIpv6DnsResolution(enabled)
+        }
+    }
+
+     /**
+      * Toggles forced IPv4 A-record DNS resolution and persists immediately.
+      * Enabling IPv4 automatically clears forced IPv6 (mutually exclusive).
+      */
+    fun onIpv4DnsResolutionChange(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(
+            ipv4DnsResolution = enabled,
+            ipv6DnsResolution = if (enabled) false else _uiState.value.ipv6DnsResolution,
+            hasDeviceIpv4 = deviceIpv4Checker(),
+        )
+        viewModelScope.launch {
+            settingsRepository.updateIpv4DnsResolution(enabled)
         }
     }
 

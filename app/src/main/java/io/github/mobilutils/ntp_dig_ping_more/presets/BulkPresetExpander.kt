@@ -1,6 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more.presets
 
 import io.github.mobilutils.ntp_dig_ping_more.BulkCurlCommandParser
+import io.github.mobilutils.ntp_dig_ping_more.DnsAddressFamily
 import io.github.mobilutils.ntp_dig_ping_more.PortScannerProtocol
 import java.util.Locale
 
@@ -136,6 +137,16 @@ object BulkPresetExpander {
                 errorMessage = "Preset '$targetId' not found for ${feature.canonicalKey}",
             )
 
+        if (feature != PresetFeature.DIG &&
+            remainingTokens.contains("--ipv4") &&
+            remainingTokens.contains("--ipv6")
+        ) {
+            return BulkPresetExpansionResult.Error(
+                originalCommand = trimmed,
+                errorMessage = "Cannot combine --ipv4 and --ipv6 flags on the same command",
+            )
+        }
+
         val expanded = when (val cfg = preset.configuration) {
             is PingPresetConfig -> expandPing(preset, cfg, remainingTokens)
             is NtpPresetConfig -> expandNtp(preset, cfg, remainingTokens)
@@ -169,10 +180,10 @@ object BulkPresetExpander {
         return null
     }
 
-    private fun extractEffectiveIpv6(
+    private fun extractEffectiveAddressFamily(
         preset: Preset,
         tokens: List<String>,
-    ): Pair<Boolean, List<String>> {
+    ): Pair<DnsAddressFamily, List<String>> {
         var sawIpv6 = false
         var sawIpv4 = false
         val filtered = ArrayList<String>(tokens.size)
@@ -183,16 +194,26 @@ object BulkPresetExpander {
                 else -> filtered.add(tok)
             }
         }
-        val effectiveIpv6 = when {
-            sawIpv4 -> false
-            sawIpv6 -> true
-            else -> preset.ipv6 == true
+        val effectiveFamily = when {
+            sawIpv4 -> DnsAddressFamily.IPV4_ONLY
+            sawIpv6 -> DnsAddressFamily.IPV6_ONLY
+            preset.ipv6 == true -> DnsAddressFamily.IPV6_ONLY
+            preset.ipv6 == false -> DnsAddressFamily.IPV4_ONLY
+            else -> DnsAddressFamily.SYSTEM
         }
-        return effectiveIpv6 to filtered
+        return effectiveFamily to filtered
+    }
+
+    private fun MutableList<String>.addAddressFamilyFlag(family: DnsAddressFamily) {
+        when (family) {
+            DnsAddressFamily.IPV6_ONLY -> add("--ipv6")
+            DnsAddressFamily.IPV4_ONLY -> add("--ipv4")
+            DnsAddressFamily.SYSTEM -> Unit
+        }
     }
 
     private fun expandPing(preset: Preset, cfg: PingPresetConfig, remaining: List<String>): String {
-        val (useIpv6, tokens) = extractEffectiveIpv6(preset, remaining)
+        val (addressFamily, tokens) = extractEffectiveAddressFamily(preset, remaining)
         val flagTokens = mutableListOf<String>()
         var explicitHost: String? = null
         var i = 0
@@ -212,14 +233,14 @@ object BulkPresetExpander {
         val host = explicitHost ?: cfg.host
         return buildList {
             add("ping")
-            if (useIpv6) add("--ipv6")
+            addAddressFamilyFlag(addressFamily)
             flagTokens.forEach { add(quoteIfNeeded(it)) }
             add(quoteIfNeeded(host))
         }.joinToString(" ")
     }
 
     private fun expandNtp(preset: Preset, cfg: NtpPresetConfig, remaining: List<String>): String {
-        val (useIpv6, tokens) = extractEffectiveIpv6(preset, remaining)
+        val (addressFamily, tokens) = extractEffectiveAddressFamily(preset, remaining)
         val outFlags = mutableListOf<String>()
         var hasExplicitPort = false
         var explicitServer: String? = null
@@ -251,7 +272,7 @@ object BulkPresetExpander {
         val server = explicitServer ?: cfg.server
         return buildList {
             add("ntp")
-            if (useIpv6) add("--ipv6")
+            addAddressFamilyFlag(addressFamily)
             if (!hasExplicitPort && cfg.port != 123) {
                 add("-p")
                 add(cfg.port.toString())
@@ -294,7 +315,7 @@ object BulkPresetExpander {
     }
 
     private fun expandPortScan(preset: Preset, cfg: PortScanPresetConfig, remaining: List<String>): String {
-        val (useIpv6, tokens) = extractEffectiveIpv6(preset, remaining)
+        val (addressFamily, tokens) = extractEffectiveAddressFamily(preset, remaining)
         var explicitPorts: String? = null
         var explicitProtocol: PortScannerProtocol? = null
         val otherFlags = mutableListOf<String>()
@@ -336,7 +357,7 @@ object BulkPresetExpander {
 
         return buildList {
             add("port-scan")
-            if (useIpv6) add("--ipv6")
+            addAddressFamilyFlag(addressFamily)
             if (effectiveProtocol == PortScannerProtocol.UDP) add("-u")
             add("-p")
             add(effectivePorts)
@@ -346,7 +367,7 @@ object BulkPresetExpander {
     }
 
     private fun expandCheckcert(preset: Preset, cfg: HttpsCertPresetConfig, remaining: List<String>): String {
-        val (useIpv6, tokens) = extractEffectiveIpv6(preset, remaining)
+        val (addressFamily, tokens) = extractEffectiveAddressFamily(preset, remaining)
         var explicitPort: String? = null
         val otherFlags = mutableListOf<String>()
         var explicitHost: String? = null
@@ -373,7 +394,7 @@ object BulkPresetExpander {
         val host = explicitHost ?: cfg.host
         return buildList {
             add("checkcert")
-            if (useIpv6) add("--ipv6")
+            addAddressFamilyFlag(addressFamily)
             add("-p")
             add(port)
             otherFlags.forEach { add(quoteIfNeeded(it)) }
@@ -382,7 +403,7 @@ object BulkPresetExpander {
     }
 
     private fun expandTracert(preset: Preset, cfg: TraceroutePresetConfig, remaining: List<String>): String {
-        val (useIpv6, tokens) = extractEffectiveIpv6(preset, remaining)
+        val (addressFamily, tokens) = extractEffectiveAddressFamily(preset, remaining)
         val outFlags = mutableListOf<String>()
         var explicitTarget: String? = null
 
@@ -404,7 +425,7 @@ object BulkPresetExpander {
         val target = explicitTarget ?: cfg.target
         return buildList {
             add("tracert")
-            if (useIpv6) add("--ipv6")
+            addAddressFamilyFlag(addressFamily)
             outFlags.forEach { add(quoteIfNeeded(it)) }
             add(quoteIfNeeded(target))
         }.joinToString(" ")
@@ -416,7 +437,7 @@ object BulkPresetExpander {
         remaining: List<String>,
         originalTrimmed: String,
     ): Result<String> {
-        val (useIpv6, tokens) = extractEffectiveIpv6(preset, remaining)
+        val (addressFamily, tokens) = extractEffectiveAddressFamily(preset, remaining)
         var verbose = CurlOption.VERBOSE in cfg.options
         var head = CurlOption.HEAD in cfg.options
         var include = CurlOption.INCLUDE_HEADERS in cfg.options
@@ -578,7 +599,7 @@ object BulkPresetExpander {
         return Result.success(
             buildList {
                 add("curl")
-                if (useIpv6) add("--ipv6")
+                addAddressFamilyFlag(addressFamily)
                 if (sawSecure) add("--secure")
                 if (shortFlags.isNotEmpty()) add("-$shortFlags")
                 if (compressed) add("--compressed")

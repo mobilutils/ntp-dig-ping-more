@@ -46,6 +46,8 @@ data class TracerouteUiState(
     val history: List<TracerouteHistoryEntry> = emptyList(),
     /** Whether the current/last traceroute effectively targeted IPv6. */
     val isIpv6: Boolean = false,
+    /** Whether the current/last traceroute forced IPv4 A-record resolution on an FQDN. */
+    val isForcedIpv4: Boolean = false,
     /** Header line resolved by the UI so it can be localised. */
     val headerLine: UiText? = null,
     /** Set when the run timed out; resolved to a string by the UI layer. */
@@ -88,6 +90,7 @@ class TracerouteViewModel(
 
     private var traceJob: Job? = null
     private var activeRunIpv6: Boolean = false
+    private var activeRunForcedIpv4: Boolean = false
 
     val presetController: ToolPresetController = ToolPresetController(
         feature = PresetFeature.TRACEROUTE,
@@ -137,10 +140,12 @@ class TracerouteViewModel(
         if (host.isBlank() || _uiState.value.isRunning) return
 
         activeRunIpv6 = replayEntry?.isIpv6 ?: DnsResolutionHelper.isEffectiveIpv6(host, false)
+        activeRunForcedIpv4 = replayEntry?.forceIpv4 ?: false
         _uiState.value = _uiState.value.copy(
             isRunning   = true,
             outputLines = emptyList(),
             isIpv6      = activeRunIpv6,
+            isForcedIpv4 = activeRunForcedIpv4,
             headerLine  = null,
             timeoutMessage = null,
             errorMessage = null,
@@ -152,6 +157,7 @@ class TracerouteViewModel(
                     settingsRepository = settingsRepository,
                     hostOrUrl = replayEntry.host,
                     wantIpv6 = replayEntry.isIpv6,
+                    wantForceIpv4 = replayEntry.forceIpv4,
                 )?.let { _snackbarEvents.tryEmit(it) }
             }
 
@@ -161,16 +167,25 @@ class TracerouteViewModel(
             )
 
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
-            val globalIpv6 = runCatching { settingsRepository.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
-            val forceIpv6 = if (replayEntry != null) globalIpv6 else presetController.effectiveIpv6(globalIpv6)
-            val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(host, forceIpv6)
+            val globalFamily = SettingsRepository.resolveDnsAddressFamily(settingsRepository)
+            val targetFamily = if (replayEntry != null) {
+                globalFamily
+            } else {
+                presetController.effectiveAddressFamily(globalFamily)
+            }
+            val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(host, targetFamily)
+            val effectiveForcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(host, targetFamily)
             activeRunIpv6 = effectiveIpv6
-            _uiState.value = _uiState.value.copy(isIpv6 = effectiveIpv6)
+            activeRunForcedIpv4 = effectiveForcedIpv4
+            _uiState.value = _uiState.value.copy(
+                isIpv6 = effectiveIpv6,
+                isForcedIpv4 = effectiveForcedIpv4,
+            )
 
             val literalAddr = DnsResolutionHelper.parseLiteralAddress(host)
-            val resolvedTarget: InetAddress? = if (forceIpv6 || literalAddr != null) {
+            val resolvedTarget: InetAddress? = if (targetFamily != DnsAddressFamily.SYSTEM || literalAddr != null) {
                 try {
-                    withContext(ioDispatcher) { hostResolver.resolve(host, forceIpv6) }
+                    withContext(ioDispatcher) { hostResolver.resolve(host, targetFamily) }
                 } catch (e: NoIpv6NetworkException) {
                     val msg = e.message ?: "Device has no routable IPv6 address"
                     AppLogger.e(LogCategory.TRACEROUTE, "Traceroute $host failed: $msg")
@@ -179,7 +194,17 @@ class TracerouteViewModel(
                         isRunning = false,
                         errorMessage = UiText.Res(R.string.error_no_device_ipv6),
                     )
-                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6)
+                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6, effectiveForcedIpv4)
+                    return@launch
+                } catch (e: NoIpv4NetworkException) {
+                    val msg = e.message ?: "Device has no routable IPv4 address"
+                    AppLogger.e(LogCategory.TRACEROUTE, "Traceroute $host failed: $msg")
+                    appendLine(msg)
+                    _uiState.value = _uiState.value.copy(
+                        isRunning = false,
+                        errorMessage = UiText.Res(R.string.error_no_device_ipv4),
+                    )
+                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6, effectiveForcedIpv4)
                     return@launch
                 } catch (e: NoAaaaRecordException) {
                     val msg = e.message ?: "No AAAA record found for \"${e.host}\""
@@ -189,7 +214,17 @@ class TracerouteViewModel(
                         isRunning = false,
                         errorMessage = UiText.Res(R.string.error_no_aaaa_record, listOf(e.host)),
                     )
-                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6)
+                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6, effectiveForcedIpv4)
+                    return@launch
+                } catch (e: NoARecordException) {
+                    val msg = e.message ?: "No A record found for \"${e.host}\""
+                    AppLogger.e(LogCategory.TRACEROUTE, "Traceroute $host failed: $msg")
+                    appendLine(msg)
+                    _uiState.value = _uiState.value.copy(
+                        isRunning = false,
+                        errorMessage = UiText.Res(R.string.error_no_a_record, listOf(e.host)),
+                    )
+                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6, effectiveForcedIpv4)
                     return@launch
                 } catch (e: UnknownHostException) {
                     AppLogger.e(LogCategory.TRACEROUTE, "Traceroute $host failed: Cannot resolve \"$host\"")
@@ -198,7 +233,7 @@ class TracerouteViewModel(
                         isRunning = false,
                         errorMessage = UiText.Res(R.string.ntp_error_dns_failure, listOf(host)),
                     )
-                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6)
+                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6, effectiveForcedIpv4)
                     return@launch
                 }
             } else {
@@ -250,7 +285,7 @@ class TracerouteViewModel(
             _uiState.value = _uiState.value.copy(isRunning = false)
             if (wasRunning) {
                 AppLogger.i(LogCategory.TRACEROUTE, "Traceroute $host finished ($status, reachableHops=$reachableHops)")
-                saveHistory(host, status, effectiveIpv6)
+                saveHistory(host, status, effectiveIpv6, effectiveForcedIpv4)
             }
         }
     }
@@ -267,8 +302,9 @@ class TracerouteViewModel(
             else          -> TracerouteStatus.PARTIAL
         }
         val isIpv6 = activeRunIpv6
+        val forceIpv4 = activeRunForcedIpv4
         _uiState.value = _uiState.value.copy(isRunning = false)
-        viewModelScope.launch { saveHistory(_uiState.value.host.trim(), status, isIpv6) }
+        viewModelScope.launch { saveHistory(_uiState.value.host.trim(), status, isIpv6, forceIpv4) }
     }
 
     fun selectHistoryEntry(entry: TracerouteHistoryEntry) {
@@ -362,7 +398,12 @@ class TracerouteViewModel(
         )
     }
 
-    private suspend fun saveHistory(host: String, status: TracerouteStatus, isIpv6: Boolean) {
+    private suspend fun saveHistory(
+        host: String,
+        status: TracerouteStatus,
+        isIpv6: Boolean,
+        forceIpv4: Boolean = false,
+    ) {
         if (host.isBlank()) return
         val timestamp = LocalDateTime.now()
             .format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss"))
@@ -371,9 +412,10 @@ class TracerouteViewModel(
             host      = host,
             status    = status,
             isIpv6    = isIpv6,
+            forceIpv4 = forceIpv4,
         )
         val updatedHistory = (listOf(newEntry) + _uiState.value.history
-            .filter { it.host != host || it.isIpv6 != isIpv6 })
+            .filter { it.host != host || it.isIpv6 != isIpv6 || it.forceIpv4 != forceIpv4 })
             .take(5)
         _uiState.value = _uiState.value.copy(history = updatedHistory)
         historyStore.save(updatedHistory)

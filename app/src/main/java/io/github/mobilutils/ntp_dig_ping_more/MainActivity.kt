@@ -271,6 +271,24 @@ class MainActivity : ComponentActivity() {
             if (mdmConfig.appVerboseLoggingEnabled != null && mdmConfig.appVerboseLoggingEnabled != loggingConfig.verboseEnabled) {
                 settingsRepo.updateVerboseLoggingEnabled(mdmConfig.appVerboseLoggingEnabled)
             }
+            val mdmIpv6 = mdmConfig.ipv6DnsResolution
+            val mdmIpv4 = if (mdmIpv6 == true && mdmConfig.ipv4DnsResolution == true) {
+                appLogger.w(
+                    LogCategory.MDM,
+                    "MDM pushed both ipv6_dns_resolution and ipv4_dns_resolution as true; ipv6_dns_resolution takes precedence",
+                )
+                false
+            } else {
+                mdmConfig.ipv4DnsResolution
+            }
+            if (mdmIpv6 == true) {
+                settingsRepo.updateIpv6DnsResolution(true)
+            } else if (mdmIpv4 == true) {
+                settingsRepo.updateIpv4DnsResolution(true)
+            } else {
+                if (mdmIpv6 == false) settingsRepo.updateIpv6DnsResolution(false)
+                if (mdmIpv4 == false) settingsRepo.updateIpv4DnsResolution(false)
+            }
             appLogger.applyConfig(
                 loggingConfig.copy(
                     enabled = effectiveEnabled,
@@ -338,6 +356,9 @@ fun AppRoot(
     val ipv6DnsResolution by settingsRepository.ipv6DnsResolutionFlow.collectAsState(
         initial = false
     )
+    val ipv4DnsResolution by settingsRepository.ipv4DnsResolutionFlow.collectAsState(
+        initial = false
+    )
     val loggingConfig by settingsRepository.loggingConfigFlow.collectAsState(
         initial = LoggingConfig()
     )
@@ -383,17 +404,21 @@ fun AppRoot(
                     }
                 },
                 actions = {
-                    if (ipv6DnsResolution && currentScreen in listOf(
-                            AppScreen.NtpCheck,
-                            AppScreen.Ping,
-                            AppScreen.PortScanner,
-                            AppScreen.GoogleTimeSync,
-                            AppScreen.HttpsCert,
-                            AppScreen.Curl,
-                            AppScreen.Traceroute,
-                        )
-                    ) {
+                    val isDnsFamilyTool = currentScreen in listOf(
+                        AppScreen.NtpCheck,
+                        AppScreen.Ping,
+                        AppScreen.PortScanner,
+                        AppScreen.GoogleTimeSync,
+                        AppScreen.HttpsCert,
+                        AppScreen.Curl,
+                        AppScreen.Traceroute,
+                    )
+                    if (isDnsFamilyTool && ipv6DnsResolution) {
                         Ipv6Badge(
+                            modifier = Modifier.padding(end = 8.dp),
+                        )
+                    } else if (isDnsFamilyTool && ipv4DnsResolution) {
+                        Ipv4Badge(
                             modifier = Modifier.padding(end = 8.dp),
                         )
                     }
@@ -649,6 +674,27 @@ fun Ipv6Badge(
 }
 
 @Composable
+fun Ipv4Badge(
+    modifier: Modifier = Modifier,
+    contentDescriptionText: String = stringResource(R.string.cd_ipv4_active),
+) {
+    Surface(
+        modifier = modifier.semantics { contentDescription = contentDescriptionText },
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.35f)),
+    ) {
+        Text(
+            text = stringResource(R.string.badge_ipv4),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+}
+
+@Composable
 fun ProxyBadge(
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.primary,
@@ -668,8 +714,10 @@ fun HistoryContextBadges(
     isIpv6: Boolean,
     isProxyfied: Boolean = false,
     modifier: Modifier = Modifier,
+    isForcedIpv4: Boolean = false,
 ) {
-    if (!isIpv6 && !isProxyfied) return
+    val showIpv4 = !isIpv6 && isForcedIpv4
+    if (!isIpv6 && !showIpv4 && !isProxyfied) return
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -677,6 +725,10 @@ fun HistoryContextBadges(
     ) {
         if (isIpv6) {
             Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
+        } else if (isForcedIpv4) {
+            Ipv4Badge(contentDescriptionText = stringResource(R.string.cd_ipv4_used))
+        } else if (showIpv4) {
+            Ipv4Badge(contentDescriptionText = stringResource(R.string.cd_ipv4_used))
         }
         if (isProxyfied) {
             ProxyBadge()
@@ -741,7 +793,11 @@ fun NtpCheckScreen(
                         is NtpResult.DnsFailure ->
                             Text(
                                 text = stringResource(
-                                    if (r.noAaaaRecord) R.string.error_no_aaaa_record else R.string.ntp_error_dns_failure,
+                                    when {
+                                        r.noAaaaRecord -> R.string.error_no_aaaa_record
+                                        r.noARecord -> R.string.error_no_a_record
+                                        else -> R.string.ntp_error_dns_failure
+                                    },
                                     r.host,
                                 ),
                                 color = MaterialTheme.colorScheme.error,
@@ -823,7 +879,11 @@ fun NtpCheckScreen(
             exit  = fadeOut(tween(200)),
         ) {
             uiState.result?.let { result ->
-                ResultCard(result = result, isIpv6 = uiState.resultIsIpv6)
+                ResultCard(
+                    result = result,
+                    isIpv6 = uiState.resultIsIpv6,
+                    isForcedIpv4 = uiState.resultIsForcedIpv4,
+                )
             }
         }
 
@@ -847,6 +907,7 @@ fun NtpCheckScreen(
                         config = NtpPresetConfig(server = entry.server, port = entry.port),
                         isIpv6 = entry.isIpv6,
                         hostOrTarget = entry.server,
+                        isForcedIpv4 = entry.forceIpv4,
                     )
                 },
             )
@@ -867,7 +928,11 @@ fun NtpCheckScreen(
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun ResultCard(result: NtpResult, isIpv6: Boolean = false) {
+private fun ResultCard(
+    result: NtpResult,
+    isIpv6: Boolean = false,
+    isForcedIpv4: Boolean = false,
+) {
     val isSuccess = result is NtpResult.Success
     val cardColor = if (isSuccess)
         MaterialTheme.colorScheme.secondaryContainer
@@ -881,7 +946,7 @@ private fun ResultCard(result: NtpResult, isIpv6: Boolean = false) {
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
-            StatusHeader(result = result, isIpv6 = isIpv6)
+            StatusHeader(result = result, isIpv6 = isIpv6, isForcedIpv4 = isForcedIpv4)
 
             if (result is NtpResult.Success) {
                 Spacer(Modifier.height(16.dp))
@@ -921,7 +986,11 @@ private fun ResultCard(result: NtpResult, isIpv6: Boolean = false) {
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = stringResource(
-                        if (result.noAaaaRecord) R.string.error_no_aaaa_record else R.string.ntp_error_dns_failure,
+                        when {
+                            result.noAaaaRecord -> R.string.error_no_aaaa_record
+                            result.noARecord -> R.string.error_no_a_record
+                            else -> R.string.ntp_error_dns_failure
+                        },
                         result.host,
                     ),
                     style = MaterialTheme.typography.bodyMedium,
@@ -942,7 +1011,11 @@ private fun ResultCard(result: NtpResult, isIpv6: Boolean = false) {
 }
 
 @Composable
-private fun StatusHeader(result: NtpResult, isIpv6: Boolean = false) {
+private fun StatusHeader(
+    result: NtpResult,
+    isIpv6: Boolean = false,
+    isForcedIpv4: Boolean = false,
+) {
     val (icon, labelResId, tint) = when (result) {
         is NtpResult.Success    ->
             Triple(Icons.Filled.CheckCircle, R.string.ntp_status_reachable,           MaterialTheme.colorScheme.secondary)
@@ -982,6 +1055,8 @@ private fun StatusHeader(result: NtpResult, isIpv6: Boolean = false) {
         }
         if (isIpv6) {
             Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
+        } else if (isForcedIpv4) {
+            Ipv4Badge(contentDescriptionText = stringResource(R.string.cd_ipv4_used))
         }
     }
 }
@@ -1094,7 +1169,7 @@ private fun HistoryRow(
             )
         }
         Spacer(Modifier.width(8.dp))
-        HistoryContextBadges(isIpv6 = entry.isIpv6)
+        HistoryContextBadges(isIpv6 = entry.isIpv6, isForcedIpv4 = entry.forceIpv4)
         Icon(
             imageVector = if (entry.success) Icons.Filled.CheckCircle else Icons.Filled.Error,
             contentDescription = if (entry.success) stringResource(R.string.common_cd_success) else stringResource(R.string.common_cd_failed),

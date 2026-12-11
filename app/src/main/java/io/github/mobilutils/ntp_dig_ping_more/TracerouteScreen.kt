@@ -237,8 +237,8 @@ fun TracerouteScreen(
                             .verticalScroll(outputScrollState)
                             .verticalScrollbar(outputScrollState),
                     ) {
-                        // Render the localised header line first (with optional IPv6 badge)
-                        if (uiState.headerLine != null || uiState.isIpv6) {
+                        // Render the localised header line first (with optional IPv6/IPv4 badge)
+                        if (uiState.headerLine != null || uiState.isIpv6 || uiState.isForcedIpv4) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -259,6 +259,9 @@ fun TracerouteScreen(
                                 if (uiState.isIpv6) {
                                     Spacer(Modifier.width(8.dp))
                                     Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
+                                } else if (uiState.isForcedIpv4) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Ipv4Badge(contentDescriptionText = stringResource(R.string.cd_ipv4_used))
                                 }
                             }
                         }
@@ -323,6 +326,7 @@ fun TracerouteScreen(
                         config = TraceroutePresetConfig(target = entry.host),
                         isIpv6 = entry.isIpv6,
                         hostOrTarget = entry.host,
+                        isForcedIpv4 = entry.forceIpv4,
                     )
                 },
             )
@@ -424,7 +428,7 @@ private fun TracerouteHistoryRow(
             )
         }
         Spacer(Modifier.width(8.dp))
-        HistoryContextBadges(isIpv6 = entry.isIpv6)
+        HistoryContextBadges(isIpv6 = entry.isIpv6, isForcedIpv4 = entry.forceIpv4)
         Text(
             text = when (entry.status) {
                 TracerouteStatus.ALL_SUCCESS -> "✅"
