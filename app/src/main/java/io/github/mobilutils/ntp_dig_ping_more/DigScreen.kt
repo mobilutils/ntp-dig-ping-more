@@ -5,11 +5,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,16 +31,20 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -65,6 +72,7 @@ import io.github.mobilutils.ntp_dig_ping_more.presets.rememberToolPresetModalSta
 // DIG screen
 // ─────────────────────────────────────────────────────────────────────────────
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DigScreen(
     viewModel: DigViewModel = viewModel(
@@ -77,6 +85,7 @@ fun DigScreen(
     val focusManager = LocalFocusManager.current
 
     ObserveSnackbarEvents(viewModel.snackbarEvents)
+    ObserveSnackbarEvents(viewModel.anyTipEvents, durationMs = 3_000L)
 
     Column(
         modifier = Modifier
@@ -141,6 +150,40 @@ fun DigScreen(
             ),
         )
 
+        // ── Record type selector chips ────────────────────────────────────────
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = stringResource(R.string.dig_label_record_types),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                DigRecordType.entries.forEach { recordType ->
+                    val selected = recordType in uiState.selectedRecordTypes
+                    FilterChip(
+                        selected = selected,
+                        enabled = !uiState.isLoading,
+                        onClick = { viewModel.onRecordTypeToggle(recordType) },
+                        label = {
+                            Text(
+                                text = recordType.displayName,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                    )
+                }
+            }
+        }
+
         // ── Run DIG + Save Preset row ─────────────────────────────────────────
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -203,7 +246,13 @@ fun DigScreen(
             DigHistorySection(
                 entries = uiState.history,
                 isEntryMatchedByPreset = { entry ->
-                    presetState.matchesPreset(DigPresetConfig(server = entry.dnsServer, fqdn = entry.fqdn))
+                    presetState.matchesPreset(
+                        DigPresetConfig(
+                            server = entry.dnsServer,
+                            fqdn = entry.fqdn,
+                            recordTypes = entry.recordTypes,
+                        )
+                    )
                 },
                 onEntryClick = { entry ->
                     focusManager.clearFocus()
@@ -211,7 +260,11 @@ fun DigScreen(
                 },
                 onSavePresetClick = { entry ->
                     presetModalState.openHistorySaveDialog(
-                        config = DigPresetConfig(server = entry.dnsServer, fqdn = entry.fqdn),
+                        config = DigPresetConfig(
+                            server = entry.dnsServer,
+                            fqdn = entry.fqdn,
+                            recordTypes = entry.recordTypes,
+                        ),
                         isIpv6 = false,
                         hostOrTarget = entry.fqdn,
                     )
@@ -322,6 +375,20 @@ private fun DigHistoryRow(
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.primary,
             )
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
+                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                modifier = Modifier.padding(start = 16.dp, top = 2.dp),
+            ) {
+                Text(
+                    text = DigRecordType.canonicalOrder(entry.recordTypes)
+                        .joinToString(", ") { it.displayName },
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                )
+            }
         }
         Spacer(Modifier.width(8.dp))
         Text(
@@ -344,11 +411,11 @@ private fun DigHistoryRow(
 
 @Composable
 private fun DigResultCard(result: DigResult) {
-    val isSuccess = result is DigResult.Success
-    val cardColor = if (isSuccess)
-        MaterialTheme.colorScheme.secondaryContainer
-    else
-        MaterialTheme.colorScheme.errorContainer
+    val cardColor = when (result) {
+        is DigResult.Success -> MaterialTheme.colorScheme.secondaryContainer
+        is DigResult.NoMatchingRecords -> MaterialTheme.colorScheme.tertiaryContainer
+        else -> MaterialTheme.colorScheme.errorContainer
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -383,7 +450,7 @@ private fun DigResultCard(result: DigResult) {
                     // QUESTION SECTION
                     DnsSection(
                         header = ";; QUESTION SECTION:",
-                        lines = listOf(result.questionSection),
+                        lines = result.questionSections,
                     )
 
                     Spacer(Modifier.height(12.dp))
@@ -392,6 +459,24 @@ private fun DigResultCard(result: DigResult) {
                     DnsSection(
                         header = ";; ANSWER SECTION:",
                         lines = result.records,
+                    )
+                }
+
+                is DigResult.NoMatchingRecords -> {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = ";; SERVER: ${result.dnsServer}",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                        ),
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    val queriedList = result.queriedTypes.joinToString("/") { it.displayName }
+                    Text(
+                        text = stringResource(R.string.dig_no_matching_records_msg, queriedList, result.fqdn),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
                     )
                 }
 
@@ -483,18 +568,15 @@ private fun DnsSection(header: String, lines: List<String>) {
 
 @Composable
 private fun DigStatusHeader(result: DigResult) {
-    val (icon, labelResId) = when (result) {
-        is DigResult.Success        -> Icons.Filled.CheckCircle to R.string.dig_status_resolved
-        is DigResult.NxDomain       -> Icons.Filled.Error       to R.string.dig_status_nxdomain
-        is DigResult.DnsServerError -> Icons.Filled.Error       to R.string.dig_status_resolver_error
-        is DigResult.NoNetwork      -> Icons.Filled.WifiOff     to R.string.common_label_no_network
-        is DigResult.Error          -> Icons.Filled.Error       to R.string.common_label_error
+    val (icon, labelResId, tint) = when (result) {
+        is DigResult.Success -> Triple(Icons.Filled.CheckCircle, R.string.dig_status_resolved, MaterialTheme.colorScheme.secondary)
+        is DigResult.NoMatchingRecords -> Triple(Icons.Filled.Info, R.string.dig_status_no_records, MaterialTheme.colorScheme.tertiary)
+        is DigResult.NxDomain -> Triple(Icons.Filled.Error, R.string.dig_status_nxdomain, MaterialTheme.colorScheme.error)
+        is DigResult.DnsServerError -> Triple(Icons.Filled.Error, R.string.dig_status_resolver_error, MaterialTheme.colorScheme.error)
+        is DigResult.NoNetwork -> Triple(Icons.Filled.WifiOff, R.string.common_label_no_network, MaterialTheme.colorScheme.error)
+        is DigResult.Error -> Triple(Icons.Filled.Error, R.string.common_label_error, MaterialTheme.colorScheme.error)
     }
     val label = stringResource(labelResId)
-    val tint = if (result is DigResult.Success)
-        MaterialTheme.colorScheme.secondary
-    else
-        MaterialTheme.colorScheme.error
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(

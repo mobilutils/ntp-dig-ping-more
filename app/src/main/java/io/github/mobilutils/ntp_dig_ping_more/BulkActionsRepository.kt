@@ -651,9 +651,16 @@ class BulkActionsRepository(
         return withContext(Dispatchers.IO) {
             try {
                 val t0 = System.currentTimeMillis()
-                val (server, fqdn) = parseDigCommand(cmd)
+                val parsed = when (val p = parseDigCommandFull(cmd)) {
+                    is DigCommandParseResult.Success -> p
+                    is DigCommandParseResult.Error -> return@withContext BulkCommandError(name, cmd, p.message)
+                }
 
-                val result = digRepo.resolve(server, fqdn)
+                val result = if (parsed.recordTypes == DigRecordType.DEFAULT_SELECTION) {
+                    digRepo.resolve(parsed.server, parsed.fqdn)
+                } else {
+                    digRepo.resolve(parsed.server, parsed.fqdn, parsed.recordTypes)
+                }
                 val duration = System.currentTimeMillis() - t0
 
                 val lines = buildList {
@@ -662,8 +669,16 @@ class BulkActionsRepository(
                         is DigResult.Success -> {
                             add("[${timestampFmt.format(LocalDateTime.now())}] Status: SUCCESS (${duration}ms)")
                             add(";; SERVER: ${result.dnsServer}")
-                            add(";; QUESTION: ${result.questionSection}")
+                            result.questionSections.forEach { add(";; QUESTION: $it") }
                             result.records.forEach { add(";; $it") }
+                        }
+                        is DigResult.NoMatchingRecords -> {
+                            val typesLabel = result.queriedTypes.joinToString("/") { it.displayName }
+                            add(
+                                "[${timestampFmt.format(LocalDateTime.now())}] Status: NO RECORDS FOUND - " +
+                                    "No matching $typesLabel records found for \"${result.fqdn}\" (${duration}ms)"
+                            )
+                            add(";; SERVER: ${result.dnsServer}")
                         }
                         is DigResult.NxDomain ->
                             add("[${timestampFmt.format(LocalDateTime.now())}] Status: NXDOMAIN (${duration}ms)")
@@ -678,8 +693,9 @@ class BulkActionsRepository(
 
                 when (result) {
                     is DigResult.Success -> BulkCommandSuccess(name, cmd, lines, duration)
+                    is DigResult.NoMatchingRecords -> BulkCommandWarning(name, cmd, lines, duration)
                     else -> BulkCommandError(name, cmd, lines.lastOrNull() ?: ERROR_UNKNOWN)
-                 }
+                }
             } catch (e: Exception) {
                 BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN)
             }
@@ -1692,9 +1708,121 @@ class BulkActionsRepository(
             ) : TracertCommandParseResult()
         }
 
+        internal sealed class DigCommandParseResult {
+            data class Success(
+                val server: String,
+                val fqdn: String,
+                val recordTypes: List<DigRecordType> = DigRecordType.DEFAULT_SELECTION,
+            ) : DigCommandParseResult()
+
+            data class Error(val message: String) : DigCommandParseResult()
+        }
+
         /**
-         * Parses `dig [@server] [-t N] <fqdn>` or `dig <fqdn> [@server] [-t N]`.
-         * Strips `-t N` pairs before locating `@server` and `<fqdn>`, defaulting to `8.8.8.8`.
+         * Parses `dig [@server] [-t N] [--type MX,TXT] <fqdn> [TYPE...]` in any flag order.
+         * Keeps `-t N` strictly for timeout seconds (failing fast if given a record type like `-t MX`)
+         * and defaults to [DigRecordType.DEFAULT_SELECTION] (`A + AAAA`) when omitted.
+         */
+        internal fun parseDigCommandFull(cmd: String): DigCommandParseResult {
+            val parts = cmd.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            if (parts.isEmpty()) return DigCommandParseResult.Error("Missing target FQDN for dig")
+
+            var server: String? = null
+            val positional = mutableListOf<String>()
+            val explicitTypes = mutableListOf<DigRecordType>()
+
+            fun parseTypeList(rawList: String): Result<List<DigRecordType>> {
+                val items = rawList.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                if (items.isEmpty()) {
+                    return Result.failure(IllegalArgumentException("Missing record types for --type"))
+                }
+                val resolved = mutableListOf<DigRecordType>()
+                for (item in items) {
+                    val mapped = DigRecordType.parseOrNull(item)
+                        ?: return Result.failure(
+                            IllegalArgumentException(
+                                "Unsupported DIG record type '$item'. Supported: " +
+                                    DigRecordType.entries.joinToString(", ") { it.displayName }
+                            )
+                        )
+                    resolved.add(mapped)
+                }
+                return Result.success(resolved)
+            }
+
+            var i = 1
+            while (i < parts.size) {
+                val tok = parts[i]
+                when {
+                    tok == "-t" -> {
+                        val rawTimeout = parts.getOrNull(++i)
+                            ?: return DigCommandParseResult.Error("Missing timeout seconds for -t")
+                        val seconds = rawTimeout.toIntOrNull()?.takeIf { it > 0 }
+                        if (seconds == null) {
+                            val hint = if (DigRecordType.parseOrNull(rawTimeout) != null) {
+                                " (use --type $rawTimeout for record types)"
+                            } else {
+                                ""
+                            }
+                            return DigCommandParseResult.Error(
+                                "Invalid -t timeout '$rawTimeout'$hint"
+                            )
+                        }
+                    }
+                    tok == "--type" || tok == "--types" -> {
+                        val rawList = parts.getOrNull(++i)
+                            ?: return DigCommandParseResult.Error("Missing record types for $tok")
+                        val parsedTypes = parseTypeList(rawList)
+                            .getOrElse { return DigCommandParseResult.Error(it.message ?: "Invalid record types") }
+                        explicitTypes.addAll(parsedTypes)
+                    }
+                    tok.startsWith("--type=", ignoreCase = true) || tok.startsWith("--types=", ignoreCase = true) -> {
+                        val rawList = tok.substringAfter('=')
+                        val parsedTypes = parseTypeList(rawList)
+                            .getOrElse { return DigCommandParseResult.Error(it.message ?: "Invalid record types") }
+                        explicitTypes.addAll(parsedTypes)
+                    }
+                    tok.startsWith("@") -> {
+                        val host = tok.substring(1).trim()
+                        if (host.isEmpty()) {
+                            return DigCommandParseResult.Error("Missing DNS server host after '@'")
+                        }
+                        server = host
+                    }
+                    tok.startsWith("-") -> {
+                        return DigCommandParseResult.Error("Unknown option '$tok' for dig")
+                    }
+                    else -> {
+                        positional.add(tok)
+                    }
+                }
+                i++
+            }
+
+            val fqdn = positional.firstOrNull()
+                ?: return DigCommandParseResult.Error("Missing target FQDN for dig")
+
+            for (extra in positional.drop(1)) {
+                val mapped = DigRecordType.parseOrNull(extra)
+                    ?: return DigCommandParseResult.Error("Unexpected argument '$extra' in dig command")
+                explicitTypes.add(mapped)
+            }
+
+            val finalTypes = if (explicitTypes.isEmpty()) {
+                DigRecordType.DEFAULT_SELECTION
+            } else {
+                DigRecordType.canonicalOrder(explicitTypes)
+            }
+            return DigCommandParseResult.Success(
+                server = server ?: "8.8.8.8",
+                fqdn = fqdn,
+                recordTypes = finalTypes,
+            )
+        }
+
+        /**
+         * Parses `dig [@server] [-t N] <fqdn>` or `dig <fqdn> [@server] [-t N]`
+         * returning `(server, fqdn)` (preserved for legacy compatibility).
          */
         internal fun parseDigCommand(cmd: String): Pair<String, String> {
             val parts = cmd.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }

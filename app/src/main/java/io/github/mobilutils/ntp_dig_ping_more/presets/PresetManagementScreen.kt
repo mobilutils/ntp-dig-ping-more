@@ -97,6 +97,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.mobilutils.ntp_dig_ping_more.CurlResolveRule
+import io.github.mobilutils.ntp_dig_ping_more.DigRecordType
 import io.github.mobilutils.ntp_dig_ping_more.LocalAppSnackbarHostState
 import io.github.mobilutils.ntp_dig_ping_more.PortScannerProtocol
 import io.github.mobilutils.ntp_dig_ping_more.PortSpecParseResult
@@ -1106,6 +1107,11 @@ private fun PresetFormDialog(
     var ntpPort by remember(editingPreset) { mutableStateOf((initNtp?.port ?: 123).toString()) }
     var digServer by remember(editingPreset) { mutableStateOf(initDig?.server ?: "") }
     var digFqdn by remember(editingPreset) { mutableStateOf(initDig?.fqdn ?: "") }
+    var digRecordTypes by remember(editingPreset) {
+        mutableStateOf(
+            DigRecordType.canonicalOrder(initDig?.recordTypes ?: DigRecordType.DEFAULT_SELECTION)
+        )
+    }
     var pingHost by remember(editingPreset) { mutableStateOf(initPing?.host ?: "") }
     var scanHost by remember(editingPreset) { mutableStateOf(initScan?.host ?: "") }
     var scanPorts by remember(editingPreset) { mutableStateOf(initScan?.ports ?: "1-1024") }
@@ -1221,6 +1227,33 @@ private fun PresetFormDialog(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = stringResource(R.string.dig_label_record_types),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                DigRecordType.entries.forEach { type ->
+                                    val selected = type in digRecordTypes
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = {
+                                            val updated = if (selected) {
+                                                if (digRecordTypes.size <= 1) digRecordTypes else digRecordTypes - type
+                                            } else {
+                                                DigRecordType.canonicalOrder(digRecordTypes + type)
+                                            }
+                                            digRecordTypes = updated
+                                        },
+                                        label = { Text(type.displayName) },
+                                    )
+                                }
+                            }
+                        }
                     }
                     PresetFeature.PING -> {
                         OutlinedTextField(
@@ -1400,6 +1433,7 @@ private fun PresetFormDialog(
                             PresetFeature.DIG -> DigPresetConfig(
                                 server = digServer.trim(),
                                 fqdn = digFqdn.trim(),
+                                recordTypes = DigRecordType.canonicalOrder(digRecordTypes),
                             )
                             PresetFeature.PING -> PingPresetConfig(host = pingHost.trim())
                             PresetFeature.PORT_SCANNER -> {

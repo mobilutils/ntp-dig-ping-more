@@ -86,8 +86,12 @@
     <string name="dig_btn_run">Exécuter DIG</string>
     <string name="dig_btn_resolving">Résolution…</string>
     <string name="dig_status_resolved">Résolu</string>
+    <string name="dig_status_no_records">Aucun enregistrement</string>
     <string name="dig_status_nxdomain">Non trouvé (NXDOMAIN)</string>
     <string name="dig_status_resolver_error">Erreur de résolveur</string>
+    <string name="dig_label_record_types">Types d\'enregistrement</string>
+    <string name="dig_tip_any_rfc8482">Astuce : pour ANY, consultez la RFC 8482</string>
+    <string name="dig_no_matching_records_msg">Aucun enregistrement %1$s trouvé pour « %2$s ».</string>
     <string name="dig_history_title">Requêtes DIG récentes</string>
 
     <!-- ══════════════════════════════════════════════════════════════ -->

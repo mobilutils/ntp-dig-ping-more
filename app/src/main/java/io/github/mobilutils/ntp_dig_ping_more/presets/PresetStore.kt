@@ -1,6 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more.presets
 
 import android.content.Context
+import io.github.mobilutils.ntp_dig_ping_more.DigRecordType
 import io.github.mobilutils.ntp_dig_ping_more.PortScannerProtocol
 import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
@@ -195,6 +196,10 @@ class PresetStore(
                 is DigPresetConfig -> {
                     put("server", cfg.server)
                     put("fqdn", cfg.fqdn)
+                    val canonicalTypes = DigRecordType.canonicalOrder(cfg.recordTypes)
+                    if (canonicalTypes != DigRecordType.DEFAULT_SELECTION) {
+                        put("recordTypes", JSONArray().apply { canonicalTypes.forEach { put(it.name) } })
+                    }
                 }
                 is PingPresetConfig -> {
                     put("host", cfg.host)
@@ -331,10 +336,22 @@ class PresetStore(
                     server = obj.optString("server", ""),
                     port = obj.optInt("port", 123),
                 )
-                PresetFeature.DIG -> DigPresetConfig(
-                    server = obj.optString("server", ""),
-                    fqdn = obj.optString("fqdn", ""),
-                )
+                PresetFeature.DIG -> {
+                    val parsedTypes = obj.optJSONArray("recordTypes")?.let { arr ->
+                        (0 until arr.length()).mapNotNull { idx ->
+                            DigRecordType.parseOrNull(arr.optString(idx, ""))
+                        }
+                    }.orEmpty()
+                    DigPresetConfig(
+                        server = obj.optString("server", ""),
+                        fqdn = obj.optString("fqdn", ""),
+                        recordTypes = if (parsedTypes.isEmpty()) {
+                            DigRecordType.DEFAULT_SELECTION
+                        } else {
+                            DigRecordType.canonicalOrder(parsedTypes)
+                        },
+                    )
+                }
                 PresetFeature.PING -> PingPresetConfig(
                     host = obj.optString("host", ""),
                 )

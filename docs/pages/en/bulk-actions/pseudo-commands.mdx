@@ -72,18 +72,20 @@ Send ICMP (or ICMPv6 with `--ipv6`) echo requests using the device's `ping` / `p
 
 ### `dig`
 
-Perform a DNS lookup (A/AAAA/CNAME depending on resolver query) against a specified DNS server.
+Perform a DNS lookup for one or more record types (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY`; defaults to `A,AAAA`) against a specified DNS server.
 
 - **Syntax:**
-  - `dig [@server] [-t N] <fqdn>`
-  - `dig <fqdn> @<server> [-t N]` (both parameter orders are supported)
+  - `dig [@server] [-t N] [--type TYPES] <fqdn> [TYPE...]`
+  - `dig <fqdn> [@server] [-t N] [--type TYPES]` (flags and `@server` may appear in any order; positional record types may follow `<fqdn>`)
 - **Flags & defaults:**
   - `@server` — DNS server IP or hostname (default `8.8.8.8` when omitted)
-  - `-t N` — per-command timeout override in seconds
+  - `-t N` — per-command timeout override in seconds (strictly numeric; passing a record type such as `-t MX` fails fast and suggests `--type MX`)
+  - `--type TYPES` / `--types TYPES` — comma-separated list of record types from `A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY` (supports `--type=MX,TXT`; defaults to `A,AAAA`)
 - **Examples:**
   - `dig @1.1.1.1 example.com`
-  - `dig google.com @8.8.8.8 -t 5`
-- **Statuses:** `SUCCESS`, `ERROR` (NXDOMAIN, DNS error, no network, or failure), `TIMEOUT`.
+  - `dig @1.1.1.1 --type MX,TXT example.com`
+  - `dig google.com @8.8.8.8 -t 5 AAAA CAA`
+- **Statuses:** `SUCCESS`, `WARNING` (`NOERROR` with 0 matching records for the requested types), `ERROR` (real `NXDOMAIN`, invalid flag/type, DNS error, no network, or failure), `TIMEOUT`.
 
 ### `ntp`
 

@@ -20,6 +20,7 @@ import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguageManager
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -666,15 +667,26 @@ fun AppRoot(
 val LocalAppSnackbarHostState = staticCompositionLocalOf<SnackbarHostState?> { null }
 
 @Composable
-fun ObserveSnackbarEvents(events: Flow<UiText>) {
+fun ObserveSnackbarEvents(events: Flow<UiText>, durationMs: Long? = null) {
     val snackbarHostState = LocalAppSnackbarHostState.current ?: return
     val context = LocalContext.current
-    LaunchedEffect(events, snackbarHostState) {
+    LaunchedEffect(events, snackbarHostState, durationMs) {
         events.collect { uiText ->
-            snackbarHostState.showSnackbar(
-                message = uiText.resolve(context),
-                duration = SnackbarDuration.Short,
-            )
+            val msg = uiText.resolve(context)
+            if (durationMs != null) {
+                withTimeoutOrNull(durationMs) {
+                    snackbarHostState.showSnackbar(
+                        message = msg,
+                        duration = SnackbarDuration.Indefinite,
+                    )
+                }
+                snackbarHostState.currentSnackbarData?.dismiss()
+            } else {
+                snackbarHostState.showSnackbar(
+                    message = msg,
+                    duration = SnackbarDuration.Short,
+                )
+            }
         }
     }
 }

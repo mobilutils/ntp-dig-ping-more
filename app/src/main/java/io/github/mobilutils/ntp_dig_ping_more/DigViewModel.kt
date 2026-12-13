@@ -34,6 +34,7 @@ import java.time.format.DateTimeFormatter
 data class DigUiState(
     val dnsServer: String  = "",
     val fqdn: String       = "",
+    val selectedRecordTypes: Set<DigRecordType> = DigRecordType.DEFAULT_SELECTION.toSet(),
     val isLoading: Boolean = false,
     val result: DigResult? = null,
     /** Up to 5 most recent distinct queries, newest first. */
@@ -56,6 +57,9 @@ class DigViewModel(
 
     private val _snackbarEvents = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
     val snackbarEvents: SharedFlow<UiText> = _snackbarEvents.asSharedFlow()
+
+    private val _anyTipEvents = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
+    val anyTipEvents: SharedFlow<UiText> = _anyTipEvents.asSharedFlow()
 
     private var queryJob: Job? = null
 
@@ -100,6 +104,7 @@ class DigViewModel(
         DigPresetConfig(
             server = _uiState.value.dnsServer.trim(),
             fqdn = _uiState.value.fqdn.trim(),
+            recordTypes = DigRecordType.canonicalOrder(_uiState.value.selectedRecordTypes),
         )
 
     private fun applyPresetConfig(config: PresetConfiguration) {
@@ -108,6 +113,7 @@ class DigViewModel(
             it.copy(
                 dnsServer = config.server,
                 fqdn = config.fqdn,
+                selectedRecordTypes = DigRecordType.canonicalOrder(config.recordTypes).toSet(),
                 result = null,
             )
         }
@@ -128,6 +134,22 @@ class DigViewModel(
         presetController.onFormChanged()
     }
 
+    fun onRecordTypeToggle(type: DigRecordType) {
+        val current = _uiState.value.selectedRecordTypes
+        val updated = if (type in current) {
+            // Keep at least one record type selected
+            if (current.size <= 1) return
+            current - type
+        } else {
+            if (type == DigRecordType.ANY) {
+                _anyTipEvents.tryEmit(UiText.Res(R.string.dig_tip_any_rfc8482))
+            }
+            current + type
+        }
+        _uiState.value = _uiState.value.copy(selectedRecordTypes = updated, result = null)
+        presetController.onFormChanged()
+    }
+
     /**
      * Launches a DNS resolution for the current [DigUiState.fqdn] through
      * [DigUiState.dnsServer].  Cancels any in-flight query first.
@@ -136,6 +158,7 @@ class DigViewModel(
         val server = _uiState.value.dnsServer.trim()
         val fqdn   = _uiState.value.fqdn.trim()
         if (fqdn.isBlank()) return
+        val recordTypes = DigRecordType.canonicalOrder(_uiState.value.selectedRecordTypes)
 
         queryJob?.cancel()
         _uiState.value = _uiState.value.copy(isLoading = true, result = null)
@@ -144,40 +167,56 @@ class DigViewModel(
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
             val result = try {
                 withTimeout(timeoutMs) {
-                    repository.resolve(server, fqdn)
+                    if (recordTypes == DigRecordType.DEFAULT_SELECTION) {
+                        repository.resolve(server, fqdn)
+                    } else {
+                        repository.resolve(server, fqdn, recordTypes)
+                    }
                 }
             } catch (_: TimeoutCancellationException) {
                 DigResult.Error("Operation timed out")
             }
             _uiState.value = _uiState.value.copy(isLoading = false, result = result)
-            saveHistory(server, fqdn, result)
+            saveHistory(server, fqdn, recordTypes, result)
         }
     }
 
-    /** Populates the dns server and fqdn fields from a history entry and immediately runs a query. */
+    /** Populates the dns server, fqdn, and record types from a history entry and immediately runs a query. */
     fun selectHistoryEntry(entry: DigHistoryEntry) {
         _uiState.value = _uiState.value.copy(
-            dnsServer = entry.dnsServer,
-            fqdn      = entry.fqdn,
+            dnsServer           = entry.dnsServer,
+            fqdn                = entry.fqdn,
+            selectedRecordTypes = DigRecordType.canonicalOrder(entry.recordTypes).toSet(),
         )
         presetController.onFormChanged()
         runDigQuery()
     }
 
-    private suspend fun saveHistory(server: String, fqdn: String, result: DigResult) {
+    private suspend fun saveHistory(
+        server: String,
+        fqdn: String,
+        recordTypes: List<DigRecordType>,
+        result: DigResult,
+    ) {
         if (fqdn.isBlank()) return
+        val canonicalTypes = DigRecordType.canonicalOrder(recordTypes)
         val status = if (result is DigResult.Success) DigStatus.SUCCESS else DigStatus.FAILED
         val timestamp = LocalDateTime.now()
             .format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss"))
         val newEntry = DigHistoryEntry(
-            timestamp = timestamp,
-            dnsServer = server,
-            fqdn      = fqdn,
-            status    = status,
+            timestamp   = timestamp,
+            dnsServer   = server,
+            fqdn        = fqdn,
+            status      = status,
+            recordTypes = canonicalTypes,
         )
-        // Deduplicate by (dnsServer, fqdn) pair — keep only the latest
+        // Deduplicate by (dnsServer, fqdn, recordTypes) — keep only the latest
         val updatedHistory = (listOf(newEntry) + _uiState.value.history
-            .filter { it.dnsServer != server || it.fqdn != fqdn })
+            .filter {
+                it.dnsServer != server ||
+                    it.fqdn != fqdn ||
+                    DigRecordType.canonicalOrder(it.recordTypes) != canonicalTypes
+            })
             .take(5)
         _uiState.value = _uiState.value.copy(history = updatedHistory)
         historyStore.save(updatedHistory)

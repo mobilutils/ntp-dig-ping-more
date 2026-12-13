@@ -407,4 +407,56 @@ class PresetJsonCodecTest {
         assertEquals(7, parsed.items.size)
         assertTrue(parsed.warnings.isEmpty())
     }
+
+    @Test
+    fun `digPreset_recordTypes_roundTripsAndRejectsInvalidOrEmpty`() = runTest {
+        val digPreset = Preset(
+            id = "dig-mail",
+            name = "Mail DNS",
+            feature = PresetFeature.DIG,
+            source = PresetSource.LOCAL,
+            configuration = DigPresetConfig(
+                server = "1.1.1.1",
+                fqdn = "example.com",
+                recordTypes = listOf(
+                    io.github.mobilutils.ntp_dig_ping_more.DigRecordType.TXT,
+                    io.github.mobilutils.ntp_dig_ping_more.DigRecordType.MX,
+                ),
+            ),
+        )
+        val json = PresetJsonCodec.exportToJson(allPresets = listOf(digPreset), includeManaged = false).json
+        assertTrue(json.contains("\"recordTypes\""))
+
+        val parsed = PresetJsonCodec.parseImportPayload(json) as PresetImportParseResult.Success
+        val importedCfg = parsed.items.single().preset.configuration as DigPresetConfig
+        assertEquals(
+            listOf(
+                io.github.mobilutils.ntp_dig_ping_more.DigRecordType.MX,
+                io.github.mobilutils.ntp_dig_ping_more.DigRecordType.TXT,
+            ),
+            importedCfg.recordTypes,
+        )
+
+        val badTypeJson = """
+            {
+              "schemaVersion": 1,
+              "presets": {
+                "dig": [{"name": "Bad", "fqdn": "example.com", "recordTypes": ["BOGUS"]}]
+              }
+            }
+        """.trimIndent()
+        val badRes = PresetJsonCodec.parseImportPayload(badTypeJson) as PresetImportParseResult.Failure
+        assertTrue(badRes.errorMessage.contains("presets.dig[0].recordTypes[0]"))
+
+        val emptyTypeJson = """
+            {
+              "schemaVersion": 1,
+              "presets": {
+                "dig": [{"name": "Empty", "fqdn": "example.com", "recordTypes": []}]
+              }
+            }
+        """.trimIndent()
+        val emptyRes = PresetJsonCodec.parseImportPayload(emptyTypeJson) as PresetImportParseResult.Failure
+        assertTrue(emptyRes.errorMessage.contains("presets.dig[0].recordTypes"))
+    }
 }

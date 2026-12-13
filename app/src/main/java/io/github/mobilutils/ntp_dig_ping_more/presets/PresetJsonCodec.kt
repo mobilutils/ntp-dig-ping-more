@@ -1,6 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more.presets
 
 import io.github.mobilutils.ntp_dig_ping_more.CurlResolveRule
+import io.github.mobilutils.ntp_dig_ping_more.DigRecordType
 import io.github.mobilutils.ntp_dig_ping_more.PortScannerProtocol
 import io.github.mobilutils.ntp_dig_ping_more.PortSpecParseResult
 import io.github.mobilutils.ntp_dig_ping_more.PortSpecParser
@@ -843,6 +844,10 @@ object PresetJsonCodec {
             is DigPresetConfig -> {
                 if (cfg.server.isNotBlank()) put("server", cfg.server)
                 put("fqdn", cfg.fqdn)
+                val canonicalTypes = DigRecordType.canonicalOrder(cfg.recordTypes)
+                if (canonicalTypes != DigRecordType.DEFAULT_SELECTION) {
+                    put("recordTypes", JSONArray().apply { canonicalTypes.forEach { put(it.name) } })
+                }
             }
             is PingPresetConfig -> {
                 put("host", cfg.host)
@@ -907,12 +912,33 @@ object PresetJsonCodec {
                 NtpPresetConfig(server = server, port = port)
             }
             PresetFeature.DIG -> {
-                specificKnownKeys = setOf("server", "fqdn")
+                specificKnownKeys = setOf("server", "fqdn", "recordTypes")
                 val server = parseHostField(item, "server", "$pathPrefix.server", required = false)
                     .getOrElse { return Result.failure(it) }
                 val fqdn = parseHostField(item, "fqdn", "$pathPrefix.fqdn", required = true)
                     .getOrElse { return Result.failure(it) }
-                DigPresetConfig(server = server, fqdn = fqdn)
+                val recordTypes = if (item.has("recordTypes") && !item.isNull("recordTypes")) {
+                    val typesArr = item.optJSONArray("recordTypes")
+                        ?: return Result.failure(IllegalArgumentException("$pathPrefix.recordTypes: expected array"))
+                    if (typesArr.length() == 0) {
+                        return Result.failure(IllegalArgumentException("$pathPrefix.recordTypes: must contain at least one record type"))
+                    }
+                    val parsedTypes = buildList {
+                        for (tIdx in 0 until typesArr.length()) {
+                            val rawType = (typesArr.opt(tIdx) as? String)?.trim()
+                                ?: return Result.failure(IllegalArgumentException("$pathPrefix.recordTypes[$tIdx]: expected string"))
+                            val mapped = DigRecordType.parseOrNull(rawType)
+                                ?: return Result.failure(
+                                    IllegalArgumentException("$pathPrefix.recordTypes[$tIdx]: unsupported DIG record type '$rawType'")
+                                )
+                            add(mapped)
+                        }
+                    }
+                    DigRecordType.canonicalOrder(parsedTypes)
+                } else {
+                    DigRecordType.DEFAULT_SELECTION
+                }
+                DigPresetConfig(server = server, fqdn = fqdn, recordTypes = recordTypes)
             }
             PresetFeature.PING -> {
                 specificKnownKeys = setOf("host")

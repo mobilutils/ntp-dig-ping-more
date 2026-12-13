@@ -37,14 +37,15 @@
       "keyword": "dig",
       "purpose": "DNS resolution against a chosen server",
       "purpose_fr": "Résolution DNS sur un serveur choisi",
-      "syntax": "dig [@server] [-t N] <fqdn>",
+      "syntax": "dig [@server] [-t N] [--type TYPES] <fqdn>",
       "flags": [
         { "flag": "@server", "description": "DNS resolver (default 8.8.8.8)" },
-        { "flag": "-t N", "description": "command timeout (s)" }
+        { "flag": "-t N", "description": "command timeout (s)" },
+        { "flag": "--type TYPES", "description": "comma-separated record types (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY`; default `A,AAAA`)" }
       ],
-      "example": "dig @1.1.1.1 example.com",
+      "example": "dig @1.1.1.1 --type MX,TXT example.com",
       "ipv6": false,
-      "notes": "Supports both `dig @server fqdn` and `dig fqdn @server`."
+      "notes": "Supports both `dig @server fqdn` and `dig fqdn @server`, plus positional types after `<fqdn>` (e.g. `dig example.com MX TXT`). Keep `-t` for timeout seconds (use `--type` for record types)."
     },
     {
       "keyword": "ntp",
