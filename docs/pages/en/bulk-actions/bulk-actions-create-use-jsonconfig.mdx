@@ -24,6 +24,21 @@ A Bulk Actions configuration is a JSON file with an optional **header** and a re
 }
 ```
 
+### Advanced `curl` example (wildcard & multi-hop `--resolve`)
+
+```json
+{
+    "timeout": 20,
+    "run": {
+        "staging_wildcard": "curl -vL --resolve *:443:10.0.1.50 https://app.staging.local/health",
+        "sso_multihop": "curl -Lw --compressed --resolve login.corp.local:443:10.0.2.10 --resolve api.corp.local:8443:10.0.2.20 https://login.corp.local/sso",
+        "ipv6_failover": "curl -v --ipv6 --resolve edge.example.com:443:192.0.2.10,2001:db8::10 https://edge.example.com/status",
+        "custom_probe": "curl -ikw -X OPTIONS -m 10 -A \"DiagProbe/3.84\" -H \"Accept: application/json\" https://internal.example.local/api",
+        "preset_override": "curl --preset corp-curl-https --secure -H \"X-Trace: 99\" -m 15 --resolve api.corp.local:443:127.0.0.1"
+    }
+}
+```
+
 For all top-level header fields (`output-file`, `output-as-csv`, `timeout`, `url-proxypac`, `file-proxypac`, `log-proxy`), output path expansion rules, and a full annotated example, see the [Bulk File Reference](/en/bulk-actions/bulk-file-reference).
 
 For the 12 built-in command keywords (10 tools + `sleep` + `comment`), flags, `--ipv6` rules, and result statuses, see the [Pseudo-Commands Reference](/en/bulk-actions/pseudo-commands).

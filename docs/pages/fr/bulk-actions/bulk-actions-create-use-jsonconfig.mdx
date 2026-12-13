@@ -24,6 +24,21 @@ Une configuration Actions en Lots est un fichier JSON composé d'un **en-tête**
 }
 ```
 
+### Exemple `curl` avancé (joker `*` & `--resolve` multi-sauts)
+
+```json
+{
+    "timeout": 20,
+    "run": {
+        "staging_wildcard": "curl -vL --resolve *:443:10.0.1.50 https://app.staging.local/health",
+        "sso_multihop": "curl -Lw --compressed --resolve login.corp.local:443:10.0.2.10 --resolve api.corp.local:8443:10.0.2.20 https://login.corp.local/sso",
+        "ipv6_failover": "curl -v --ipv6 --resolve edge.example.com:443:192.0.2.10,2001:db8::10 https://edge.example.com/status",
+        "custom_probe": "curl -ikw -X OPTIONS -m 10 -A \"DiagProbe/3.84\" -H \"Accept: application/json\" https://internal.example.local/api",
+        "preset_override": "curl --preset corp-curl-https --secure -H \"X-Trace: 99\" -m 15 --resolve api.corp.local:443:127.0.0.1"
+    }
+}
+```
+
 Pour la liste complète des champs d'en-tête (`output-file`, `output-as-csv`, `timeout`, `url-proxypac`, `file-proxypac`, `log-proxy`), les règles d'expansion des chemins et un exemple annoté complet, consultez la [Référence du Fichier JSON (EN)](/en/bulk-actions/bulk-file-reference).
 
 Pour les 12 mots-clés intégrés (10 outils + `sleep` + `comment`), leurs options, les règles `--ipv6` et la légende des statuts, consultez la [Référence des Pseudo-Commandes](/fr/bulk-actions/pseudo-commands).

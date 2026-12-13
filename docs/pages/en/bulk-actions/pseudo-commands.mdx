@@ -159,9 +159,12 @@ Execute an HTTP/1.1 or HTTPS request with optional headers, method, redirects, t
   - Combined short boolean flags (such as `-vikL`) are supported. Unsupported flags (including `-4`, `-d`, `-u`, `-x`) and malformed `--resolve` specs fail fast with `ERROR`.
 - **Scheme rules:** bare host → `http` (port 80); bare host + `--secure` → `https` (port 443); explicit `http://` or `https://` → used as given.
 - **Examples:**
-  - `curl -IL --secure example.com`
-  - `curl -m 10 -H "Accept: application/json" https://httpbin.org/get`
-  - `curl -v --resolve example.com:443:192.168.1.100,192.168.1.101 https://example.com/health`
+  - `curl -IL --secure example.com` — follow redirects over HTTPS with `HEAD`
+  - `curl -vL --resolve *:443:10.0.1.50 https://app.staging.local/health` — wildcard `*` `--resolve` pinning any hostname on port `443` (including redirects) to `10.0.1.50` (`DIRECT`)
+  - `curl -Lw --compressed --resolve login.corp.local:443:10.0.2.10 --resolve api.corp.local:8443:10.0.2.20 https://login.corp.local/sso` — repeatable `--resolve` across redirect hops with timing and compression
+  - `curl -v --ipv6 --resolve edge.example.com:443:192.0.2.10,2001:db8::10 https://edge.example.com/status` — forced `--ipv6` selecting the IPv6 literal from a dual-stack `--resolve` list
+  - `curl -ikw -X OPTIONS -m 10 -A "DiagProbe/3.84" -H "Accept: application/json" -H "Authorization: Bearer tok" https://internal.example.local/api` — custom method, headers, User-Agent, timeout, and `-k` TLS bypass
+  - `curl --preset corp-curl-https --secure -H "X-Trace: 99" -m 15 --resolve api.corp.local:443:127.0.0.1` — preset expansion with inline CLI overrides
 - **Statuses:** `SUCCESS` (HTTP `< 400` without warnings), `WARNING` (HTTP `≥ 400`, TLS bypassed with `-k`, or `--secure` + `http://` conflict), `ERROR` (DNS, transport, proxy, TLS, timeout, or unsupported flag).
 
 ### `device-info`
