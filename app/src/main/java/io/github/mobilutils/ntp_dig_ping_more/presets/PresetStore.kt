@@ -215,6 +215,7 @@ class PresetStore(
                 }
                 is TraceroutePresetConfig -> {
                     put("target", cfg.target)
+                    cfg.normalizedMaxHops()?.let { put("maxHops", it) }
                 }
                 is CurlPresetConfig -> {
                     put("target", cfg.target)
@@ -366,9 +367,17 @@ class PresetStore(
                     host = obj.optString("host", ""),
                     port = obj.optInt("port", 443),
                 )
-                PresetFeature.TRACEROUTE -> TraceroutePresetConfig(
-                    target = obj.optString("target", ""),
-                )
+                PresetFeature.TRACEROUTE -> {
+                    val rawMaxHops = if (obj.has("maxHops") && !obj.isNull("maxHops")) {
+                        obj.optInt("maxHops", -1)
+                    } else {
+                        null
+                    }
+                    TraceroutePresetConfig(
+                        target = obj.optString("target", ""),
+                        maxHops = rawMaxHops?.takeIf { it != TraceroutePresetConfig.DEFAULT_MAX_HOPS },
+                    )
+                }
                 PresetFeature.CURL -> {
                     val options = buildSet {
                         val optArr = obj.optJSONArray("options")

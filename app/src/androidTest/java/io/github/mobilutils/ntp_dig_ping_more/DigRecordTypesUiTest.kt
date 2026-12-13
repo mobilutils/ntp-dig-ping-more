@@ -11,6 +11,8 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository
@@ -88,7 +90,7 @@ class DigRecordTypesUiTest {
         composeRule.onNodeWithText("ANY").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("ANY").assertIsSelected()
-        composeRule.onNodeWithText("Tips: for ANY look at RFC 8482").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.dig_tip_any_rfc8482)).assertIsDisplayed()
 
         // Toggling off A, AAAA keeps ANY as the mandatory single selected type
         composeRule.onNodeWithText("A").performClick()
@@ -97,11 +99,18 @@ class DigRecordTypesUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("ANY").assertIsSelected()
 
-        // Running DIG against OfflineNoDataResolver shows No Matching Records card
-        composeRule.onNodeWithText("Run DIG").performClick()
+        // Entering an FQDN and running DIG against OfflineNoDataResolver shows No Matching Records card
+        composeRule.onNodeWithText(context.getString(R.string.dig_label_fqdn))
+            .performScrollTo()
+            .performTextReplacement("example.com")
+        composeRule.onNodeWithText(context.getString(R.string.dig_btn_run))
+            .performScrollTo()
+            .performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             vm.uiState.value.result is DigResult.NoMatchingRecords
         }
-        composeRule.onNodeWithText("No Matching Records").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.dig_status_no_records))
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 }

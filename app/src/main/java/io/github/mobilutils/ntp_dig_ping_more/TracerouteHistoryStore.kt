@@ -23,13 +23,18 @@ data class TracerouteHistoryEntry(
     val status: TracerouteStatus,
     val isIpv6: Boolean = false,
     val forceIpv4: Boolean = false,
-)
+    val maxHops: Int = DEFAULT_MAX_HOPS,
+) {
+    companion object {
+        const val DEFAULT_MAX_HOPS = 30
+    }
+}
 
 /**
  * Persists the traceroute query history (up to [MAX_ENTRIES] entries) in Preferences DataStore.
  *
  * Serialisation format (single string preference):
- *   timestamp|host|status|isIpv6  — one entry per line ('\n' separated)
+ *   timestamp|host|status|isIpv6|forceIpv4|maxHops  — one entry per line ('\n' separated)
  */
 class TracerouteHistoryStore(private val context: Context) {
 
@@ -50,7 +55,7 @@ class TracerouteHistoryStore(private val context: Context) {
     suspend fun save(history: List<TracerouteHistoryEntry>) {
         context.tracerouteHistoryDataStore.edit { prefs ->
             prefs[KEY] = history.take(MAX_ENTRIES).joinToString(ENTRY_SEP) { entry ->
-                "${entry.timestamp}$FIELD_SEP${entry.host}$FIELD_SEP${entry.status.name}$FIELD_SEP${entry.isIpv6}$FIELD_SEP${entry.forceIpv4}"
+                "${entry.timestamp}$FIELD_SEP${entry.host}$FIELD_SEP${entry.status.name}$FIELD_SEP${entry.isIpv6}$FIELD_SEP${entry.forceIpv4}$FIELD_SEP${entry.maxHops}"
             }
         }
     }
@@ -70,12 +75,15 @@ class TracerouteHistoryStore(private val context: Context) {
                     }
                     val isIpv6 = parts.getOrNull(3)?.toBooleanStrictOrNull() ?: false
                     val forceIpv4 = parts.getOrNull(4)?.toBooleanStrictOrNull() ?: false
+                    val maxHops = parts.getOrNull(5)?.toIntOrNull()?.takeIf { it in 1..255 }
+                        ?: TracerouteHistoryEntry.DEFAULT_MAX_HOPS
                     TracerouteHistoryEntry(
                         timestamp = parts[0],
                         host      = parts[1],
                         status    = status,
                         isIpv6    = isIpv6,
                         forceIpv4 = forceIpv4,
+                        maxHops   = maxHops,
                     )
                 } else null
             }

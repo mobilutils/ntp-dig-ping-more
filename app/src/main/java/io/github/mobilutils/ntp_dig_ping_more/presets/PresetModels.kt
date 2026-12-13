@@ -202,16 +202,34 @@ data class HttpsCertPresetConfig(
 
 data class TraceroutePresetConfig(
     val target: String,
+    val maxHops: Int? = null,
 ) : PresetConfiguration {
     override val feature: PresetFeature = PresetFeature.TRACEROUTE
 
-    override fun targetPreview(): String = target.trim()
+    fun normalizedMaxHops(): Int? = maxHops?.takeIf { it != DEFAULT_MAX_HOPS }
 
-    override fun suggestedName(): String = target.trim()
+    override fun targetPreview(): String {
+        val clean = target.trim()
+        val hops = normalizedMaxHops()
+        return if (hops == null) clean else "$clean · -m $hops"
+    }
+
+    override fun suggestedName(): String {
+        val clean = target.trim()
+        val hops = normalizedMaxHops()
+        return if (hops == null) clean else "$clean (-m $hops)"
+    }
 
     override fun matchesNormalized(other: PresetConfiguration): Boolean =
         other is TraceroutePresetConfig &&
-            target.trim() == other.target.trim()
+            target.trim() == other.target.trim() &&
+            normalizedMaxHops() == other.normalizedMaxHops()
+
+    companion object {
+        const val MIN_MAX_HOPS = 1
+        const val MAX_MAX_HOPS = 255
+        const val DEFAULT_MAX_HOPS = 30
+    }
 }
 
 data class CurlPresetConfig(
@@ -568,7 +586,15 @@ object PresetValidator {
                 if (cleanTarget.isEmpty()) {
                     return Result.failure(IllegalArgumentException("Traceroute target must not be blank"))
                 }
-                cfg.copy(target = cleanTarget)
+                val rawHops = cfg.maxHops
+                if (rawHops != null && rawHops !in TraceroutePresetConfig.MIN_MAX_HOPS..TraceroutePresetConfig.MAX_MAX_HOPS) {
+                    return Result.failure(
+                        IllegalArgumentException(
+                            "Traceroute maxHops must be ${TraceroutePresetConfig.MIN_MAX_HOPS}..${TraceroutePresetConfig.MAX_MAX_HOPS}"
+                        )
+                    )
+                }
+                cfg.copy(target = cleanTarget, maxHops = cfg.normalizedMaxHops())
             }
             is CurlPresetConfig -> {
                 val cleanTarget = cfg.target.trim().replaceFirst(Regex("^(?i)https?://"), "")

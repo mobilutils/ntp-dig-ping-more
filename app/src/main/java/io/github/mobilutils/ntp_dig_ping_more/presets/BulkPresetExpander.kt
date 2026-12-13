@@ -427,12 +427,26 @@ object BulkPresetExpander {
         val (addressFamily, tokens) = extractEffectiveAddressFamily(preset, remaining)
         val outFlags = mutableListOf<String>()
         var explicitTarget: String? = null
+        var sawExplicitMaxHops = false
 
         var i = 0
         while (i < tokens.size) {
             val tok = tokens[i]
             when {
-                (tok == "-m" || tok == "--max-hops" || tok == "-t") && i + 1 < tokens.size -> {
+                (tok == "-m" || tok == "--max-hops") && i + 1 < tokens.size -> {
+                    sawExplicitMaxHops = true
+                    outFlags.add(tok)
+                    outFlags.add(tokens[++i])
+                }
+                tok == "-m" || tok == "--max-hops" -> {
+                    sawExplicitMaxHops = true
+                    outFlags.add(tok)
+                }
+                tok.startsWith("--max-hops=") -> {
+                    sawExplicitMaxHops = true
+                    outFlags.add(tok)
+                }
+                tok == "-t" && i + 1 < tokens.size -> {
                     outFlags.add(tok)
                     outFlags.add(tokens[++i])
                 }
@@ -443,10 +457,15 @@ object BulkPresetExpander {
             i++
         }
 
+        val presetMaxHops = cfg.normalizedMaxHops()
         val target = explicitTarget ?: cfg.target
         return buildList {
             add("tracert")
             addAddressFamilyFlag(addressFamily)
+            if (!sawExplicitMaxHops && presetMaxHops != null) {
+                add("-m")
+                add(presetMaxHops.toString())
+            }
             outFlags.forEach { add(quoteIfNeeded(it)) }
             add(quoteIfNeeded(target))
         }.joinToString(" ")

@@ -1175,6 +1175,9 @@ private fun PresetFormDialog(
     var certHost by remember(editingPreset) { mutableStateOf(initCert?.host ?: "") }
     var certPort by remember(editingPreset) { mutableStateOf((initCert?.port ?: 443).toString()) }
     var traceTarget by remember(editingPreset) { mutableStateOf(initTrace?.target ?: "") }
+    var traceMaxHops by remember(editingPreset) {
+        mutableStateOf(initTrace?.normalizedMaxHops()?.toString() ?: "")
+    }
     val initialCurlConversion = remember(editingPreset) {
         if (initCurl != null && !initCurl.resolveTargetMode && initCurl.resolveRules.isNotEmpty()) {
             CurlRepository.convertRulesToResolveTarget(
@@ -1383,6 +1386,19 @@ private fun PresetFormDialog(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        OutlinedTextField(
+                            value = traceMaxHops,
+                            onValueChange = { raw ->
+                                if (raw.all { it.isDigit() } && raw.length <= 3) {
+                                    traceMaxHops = raw
+                                }
+                            },
+                            label = { Text(stringResource(R.string.preset_mgmt_label_max_hops)) },
+                            placeholder = { Text(stringResource(R.string.traceroute_placeholder_max_hops)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                     PresetFeature.CURL -> {
                         OutlinedTextField(
@@ -1568,7 +1584,20 @@ private fun PresetFormDialog(
                                 host = certHost.trim(),
                                 port = certPort.trim().toIntOrNull() ?: -1,
                             )
-                            PresetFeature.TRACEROUTE -> TraceroutePresetConfig(target = traceTarget.trim())
+                            PresetFeature.TRACEROUTE -> {
+                                val trimmedHops = traceMaxHops.trim()
+                                val parsedHops = if (trimmedHops.isEmpty()) {
+                                    null
+                                } else {
+                                    trimmedHops.toIntOrNull()
+                                        ?.takeIf { it in TraceroutePresetConfig.MIN_MAX_HOPS..TraceroutePresetConfig.MAX_MAX_HOPS }
+                                        ?: error("Max hops must be ${TraceroutePresetConfig.MIN_MAX_HOPS}..${TraceroutePresetConfig.MAX_MAX_HOPS}")
+                                }
+                                TraceroutePresetConfig(
+                                    target = traceTarget.trim(),
+                                    maxHops = parsedHops?.takeIf { it != TraceroutePresetConfig.DEFAULT_MAX_HOPS },
+                                )
+                            }
                             PresetFeature.CURL -> {
                                 val headers = curlHeadersRaw.lines().mapNotNull { line ->
                                     val clean = line.trim()

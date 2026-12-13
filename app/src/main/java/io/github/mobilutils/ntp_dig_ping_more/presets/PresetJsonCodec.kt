@@ -904,6 +904,7 @@ object PresetJsonCodec {
             }
             is TraceroutePresetConfig -> {
                 put("target", cfg.target)
+                cfg.normalizedMaxHops()?.let { put("maxHops", it) }
             }
             is CurlPresetConfig -> {
                 put("target", cfg.target)
@@ -1017,11 +1018,13 @@ object PresetJsonCodec {
                 HttpsCertPresetConfig(host = host, port = port)
             }
             PresetFeature.TRACEROUTE -> {
-                specificKnownKeys = setOf("target", "host")
+                specificKnownKeys = setOf("target", "host", "maxHops")
                 val keyName = if (item.has("target")) "target" else "host"
                 val target = parseHostField(item, keyName, "$pathPrefix.$keyName", required = true)
                     .getOrElse { return Result.failure(it) }
-                TraceroutePresetConfig(target = target)
+                val maxHops = parseOptionalMaxHopsField(item, "maxHops", "$pathPrefix.maxHops")
+                    .getOrElse { return Result.failure(it) }
+                TraceroutePresetConfig(target = target, maxHops = maxHops)
             }
             PresetFeature.CURL -> {
                 specificKnownKeys = setOf(
@@ -1170,6 +1173,36 @@ object PresetJsonCodec {
             return Result.failure(IllegalArgumentException("$path: invalid port '$raw' (must be 1..65535)"))
         }
         return Result.success(port)
+    }
+
+    private fun parseOptionalMaxHopsField(
+        obj: JSONObject,
+        key: String,
+        path: String,
+    ): Result<Int?> {
+        if (!obj.has(key) || obj.isNull(key)) return Result.success(null)
+        val raw = obj.opt(key)
+        val hops = when (raw) {
+            is Int -> raw
+            is Long -> raw.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
+            is Short -> raw.toInt()
+            is Byte -> raw.toInt()
+            is java.math.BigInteger -> raw.takeIf {
+                it >= java.math.BigInteger.valueOf(Int.MIN_VALUE.toLong()) &&
+                    it <= java.math.BigInteger.valueOf(Int.MAX_VALUE.toLong())
+            }?.toInt()
+            is java.math.BigDecimal -> runCatching { raw.intValueExact() }.getOrNull()
+            is String -> raw.trim().toIntOrNull()
+            else -> null
+        }
+        if (hops == null || hops !in TraceroutePresetConfig.MIN_MAX_HOPS..TraceroutePresetConfig.MAX_MAX_HOPS) {
+            return Result.failure(
+                IllegalArgumentException(
+                    "$path: invalid maxHops '$raw' (must be ${TraceroutePresetConfig.MIN_MAX_HOPS}..${TraceroutePresetConfig.MAX_MAX_HOPS})"
+                )
+            )
+        }
+        return Result.success(hops.takeIf { it != TraceroutePresetConfig.DEFAULT_MAX_HOPS })
     }
 
     private fun parseCurlHeaders(raw: Any?, path: String): Result<List<Pair<String, String>>> {

@@ -446,4 +446,152 @@ class TracerouteViewModelTest {
         assertFalse(state.isIpv6)
         assertTrue(state.history.first().forceIpv4)
     }
+
+    @Test
+    fun `onMaxHopsChange filters non-digits and validates 1 to 255 range`() = runTest {
+        val viewModel = createViewModel()
+
+        viewModel.onMaxHopsChange("15")
+        assertEquals("15", viewModel.uiState.value.maxHopsInput)
+        assertFalse(viewModel.uiState.value.isMaxHopsInvalid)
+
+        viewModel.onMaxHopsChange("12a")
+        assertEquals("15", viewModel.uiState.value.maxHopsInput)
+
+        viewModel.onMaxHopsChange("1234")
+        assertEquals("15", viewModel.uiState.value.maxHopsInput)
+
+        viewModel.onMaxHopsChange("0")
+        assertTrue(viewModel.uiState.value.isMaxHopsInvalid)
+
+        viewModel.onMaxHopsChange("256")
+        assertTrue(viewModel.uiState.value.isMaxHopsInvalid)
+
+        viewModel.onMaxHopsChange("")
+        assertFalse(viewModel.uiState.value.isMaxHopsInvalid)
+    }
+
+    @Test
+    fun `startTraceroute with invalid maxHops emits error without running`() = runTest {
+        val historyStore = mockk<TracerouteHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val viewModel = createViewModel(historyStore)
+        viewModel.onHostChange("example.com")
+        viewModel.onMaxHopsChange("0")
+
+        viewModel.startTraceroute()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isRunning)
+        assertEquals(
+            UiText.Res(R.string.traceroute_error_invalid_max_hops),
+            state.errorMessage,
+        )
+    }
+
+    @Test
+    fun `startTraceroute probes up to custom maxHops, sets header arg, and saves history`() = runTest {
+        val historyStore = mockk<TracerouteHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val probedTtls = mutableListOf<Int>()
+        val viewModel = TracerouteViewModel(historyStore, fakeSettingsRepository(), testDispatcher).apply {
+            probeHopOverride = { _, ttl ->
+                probedTtls.add(ttl)
+                TracerouteViewModel.HopResult("$ttl  * * *", isReachable = false, isDestination = false)
+            }
+        }
+        viewModel.onHostChange("example.com")
+        viewModel.onMaxHopsChange("5")
+
+        viewModel.startTraceroute()
+        advanceUntilIdle()
+
+        assertEquals(listOf(1, 2, 3, 4, 5), probedTtls)
+        val state = viewModel.uiState.value
+        assertFalse(state.isRunning)
+        assertEquals(
+            UiText.Res(R.string.traceroute_header_line, listOf("example.com", 5)),
+            state.headerLine,
+        )
+        assertEquals(1, state.history.size)
+        assertEquals(5, state.history.first().maxHops)
+    }
+
+    @Test
+    fun `blank and 30 maxHops both run 30 hops and normalize preset config to null`() = runTest {
+        val viewModel = createViewModel()
+        viewModel.onHostChange("example.com")
+        assertEquals(
+            io.github.mobilutils.ntp_dig_ping_more.presets.TraceroutePresetConfig("example.com", null),
+            viewModel.currentPresetConfiguration(),
+        )
+
+        viewModel.onMaxHopsChange("30")
+        assertEquals(
+            io.github.mobilutils.ntp_dig_ping_more.presets.TraceroutePresetConfig("example.com", null),
+            viewModel.currentPresetConfiguration(),
+        )
+
+        val probedTtls = mutableListOf<Int>()
+        val vm = TracerouteViewModel(
+            historyStore = mockk<TracerouteHistoryStore>(relaxed = true).also {
+                coEvery { it.historyFlow } returns flowOf(emptyList())
+            },
+            settingsRepository = fakeSettingsRepository(),
+            ioDispatcher = testDispatcher,
+        ).apply {
+            probeHopOverride = { _, ttl ->
+                probedTtls.add(ttl)
+                TracerouteViewModel.HopResult("$ttl  * * *", isReachable = false, isDestination = false)
+            }
+        }
+        vm.onHostChange("example.com")
+        vm.onMaxHopsChange("30")
+        vm.startTraceroute()
+        advanceUntilIdle()
+
+        assertEquals((1..30).toList(), probedTtls)
+        assertEquals(30, vm.uiState.value.history.first().maxHops)
+    }
+
+    @Test
+    fun `history deduplicates by maxHops and selectHistoryEntry restores maxHopsInput`() = runTest {
+        val historyStore = mockk<TracerouteHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val probedTtls = mutableListOf<Int>()
+        val viewModel = TracerouteViewModel(historyStore, fakeSettingsRepository(), testDispatcher).apply {
+            probeHopOverride = { _, ttl ->
+                probedTtls.add(ttl)
+                TracerouteViewModel.HopResult("$ttl  1.2.3.4  5 ms", isReachable = true, isDestination = true)
+            }
+        }
+
+        viewModel.onHostChange("example.com")
+        viewModel.onMaxHopsChange("10")
+        viewModel.startTraceroute()
+        advanceUntilIdle()
+
+        viewModel.onMaxHopsChange("20")
+        viewModel.startTraceroute()
+        advanceUntilIdle()
+
+        assertEquals(listOf(20, 10), viewModel.uiState.value.history.map { it.maxHops })
+
+        val tenHopsEntry = viewModel.uiState.value.history[1]
+        probedTtls.clear()
+        viewModel.selectHistoryEntry(tenHopsEntry)
+        advanceUntilIdle()
+
+        assertEquals("10", viewModel.uiState.value.maxHopsInput)
+        assertEquals(10, viewModel.uiState.value.history.first().maxHops)
+
+        val defaultEntry = TracerouteHistoryEntry("2024/01/15 10:30:00", "google.com", TracerouteStatus.ALL_SUCCESS, maxHops = 30)
+        viewModel.selectHistoryEntry(defaultEntry)
+        advanceUntilIdle()
+        assertEquals("", viewModel.uiState.value.maxHopsInput)
+    }
 }

@@ -19,16 +19,17 @@ Tracez le chemin réseau vers n'importe quel nom d'hôte ou adresse IP saut par 
 ## Utilisation
 
 1. Ouvrez **...Plus → Traceroute**.
-2. Saisissez un nom d'hôte ou une adresse IP.
+2. Saisissez un nom d'hôte ou une adresse IP, et éventuellement **Sauts max** (`1–255`, `30` par défaut).
 3. Appuyez sur **Traceroute** pour démarrer — le bouton devient rouge et indique **Arrêter** pendant l'exécution.
 4. Suivez la sortie saut par saut dans la carte terminal monospace : chaque saut qui répond avec Time Exceeded révèle son IP et son RTT.
-5. Le tracé s'arrête automatiquement lorsque la destination répond (ou après 30 sauts), ou manuellement avec **Arrêter**.
+5. Le tracé s'arrête automatiquement lorsque la destination répond (ou après la limite **Sauts max**, `30` par défaut), ou manuellement avec **Arrêter**.
 
 ## Options
 
 | Option / Comportement | Détails |
 |---|---|
-| Méthode de sondage | Implémenté via `ping -c 1 -t <TTL>` (ou `ping6` / `ping -6` quand **IPv6 dns resolution** est activé), jusqu'à 30 sauts. |
+| **Sauts max** | Limite de sauts optionnelle (`1–255`, `30` par défaut si laissé vide). Enregistrée dans l'historique (affichée `(-m <N>)` si différente de `30`) et dans les préréglages Traceroute (`maxHops`). |
+| Méthode de sondage | Implémenté via `ping -c 1 -t <TTL>` (ou `ping6` / `ping -6` quand **IPv6 dns resolution** est activé), jusqu'à la limite de sauts configurée (`30` par défaut), bornée par le **Délai d'expiration** global des Paramètres. |
 | **IPv6 dns resolution** (Paramètres) | Badge `IPv6` en haut à droite, résolution `AAAA` uniquement ; affiche l'IP cible résolue et appose un badge `IPv6` sur la carte de sortie et l'historique. |
 | Historique & statuts | 5 derniers hôtes tracés persistés entre redémarrages (IPv4/IPv6 côte à côte). Icônes : ✅ destination atteinte · 🤷‍♂️ certains sauts ont répondu · ❌ aucun saut n'a répondu. |
 
