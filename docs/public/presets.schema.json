@@ -7,7 +7,8 @@
   "required": ["schemaVersion"],
   "anyOf": [
     { "required": ["presets"] },
-    { "required": ["environments"] }
+    { "required": ["environments"] },
+    { "required": ["workflows"] }
   ],
   "additionalProperties": true,
   "properties": {
@@ -44,6 +45,11 @@
       "type": "array",
       "description": "Optional list of cross-tool environments / site profiles grouping at most one preset ID per tool feature.",
       "items": { "$ref": "#/$defs/environmentProfile" }
+    },
+    "workflows": {
+      "type": "array",
+      "description": "Optional list of ordered multi-tool diagnostic workflows referencing presets by ID.",
+      "items": { "$ref": "#/$defs/workflowDefinition" }
     }
   },
   "$defs": {
@@ -298,6 +304,91 @@
             "tracert": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
             "traceroute": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" }
           }
+        }
+      }
+    },
+    "workflowStep": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["feature", "presetId"],
+          "properties": {
+            "type": { "type": "string", "const": "preset" },
+            "feature": {
+              "type": "string",
+              "enum": [
+                "ntp",
+                "dig",
+                "ping",
+                "port-scan",
+                "port_scanner",
+                "portscan",
+                "checkcert",
+                "https_cert",
+                "httpscert",
+                "curl",
+                "tracert",
+                "traceroute"
+              ]
+            },
+            "presetId": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+            "label": { "type": "string", "maxLength": 80 },
+            "args": { "type": "string", "maxLength": 240 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["seconds"],
+          "properties": {
+            "type": { "type": "string", "const": "sleep" },
+            "seconds": { "type": "integer", "minimum": 1, "maximum": 3600 },
+            "label": { "type": "string", "maxLength": 80 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["text"],
+          "properties": {
+            "type": { "type": "string", "const": "comment" },
+            "text": { "type": "string", "minLength": 1, "maxLength": 280 },
+            "label": { "type": "string", "maxLength": 80 }
+          }
+        }
+      ]
+    },
+    "workflowDefinition": {
+      "type": "object",
+      "required": ["name", "steps"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "description": "Stable workflow identifier (required for MDM presets_json; optional on user JSON import)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display label shown in the Presets -> Workflows tab."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "tags": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 24
+          }
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/workflowStep" }
         }
       }
     }

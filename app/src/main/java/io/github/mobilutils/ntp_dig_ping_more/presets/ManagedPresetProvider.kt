@@ -23,12 +23,16 @@ data class MdmPresetDiff(
     val envAdded: Int = 0,
     val envUpdated: Int = 0,
     val envRemoved: Int = 0,
+    val workflowAdded: Int = 0,
+    val workflowUpdated: Int = 0,
+    val workflowRemoved: Int = 0,
     val timestampMillis: Long = 0L,
 )
 
 data class MdmPresetDiagnostics(
     val managedCount: Int = 0,
     val managedEnvironmentCount: Int = 0,
+    val managedWorkflowCount: Int = 0,
     val schemaVersion: Int? = null,
     val lastAppliedTimestamp: Long? = null,
     val lastParseError: String? = null,
@@ -39,6 +43,7 @@ sealed interface ManagedPresetParseResult {
     data class Success(
         val presets: List<Preset>,
         val environments: List<PresetEnvironment> = emptyList(),
+        val workflows: List<PresetWorkflow> = emptyList(),
         val schemaVersion: Int,
         val warnings: List<String> = emptyList(),
     ) : ManagedPresetParseResult
@@ -62,6 +67,7 @@ class ManagedPresetProvider(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private var lastValidPresets: List<Preset> = emptyList()
     private var lastValidEnvironments: List<PresetEnvironment> = emptyList()
+    private var lastValidWorkflows: List<PresetWorkflow> = emptyList()
 
     private val _diagnostics = MutableStateFlow(MdmPresetDiagnostics())
     val diagnostics: StateFlow<MdmPresetDiagnostics> = _diagnostics.asStateFlow()
@@ -94,15 +100,18 @@ class ManagedPresetProvider(
         if (rawJson.isNullOrBlank()) {
             val removedPresets = lastValidPresets.size
             val removedEnvs = lastValidEnvironments.size
+            val removedWorkflows = lastValidWorkflows.size
             lastValidPresets = emptyList()
             lastValidEnvironments = emptyList()
-            presetRepository.replaceManagedCatalog(emptyList(), emptyList())
-            val hadAny = removedPresets > 0 || removedEnvs > 0
+            lastValidWorkflows = emptyList()
+            presetRepository.replaceManagedCatalog(emptyList(), emptyList(), emptyList())
+            val hadAny = removedPresets > 0 || removedEnvs > 0 || removedWorkflows > 0
             val now = if (hadAny) clockMillis() else _diagnostics.value.lastAppliedTimestamp
             val diff = if (hadAny) {
                 MdmPresetDiff(
                     removed = removedPresets,
                     envRemoved = removedEnvs,
+                    workflowRemoved = removedWorkflows,
                     timestampMillis = now ?: 0L,
                 )
             } else {
@@ -111,6 +120,7 @@ class ManagedPresetProvider(
             _diagnostics.value = MdmPresetDiagnostics(
                 managedCount = 0,
                 managedEnvironmentCount = 0,
+                managedWorkflowCount = 0,
                 schemaVersion = null,
                 lastAppliedTimestamp = now,
                 lastParseError = null,
@@ -119,7 +129,7 @@ class ManagedPresetProvider(
             if (hadAny) {
                 AppLogger.i(
                     LogCategory.MDM,
-                    "Cleared $removedPresets managed preset(s) and $removedEnvs environment(s) (presets_json empty/removed)",
+                    "Cleared $removedPresets managed preset(s), $removedEnvs environment(s), and $removedWorkflows workflow(s) (presets_json empty/removed)",
                 )
             }
             return
@@ -141,14 +151,18 @@ class ManagedPresetProvider(
                     nextPresets = parsed.presets,
                     previousEnvironments = lastValidEnvironments,
                     nextEnvironments = parsed.environments,
+                    previousWorkflows = lastValidWorkflows,
+                    nextWorkflows = parsed.workflows,
                     timestampMillis = clockMillis(),
                 )
                 lastValidPresets = parsed.presets
                 lastValidEnvironments = parsed.environments
-                presetRepository.replaceManagedCatalog(parsed.presets, parsed.environments)
+                lastValidWorkflows = parsed.workflows
+                presetRepository.replaceManagedCatalog(parsed.presets, parsed.environments, parsed.workflows)
                 _diagnostics.value = MdmPresetDiagnostics(
                     managedCount = parsed.presets.size,
                     managedEnvironmentCount = parsed.environments.size,
+                    managedWorkflowCount = parsed.workflows.size,
                     schemaVersion = parsed.schemaVersion,
                     lastAppliedTimestamp = diff.timestampMillis,
                     lastParseError = null,
@@ -156,7 +170,7 @@ class ManagedPresetProvider(
                 )
                 AppLogger.i(
                     LogCategory.MDM,
-                    "Applied ${parsed.presets.size} managed preset(s) (+${diff.added}/~${diff.updated}/-${diff.removed}) and ${parsed.environments.size} environment(s) (+${diff.envAdded}/~${diff.envUpdated}/-${diff.envRemoved})",
+                    "Applied ${parsed.presets.size} managed preset(s) (+${diff.added}/~${diff.updated}/-${diff.removed}), ${parsed.environments.size} environment(s) (+${diff.envAdded}/~${diff.envUpdated}/-${diff.envRemoved}), and ${parsed.workflows.size} workflow(s) (+${diff.workflowAdded}/~${diff.workflowUpdated}/-${diff.workflowRemoved})",
                 )
             }
         }
@@ -198,6 +212,8 @@ class ManagedPresetProvider(
             timestampMillis: Long,
             previousEnvironments: List<PresetEnvironment> = emptyList(),
             nextEnvironments: List<PresetEnvironment> = emptyList(),
+            previousWorkflows: List<PresetWorkflow> = emptyList(),
+            nextWorkflows: List<PresetWorkflow> = emptyList(),
         ): MdmPresetDiff {
             val (added, updated, removed) = countMapChanges(
                 previous = previousPresets.associateBy { it.feature to it.id },
@@ -207,6 +223,10 @@ class ManagedPresetProvider(
                 previous = previousEnvironments.associateBy { it.id },
                 next = nextEnvironments.associateBy { it.id },
             )
+            val (wfAdded, wfUpdated, wfRemoved) = countMapChanges(
+                previous = previousWorkflows.associateBy { it.id },
+                next = nextWorkflows.associateBy { it.id },
+            )
             return MdmPresetDiff(
                 added = added,
                 updated = updated,
@@ -214,6 +234,9 @@ class ManagedPresetProvider(
                 envAdded = envAdded,
                 envUpdated = envUpdated,
                 envRemoved = envRemoved,
+                workflowAdded = wfAdded,
+                workflowUpdated = wfUpdated,
+                workflowRemoved = wfRemoved,
                 timestampMillis = timestampMillis,
             )
         }

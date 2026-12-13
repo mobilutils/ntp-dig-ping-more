@@ -14,7 +14,9 @@ import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import io.github.mobilutils.ntp_dig_ping_more.presets.BulkPresetExpander
 import io.github.mobilutils.ntp_dig_ping_more.presets.BulkPresetExpansionResult
+import io.github.mobilutils.ntp_dig_ping_more.presets.CompiledBulkLaunch
 import io.github.mobilutils.ntp_dig_ping_more.presets.ManagedPresetProvider
+import io.github.mobilutils.ntp_dig_ping_more.presets.PendingBulkLaunchStore
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetCatalog
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
@@ -53,6 +55,7 @@ data class BulkUiState(
     val currentCommand: String? = null,
     val progress: Float = 0f,
     val results: List<BulkCommandResult> = emptyList(),
+    val comparisonTables: List<BulkComparisonTable> = emptyList(),
     val isFileWriting: Boolean = false,
     val outputFileWritten: Boolean? = null,
     val autoSaved: Boolean = false,
@@ -101,6 +104,15 @@ class BulkActionsViewModel(
     }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5000), false)
 
     init {
+        viewModelScope.launch {
+            PendingBulkLaunchStore.pending.collect { pending ->
+                if (pending != null) {
+                    val consumed = PendingBulkLaunchStore.consume() ?: return@collect
+                    loadCompiledLaunch(consumed)
+                }
+            }
+        }
+
         // Observe MDM configuration changes and handle auto-run / live updates
         managedConfigRepository?.let { repo ->
             viewModelScope.launch {
@@ -121,6 +133,21 @@ class BulkActionsViewModel(
                         }
                     }
             }
+        }
+    }
+
+    /**
+     * Applies an in-memory [CompiledBulkLaunch] produced by Multi-Preset Run-on-All,
+     * Environment Run-all, or an Ordered Workflow and optionally triggers execution.
+     */
+    fun loadCompiledLaunch(launch: CompiledBulkLaunch) {
+        if (_uiState.value.isExecuting) {
+            onStopClicked()
+        }
+        _uiState.value = _uiState.value.copy(loadMdmChecked = false)
+        loadConfig(launch.config, sourceName = launch.sourceLabel)
+        if (launch.autoRun) {
+            onRunClicked()
         }
     }
 
@@ -247,6 +274,7 @@ class BulkActionsViewModel(
             outputFilePath      = outputFilePath,
             validationMessage   = validationMsg,
             results             = emptyList(),
+            comparisonTables    = emptyList(),
             progress            = 0f,
             outputFileWritten   = null,
         )
@@ -358,6 +386,7 @@ class BulkActionsViewModel(
             _uiState.value = _uiState.value.copy(
                 isExecuting = true,
                 results = emptyList(),
+                comparisonTables = emptyList(),
                 progress = 0f,
                 currentCommand = null,
             )
@@ -375,6 +404,7 @@ class BulkActionsViewModel(
         _uiState.value = _uiState.value.copy(
             isExecuting = true,
             results = emptyList(),
+            comparisonTables = emptyList(),
             progress = 0f,
             currentCommand = null,
         )
@@ -486,9 +516,11 @@ class BulkActionsViewModel(
                 AppLogger.i(LogCategory.BULK, "Bulk execution finished: $total/$total succeeded")
             }
 
+            val comparisonTables = BulkComparisonBuilder.buildTables(allResults)
             _uiState.value = _uiState.value.copy(
                 isExecuting = false,
                 results = allResults,
+                comparisonTables = comparisonTables,
                 progress = 1f,
                 currentCommand = null,
                 autoSaved = autoSavedPath != null,
@@ -512,6 +544,7 @@ class BulkActionsViewModel(
     fun onClearResults() {
         _uiState.value = _uiState.value.copy(
             results = emptyList(),
+            comparisonTables = emptyList(),
             progress = 0f,
             currentCommand = null,
             autoSaved = false,
@@ -598,6 +631,11 @@ class BulkActionsViewModel(
             }
 
             lines.add("")
+        }
+
+        val comparisonTables = BulkComparisonBuilder.buildTables(results)
+        if (comparisonTables.isNotEmpty()) {
+            lines.addAll(BulkComparisonBuilder.formatTextTables(comparisonTables))
         }
 
         // Summary table

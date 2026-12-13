@@ -7,8 +7,10 @@ import androidx.activity.compose.setContent
 import androidx.lifecycle.lifecycleScope
 import io.github.mobilutils.ntp_dig_ping_more.presets.HistoryRowPresetStarButton
 import io.github.mobilutils.ntp_dig_ping_more.presets.LocalNavigateToPresets
+import io.github.mobilutils.ntp_dig_ping_more.presets.LocalRunCompiledBulk
 import io.github.mobilutils.ntp_dig_ping_more.presets.ManagedPresetProvider
 import io.github.mobilutils.ntp_dig_ping_more.presets.NtpPresetConfig
+import io.github.mobilutils.ntp_dig_ping_more.presets.PendingBulkLaunchStore
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetManagementScreen
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetMgmtTab
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetSelectorBar
@@ -412,6 +414,12 @@ fun AppRoot(
         LocalAppSnackbarHostState provides snackbarHostState,
         LocalNavigateToPresets provides {
             navController.navigate(AppScreen.Presets.route) {
+                launchSingleTop = true
+            }
+        },
+        LocalRunCompiledBulk provides { launch ->
+            PendingBulkLaunchStore.post(launch)
+            navController.navigate(AppScreen.BulkActions.route) {
                 launchSingleTop = true
             }
         },

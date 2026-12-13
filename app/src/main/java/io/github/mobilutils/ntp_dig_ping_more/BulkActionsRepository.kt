@@ -981,6 +981,7 @@ class BulkActionsRepository(
                         result.chain.firstOrNull()?.let {
                             lines.add("  Subject: CN=${it.subject.cn}")
                             lines.add("  Expired: ${it.notAfter}")
+                            lines.add("  Days until expiry: ${it.daysUntilExpiry}")
                             }
                         warningResult = BulkCommandWarning(name, cmd, lines, duration)
                         }
@@ -998,6 +999,9 @@ class BulkActionsRepository(
                             lines.add("          SHA256:         ${ci.sha256Fingerprint}")
                             if (index < result.chain.size - 1) lines.add("               ---")
                            }
+                        result.chain.firstOrNull()?.let { leaf ->
+                            lines.add("  Days until expiry: ${leaf.daysUntilExpiry}")
+                        }
                         warningResult = BulkCommandWarning(name, cmd, lines, duration)
                          }
                     is HttpsCertResult.Error ->

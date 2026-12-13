@@ -34,10 +34,12 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.PushPin
@@ -49,6 +51,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -89,6 +92,7 @@ import io.github.mobilutils.ntp_dig_ping_more.R
 import io.github.mobilutils.ntp_dig_ping_more.SensitiveHeaderHelper
 
 val LocalNavigateToPresets = staticCompositionLocalOf<(() -> Unit)?> { null }
+val LocalRunCompiledBulk = staticCompositionLocalOf<((CompiledBulkLaunch) -> Unit)?> { null }
 
 object PresetTestTags {
     const val SELECTOR_ROW = "preset_selector_row"
@@ -107,8 +111,18 @@ object PresetTestTags {
     const val ENVIRONMENT_CLEAR_BUTTON = "environment_clear_button"
     const val ENVIRONMENT_SWITCHER_LIST = "environment_switcher_list"
     const val ENVIRONMENT_MANAGEMENT_LIST = "environment_management_list"
+    const val WORKFLOW_MANAGEMENT_LIST = "workflow_management_list"
     const val PICKER_MANAGE_BUTTON = "preset_picker_manage_button"
+    const val PICKER_MULTI_SELECT_TOGGLE = "preset_picker_multi_select_toggle"
+    const val PICKER_RUN_FILTERED_BUTTON = "preset_picker_run_filtered_button"
+    const val PICKER_RUN_SELECTED_BUTTON = "preset_picker_run_selected_button"
+    const val PICKER_SELECT_ALL_BUTTON = "preset_picker_select_all_button"
+    const val PICKER_CLEAR_SELECTION_BUTTON = "preset_picker_clear_selection_button"
     const val MANAGEMENT_LIST = "preset_management_list"
+    const val MANAGEMENT_MULTI_SELECT_TOGGLE = "preset_mgmt_multi_select_toggle"
+    const val MANAGEMENT_RUN_SELECTED_BUTTON = "preset_mgmt_run_selected_button"
+    const val MANAGEMENT_SAVE_WORKFLOW_BUTTON = "preset_mgmt_save_workflow_button"
+    const val WORKFLOW_NAME_INPUT = "workflow_form_name_input"
     const val IMPORT_PREVIEW_LIST = "preset_import_preview_list"
 
     fun chipTag(id: String): String = "preset_chip_$id"
@@ -810,6 +824,9 @@ private fun PresetPickerBottomSheet(
     var searchQuery by remember { mutableStateOf("") }
     var selectedTag by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<Preset?>(null) }
+    var multiSelectMode by remember { mutableStateOf(false) }
+    var selectedOrder by remember { mutableStateOf<List<PresetRef>>(emptyList()) }
+    val onRunCompiledBulk = LocalRunCompiledBulk.current
 
     val allTags = remember(presetState.presetsForFeature) {
         presetState.presetsForFeature
@@ -838,6 +855,13 @@ private fun PresetPickerBottomSheet(
                 if (list.isEmpty()) null else source to list
             }
     }
+    val orderedVisiblePresets = remember(grouped) { grouped.flatMap { it.second } }
+    val presetByRef = remember(presetState.presetsForFeature) {
+        presetState.presetsForFeature.associateBy { it.ref }
+    }
+    val validSelectedOrder = remember(selectedOrder, presetByRef) {
+        selectedOrder.filter { it in presetByRef }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -861,15 +885,39 @@ private fun PresetPickerBottomSheet(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
-                if (onManagePresets != null) {
-                    TextButton(
-                        onClick = {
-                            onDismiss()
-                            onManagePresets()
-                        },
-                        modifier = Modifier.testTag(PresetTestTags.PICKER_MANAGE_BUTTON),
-                    ) {
-                        Text(stringResource(R.string.preset_picker_manage_all))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (onRunCompiledBulk != null && presetState.presetsForFeature.size >= 2) {
+                        TextButton(
+                            onClick = {
+                                multiSelectMode = !multiSelectMode
+                                if (!multiSelectMode) selectedOrder = emptyList()
+                            },
+                            modifier = Modifier.testTag(PresetTestTags.PICKER_MULTI_SELECT_TOGGLE),
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (multiSelectMode) {
+                                        R.string.preset_picker_btn_done_select
+                                    } else {
+                                        R.string.preset_picker_btn_select_multiple
+                                    }
+                                )
+                            )
+                        }
+                    }
+                    if (onManagePresets != null) {
+                        TextButton(
+                            onClick = {
+                                onDismiss()
+                                onManagePresets()
+                            },
+                            modifier = Modifier.testTag(PresetTestTags.PICKER_MANAGE_BUTTON),
+                        ) {
+                            Text(stringResource(R.string.preset_picker_manage_all))
+                        }
                     }
                 }
             }
@@ -912,6 +960,60 @@ private fun PresetPickerBottomSheet(
                 }
             }
 
+            if (multiSelectMode) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val currentSet = validSelectedOrder.toSet()
+                            val appended = orderedVisiblePresets.map { it.ref }.filter { it !in currentSet }
+                            selectedOrder = validSelectedOrder + appended
+                        },
+                        enabled = orderedVisiblePresets.isNotEmpty(),
+                        modifier = Modifier.testTag(PresetTestTags.PICKER_SELECT_ALL_BUTTON),
+                    ) {
+                        Icon(Icons.Filled.SelectAll, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.preset_picker_btn_select_all))
+                    }
+                    if (validSelectedOrder.isNotEmpty()) {
+                        TextButton(
+                            onClick = { selectedOrder = emptyList() },
+                            modifier = Modifier.testTag(PresetTestTags.PICKER_CLEAR_SELECTION_BUTTON),
+                        ) {
+                            Text(stringResource(R.string.preset_picker_btn_clear_selection))
+                        }
+                    }
+                }
+            } else if (
+                onRunCompiledBulk != null &&
+                (searchQuery.isNotBlank() || selectedTag != null) &&
+                orderedVisiblePresets.size >= 2
+            ) {
+                val filteredCount = orderedVisiblePresets.size
+                val label = stringResource(R.string.bulk_source_multi_preset, filteredCount)
+                OutlinedButton(
+                    onClick = {
+                        val config = PresetBulkCompiler.compileMultiPresetRun(
+                            presets = orderedVisiblePresets,
+                            catalog = PresetCatalog(presets = presetState.presetsForFeature),
+                        )
+                        onDismiss()
+                        onRunCompiledBulk(CompiledBulkLaunch(config = config, sourceLabel = label, autoRun = true))
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(PresetTestTags.PICKER_RUN_FILTERED_BUTTON),
+                ) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.preset_picker_btn_run_filtered, filteredCount))
+                }
+            }
+
             if (grouped.isEmpty()) {
                 Text(
                     text = stringResource(R.string.preset_picker_no_matches),
@@ -923,7 +1025,7 @@ private fun PresetPickerBottomSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 420.dp),
+                        .heightIn(max = 380.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     grouped.forEach { (source, list) ->
@@ -931,11 +1033,29 @@ private fun PresetPickerBottomSheet(
                             SourceSectionHeader(source = source)
                         }
                         items(items = list, key = { it.ref.toStorageKey() }) { preset ->
+                            val selectionIndex = if (multiSelectMode) {
+                                val idx = validSelectedOrder.indexOf(preset.ref)
+                                if (idx >= 0) idx + 1 else null
+                            } else {
+                                null
+                            }
                             PresetPickerRow(
                                 preset = preset,
                                 isSelected = preset.ref == presetState.selectedPreset?.ref,
                                 isPinned = preset.ref in presetState.pinnedRefs,
-                                onSelect = { onSelect(preset) },
+                                multiSelectMode = multiSelectMode,
+                                selectionOrderNumber = selectionIndex,
+                                onSelect = {
+                                    if (multiSelectMode) {
+                                        selectedOrder = if (preset.ref in validSelectedOrder) {
+                                            validSelectedOrder - preset.ref
+                                        } else {
+                                            validSelectedOrder + preset.ref
+                                        }
+                                    } else {
+                                        onSelect(preset)
+                                    }
+                                },
                                 onTogglePin = { onTogglePin(preset) },
                                 onDuplicate = { onDuplicate(preset) },
                                 onEdit = { onEdit(preset) },
@@ -943,6 +1063,29 @@ private fun PresetPickerBottomSheet(
                             )
                         }
                     }
+                }
+            }
+
+            if (multiSelectMode && onRunCompiledBulk != null) {
+                val selectedPresets = validSelectedOrder.mapNotNull { presetByRef[it] }
+                val sourceLabel = stringResource(R.string.bulk_source_multi_preset, selectedPresets.size)
+                Button(
+                    onClick = {
+                        val config = PresetBulkCompiler.compileMultiPresetRun(
+                            presets = selectedPresets,
+                            catalog = PresetCatalog(presets = presetState.presetsForFeature),
+                        )
+                        onDismiss()
+                        onRunCompiledBulk(CompiledBulkLaunch(config = config, sourceLabel = sourceLabel, autoRun = true))
+                    },
+                    enabled = selectedPresets.isNotEmpty(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(PresetTestTags.PICKER_RUN_SELECTED_BUTTON),
+                ) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.preset_picker_btn_run_selected, selectedPresets.size))
                 }
             }
         }
@@ -1013,6 +1156,8 @@ private fun PresetPickerRow(
     preset: Preset,
     isSelected: Boolean,
     isPinned: Boolean,
+    multiSelectMode: Boolean = false,
+    selectionOrderNumber: Int? = null,
     onSelect: () -> Unit,
     onTogglePin: () -> Unit,
     onDuplicate: () -> Unit,
@@ -1020,24 +1165,50 @@ private fun PresetPickerRow(
     onRequestDelete: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val isChecked = selectionOrderNumber != null
 
     Surface(
         onClick = onSelect,
         shape = RoundedCornerShape(12.dp),
-        color = if (isSelected) {
+        color = if (isChecked || (!multiSelectMode && isSelected)) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
         } else {
             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
         },
-        border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+        border = if (isChecked || (!multiSelectMode && isSelected)) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                .padding(start = if (multiSelectMode) 4.dp else 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (multiSelectMode) {
+                Checkbox(
+                    checked = isChecked,
+                    onCheckedChange = { onSelect() },
+                )
+                if (selectionOrderNumber != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                    ) {
+                        Text(
+                            text = selectionOrderNumber.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
+            }
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -1101,65 +1272,67 @@ private fun PresetPickerRow(
                 }
             }
 
-            IconButton(onClick = onTogglePin) {
-                Icon(
-                    imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                    contentDescription = stringResource(
-                        if (isPinned) R.string.preset_cd_unpin else R.string.preset_cd_pin
-                    ),
-                    tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-
-            Box {
-                IconButton(onClick = { menuExpanded = true }) {
+            if (!multiSelectMode) {
+                IconButton(onClick = onTogglePin) {
                     Icon(
-                        imageVector = Icons.Filled.MoreVert,
-                        contentDescription = stringResource(R.string.preset_cd_actions),
+                        imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                        contentDescription = stringResource(
+                            if (isPinned) R.string.preset_cd_unpin else R.string.preset_cd_pin
+                        ),
+                        tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.preset_action_duplicate)) },
-                        leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
-                        onClick = {
-                            menuExpanded = false
-                            onDuplicate()
-                        },
-                    )
-                    if (!preset.isProtected) {
+
+                Box {
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = stringResource(R.string.preset_cd_actions),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                    ) {
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.preset_action_edit)) },
-                            leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                            text = { Text(stringResource(R.string.preset_action_duplicate)) },
+                            leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
-                                onEdit()
+                                onDuplicate()
                             },
                         )
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = stringResource(R.string.preset_action_delete),
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Filled.Delete,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                )
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onRequestDelete()
-                            },
-                        )
+                        if (!preset.isProtected) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.preset_action_edit)) },
+                                leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onEdit()
+                                },
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.preset_action_delete),
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onRequestDelete()
+                                },
+                            )
+                        }
                     }
                 }
             }

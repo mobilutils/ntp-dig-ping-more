@@ -16,6 +16,7 @@ import java.nio.file.StandardCopyOption
 data class PersonalPresetBundle(
     val presets: List<Preset> = emptyList(),
     val environments: List<PresetEnvironment> = emptyList(),
+    val workflows: List<PresetWorkflow> = emptyList(),
 )
 
 /**
@@ -66,14 +67,19 @@ class PresetStore(
     }
 
     fun save(presets: List<Preset>) {
-        val existingEnvs = if (file.exists() || backupFile.exists()) loadBundle().environments else emptyList()
-        saveBundle(presets, existingEnvs)
+        val existingBundle = if (file.exists() || backupFile.exists()) loadBundle() else PersonalPresetBundle()
+        saveBundle(presets, existingBundle.environments, existingBundle.workflows)
     }
 
-    fun saveBundle(presets: List<Preset>, environments: List<PresetEnvironment>) {
+    fun saveBundle(
+        presets: List<Preset>,
+        environments: List<PresetEnvironment>,
+        workflows: List<PresetWorkflow> = emptyList(),
+    ) {
         val personalPresets = presets.filter { it.source == PresetSource.LOCAL || it.source == PresetSource.IMPORTED }
         val personalEnvs = environments.filter { it.source == PresetSource.LOCAL || it.source == PresetSource.IMPORTED }
-        val json = serializePersonalJson(personalPresets, personalEnvs)
+        val personalWorkflows = workflows.filter { it.source == PresetSource.LOCAL || it.source == PresetSource.IMPORTED }
+        val json = serializePersonalJson(personalPresets, personalEnvs, personalWorkflows)
         file.parentFile?.mkdirs()
 
         if (file.exists()) {
@@ -135,6 +141,7 @@ class PresetStore(
         internal fun serializePersonalJson(
             presets: List<Preset>,
             environments: List<PresetEnvironment> = emptyList(),
+            workflows: List<PresetWorkflow> = emptyList(),
         ): String {
             val presetsObj = JSONObject()
             PresetFeature.entries.forEach { feature ->
@@ -157,7 +164,49 @@ class PresetStore(
                     }
                     put("environments", envArr)
                 }
+                if (workflows.isNotEmpty()) {
+                    val wfArr = JSONArray()
+                    workflows.forEach { wf ->
+                        wfArr.put(serializeWorkflow(wf))
+                    }
+                    put("workflows", wfArr)
+                }
             }.toString(2)
+        }
+
+        private fun serializeWorkflow(workflow: PresetWorkflow): JSONObject = JSONObject().apply {
+            put("id", workflow.id)
+            put("name", workflow.name)
+            put("origin", workflow.source.name)
+            if (!workflow.description.isNullOrBlank()) put("description", workflow.description)
+            if (workflow.tags.isNotEmpty()) put("tags", JSONArray(workflow.tags))
+            val stepsArr = JSONArray()
+            workflow.steps.forEach { step ->
+                stepsArr.put(serializeWorkflowStep(step))
+            }
+            put("steps", stepsArr)
+            if (workflow.createdAt != null) put("createdAt", workflow.createdAt)
+            if (workflow.updatedAt != null) put("updatedAt", workflow.updatedAt)
+        }
+
+        private fun serializeWorkflowStep(step: WorkflowStep): JSONObject = JSONObject().apply {
+            if (!step.label.isNullOrBlank()) put("label", step.label)
+            when (step) {
+                is WorkflowStep.PresetCommand -> {
+                    put("type", "preset")
+                    put("feature", step.feature.canonicalKey)
+                    put("presetId", step.presetId)
+                    if (!step.extraArgs.isNullOrBlank()) put("args", step.extraArgs)
+                }
+                is WorkflowStep.Sleep -> {
+                    put("type", "sleep")
+                    put("seconds", step.seconds)
+                }
+                is WorkflowStep.Comment -> {
+                    put("type", "comment")
+                    put("text", step.text)
+                }
+            }
         }
 
         private fun serializeEnvironment(env: PresetEnvironment): JSONObject = JSONObject().apply {
@@ -274,7 +323,93 @@ class PresetStore(
                     }
                 }
             }
-            return PersonalPresetBundle(presets = presets, environments = environments)
+            val workflows = mutableListOf<PresetWorkflow>()
+            val wfArr = root.optJSONArray("workflows")
+            if (wfArr != null) {
+                for (i in 0 until wfArr.length()) {
+                    val item = wfArr.optJSONObject(i) ?: continue
+                    parseWorkflow(item)?.let { wf ->
+                        PresetValidator.validateWorkflow(wf).getOrNull()?.let { workflows.add(it) }
+                    }
+                }
+            }
+            return PersonalPresetBundle(presets = presets, environments = environments, workflows = workflows)
+        }
+
+        private fun parseWorkflow(obj: JSONObject): PresetWorkflow? {
+            val id = obj.optString("id", "").trim()
+            val name = obj.optString("name", "").trim()
+            if (id.isEmpty() || name.isEmpty()) return null
+            val origin = when (obj.optString("origin", "LOCAL")) {
+                PresetSource.IMPORTED.name -> PresetSource.IMPORTED
+                else -> PresetSource.LOCAL
+            }
+            val description = obj.optString("description", "").takeIf { it.isNotBlank() }
+            val tags = buildList {
+                val arr = obj.optJSONArray("tags")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        arr.optString(i, "").trim().takeIf { it.isNotEmpty() }?.let { add(it) }
+                    }
+                }
+            }
+            val stepsArr = obj.optJSONArray("steps") ?: return null
+            val steps = mutableListOf<WorkflowStep>()
+            for (i in 0 until stepsArr.length()) {
+                val sObj = stepsArr.optJSONObject(i) ?: return null
+                val step = parseWorkflowStep(sObj) ?: return null
+                steps.add(step)
+            }
+            if (steps.isEmpty()) return null
+            val createdAt = if (obj.has("createdAt") && !obj.isNull("createdAt")) obj.optLong("createdAt") else null
+            val updatedAt = if (obj.has("updatedAt") && !obj.isNull("updatedAt")) obj.optLong("updatedAt") else null
+            return PresetWorkflow(
+                id = id,
+                name = name,
+                description = description,
+                tags = tags,
+                steps = steps,
+                source = origin,
+                createdAt = createdAt,
+                updatedAt = updatedAt,
+            )
+        }
+
+        private fun parseWorkflowStep(obj: JSONObject): WorkflowStep? {
+            val label = obj.optString("label", "").trim().ifEmpty { null }
+            val explicitType = obj.optString("type", "").trim().lowercase()
+            val type = when {
+                explicitType.isNotEmpty() -> explicitType
+                obj.has("feature") || obj.has("presetId") -> "preset"
+                obj.has("seconds") -> "sleep"
+                obj.has("text") -> "comment"
+                else -> return null
+            }
+            return when (type) {
+                "preset" -> {
+                    val feature = PresetFeature.fromKey(obj.optString("feature", "")) ?: return null
+                    val presetId = obj.optString("presetId", "").trim()
+                    if (presetId.isEmpty()) return null
+                    val args = obj.optString("args", "").trim().ifEmpty { null }
+                    WorkflowStep.PresetCommand(
+                        feature = feature,
+                        presetId = presetId,
+                        label = label,
+                        extraArgs = args,
+                    )
+                }
+                "sleep" -> {
+                    val seconds = obj.optInt("seconds", -1)
+                    if (seconds <= 0) return null
+                    WorkflowStep.Sleep(seconds = seconds, label = label)
+                }
+                "comment" -> {
+                    val text = obj.optString("text", "").trim()
+                    if (text.isEmpty()) return null
+                    WorkflowStep.Comment(text = text, label = label)
+                }
+                else -> null
+            }
         }
 
         private fun parseEnvironment(obj: JSONObject): PresetEnvironment? {

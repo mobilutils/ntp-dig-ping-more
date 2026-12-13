@@ -846,4 +846,75 @@
     <string name="env_export_include_referenced_label">Inclure les préréglages référencés</string>
     <string name="env_export_include_referenced_desc">Intégrer les préréglages utilisés par cet environnement (les préréglages IT non exportables restent exclus).</string>
 
+    <!-- Exécution multi-préréglages, Workflows et Comparaison Bulk -->
+    <string name="preset_mgmt_tab_workflows">Workflows (%1$d)</string>
+    <string name="wf_mgmt_search_hint">Rechercher des workflows…</string>
+    <string name="wf_mgmt_cd_create">Créer un workflow</string>
+    <string name="wf_cd_actions">Actions sur le workflow</string>
+    <string name="wf_mgmt_mdm_diff_summary">%1$d workflow(s) actif(s) · +%2$d ajouté(s) · ~%3$d modifié(s) · -%4$d supprimé(s)</string>
+    <string name="wf_mgmt_no_matches">Aucun workflow ne correspond aux filtres</string>
+    <string name="wf_mgmt_empty_title">Aucun workflow</string>
+    <string name="wf_mgmt_empty_desc">Enchaînez vos préréglages multi-outils avec des pauses et commentaires dans des workflows reproductibles.</string>
+    <string name="wf_mgmt_btn_create">Créer un workflow</string>
+    <string name="wf_mgmt_btn_sample_wf">Charger un exemple</string>
+    <string name="wf_mgmt_msg_sample_loaded">Workflow d\'exemple chargé (%1$d préréglage(s) ajouté(s))</string>
+    <string name="wf_mgmt_msg_sample_already_present">Le workflow d\'exemple est déjà présent</string>
+
+    <string name="preset_picker_btn_select_multiple">Sélection multiple</string>
+    <string name="preset_picker_btn_done_select">Terminer</string>
+    <string name="preset_picker_btn_select_all">Tout sélectionner</string>
+    <string name="preset_picker_btn_clear_selection">Effacer</string>
+    <string name="preset_picker_btn_run_selected">Tout exécuter (%1$d)</string>
+    <string name="preset_picker_btn_run_filtered">Exécuter filtrés (%1$d)</string>
+    <string name="preset_mgmt_btn_run_all_feature">Tout exécuter (%1$d)</string>
+    <string name="preset_mgmt_cd_multi_select">Sélectionner plusieurs préréglages</string>
+    <string name="preset_mgmt_btn_run_selected">Exécuter (%1$d)</string>
+    <string name="preset_mgmt_btn_save_workflow">Enregistrer en workflow</string>
+    <string name="env_action_run_all">Tout exécuter</string>
+
+    <string name="wf_action_run">Exécuter</string>
+    <string name="wf_action_export_bulk">Exporter JSON Bulk</string>
+    <string name="wf_steps_count">%1$d étape(s)</string>
+    <string name="wf_missing_ref_item">Étape %1$d : préréglage %2$s manquant (%3$s)</string>
+    <string name="wf_delete_confirm_title">Supprimer le workflow ?</string>
+    <string name="wf_delete_confirm_message">Supprimer « %1$s » ? Les préréglages associés ne seront pas supprimés.</string>
+    <string name="wf_msg_saved">Workflow « %1$s » enregistré</string>
+    <string name="wf_msg_updated">Workflow « %1$s » mis à jour</string>
+    <string name="wf_msg_deleted">Workflow « %1$s » supprimé</string>
+    <string name="wf_dialog_rename_title">Renommer le workflow</string>
+    <string name="wf_form_title_create">Créer un workflow</string>
+    <string name="wf_form_title_edit">Modifier le workflow</string>
+    <string name="wf_field_name_hint">ex. Contrôle Santé Site</string>
+    <string name="wf_form_steps_label">Étapes ordonnées (%1$d)</string>
+    <string name="wf_form_btn_add_preset">+ Préréglage</string>
+    <string name="wf_form_btn_add_sleep">+ Pause</string>
+    <string name="wf_form_btn_add_comment">+ Note</string>
+    <string name="wf_step_sleep_label">Pause %1$ds</string>
+    <string name="wf_step_comment_label">Note : %1$s</string>
+    <string name="wf_step_missing_preset">Préréglage manquant (%1$s)</string>
+    <string name="wf_step_label_hint">Libellé d\'étape (optionnel)</string>
+    <string name="wf_step_args_hint">Options CLI (optionnel, ex. -c 5)</string>
+    <string name="wf_step_sleep_seconds_label">Secondes (1–3600)</string>
+    <string name="wf_step_comment_text_label">Texte du commentaire</string>
+    <string name="wf_step_cd_move_up">Monter l\'étape</string>
+    <string name="wf_step_cd_move_down">Descendre l\'étape</string>
+    <string name="wf_step_cd_remove">Supprimer l\'étape</string>
+    <string name="wf_shadowed_mdm_warning">L\'étape %1$d (« %2$s ») utilise un préréglage personnel dont l\'ID « %3$s » est masqué par un préréglage géré par l\'IT. L\'exécution utilisera celui de l\'IT sauf s\'il est dupliqué.</string>
+    <string name="wf_shadowed_mdm_fix_btn">Dupliquer avec ID unique</string>
+    <string name="wf_import_summary_counts">Workflows : %1$d nouveau(x) · %2$d ignoré(s) · %3$d conflit(s)</string>
+    <string name="wf_import_section_header">Workflows (%1$d)</string>
+    <string name="wf_import_applied_msg">Importé : %1$d préréglage(s), %2$d env., %3$d workflow(s) (%4$d mis à jour, %5$d ignoré(s))</string>
+    <string name="wf_export_title">Exporter le workflow</string>
+    <string name="wf_export_bulk_title">Exporter en JSON Bulk Actions</string>
+    <string name="wf_export_summary_with_workflows">%1$d préréglage(s) et %2$d workflow(s) prêts à exporter en JSON schemaVersion 1.</string>
+    <string name="wf_export_summary_all">%1$d préréglage(s), %2$d env., %3$d workflow(s) prêts à exporter en JSON schemaVersion 1.</string>
+    <string name="wf_export_include_referenced_desc">Intégrer les préréglages utilisés par ce workflow (les préréglages IT non exportables restent exclus).</string>
+
+    <string name="bulk_comparison_title">Comparaison (%1$d outil(s))</string>
+    <string name="bulk_comparison_toggle_expand">Afficher la comparaison</string>
+    <string name="bulk_comparison_toggle_collapse">Masquer la comparaison</string>
+    <string name="bulk_source_multi_preset">Multi-préréglages (%1$d)</string>
+    <string name="bulk_source_environment">Env : %1$s</string>
+    <string name="bulk_source_workflow">Workflow : %1$s</string>
+
 </resources>

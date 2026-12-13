@@ -24,12 +24,14 @@ import kotlinx.coroutines.launch
 enum class PresetMgmtTab {
     PRESETS,
     ENVIRONMENTS,
+    WORKFLOWS,
 }
 
 private data class PendingExportState(
     val result: ExportPayloadResult,
     val includeManaged: Boolean,
     val singleEnvironment: PresetEnvironment?,
+    val singleWorkflow: PresetWorkflow?,
     val includeReferencedPresets: Boolean,
     val showCredentialWarning: Boolean,
 )
@@ -40,6 +42,7 @@ private data class PendingImportDraft(
     val globalConflictResolution: ConflictResolution = ConflictResolution.KEEP_BOTH,
     val itemOverrides: Map<String, ConflictResolution> = emptyMap(),
     val envOverrides: Map<String, ConflictResolution> = emptyMap(),
+    val workflowOverrides: Map<String, ConflictResolution> = emptyMap(),
 )
 
 data class PresetManagementUiState(
@@ -54,6 +57,7 @@ data class PresetManagementUiState(
     val managedCount: Int = 0,
     val totalCount: Int = 0,
     val catalogPresets: List<Preset> = emptyList(),
+    val catalogSnapshot: PresetCatalog = PresetCatalog(),
     val filteredEnvironments: List<PresetEnvironment> = emptyList(),
     val activeEnvironmentRef: PresetRef? = null,
     val environmentMissingRefs: Map<PresetRef, Map<PresetFeature, String>> = emptyMap(),
@@ -61,6 +65,11 @@ data class PresetManagementUiState(
     val personalEnvironmentCount: Int = 0,
     val managedEnvironmentCount: Int = 0,
     val totalEnvironmentCount: Int = 0,
+    val filteredWorkflows: List<PresetWorkflow> = emptyList(),
+    val workflowMissingRefs: Map<PresetRef, List<MissingWorkflowRef>> = emptyMap(),
+    val personalWorkflowCount: Int = 0,
+    val managedWorkflowCount: Int = 0,
+    val totalWorkflowCount: Int = 0,
     val mdmDiagnostics: MdmPresetDiagnostics = MdmPresetDiagnostics(),
     val canUndoImport: Boolean = false,
     val importPreview: PresetImportPreview? = null,
@@ -68,6 +77,7 @@ data class PresetManagementUiState(
     val pendingExport: ExportPayloadResult? = null,
     val exportIncludesManaged: Boolean = false,
     val exportSingleEnvironment: PresetEnvironment? = null,
+    val exportSingleWorkflow: PresetWorkflow? = null,
     val exportIncludeReferencedPresets: Boolean = true,
     val showCredentialWarning: Boolean = false,
 )
@@ -130,9 +140,12 @@ class PresetManagementViewModel(
                 val activeTab = values[10] as PresetMgmtTab
 
                 val all = catalog.presets
-                val availableTags = all.flatMap { it.tags }
-                    .distinct()
-                    .sortedBy { it.lowercase() }
+                val allWorkflows = catalog.workflows
+                val availableTags = when (activeTab) {
+                    PresetMgmtTab.PRESETS -> all.flatMap { it.tags }
+                    PresetMgmtTab.ENVIRONMENTS -> emptyList()
+                    PresetMgmtTab.WORKFLOWS -> allWorkflows.flatMap { it.tags }
+                }.distinct().sortedBy { it.lowercase() }
                 val effectiveTag = tag?.takeIf { it in availableTags }
 
                 val filtered = all.filter { preset ->
@@ -181,6 +194,33 @@ class PresetManagementViewModel(
                     .associate { env -> env.ref to catalog.missingEnvironmentReferences(env) }
                     .filterValues { it.isNotEmpty() }
 
+                val filteredWorkflows = allWorkflows
+                    .filter { wf ->
+                        val sourceOk = source == null || wf.source == source
+                        val tagOk = effectiveTag == null || effectiveTag in wf.tags
+                        val queryOk = query.isEmpty() ||
+                            wf.name.lowercase().contains(query) ||
+                            (wf.description?.lowercase()?.contains(query) == true) ||
+                            wf.tags.any { it.lowercase().contains(query) } ||
+                            wf.steps.any { step ->
+                                (step.label?.lowercase()?.contains(query) == true) ||
+                                    when (step) {
+                                        is WorkflowStep.PresetCommand -> step.presetId.lowercase().contains(query) ||
+                                            (catalog.resolvePresetById(step.feature, step.presetId)?.name?.lowercase()?.contains(query) == true)
+                                        is WorkflowStep.Sleep -> false
+                                        is WorkflowStep.Comment -> step.text.lowercase().contains(query)
+                                    }
+                            }
+                        sourceOk && tagOk && queryOk
+                    }
+                    .sortedWith(
+                        compareBy<PresetWorkflow> { sourcePriority(it.source) }
+                            .thenBy { it.name.lowercase() }
+                    )
+                val wfMissingRefs = allWorkflows
+                    .associate { wf -> wf.ref to catalog.missingWorkflowReferences(wf) }
+                    .filterValues { it.isNotEmpty() }
+
                 PresetManagementUiState(
                     activeTab = activeTab,
                     searchQuery = rawQuery,
@@ -193,6 +233,7 @@ class PresetManagementViewModel(
                     managedCount = all.count { it.source == PresetSource.MDM },
                     totalCount = all.size,
                     catalogPresets = all,
+                    catalogSnapshot = catalog,
                     filteredEnvironments = filteredEnvs,
                     activeEnvironmentRef = catalog.activeEnvironment,
                     environmentMissingRefs = envMissingRefs,
@@ -200,6 +241,11 @@ class PresetManagementViewModel(
                     personalEnvironmentCount = allEnvs.count { it.source != PresetSource.MDM },
                     managedEnvironmentCount = allEnvs.count { it.source == PresetSource.MDM },
                     totalEnvironmentCount = allEnvs.size,
+                    filteredWorkflows = filteredWorkflows,
+                    workflowMissingRefs = wfMissingRefs,
+                    personalWorkflowCount = allWorkflows.count { it.source != PresetSource.MDM },
+                    managedWorkflowCount = allWorkflows.count { it.source == PresetSource.MDM },
+                    totalWorkflowCount = allWorkflows.size,
                     mdmDiagnostics = diagnostics,
                     canUndoImport = canUndo,
                     importPreview = preview,
@@ -207,6 +253,7 @@ class PresetManagementViewModel(
                     pendingExport = exportState?.result,
                     exportIncludesManaged = exportState?.includeManaged ?: false,
                     exportSingleEnvironment = exportState?.singleEnvironment,
+                    exportSingleWorkflow = exportState?.singleWorkflow,
                     exportIncludeReferencedPresets = exportState?.includeReferencedPresets ?: true,
                     showCredentialWarning = exportState?.showCredentialWarning ?: false,
                 )
@@ -316,6 +363,23 @@ class PresetManagementViewModel(
                     _snackbarEvents.tryEmit(
                         PresetMgmtSnackbar(UiText.Res(R.string.preset_msg_saved, listOf(copy.name)))
                     )
+                }
+                .onFailure { err ->
+                    _snackbarEvents.tryEmit(
+                        PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to duplicate preset"))
+                    )
+                }
+        }
+    }
+
+    fun duplicatePresetForStep(preset: Preset, onDuplicated: (Preset) -> Unit) {
+        viewModelScope.launch {
+            presetRepository.duplicatePreset(ref = preset.ref, selectCopy = false)
+                .onSuccess { copy ->
+                    _snackbarEvents.tryEmit(
+                        PresetMgmtSnackbar(UiText.Res(R.string.preset_msg_saved, listOf(copy.name)))
+                    )
+                    onDuplicated(copy)
                 }
                 .onFailure { err ->
                     _snackbarEvents.tryEmit(
@@ -456,6 +520,127 @@ class PresetManagementViewModel(
         }
     }
 
+    fun createWorkflow(
+        name: String,
+        description: String?,
+        tags: List<String>,
+        steps: List<WorkflowStep>,
+    ) {
+        viewModelScope.launch {
+            presetRepository.createLocalWorkflow(
+                name = name,
+                description = description,
+                tags = tags,
+                steps = steps,
+            ).onSuccess { created ->
+                _snackbarEvents.tryEmit(
+                    PresetMgmtSnackbar(UiText.Res(R.string.wf_msg_saved, listOf(created.name)))
+                )
+            }.onFailure { err ->
+                _snackbarEvents.tryEmit(
+                    PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to save workflow"))
+                )
+            }
+        }
+    }
+
+    fun updateWorkflow(
+        target: PresetWorkflow,
+        name: String,
+        description: String?,
+        tags: List<String>,
+        steps: List<WorkflowStep>,
+    ) {
+        if (target.isProtected) return
+        viewModelScope.launch {
+            presetRepository.updateWorkflow(
+                ref = target.ref,
+                name = name,
+                description = description,
+                updateDescription = true,
+                tags = tags,
+                steps = steps,
+            ).onSuccess { updated ->
+                _snackbarEvents.tryEmit(
+                    PresetMgmtSnackbar(UiText.Res(R.string.wf_msg_updated, listOf(updated.name)))
+                )
+            }.onFailure { err ->
+                _snackbarEvents.tryEmit(
+                    PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to update workflow"))
+                )
+            }
+        }
+    }
+
+    fun renameWorkflow(workflow: PresetWorkflow, newName: String) {
+        if (workflow.isProtected) return
+        viewModelScope.launch {
+            presetRepository.renameWorkflow(ref = workflow.ref, newName = newName)
+                .onSuccess { updated ->
+                    _snackbarEvents.tryEmit(
+                        PresetMgmtSnackbar(UiText.Res(R.string.wf_msg_updated, listOf(updated.name)))
+                    )
+                }
+                .onFailure { err ->
+                    _snackbarEvents.tryEmit(
+                        PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to rename workflow"))
+                    )
+                }
+        }
+    }
+
+    fun duplicateWorkflow(workflow: PresetWorkflow) {
+        viewModelScope.launch {
+            presetRepository.duplicateWorkflow(workflow.ref)
+                .onSuccess { copy ->
+                    _snackbarEvents.tryEmit(
+                        PresetMgmtSnackbar(UiText.Res(R.string.wf_msg_saved, listOf(copy.name)))
+                    )
+                }
+                .onFailure { err ->
+                    _snackbarEvents.tryEmit(
+                        PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to duplicate workflow"))
+                    )
+                }
+        }
+    }
+
+    fun deleteWorkflow(workflow: PresetWorkflow) {
+        if (workflow.isProtected) return
+        viewModelScope.launch {
+            presetRepository.deleteWorkflow(workflow.ref)
+                .onSuccess {
+                    _snackbarEvents.tryEmit(
+                        PresetMgmtSnackbar(UiText.Res(R.string.wf_msg_deleted, listOf(workflow.name)))
+                    )
+                }
+                .onFailure { err ->
+                    _snackbarEvents.tryEmit(
+                        PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to delete workflow"))
+                    )
+                }
+        }
+    }
+
+    fun loadSampleWorkflow() {
+        viewModelScope.launch {
+            presetRepository.loadSampleWorkflow()
+                .onSuccess { res ->
+                    val msg = if (res.addedWorkflows > 0) {
+                        UiText.Res(R.string.wf_mgmt_msg_sample_loaded, listOf(res.addedPresets))
+                    } else {
+                        UiText.Res(R.string.wf_mgmt_msg_sample_already_present)
+                    }
+                    _snackbarEvents.tryEmit(PresetMgmtSnackbar(msg))
+                }
+                .onFailure { err ->
+                    _snackbarEvents.tryEmit(
+                        PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to load sample workflow"))
+                    )
+                }
+        }
+    }
+
     fun loadSamplePack() {
         viewModelScope.launch {
             presetRepository.loadSamplePack()
@@ -523,6 +708,7 @@ class PresetManagementViewModel(
                 globalConflictResolution = resolution,
                 itemOverrides = emptyMap(),
                 envOverrides = emptyMap(),
+                workflowOverrides = emptyMap(),
             )
         }
     }
@@ -536,6 +722,12 @@ class PresetManagementViewModel(
     fun overrideEnvironmentConflictResolution(envKey: String, resolution: ConflictResolution) {
         pendingImportDraft.update { current ->
             current?.copy(envOverrides = current.envOverrides + (envKey to resolution))
+        }
+    }
+
+    fun overrideWorkflowConflictResolution(workflowKey: String, resolution: ConflictResolution) {
+        pendingImportDraft.update { current ->
+            current?.copy(workflowOverrides = current.workflowOverrides + (workflowKey to resolution))
         }
     }
 
@@ -555,14 +747,27 @@ class PresetManagementViewModel(
             presetRepository.applyImport(preview)
                 .onSuccess { summary ->
                     dismissImportPreview()
-                    val addedTotal = summary.addedCount + summary.addedEnvironmentsCount
-                    val updatedTotal = summary.updatedCount + summary.updatedEnvironmentsCount
-                    val skippedTotal = summary.skippedCount + summary.skippedEnvironmentsCount
+                    val addedTotal = summary.addedCount + summary.addedEnvironmentsCount + summary.addedWorkflowsCount
+                    val updatedTotal = summary.updatedCount + summary.updatedEnvironmentsCount + summary.updatedWorkflowsCount
+                    val skippedTotal = summary.skippedCount + summary.skippedEnvironmentsCount + summary.skippedWorkflowsCount
+                    val hasWfActivity = summary.addedWorkflowsCount > 0 ||
+                        summary.updatedWorkflowsCount > 0 ||
+                        summary.skippedWorkflowsCount > 0
                     val hasEnvActivity = summary.addedEnvironmentsCount > 0 ||
                         summary.updatedEnvironmentsCount > 0 ||
                         summary.skippedEnvironmentsCount > 0
-                    val message = if (hasEnvActivity) {
-                        UiText.Res(
+                    val message = when {
+                        hasWfActivity -> UiText.Res(
+                            R.string.wf_import_applied_msg,
+                            listOf(
+                                summary.addedCount,
+                                summary.addedEnvironmentsCount,
+                                summary.addedWorkflowsCount,
+                                updatedTotal,
+                                skippedTotal,
+                            ),
+                        )
+                        hasEnvActivity -> UiText.Res(
                             R.string.env_import_applied_msg,
                             listOf(
                                 summary.addedCount,
@@ -571,8 +776,7 @@ class PresetManagementViewModel(
                                 skippedTotal,
                             ),
                         )
-                    } else {
-                        UiText.Res(
+                        else -> UiText.Res(
                             R.string.preset_import_applied_msg,
                             listOf(summary.addedCount, summary.updatedCount, summary.skippedCount),
                         )
@@ -613,6 +817,7 @@ class PresetManagementViewModel(
     fun prepareExport(
         includeManaged: Boolean,
         singleEnvironment: PresetEnvironment? = null,
+        singleWorkflow: PresetWorkflow? = null,
         includeReferencedPresets: Boolean = true,
     ) {
         val catalog = presetRepository.catalog.value
@@ -622,8 +827,15 @@ class PresetManagementViewModel(
             allEnvironments = catalog.environments,
             selectedEnvironments = singleEnvironment?.let { listOf(it) },
             includeReferencedPresets = includeReferencedPresets,
+            allWorkflows = catalog.workflows,
+            selectedWorkflows = singleWorkflow?.let { listOf(it) },
         )
-        if (result.exportedCount == 0 && result.exportedEnvironmentCount == 0 && result.excludedMdmCount == 0) {
+        if (
+            result.exportedCount == 0 &&
+            result.exportedEnvironmentCount == 0 &&
+            result.exportedWorkflowCount == 0 &&
+            result.excludedMdmCount == 0
+        ) {
             _snackbarEvents.tryEmit(
                 PresetMgmtSnackbar(UiText.Res(R.string.preset_export_empty_msg))
             )
@@ -633,6 +845,7 @@ class PresetManagementViewModel(
             result = result,
             includeManaged = includeManaged,
             singleEnvironment = singleEnvironment,
+            singleWorkflow = singleWorkflow,
             includeReferencedPresets = includeReferencedPresets,
             showCredentialWarning = result.curlWithHeadersCount > 0,
         )
@@ -647,6 +860,8 @@ class PresetManagementViewModel(
             allEnvironments = catalog.environments,
             selectedEnvironments = current.singleEnvironment?.let { listOf(it) },
             includeReferencedPresets = include,
+            allWorkflows = catalog.workflows,
+            selectedWorkflows = current.singleWorkflow?.let { listOf(it) },
         )
         pendingExportState.value = current.copy(
             result = updatedResult,
@@ -680,6 +895,9 @@ class PresetManagementViewModel(
         }
         draft.envOverrides.forEach { (envKey, resolution) ->
             preview = PresetJsonCodec.overrideEnvironmentConflictResolution(preview, envKey, resolution)
+        }
+        draft.workflowOverrides.forEach { (wfKey, resolution) ->
+            preview = PresetJsonCodec.overrideWorkflowConflictResolution(preview, wfKey, resolution)
         }
         return preview
     }

@@ -34,7 +34,27 @@ From the manager you can:
 - **Pin** favorites so they stay first in tool chip bars.
 - **Create, Edit, Duplicate, and Delete** presets across all 7 tools. Managed presets pushed by IT (`🔒`) are read-only — use **Duplicate** if you want an editable personal copy.
 - **Load sample pack** from the empty state or the overflow menu to populate safe public endpoints (`pool.ntp.org`, `1.1.1.1`, `example.com`).
-- Switch to the **Environments** tab (`Presets | Environments`) to group per-tool presets into one-tap **Environments / Site Profiles**.
+- Switch across **Presets | Environments | Workflows** to manage single presets, cross-tool environments, or ordered multi-tool diagnostic workflows.
+
+---
+
+## Multi-Preset "Run on All" & Comparison Tables
+
+You can execute multiple presets in one batch without writing Bulk JSON by hand:
+
+- **Per-tool Preset Picker (`More`):** Tap **Select multiple** to check presets in your desired tap order (`1`, `2`, `3`…), or use **Run filtered (N)** after searching or filtering by tag, then tap **Run on All (N)**.
+- **Central Presets Manager (`Presets` tab):** Tap **Run all (N)** on any feature group header, or toggle multi-select to pick presets across tools in tap order and either **Run (N)** immediately or **Save as Workflow**.
+- **Environments tab:** Tap **Run all** on any Environment card to execute its assigned presets across tools in one run.
+- **Comparison Tables:** Whenever two or more commands in a Bulk run share the same tool, **Bulk Actions** renders a side-by-side comparison card in the UI and includes an ASCII comparison table in exported plain-text reports (NTP offsets & RTTs, Ping packet loss & min/avg/max RTT, HTTPS cert days remaining & subject CN, plus cURL/DIG/Port Scanner/Traceroute summaries). CSV output remains unchanged for script compatibility.
+
+---
+
+## Ordered Multi-Tool Workflows
+
+A **Workflow** chains ordered diagnostic steps referencing preset IDs (`MDM → LOCAL → IMPORTED`), with optional CLI flag overrides (`args`), `Sleep` pauses (`1–3600s`), and `Comment` annotations.
+
+- **Builder & Reordering:** Create or edit workflows on the **Workflows** tab (or convert a multi-select batch via **Save as Workflow**), reorder steps up/down, and run them directly in **Bulk Actions**.
+- **Sample & Export:** Load the bundled *Public Baseline Check* workflow from the empty state, export as a portable `schemaVersion: 1` preset pack (with **Include referenced presets**), or export directly as a standalone Bulk Actions `.json` file.
 
 ---
 

@@ -1,5 +1,6 @@
 package io.github.mobilutils.ntp_dig_ping_more.presets
 
+import io.github.mobilutils.ntp_dig_ping_more.BulkCurlCommandParser
 import io.github.mobilutils.ntp_dig_ping_more.CurlRepository
 import io.github.mobilutils.ntp_dig_ping_more.DigRecordType
 import io.github.mobilutils.ntp_dig_ping_more.PortScannerProtocol
@@ -355,6 +356,60 @@ data class EnvironmentOverride(
     val reason: EnvironmentOverrideReason,
 )
 
+/**
+ * Single step in an ordered [PresetWorkflow].
+ */
+sealed interface WorkflowStep {
+    val label: String?
+
+    data class PresetCommand(
+        val feature: PresetFeature,
+        val presetId: String,
+        override val label: String? = null,
+        val extraArgs: String? = null,
+    ) : WorkflowStep
+
+    data class Sleep(
+        val seconds: Int,
+        override val label: String? = null,
+    ) : WorkflowStep
+
+    data class Comment(
+        val text: String,
+        override val label: String? = null,
+    ) : WorkflowStep
+}
+
+/**
+ * Named ordered multi-tool diagnostic workflow referencing presets by ID (plus optional Sleep/Comment steps).
+ */
+data class PresetWorkflow(
+    val id: String,
+    val name: String,
+    val description: String? = null,
+    val tags: List<String> = emptyList(),
+    val steps: List<WorkflowStep> = emptyList(),
+    val source: PresetSource = PresetSource.LOCAL,
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null,
+) {
+    val isProtected: Boolean
+        get() = source == PresetSource.MDM
+
+    val ref: PresetRef
+        get() = PresetRef(source = source, id = id)
+
+    fun referencedPresetPairs(): Set<Pair<PresetFeature, String>> =
+        steps.filterIsInstance<WorkflowStep.PresetCommand>()
+            .mapTo(linkedSetOf()) { it.feature to it.presetId }
+}
+
+data class MissingWorkflowRef(
+    val stepIndex: Int,
+    val feature: PresetFeature,
+    val presetId: String,
+)
+
 data class PresetCatalog(
     val presets: List<Preset> = emptyList(),
     val selections: Map<PresetFeature, PresetRef> = emptyMap(),
@@ -365,6 +420,7 @@ data class PresetCatalog(
     val activeEnvironment: PresetRef? = null,
     val dirtyFeatures: Set<PresetFeature> = emptySet(),
     val featureReapplyVersions: Map<PresetFeature, Long> = emptyMap(),
+    val workflows: List<PresetWorkflow> = emptyList(),
 ) {
     fun forFeature(feature: PresetFeature): List<Preset> =
         presets.filter { it.feature == feature }
@@ -378,14 +434,17 @@ data class PresetCatalog(
     fun findEnvironment(ref: PresetRef?): PresetEnvironment? =
         if (ref == null) null else environments.firstOrNull { it.source == ref.source && it.id == ref.id }
 
+    fun findWorkflow(ref: PresetRef?): PresetWorkflow? =
+        if (ref == null) null else workflows.firstOrNull { it.source == ref.source && it.id == ref.id }
+
     val selectedEnvironment: PresetEnvironment?
         get() = findEnvironment(activeEnvironment)
 
     /**
-     * Resolves an environment's preset ID deterministically by source priority:
+     * Resolves a preset ID for [feature] deterministically by source priority:
      * MDM -> LOCAL -> IMPORTED. Returns null if no matching preset exists (no silent substitution).
      */
-    fun resolvePresetForEnvironment(feature: PresetFeature, presetId: String): Preset? {
+    fun resolvePresetById(feature: PresetFeature, presetId: String): Preset? {
         val candidates = presets.filter { it.feature == feature && it.id == presetId }
         if (candidates.isEmpty()) return null
         return candidates.firstOrNull { it.source == PresetSource.MDM }
@@ -393,9 +452,25 @@ data class PresetCatalog(
             ?: candidates.firstOrNull { it.source == PresetSource.IMPORTED }
     }
 
+    /**
+     * Resolves an environment's preset ID deterministically by source priority:
+     * MDM -> LOCAL -> IMPORTED. Returns null if no matching preset exists (no silent substitution).
+     */
+    fun resolvePresetForEnvironment(feature: PresetFeature, presetId: String): Preset? =
+        resolvePresetById(feature, presetId)
+
     fun missingEnvironmentReferences(env: PresetEnvironment): Map<PresetFeature, String> =
         env.selections.filter { (feature, presetId) ->
-            resolvePresetForEnvironment(feature, presetId) == null
+            resolvePresetById(feature, presetId) == null
+        }
+
+    fun missingWorkflowReferences(workflow: PresetWorkflow): List<MissingWorkflowRef> =
+        workflow.steps.mapIndexedNotNull { index, step ->
+            if (step is WorkflowStep.PresetCommand && resolvePresetById(step.feature, step.presetId) == null) {
+                MissingWorkflowRef(stepIndex = index, feature = step.feature, presetId = step.presetId)
+            } else {
+                null
+            }
         }
 
     fun environmentOverrides(env: PresetEnvironment? = selectedEnvironment): List<EnvironmentOverride> {
@@ -481,6 +556,9 @@ object PresetIdGenerator {
     fun generateEnvironment(existingIds: Set<String> = emptySet()): String =
         generateWithPrefix(prefix = "env", existingIds = existingIds)
 
+    fun generateWorkflow(existingIds: Set<String> = emptySet()): String =
+        generateWithPrefix(prefix = "wf", existingIds = existingIds)
+
     private fun generateWithPrefix(prefix: String, existingIds: Set<String>): String {
         repeat(64) {
             val suffix = buildString(GENERATED_LENGTH) {
@@ -500,6 +578,11 @@ object PresetValidator {
     const val MAX_DESCRIPTION_LENGTH = 280
     const val MAX_TAGS = 10
     const val MAX_TAG_LENGTH = 24
+    const val MAX_WORKFLOW_STEPS = 200
+    const val MIN_SLEEP_SECONDS = 1
+    const val MAX_SLEEP_SECONDS = 3600
+    const val MAX_WORKFLOW_ARGS_LENGTH = 240
+    const val MAX_COMMENT_LENGTH = 280
     val ID_REGEX = Regex("^[A-Za-z0-9._-]{1,64}$")
 
     fun isValidId(id: String): Boolean = ID_REGEX.matches(id)
@@ -661,6 +744,112 @@ object PresetValidator {
                 name = cleanName,
                 description = cleanDesc,
                 selections = cleanSelections.toMap(),
+            )
+        )
+    }
+
+    fun validateWorkflow(workflow: PresetWorkflow): Result<PresetWorkflow> {
+        if (!isValidId(workflow.id)) {
+            return Result.failure(IllegalArgumentException("Invalid workflow id: ${workflow.id}"))
+        }
+        val cleanName = workflow.name.trim()
+        if (cleanName.isEmpty() || cleanName.length > MAX_NAME_LENGTH) {
+            return Result.failure(IllegalArgumentException("Workflow name must be 1..$MAX_NAME_LENGTH characters"))
+        }
+        val cleanDesc = workflow.description?.trim()?.ifEmpty { null }
+        if (cleanDesc != null && cleanDesc.length > MAX_DESCRIPTION_LENGTH) {
+            return Result.failure(IllegalArgumentException("Description must be at most $MAX_DESCRIPTION_LENGTH characters"))
+        }
+        val normalizedTags = normalizeTags(workflow.tags)
+        if (workflow.steps.isEmpty() || workflow.steps.size > MAX_WORKFLOW_STEPS) {
+            return Result.failure(
+                IllegalArgumentException("Workflow must contain 1..$MAX_WORKFLOW_STEPS steps")
+            )
+        }
+        val cleanSteps = mutableListOf<WorkflowStep>()
+        workflow.steps.forEachIndexed { index, step ->
+            val cleanLabel = step.label?.trim()?.ifEmpty { null }
+            if (cleanLabel != null && cleanLabel.length > MAX_NAME_LENGTH) {
+                return Result.failure(
+                    IllegalArgumentException("Workflow step ${index + 1} label must be at most $MAX_NAME_LENGTH characters")
+                )
+            }
+            when (step) {
+                is WorkflowStep.PresetCommand -> {
+                    val cleanPresetId = step.presetId.trim()
+                    if (!isValidId(cleanPresetId)) {
+                        return Result.failure(
+                            IllegalArgumentException("Workflow step ${index + 1}: invalid preset id '$cleanPresetId'")
+                        )
+                    }
+                    val cleanArgs = step.extraArgs?.trim()?.ifEmpty { null }
+                    if (cleanArgs != null) {
+                        if (cleanArgs.contains('\n') || cleanArgs.contains('\r')) {
+                            return Result.failure(
+                                IllegalArgumentException("Workflow step ${index + 1}: extra arguments must be single-line")
+                            )
+                        }
+                        if (cleanArgs.length > MAX_WORKFLOW_ARGS_LENGTH) {
+                            return Result.failure(
+                                IllegalArgumentException("Workflow step ${index + 1}: extra arguments exceed $MAX_WORKFLOW_ARGS_LENGTH characters")
+                            )
+                        }
+                        val tokens = try {
+                            BulkCurlCommandParser.tokenize(cleanArgs)
+                        } catch (e: IllegalArgumentException) {
+                            return Result.failure(
+                                IllegalArgumentException("Workflow step ${index + 1}: ${e.message ?: "invalid quoting in extra arguments"}")
+                            )
+                        }
+                        if (tokens.any { it == "--preset" || it.startsWith("--preset=") }) {
+                            return Result.failure(
+                                IllegalArgumentException("Workflow step ${index + 1}: extra arguments must not include --preset")
+                            )
+                        }
+                    }
+                    cleanSteps.add(
+                        WorkflowStep.PresetCommand(
+                            feature = step.feature,
+                            presetId = cleanPresetId,
+                            label = cleanLabel,
+                            extraArgs = cleanArgs,
+                        )
+                    )
+                }
+                is WorkflowStep.Sleep -> {
+                    if (step.seconds !in MIN_SLEEP_SECONDS..MAX_SLEEP_SECONDS) {
+                        return Result.failure(
+                            IllegalArgumentException(
+                                "Workflow step ${index + 1}: sleep must be $MIN_SLEEP_SECONDS..$MAX_SLEEP_SECONDS seconds"
+                            )
+                        )
+                    }
+                    cleanSteps.add(WorkflowStep.Sleep(seconds = step.seconds, label = cleanLabel))
+                }
+                is WorkflowStep.Comment -> {
+                    val cleanText = step.text.trim()
+                    if (cleanText.isEmpty() || cleanText.length > MAX_COMMENT_LENGTH) {
+                        return Result.failure(
+                            IllegalArgumentException(
+                                "Workflow step ${index + 1}: comment text must be 1..$MAX_COMMENT_LENGTH characters"
+                            )
+                        )
+                    }
+                    if (cleanText.contains('\n') || cleanText.contains('\r')) {
+                        return Result.failure(
+                            IllegalArgumentException("Workflow step ${index + 1}: comment must be single-line")
+                        )
+                    }
+                    cleanSteps.add(WorkflowStep.Comment(text = cleanText, label = cleanLabel))
+                }
+            }
+        }
+        return Result.success(
+            workflow.copy(
+                name = cleanName,
+                description = cleanDesc,
+                tags = normalizedTags,
+                steps = cleanSteps.toList(),
             )
         )
     }

@@ -39,10 +39,17 @@ data class ParsedImportEnvironment(
     val index: Int,
 )
 
+data class ParsedImportWorkflow(
+    val explicitId: String?,
+    val workflow: PresetWorkflow,
+    val index: Int,
+)
+
 sealed interface PresetImportParseResult {
     data class Success(
         val items: List<ParsedImportItem>,
         val environments: List<ParsedImportEnvironment> = emptyList(),
+        val workflows: List<ParsedImportWorkflow> = emptyList(),
         val schemaVersion: Int,
         val warnings: List<String>,
     ) : PresetImportParseResult
@@ -83,12 +90,28 @@ data class PresetImportEnvironmentPreviewItem(
         get() = if (conflictIsMdm) ConflictResolution.KEEP_BOTH else resolution
 }
 
+data class PresetImportWorkflowPreviewItem(
+    val key: String,
+    val parsed: ParsedImportWorkflow,
+    val status: ImportItemStatus,
+    val existingConflict: PresetWorkflow? = null,
+    val resolution: ConflictResolution = ConflictResolution.KEEP_BOTH,
+    val missingReferences: List<MissingWorkflowRef> = emptyList(),
+) {
+    val conflictIsMdm: Boolean
+        get() = existingConflict?.source == PresetSource.MDM
+
+    val effectiveResolution: ConflictResolution
+        get() = if (conflictIsMdm) ConflictResolution.KEEP_BOTH else resolution
+}
+
 data class PresetImportPreview(
     val schemaVersion: Int,
     val mode: PresetImportMode,
     val globalConflictResolution: ConflictResolution,
     val items: List<PresetImportPreviewItem>,
     val environments: List<PresetImportEnvironmentPreviewItem> = emptyList(),
+    val workflows: List<PresetImportWorkflowPreviewItem> = emptyList(),
     val warnings: List<String>,
 ) {
     val perFeatureCounts: Map<PresetFeature, Int> =
@@ -121,9 +144,25 @@ data class PresetImportPreview(
     val personalEnvironmentConflictCount: Int
         get() = environments.count { it.status == ImportItemStatus.CONFLICT && !it.conflictIsMdm }
 
+    val workflowCount: Int
+        get() = workflows.size
+
+    val newWorkflowCount: Int
+        get() = workflows.count { it.status == ImportItemStatus.NEW }
+
+    val skippedWorkflowCount: Int
+        get() = workflows.count { it.status == ImportItemStatus.IDENTICAL_SKIPPED }
+
+    val conflictWorkflowCount: Int
+        get() = workflows.count { it.status == ImportItemStatus.CONFLICT }
+
+    val personalWorkflowConflictCount: Int
+        get() = workflows.count { it.status == ImportItemStatus.CONFLICT && !it.conflictIsMdm }
+
     val actionableCount: Int
         get() = items.count { it.status != ImportItemStatus.IDENTICAL_SKIPPED } +
-            environments.count { it.status != ImportItemStatus.IDENTICAL_SKIPPED }
+            environments.count { it.status != ImportItemStatus.IDENTICAL_SKIPPED } +
+            workflows.count { it.status != ImportItemStatus.IDENTICAL_SKIPPED }
 }
 
 data class ExportPayloadResult(
@@ -132,6 +171,7 @@ data class ExportPayloadResult(
     val excludedMdmCount: Int,
     val curlWithHeadersCount: Int,
     val exportedEnvironmentCount: Int = 0,
+    val exportedWorkflowCount: Int = 0,
 )
 
 /**
@@ -157,6 +197,7 @@ object PresetJsonCodec {
             is PresetImportParseResult.Success -> ManagedPresetParseResult.Success(
                 presets = internal.items.map { it.preset },
                 environments = internal.environments.map { it.environment },
+                workflows = internal.workflows.map { it.workflow },
                 schemaVersion = internal.schemaVersion,
                 warnings = internal.warnings,
             )
@@ -216,7 +257,7 @@ object PresetJsonCodec {
         }
 
         val warnings = mutableListOf<String>()
-        val knownTopKeys = setOf("\$schema", "schemaVersion", "presets", "environments")
+        val knownTopKeys = setOf("\$schema", "schemaVersion", "presets", "environments", "workflows")
         val topKeys = root.keys()
         while (topKeys.hasNext()) {
             val key = topKeys.next()
@@ -229,7 +270,8 @@ object PresetJsonCodec {
         val seenIdsByFeature = mutableMapOf<PresetFeature, MutableSet<String>>()
         val hasPresets = root.has("presets")
         val hasEnvironments = root.has("environments") && !root.isNull("environments")
-        if (!hasPresets && !hasEnvironments) {
+        val hasWorkflows = root.has("workflows") && !root.isNull("workflows")
+        if (!hasPresets && !hasEnvironments && !hasWorkflows) {
             return PresetImportParseResult.Failure("presets: required object")
         }
         val presetsObj = if (hasPresets) {
@@ -381,9 +423,19 @@ object PresetJsonCodec {
             return PresetImportParseResult.Failure(err.message ?: "environments: invalid payload")
         }
 
+        val parsedWorkflows = parseWorkflowsSection(
+            root = root,
+            requireIds = requireIds,
+            assignedSource = assignedSource,
+            warnings = warnings,
+        ).getOrElse { err ->
+            return PresetImportParseResult.Failure(err.message ?: "workflows: invalid payload")
+        }
+
         return PresetImportParseResult.Success(
             items = parsedItems,
             environments = parsedEnvironments,
+            workflows = parsedWorkflows,
             schemaVersion = schemaVersion,
             warnings = warnings,
         )
@@ -516,6 +568,220 @@ object PresetJsonCodec {
             )
         }
         return Result.success(result)
+    }
+
+    private fun parseWorkflowsSection(
+        root: JSONObject,
+        requireIds: Boolean,
+        assignedSource: PresetSource,
+        warnings: MutableList<String>,
+    ): Result<List<ParsedImportWorkflow>> {
+        if (!root.has("workflows") || root.isNull("workflows")) {
+            return Result.success(emptyList())
+        }
+        val wfArr = root.optJSONArray("workflows")
+            ?: return Result.failure(IllegalArgumentException("workflows: expected array"))
+        val knownWfKeys = setOf("id", "name", "description", "tags", "steps", "source", "origin", "createdAt", "updatedAt")
+        val seenIds = mutableSetOf<String>()
+        val result = mutableListOf<ParsedImportWorkflow>()
+
+        for (i in 0 until wfArr.length()) {
+            val pathPrefix = "workflows[$i]"
+            val obj = wfArr.optJSONObject(i)
+                ?: return Result.failure(IllegalArgumentException("$pathPrefix: expected object"))
+
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                if (key !in knownWfKeys) {
+                    warnings.add("$pathPrefix: unknown field '$key'")
+                }
+            }
+
+            val explicitId: String? = if (obj.has("id") && !obj.isNull("id")) {
+                val rawId = obj.opt("id") as? String
+                    ?: return Result.failure(IllegalArgumentException("$pathPrefix.id: expected string"))
+                val cleanId = rawId.trim()
+                if (cleanId.isEmpty() || !PresetValidator.isValidId(cleanId)) {
+                    return Result.failure(IllegalArgumentException("$pathPrefix.id: invalid id '$cleanId'"))
+                }
+                if (!seenIds.add(cleanId)) {
+                    return Result.failure(IllegalArgumentException("$pathPrefix.id: duplicate id '$cleanId'"))
+                }
+                cleanId
+            } else {
+                if (requireIds) {
+                    return Result.failure(IllegalArgumentException("$pathPrefix.id: missing required id"))
+                }
+                null
+            }
+
+            val name = if (obj.has("name") && !obj.isNull("name")) {
+                val n = obj.opt("name") as? String
+                    ?: return Result.failure(IllegalArgumentException("$pathPrefix.name: expected string"))
+                n.trim()
+            } else ""
+            if (name.isEmpty() || name.length > PresetValidator.MAX_NAME_LENGTH) {
+                return Result.failure(
+                    IllegalArgumentException("$pathPrefix.name: must be 1..${PresetValidator.MAX_NAME_LENGTH} characters")
+                )
+            }
+
+            val description = if (obj.has("description") && !obj.isNull("description")) {
+                val d = obj.opt("description") as? String
+                    ?: return Result.failure(IllegalArgumentException("$pathPrefix.description: expected string"))
+                val trimmed = d.trim()
+                if (trimmed.length > PresetValidator.MAX_DESCRIPTION_LENGTH) {
+                    return Result.failure(
+                        IllegalArgumentException("$pathPrefix.description: exceeds ${PresetValidator.MAX_DESCRIPTION_LENGTH} characters")
+                    )
+                }
+                trimmed.ifEmpty { null }
+            } else null
+
+            val tags = if (obj.has("tags") && !obj.isNull("tags")) {
+                val tagsArr = obj.optJSONArray("tags")
+                    ?: return Result.failure(IllegalArgumentException("$pathPrefix.tags: expected array"))
+                if (tagsArr.length() > PresetValidator.MAX_TAGS) {
+                    return Result.failure(
+                        IllegalArgumentException("$pathPrefix.tags: exceeds max ${PresetValidator.MAX_TAGS} tags")
+                    )
+                }
+                buildList {
+                    for (tIdx in 0 until tagsArr.length()) {
+                        val t = (tagsArr.opt(tIdx) as? String)?.trim()
+                            ?: return Result.failure(IllegalArgumentException("$pathPrefix.tags[$tIdx]: expected string"))
+                        if (t.length > PresetValidator.MAX_TAG_LENGTH) {
+                            return Result.failure(
+                                IllegalArgumentException("$pathPrefix.tags[$tIdx]: exceeds ${PresetValidator.MAX_TAG_LENGTH} characters")
+                            )
+                        }
+                        if (t.isNotEmpty() && t !in this) add(t)
+                    }
+                }
+            } else emptyList()
+
+            if (!obj.has("steps") || obj.isNull("steps")) {
+                return Result.failure(IllegalArgumentException("$pathPrefix.steps: required array"))
+            }
+            val stepsArr = obj.optJSONArray("steps")
+                ?: return Result.failure(IllegalArgumentException("$pathPrefix.steps: expected array"))
+            if (stepsArr.length() == 0 || stepsArr.length() > PresetValidator.MAX_WORKFLOW_STEPS) {
+                return Result.failure(
+                    IllegalArgumentException("$pathPrefix.steps: must contain 1..${PresetValidator.MAX_WORKFLOW_STEPS} steps")
+                )
+            }
+
+            val steps = mutableListOf<WorkflowStep>()
+            for (sIdx in 0 until stepsArr.length()) {
+                val stepPath = "$pathPrefix.steps[$sIdx]"
+                val stepObj = stepsArr.optJSONObject(sIdx)
+                    ?: return Result.failure(IllegalArgumentException("$stepPath: expected object"))
+                val step = parseWorkflowStepJson(stepObj, stepPath, warnings).getOrElse {
+                    return Result.failure(it)
+                }
+                steps.add(step)
+            }
+
+            val candidate = PresetWorkflow(
+                id = explicitId ?: "tmp-wf-$i",
+                name = name,
+                description = description,
+                tags = tags,
+                steps = steps.toList(),
+                source = assignedSource,
+            )
+            val validated = PresetValidator.validateWorkflow(candidate).getOrElse { err ->
+                return Result.failure(IllegalArgumentException("$pathPrefix: ${err.message}"))
+            }
+            result.add(
+                ParsedImportWorkflow(
+                    explicitId = explicitId,
+                    workflow = validated,
+                    index = i,
+                )
+            )
+        }
+        return Result.success(result)
+    }
+
+    private fun parseWorkflowStepJson(
+        obj: JSONObject,
+        pathPrefix: String,
+        warnings: MutableList<String>,
+    ): Result<WorkflowStep> {
+        val label = if (obj.has("label") && !obj.isNull("label")) {
+            val l = obj.opt("label") as? String
+                ?: return Result.failure(IllegalArgumentException("$pathPrefix.label: expected string"))
+            l.trim().ifEmpty { null }
+        } else null
+
+        val explicitType = if (obj.has("type") && !obj.isNull("type")) {
+            val raw = obj.opt("type") as? String
+                ?: return Result.failure(IllegalArgumentException("$pathPrefix.type: expected string"))
+            raw.trim().lowercase()
+        } else ""
+
+        val effectiveType = when {
+            explicitType.isNotEmpty() -> explicitType
+            obj.has("feature") || obj.has("presetId") -> "preset"
+            obj.has("seconds") -> "sleep"
+            obj.has("text") -> "comment"
+            else -> return Result.failure(IllegalArgumentException("$pathPrefix.type: required step type"))
+        }
+
+        val knownKeys: Set<String>
+        val step: WorkflowStep = when (effectiveType) {
+            "preset" -> {
+                knownKeys = setOf("type", "feature", "presetId", "label", "args")
+                val featureKey = (obj.opt("feature") as? String)?.trim()
+                    ?: return Result.failure(IllegalArgumentException("$pathPrefix.feature: required string"))
+                val feature = PresetFeature.fromKey(featureKey)
+                    ?: return Result.failure(IllegalArgumentException("$pathPrefix.feature: unsupported feature '$featureKey'"))
+                val rawPresetId = (obj.opt("presetId") as? String)?.trim()
+                    ?: return Result.failure(IllegalArgumentException("$pathPrefix.presetId: required string"))
+                if (rawPresetId.isEmpty() || !PresetValidator.isValidId(rawPresetId)) {
+                    return Result.failure(IllegalArgumentException("$pathPrefix.presetId: invalid preset id '$rawPresetId'"))
+                }
+                val extraArgs = if (obj.has("args") && !obj.isNull("args")) {
+                    val rawArgs = obj.opt("args") as? String
+                        ?: return Result.failure(IllegalArgumentException("$pathPrefix.args: expected string"))
+                    rawArgs.trim().ifEmpty { null }
+                } else null
+                WorkflowStep.PresetCommand(
+                    feature = feature,
+                    presetId = rawPresetId,
+                    label = label,
+                    extraArgs = extraArgs,
+                )
+            }
+            "sleep" -> {
+                knownKeys = setOf("type", "seconds", "label")
+                if (!obj.has("seconds") || obj.isNull("seconds")) {
+                    return Result.failure(IllegalArgumentException("$pathPrefix.seconds: required integer"))
+                }
+                val rawSec = obj.opt("seconds")
+                val seconds = (rawSec as? Number)?.toInt()?.takeIf { rawSec !is Double && rawSec !is Float }
+                    ?: return Result.failure(IllegalArgumentException("$pathPrefix.seconds: must be an integer"))
+                WorkflowStep.Sleep(seconds = seconds, label = label)
+            }
+            "comment" -> {
+                knownKeys = setOf("type", "text", "label")
+                val text = (obj.opt("text") as? String)?.trim()
+                    ?: return Result.failure(IllegalArgumentException("$pathPrefix.text: required string"))
+                WorkflowStep.Comment(text = text, label = label)
+            }
+            else -> return Result.failure(IllegalArgumentException("$pathPrefix.type: unsupported step type '$effectiveType'"))
+        }
+
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            if (k !in knownKeys) {
+                warnings.add("$pathPrefix.$k: unrecognized step field")
+            }
+        }
+        return Result.success(step)
     }
 
     fun buildImportPreview(
@@ -708,12 +974,100 @@ object PresetJsonCodec {
             )
         }
 
+        val mdmWorkflowsById = existingCatalog.workflows
+            .filter { it.source == PresetSource.MDM }
+            .associateBy { it.id }
+        val personalWorkflowsById = existingCatalog.workflows
+            .filter { it.source != PresetSource.MDM }
+            .associateBy { it.id }
+
+        val seenIdLessWorkflows = mutableListOf<PresetWorkflow>()
+        val previewWorkflows = parsed.workflows.mapIndexed { idx, wfItem ->
+            val wf = wfItem.workflow
+            val mdmMatch = wfItem.explicitId?.let { mdmWorkflowsById[it] }
+            val personalMatch = if (mode == PresetImportMode.MERGE) {
+                wfItem.explicitId?.let { personalWorkflowsById[it] }
+            } else {
+                null
+            }
+            val idLessMatch = if (wfItem.explicitId == null) {
+                val pool = if (mode == PresetImportMode.MERGE) {
+                    existingCatalog.workflows + seenIdLessWorkflows
+                } else {
+                    existingCatalog.workflows.filter { it.source == PresetSource.MDM } + seenIdLessWorkflows
+                }
+                pool.firstOrNull { existing -> matchesWorkflowContentForDedup(existing, wf) }
+                    .also { match ->
+                        if (match == null) {
+                            seenIdLessWorkflows.add(wf)
+                        }
+                    }
+            } else {
+                null
+            }
+
+            val status: ImportItemStatus
+            val existingConflict: PresetWorkflow?
+            when {
+                idLessMatch != null -> {
+                    status = ImportItemStatus.IDENTICAL_SKIPPED
+                    existingConflict = null
+                }
+                mdmMatch != null -> {
+                    if (matchesWorkflowContentForDedup(mdmMatch, wf)) {
+                        status = ImportItemStatus.IDENTICAL_SKIPPED
+                        existingConflict = null
+                    } else {
+                        status = ImportItemStatus.CONFLICT
+                        existingConflict = mdmMatch
+                    }
+                }
+                personalMatch != null -> {
+                    if (matchesWorkflowContentForDedup(personalMatch, wf)) {
+                        status = ImportItemStatus.IDENTICAL_SKIPPED
+                        existingConflict = null
+                    } else {
+                        status = ImportItemStatus.CONFLICT
+                        existingConflict = personalMatch
+                    }
+                }
+                else -> {
+                    status = ImportItemStatus.NEW
+                    existingConflict = null
+                }
+            }
+
+            val missingRefs = wf.steps.mapIndexedNotNull { stepIdx, step ->
+                if (step is WorkflowStep.PresetCommand &&
+                    (step.feature to step.presetId) !in availablePresetsByFeatureAndId
+                ) {
+                    MissingWorkflowRef(stepIndex = stepIdx, feature = step.feature, presetId = step.presetId)
+                } else {
+                    null
+                }
+            }
+
+            PresetImportWorkflowPreviewItem(
+                key = "wf_${wfItem.index}_$idx",
+                parsed = wfItem,
+                status = status,
+                existingConflict = existingConflict,
+                resolution = if (existingConflict?.source == PresetSource.MDM) {
+                    ConflictResolution.KEEP_BOTH
+                } else {
+                    globalConflictResolution
+                },
+                missingReferences = missingRefs,
+            )
+        }
+
         return PresetImportPreview(
             schemaVersion = parsed.schemaVersion,
             mode = mode,
             globalConflictResolution = globalConflictResolution,
             items = previewItems,
             environments = previewEnvironments,
+            workflows = previewWorkflows,
             warnings = parsed.warnings,
         )
     }
@@ -736,6 +1090,13 @@ object PresetJsonCodec {
                     envItem.copy(resolution = resolution)
                 } else {
                     envItem
+                }
+            },
+            workflows = preview.workflows.map { wfItem ->
+                if (wfItem.status == ImportItemStatus.CONFLICT && !wfItem.conflictIsMdm) {
+                    wfItem.copy(resolution = resolution)
+                } else {
+                    wfItem
                 }
             },
         )
@@ -773,27 +1134,58 @@ object PresetJsonCodec {
         )
     }
 
+    fun overrideWorkflowConflictResolution(
+        preview: PresetImportPreview,
+        workflowKey: String,
+        resolution: ConflictResolution,
+    ): PresetImportPreview {
+        return preview.copy(
+            workflows = preview.workflows.map { wfItem ->
+                if (wfItem.key == workflowKey && wfItem.status == ImportItemStatus.CONFLICT && !wfItem.conflictIsMdm) {
+                    wfItem.copy(resolution = resolution)
+                } else {
+                    wfItem
+                }
+            },
+        )
+    }
+
     fun exportToJson(
         allPresets: List<Preset>,
         includeManaged: Boolean,
         allEnvironments: List<PresetEnvironment> = emptyList(),
         selectedEnvironments: List<PresetEnvironment>? = null,
         includeReferencedPresets: Boolean = true,
+        allWorkflows: List<PresetWorkflow> = emptyList(),
+        selectedWorkflows: List<PresetWorkflow>? = null,
     ): ExportPayloadResult {
-        val envPool = selectedEnvironments ?: allEnvironments
-        val exportedEnvironments = if (includeManaged) {
-            envPool
-        } else {
-            envPool.filter { it.source != PresetSource.MDM }
+        val exportedEnvironments = when {
+            selectedEnvironments != null ->
+                if (includeManaged) selectedEnvironments else selectedEnvironments.filter { it.source != PresetSource.MDM }
+            selectedWorkflows != null -> emptyList()
+            else ->
+                if (includeManaged) allEnvironments else allEnvironments.filter { it.source != PresetSource.MDM }
+        }
+        val exportedWorkflows = when {
+            selectedWorkflows != null ->
+                if (includeManaged) selectedWorkflows else selectedWorkflows.filter { it.source != PresetSource.MDM }
+            selectedEnvironments != null -> emptyList()
+            else ->
+                if (includeManaged) allWorkflows else allWorkflows.filter { it.source != PresetSource.MDM }
         }
 
-        val presetCandidates: List<Preset> = if (selectedEnvironments != null) {
+        val presetCandidates: List<Preset> = if (selectedEnvironments != null || selectedWorkflows != null) {
             if (!includeReferencedPresets) {
                 emptyList()
             } else {
-                val referencedPairs = exportedEnvironments.flatMap { env ->
-                    env.selections.entries.map { it.key to it.value }
-                }.toSet()
+                val referencedPairs = buildSet {
+                    exportedEnvironments.forEach { env ->
+                        env.selections.entries.forEach { add(it.key to it.value) }
+                    }
+                    exportedWorkflows.forEach { wf ->
+                        addAll(wf.referencedPresetPairs())
+                    }
+                }
                 referencedPairs.mapNotNull { (feature, presetId) ->
                     allPresets
                         .filter { it.feature == feature && it.id == presetId }
@@ -840,6 +1232,13 @@ object PresetJsonCodec {
                 }
                 put("environments", envArr)
             }
+            if (exportedWorkflows.isNotEmpty()) {
+                val wfArr = JSONArray()
+                exportedWorkflows.forEach { wf ->
+                    wfArr.put(serializeSharedWorkflow(wf))
+                }
+                put("workflows", wfArr)
+            }
         }
 
         return ExportPayloadResult(
@@ -848,8 +1247,47 @@ object PresetJsonCodec {
             excludedMdmCount = excludedMdmCount,
             curlWithHeadersCount = curlWithHeadersCount,
             exportedEnvironmentCount = exportedEnvironments.size,
+            exportedWorkflowCount = exportedWorkflows.size,
         )
     }
+
+    private fun serializeSharedWorkflow(workflow: PresetWorkflow): JSONObject = JSONObject().apply {
+        put("id", workflow.id)
+        put("name", workflow.name)
+        if (!workflow.description.isNullOrBlank()) put("description", workflow.description)
+        if (workflow.tags.isNotEmpty()) put("tags", JSONArray(workflow.tags))
+        val stepsArr = JSONArray()
+        workflow.steps.forEach { step ->
+            stepsArr.put(
+                JSONObject().apply {
+                    if (!step.label.isNullOrBlank()) put("label", step.label)
+                    when (step) {
+                        is WorkflowStep.PresetCommand -> {
+                            put("type", "preset")
+                            put("feature", step.feature.canonicalKey)
+                            put("presetId", step.presetId)
+                            if (!step.extraArgs.isNullOrBlank()) put("args", step.extraArgs)
+                        }
+                        is WorkflowStep.Sleep -> {
+                            put("type", "sleep")
+                            put("seconds", step.seconds)
+                        }
+                        is WorkflowStep.Comment -> {
+                            put("type", "comment")
+                            put("text", step.text)
+                        }
+                    }
+                }
+            )
+        }
+        put("steps", stepsArr)
+    }
+
+    private fun matchesWorkflowContentForDedup(existing: PresetWorkflow, incoming: PresetWorkflow): Boolean =
+        existing.name == incoming.name &&
+            existing.description == incoming.description &&
+            existing.tags == incoming.tags &&
+            existing.steps == incoming.steps
 
     private fun serializeSharedEnvironment(env: PresetEnvironment): JSONObject = JSONObject().apply {
         put("id", env.id)

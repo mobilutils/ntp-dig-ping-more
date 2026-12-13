@@ -34,7 +34,27 @@ Vous pouvez :
 - **Épingler** vos favoris pour les afficher en premier dans la barre d’outils.
 - **Créer, modifier, dupliquer et supprimer** des préréglages. Les préréglages gérés par l’IT (`🔒`) sont en lecture seule : utilisez **Dupliquer** pour en créer une copie personnelle modifiable.
 - **Charger le pack d’exemples** depuis l’état vide ou le menu (**⋮**) pour ajouter des cibles publiques sûres (`pool.ntp.org`, `1.1.1.1`, `example.com`).
-- Basculez sur l’onglet **Environnements** (`Préréglages | Environnements`) pour regrouper vos préréglages par outil en **Environnements / Profils de site**.
+- Basculez entre **Préréglages | Environnements | Workflows** pour gérer vos préréglages, vos profils de site ou vos séquences multi-outils ordonnées.
+
+---
+
+## Exécution multi-préréglages (« Tout exécuter ») et tableaux comparatifs
+
+Exécutez plusieurs préréglages en lot sans écrire de JSON Bulk manuellement :
+
+- **Sélecteur par outil (`Plus`) :** Touchez **Sélection multiple** pour cocher les préréglages dans l’ordre de votre choix (`1`, `2`, `3`…), ou utilisez **Exécuter filtrés (N)** après recherche/filtre par tag, puis touchez **Tout exécuter (N)**.
+- **Gestionnaire central (onglet `Préréglages`) :** Touchez **Tout exécuter (N)** dans l’en-tête d’un outil, ou activez la sélection multiple pour choisir plusieurs préréglages dans l’ordre des clics puis **Exécuter (N)** ou **Enregistrer en workflow**.
+- **Onglet `Environnements` :** Touchez **Tout exécuter** sur n’importe quelle carte d’environnement pour lancer l’ensemble de ses outils.
+- **Tableaux comparatifs :** Dès qu’au moins deux commandes d’une exécution Bulk partagent le même outil, **Actions en Lots** affiche un tableau comparatif côte à côte dans l’interface et l’ajoute aux rapports texte (décalage et RTT NTP, perte et RTT min/avg/max Ping, jours restants et CN des certificats HTTPS, ainsi que les métriques cURL/DIG/Scan de Ports/Traceroute). Le format CSV reste inchangé pour préserver la compatibilité des scripts.
+
+---
+
+## Workflows multi-outils ordonnés
+
+Un **Workflow** enchaîne des étapes ordonnées référençant des identifiants de préréglages (`MDM → LOCAL → IMPORTED`), avec options CLI additionnelles (`args`), pauses `Sleep` (`1–3600s`) et notes `Comment`.
+
+- **Éditeur et réordonnancement :** Créez ou modifiez des workflows depuis l’onglet **Workflows** (ou via **Enregistrer en workflow** depuis la sélection multiple), réorganisez les étapes et lancez-les directement dans **Actions en Lots**.
+- **Exemple et export :** Chargez l’exemple *Public Baseline Check* depuis l’état vide, exportez un pack `schemaVersion: 1` (avec **Inclure les préréglages référencés**), ou exportez directement un fichier JSON Bulk Actions autonome.
 
 ---
 

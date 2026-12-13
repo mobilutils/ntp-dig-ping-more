@@ -140,30 +140,15 @@ object BulkPresetExpander {
                 errorMessage = "Preset '$targetId' not found for ${feature.canonicalKey}",
             )
 
-        if (feature != PresetFeature.DIG &&
-            remainingTokens.contains("--ipv4") &&
-            remainingTokens.contains("--ipv6")
-        ) {
+        val expanded = expandResolvedPreset(
+            preset = preset,
+            remainingTokens = remainingTokens,
+            originalLabel = trimmed,
+        ).getOrElse { err ->
             return BulkPresetExpansionResult.Error(
                 originalCommand = trimmed,
-                errorMessage = "Cannot combine --ipv4 and --ipv6 flags on the same command",
+                errorMessage = err.message ?: "Failed to expand ${feature.canonicalKey} preset",
             )
-        }
-
-        val expanded = when (val cfg = preset.configuration) {
-            is PingPresetConfig -> expandPing(preset, cfg, remainingTokens)
-            is NtpPresetConfig -> expandNtp(preset, cfg, remainingTokens)
-            is DigPresetConfig -> expandDig(cfg, remainingTokens)
-            is PortScanPresetConfig -> expandPortScan(preset, cfg, remainingTokens)
-            is HttpsCertPresetConfig -> expandCheckcert(preset, cfg, remainingTokens)
-            is TraceroutePresetConfig -> expandTracert(preset, cfg, remainingTokens)
-            is CurlPresetConfig -> expandCurl(preset, cfg, remainingTokens, trimmed)
-                .getOrElse { err ->
-                    return BulkPresetExpansionResult.Error(
-                        originalCommand = trimmed,
-                        errorMessage = err.message ?: "Failed to expand curl preset",
-                    )
-                }
         }
 
         return BulkPresetExpansionResult.Expanded(
@@ -171,6 +156,55 @@ object BulkPresetExpander {
             expandedCommand = expanded,
             resolvedPreset = preset,
         )
+    }
+
+    /**
+     * Expands a specific [Preset] instance directly (bypassing ID shadowing) with optional [extraArgs].
+     */
+    fun expandPreset(preset: Preset, extraArgs: String? = null): Result<String> {
+        val cleanArgs = extraArgs?.trim()?.ifEmpty { null }
+        val remainingTokens = if (cleanArgs == null) {
+            emptyList()
+        } else {
+            try {
+                BulkCurlCommandParser.tokenize(cleanArgs)
+            } catch (e: IllegalArgumentException) {
+                return Result.failure(e)
+            }
+        }
+        if (remainingTokens.any { it == "--preset" || it.startsWith("--preset=") }) {
+            return Result.failure(IllegalArgumentException("Extra arguments must not contain --preset"))
+        }
+        return expandResolvedPreset(
+            preset = preset,
+            remainingTokens = remainingTokens,
+            originalLabel = "${preset.feature.canonicalKey} --preset ${preset.id}",
+        )
+    }
+
+    private fun expandResolvedPreset(
+        preset: Preset,
+        remainingTokens: List<String>,
+        originalLabel: String,
+    ): Result<String> {
+        if (preset.feature != PresetFeature.DIG &&
+            remainingTokens.contains("--ipv4") &&
+            remainingTokens.contains("--ipv6")
+        ) {
+            return Result.failure(
+                IllegalArgumentException("Cannot combine --ipv4 and --ipv6 flags on the same command")
+            )
+        }
+
+        return when (val cfg = preset.configuration) {
+            is PingPresetConfig -> Result.success(expandPing(preset, cfg, remainingTokens))
+            is NtpPresetConfig -> Result.success(expandNtp(preset, cfg, remainingTokens))
+            is DigPresetConfig -> Result.success(expandDig(cfg, remainingTokens))
+            is PortScanPresetConfig -> Result.success(expandPortScan(preset, cfg, remainingTokens))
+            is HttpsCertPresetConfig -> Result.success(expandCheckcert(preset, cfg, remainingTokens))
+            is TraceroutePresetConfig -> Result.success(expandTracert(preset, cfg, remainingTokens))
+            is CurlPresetConfig -> expandCurl(preset, cfg, remainingTokens, originalLabel)
+        }
     }
 
     private fun resolvePreset(catalog: PresetCatalog, feature: PresetFeature, id: String): Preset? {

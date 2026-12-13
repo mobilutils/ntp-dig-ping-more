@@ -13,6 +13,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,9 +23,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -34,9 +37,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
@@ -79,10 +85,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -766,6 +774,11 @@ private fun ResultsContent(
             }
         }
 
+        // Comparison tables (when >= 2 commands share a tool)
+        if (uiState.comparisonTables.isNotEmpty()) {
+            BulkComparisonSection(tables = uiState.comparisonTables)
+        }
+
         // Output terminal card
         Card(
             modifier = if (resultsExpanded) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
@@ -862,6 +875,173 @@ private fun ResultsContent(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BulkComparisonSection(
+    tables: List<BulkComparisonTable>,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember(tables) { mutableStateOf(true) }
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("bulk_comparison_section"),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.CompareArrows,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.bulk_comparison_title, tables.size),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = stringResource(
+                        if (expanded) R.string.bulk_comparison_toggle_collapse else R.string.bulk_comparison_toggle_expand
+                    ),
+                )
+            }
+
+            if (expanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    tables.forEach { table ->
+                        BulkComparisonTableCard(table = table)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BulkComparisonTableCard(table: BulkComparisonTable) {
+    val colWidths = remember(table) {
+        table.columns.mapIndexed { colIdx, col ->
+            val maxChars = maxOf(
+                col.header.length,
+                table.rows.maxOfOrNull { it.cells.getOrElse(colIdx) { "-" }.length } ?: 0,
+            ).coerceIn(6, 26)
+            (maxChars * 8 + 16).dp
+        }
+    }
+
+    Card(
+        shape = RoundedCornerShape(8.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = table.title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .background(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(4.dp),
+                        )
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    table.columns.forEachIndexed { idx, col ->
+                        Text(
+                            text = col.header,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = if (col.alignEnd) TextAlign.End else TextAlign.Start,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .widthIn(min = colWidths[idx], max = colWidths[idx])
+                                .padding(horizontal = 6.dp),
+                        )
+                    }
+                }
+                table.rows.forEach { row ->
+                    val statusColor = when (row.status) {
+                        BulkComparisonStatus.SUCCESS -> MaterialTheme.colorScheme.secondary
+                        BulkComparisonStatus.WARNING -> MaterialTheme.colorScheme.tertiary
+                        BulkComparisonStatus.CLOSED -> MaterialTheme.colorScheme.error
+                        BulkComparisonStatus.ERROR -> MaterialTheme.colorScheme.error
+                        BulkComparisonStatus.TIMEOUT -> MaterialTheme.colorScheme.tertiary
+                    }
+                    Row(
+                        modifier = Modifier.padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        table.columns.forEachIndexed { idx, col ->
+                            val value = row.cells.getOrElse(idx) { "-" }
+                            Text(
+                                text = value,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = if (col.alignEnd || idx == 1) FontFamily.Monospace else FontFamily.Default,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (idx == 2) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (idx == 2) statusColor else MaterialTheme.colorScheme.onSurface,
+                                ),
+                                textAlign = if (col.alignEnd) TextAlign.End else TextAlign.Start,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .widthIn(min = colWidths[idx], max = colWidths[idx])
+                                    .padding(horizontal = 6.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
