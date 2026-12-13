@@ -203,7 +203,7 @@ class CurlViewModel(
     val presetUiState: StateFlow<ToolPresetUiState> = presetController.uiState
 
     init {
-        recomputeDerivedState()
+        recomputeDerivedState(notifyPresetController = false)
         viewModelScope.launch {
             _history.value = historyStore.historyFlow.first()
         }
@@ -300,7 +300,7 @@ class CurlViewModel(
             resolveOption = config.resolveTargetMode,
             resolveRules = config.resolveRules,
         )
-        recomputeDerivedState()
+        recomputeDerivedState(notifyPresetController = false)
     }
 
     fun onTargetChange(rawValue: String) {
@@ -800,7 +800,7 @@ class CurlViewModel(
         }.getOrNull()
     }
 
-    private fun recomputeDerivedState() {
+    private fun recomputeDerivedState(notifyPresetController: Boolean = true) {
         val rawTarget = _target.value
         val httpsVal = _https.value
         val scope = computeTargetScope(rawTarget, httpsVal)
@@ -883,7 +883,9 @@ class CurlViewModel(
         )
 
         _pseudoCommand.value = buildPseudoCommand(combinedRules)
-        presetController.onFormChanged()
+        if (notifyPresetController) {
+            presetController.onFormChanged()
+        }
     }
 
     private fun buildPseudoCommand(advancedResolveRules: List<CurlResolveRule>): String {

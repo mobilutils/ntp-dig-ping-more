@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 
 data class ToolPresetUiState(
     val feature: PresetFeature,
@@ -56,6 +57,9 @@ class ToolPresetController(
     init {
         presetRepository?.let { repo ->
             scope.launch {
+                // Defer past synchronous construction when `scope` uses an immediate dispatcher
+                // (e.g. Dispatchers.Main.immediate) and `repo` is already loaded.
+                yield()
                 repo.awaitLoaded()
                 repo.catalog.collect { catalog ->
                     handleCatalogUpdate(catalog)
