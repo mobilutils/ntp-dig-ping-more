@@ -4,7 +4,11 @@
   "title": "NTP DIG PING MORE — Presets Configuration",
   "description": "Shared JSON format for user preset import/export and enterprise MDM presets_json (schemaVersion 1).",
   "type": "object",
-  "required": ["schemaVersion", "presets"],
+  "required": ["schemaVersion"],
+  "anyOf": [
+    { "required": ["presets"] },
+    { "required": ["environments"] }
+  ],
   "additionalProperties": true,
   "properties": {
     "$schema": {

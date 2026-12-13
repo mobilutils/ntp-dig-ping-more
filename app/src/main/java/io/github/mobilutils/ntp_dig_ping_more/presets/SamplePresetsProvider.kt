@@ -95,4 +95,21 @@ object SamplePresetsProvider {
             updatedAt = nowMillis,
         ),
     )
+
+    fun buildSampleEnvironments(nowMillis: Long): List<PresetEnvironment> = listOf(
+        PresetEnvironment(
+            id = "sample-env-public",
+            name = "Public Baseline",
+            description = "Switches NTP, DIG, Ping, and cURL to public sample targets.",
+            selections = linkedMapOf(
+                PresetFeature.NTP to "sample-ntp-pool",
+                PresetFeature.DIG to "sample-dig-cloudflare",
+                PresetFeature.PING to "sample-ping-cloudflare",
+                PresetFeature.CURL to "sample-curl-example",
+            ),
+            source = PresetSource.LOCAL,
+            createdAt = nowMillis,
+            updatedAt = nowMillis,
+        ),
+    )
 }

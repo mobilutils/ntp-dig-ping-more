@@ -310,7 +310,7 @@ To add to GitHub Actions:
 
 1. Add tests for **PingViewModel** with `Runtime.exec` mocking strategies
 2. Add integration tests in `androidTest/` for UI components
-3. Add Compose UI tests for screen interactions using Compose Test Runner
+3. Add Compose UI tests for screen interactions using Compose Test Runner (see [Instrumented UI Tests (Connected Devices)](/en/developers/tests/instrumented-ui-tests))
 4. Measure test coverage with JaCoCo (see [JaCoCo Setup Guide](/en/developers/tests/jacoco-setup))
 5. Set up continuous integration with automated test runs
 6. Add parameterized tests for extensive input validation scenarios

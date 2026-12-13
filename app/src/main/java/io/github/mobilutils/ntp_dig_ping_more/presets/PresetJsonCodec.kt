@@ -225,15 +225,23 @@ object PresetJsonCodec {
             }
         }
 
-        if (!root.has("presets") || root.isNull("presets")) {
-            return PresetImportParseResult.Failure("presets: required object")
-        }
-        val presetsObj = root.optJSONObject("presets")
-            ?: return PresetImportParseResult.Failure("presets: expected object")
-
         val parsedItems = mutableListOf<ParsedImportItem>()
         val seenIdsByFeature = mutableMapOf<PresetFeature, MutableSet<String>>()
-        val featureKeys = presetsObj.keys()
+        val hasPresets = root.has("presets")
+        val hasEnvironments = root.has("environments") && !root.isNull("environments")
+        if (!hasPresets && !hasEnvironments) {
+            return PresetImportParseResult.Failure("presets: required object")
+        }
+        val presetsObj = if (hasPresets) {
+            if (root.isNull("presets")) {
+                return PresetImportParseResult.Failure("presets: required object")
+            }
+            root.optJSONObject("presets")
+                ?: return PresetImportParseResult.Failure("presets: expected object")
+        } else {
+            null
+        }
+        val featureKeys = presetsObj?.keys() ?: emptyList<String>().iterator()
         while (featureKeys.hasNext()) {
             val featureKey = featureKeys.next()
             val feature = PresetFeature.fromKey(featureKey)
@@ -241,7 +249,7 @@ object PresetJsonCodec {
                 warnings.add("presets.$featureKey: unrecognized feature key")
                 continue
             }
-            val arr = presetsObj.optJSONArray(featureKey)
+            val arr = presetsObj?.optJSONArray(featureKey)
                 ?: return PresetImportParseResult.Failure("presets.$featureKey: expected array")
             val seenIds = seenIdsByFeature.getOrPut(feature) { mutableSetOf() }
 
@@ -474,6 +482,13 @@ object PresetJsonCodec {
                         IllegalArgumentException("$pathPrefix.selections.$featureKey: invalid preset id '$cleanPresetId'")
                     )
                 }
+                if (feature in selections) {
+                    return Result.failure(
+                        IllegalArgumentException(
+                            "$pathPrefix.selections.$featureKey: duplicate selection for ${feature.canonicalKey}"
+                        )
+                    )
+                }
                 selections[feature] = cleanPresetId
             }
             if (selections.isEmpty()) {
@@ -613,8 +628,9 @@ object PresetJsonCodec {
             }
             basePool.forEach { add(it.feature to it.id) }
             parsed.items.forEach { parsedItem ->
-                val id = parsedItem.explicitId ?: parsedItem.preset.id
-                add(parsedItem.preset.feature to id)
+                parsedItem.explicitId?.let { id ->
+                    add(parsedItem.preset.feature to id)
+                }
             }
         }
 
@@ -779,14 +795,13 @@ object PresetJsonCodec {
                     env.selections.entries.map { it.key to it.value }
                 }.toSet()
                 referencedPairs.mapNotNull { (feature, presetId) ->
-                    val resolved = allPresets
+                    allPresets
                         .filter { it.feature == feature && it.id == presetId }
                         .let { matches ->
                             matches.firstOrNull { it.source == PresetSource.MDM }
                                 ?: matches.firstOrNull { it.source == PresetSource.LOCAL }
                                 ?: matches.firstOrNull { it.source == PresetSource.IMPORTED }
                         }
-                    resolved?.takeIf { includeManaged || it.source != PresetSource.MDM }
                 }
             }
         } else if (includeManaged) {

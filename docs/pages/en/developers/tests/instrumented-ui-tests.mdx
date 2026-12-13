@@ -1,0 +1,141 @@
+---
+title: Instrumented UI Tests (Connected Devices)
+description: How to prepare an Android device or emulator, run Compose UI tests in app/src/androidTest via Gradle or adb, filter classes/methods, and inspect results.
+---
+
+import { Callout } from 'nextra/components'
+
+# Instrumented UI Tests (Connected Devices)
+
+Instrumented tests in `app/src/androidTest/` run directly on a physical Android device or emulator using `androidx.test.runner.AndroidJUnitRunner` (configured in `app/build.gradle.kts`).
+
+---
+
+## Test Suites
+
+```
+app/src/androidTest/java/io/github/mobilutils/ntp_dig_ping_more/
+├── DigRecordTypesUiTest.kt      # Multi-record DIG chips & UI flows
+├── DnsFamilyUiTest.kt           # IPv6 / IPv4 DNS family badges & overrides
+├── PresetManagementUiTest.kt    # Presets & Environments manager, import/export, 100+ scale
+└── PresetSelectorUiTest.kt      # Per-tool preset bar, star actions & picker sheet
+```
+
+---
+
+## 1. Prepare a Connected Device or Emulator
+
+1. Enable **Developer Options** and **USB Debugging** on the Android device (or start an AVD emulator).
+2. Connect via USB (or wireless ADB) and accept the RSA debugging authorization prompt on the device.
+3. Verify ADB sees the device in `device` state (not `unauthorized` or `offline`):
+
+```bash
+adb devices -l
+```
+
+Example output:
+
+```text
+List of devices attached
+R52R903MDBF            device usb:2-1 product:gtactive3eea model:SM_T575 device:gtactive3 transport_id:4
+```
+
+<Callout type="info">
+Keep the device **unlocked and awake** while Compose UI tests run (for example, enable **Stay awake** in Developer Options). Touch injection and `assertIsDisplayed()` will fail if the screen locks mid-run.
+</Callout>
+
+---
+
+## 2. Run Instrumented Tests with Gradle
+
+### Compile tests only (no device required)
+
+```bash
+./gradlew compileDebugAndroidTestKotlin
+```
+
+### Run all instrumented tests
+
+Runs every test class in `app/src/androidTest/` on all connected devices:
+
+```bash
+./gradlew connectedDebugAndroidTest
+```
+
+### Run a single test class
+
+Pass `android.testInstrumentationRunnerArguments.class`:
+
+```bash
+./gradlew connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=io.github.mobilutils.ntp_dig_ping_more.PresetManagementUiTest
+```
+
+### Run a single test method
+
+Append `#<methodName>` after the class name:
+
+```bash
+./gradlew connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=io.github.mobilutils.ntp_dig_ping_more.PresetManagementUiTest#environments_sampleLoad_quickRename_and_100PlusListAndSwitcherScale
+```
+
+### Target one device when multiple are connected
+
+By default, `connectedDebugAndroidTest` executes on every attached device/emulator. Restrict execution to one device using `ANDROID_SERIAL`:
+
+```bash
+ANDROID_SERIAL=R52R903MDBF ./gradlew connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=io.github.mobilutils.ntp_dig_ping_more.PresetManagementUiTest
+```
+
+### Run unit tests and instrumented tests together
+
+```bash
+./gradlew testDebugUnitTest connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=io.github.mobilutils.ntp_dig_ping_more.PresetManagementUiTest
+```
+
+---
+
+## 3. Fast Re-runs via `adb shell am instrument`
+
+If you already installed the debug and test APKs (`./gradlew installDebug installDebugAndroidTest`), you can re-trigger `AndroidJUnitRunner` directly without Gradle overhead:
+
+```bash
+adb -s R52R903MDBF shell am instrument -w \
+  -e class io.github.mobilutils.ntp_dig_ping_more.PresetManagementUiTest \
+  io.github.mobilutils.ntp_dig_ping_more.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+---
+
+## 4. Inspect Results, Logs & Coverage
+
+| Output | Location / Command |
+|---|---|
+| **HTML Test Report** | `app/build/reports/androidTests/connected/debug/index.html` |
+| **Per-Device JUnit XML** | `app/build/outputs/androidTest-results/connected/debug/TEST-<model> - <api>.xml` |
+| **Live TestRunner Logcat** | `adb logcat -s TestRunner` |
+| **AndroidTest Coverage Report** | `./gradlew createDebugAndroidTestCoverageReport` (`enableAndroidTestCoverage = true` is already enabled in `debug`) |
+
+---
+
+## Troubleshooting
+
+- **Device `unauthorized`:** Re-plug USB, run `adb kill-server && adb start-server`, and confirm the **Allow USB debugging** prompt on the screen.
+- **Ambiguous Compose node match (`Expected at most 1 node but found 2`):** When an `AlertDialog` is open over a `LazyColumn`, Compose's semantics tree includes both windows. Use dedicated `testTag`s (such as `PresetTestTags.environmentOptionTag(...)`) or distinct `contentDescription` strings rather than matching text that appears in both the background list and the dialog.
+- **Animation timing flakiness:** If an older device drops frames during transitions, optionally disable system animation scales during testing:
+  ```bash
+  adb shell settings put global window_animation_scale 0
+  adb shell settings put global transition_animation_scale 0
+  adb shell settings put global animator_duration_scale 0
+  ```
+
+---
+
+## See Also
+
+- [Automated Testing Guide](/en/developers/tests/automated-testing-guide)
+- [JaCoCo Setup](/en/developers/tests/jacoco-setup)
+- [Test Managed Configuration (MDM)](/en/developers/tests/test-managed-configuration-mdm)

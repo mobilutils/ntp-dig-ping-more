@@ -116,6 +116,7 @@ import java.io.ByteArrayOutputStream
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun PresetManagementScreen(
+    initialTab: PresetMgmtTab? = null,
     viewModel: PresetManagementViewModel = viewModel(
         factory = PresetManagementViewModel.factory(LocalContext.current)
     ),
@@ -125,6 +126,12 @@ fun PresetManagementScreen(
     val snackbarHostState = LocalAppSnackbarHostState.current
     val scope = rememberCoroutineScope()
 
+    LaunchedEffect(initialTab) {
+        if (initialTab != null) {
+            viewModel.selectTab(initialTab)
+        }
+    }
+
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingPreset by remember { mutableStateOf<Preset?>(null) }
@@ -132,6 +139,7 @@ fun PresetManagementScreen(
     var pendingDeletePreset by remember { mutableStateOf<Preset?>(null) }
     var showCreateEnvDialog by remember { mutableStateOf(false) }
     var editingEnvironment by remember { mutableStateOf<PresetEnvironment?>(null) }
+    var renamingEnvironment by remember { mutableStateOf<PresetEnvironment?>(null) }
     var pendingDeleteEnvironment by remember { mutableStateOf<PresetEnvironment?>(null) }
     var showPasteDialog by remember { mutableStateOf(false) }
 
@@ -393,11 +401,15 @@ fun PresetManagementScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
-                    if (uiState.managedEnvironmentCount > 0) {
+                    val hasEnvDiff = diff != null && (diff.envAdded > 0 || diff.envUpdated > 0 || diff.envRemoved > 0)
+                    if (uiState.managedEnvironmentCount > 0 || hasEnvDiff) {
                         Text(
                             text = stringResource(
-                                R.string.env_mgmt_mdm_count,
+                                R.string.env_mgmt_mdm_diff_summary,
                                 uiState.managedEnvironmentCount,
+                                diff?.envAdded ?: 0,
+                                diff?.envUpdated ?: 0,
+                                diff?.envRemoved ?: 0,
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -480,6 +492,7 @@ fun PresetManagementScreen(
             if (uiState.totalEnvironmentCount == 0) {
                 EmptyEnvironmentsState(
                     onCreate = { showCreateEnvDialog = true },
+                    onLoadSampleEnvironment = viewModel::loadSampleEnvironment,
                     onImportFile = { importFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
                     onPasteJson = { showPasteDialog = true },
                 )
@@ -500,7 +513,8 @@ fun PresetManagementScreen(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
+                        .weight(1f)
+                        .testTag(PresetTestTags.ENVIRONMENT_MANAGEMENT_LIST),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 16.dp),
                 ) {
@@ -520,6 +534,7 @@ fun PresetManagementScreen(
                             onActivate = { viewModel.selectEnvironment(env.ref) },
                             onReapply = { viewModel.selectEnvironment(env.ref, forceReapply = true) },
                             onDeactivate = { viewModel.selectEnvironment(null) },
+                            onRename = { renamingEnvironment = env },
                             onEdit = { editingEnvironment = env },
                             onDuplicate = { viewModel.duplicateEnvironment(env) },
                             onExport = {
@@ -623,12 +638,26 @@ fun PresetManagementScreen(
 
     // ── Quick Rename Preset Dialog ───────────────────────────────────────────
     renamingPreset?.let { toRename ->
-        RenamePresetDialog(
-            preset = toRename,
+        RenameItemDialog(
+            titleRes = R.string.preset_dialog_rename_title,
+            initialName = toRename.name,
             onDismiss = { renamingPreset = null },
             onConfirm = { newName ->
                 viewModel.renamePreset(toRename, newName)
                 renamingPreset = null
+            },
+        )
+    }
+
+    // ── Quick Rename Environment Dialog ──────────────────────────────────────
+    renamingEnvironment?.let { toRename ->
+        RenameItemDialog(
+            titleRes = R.string.env_dialog_rename_title,
+            initialName = toRename.name,
+            onDismiss = { renamingEnvironment = null },
+            onConfirm = { newName ->
+                viewModel.renameEnvironment(toRename, newName)
+                renamingEnvironment = null
             },
         )
     }
@@ -662,17 +691,18 @@ fun PresetManagementScreen(
 
     // ── Create / Edit Environment Dialog ─────────────────────────────────────
     if (showCreateEnvDialog || editingEnvironment != null) {
+        val editing = editingEnvironment
         EnvironmentFormDialog(
-            editingEnvironment = editingEnvironment,
+            editingEnvironment = editing,
+            isActiveEnvironment = editing != null && editing.ref == uiState.activeEnvironmentRef,
             catalogPresets = uiState.catalogPresets,
             onDismiss = {
                 showCreateEnvDialog = false
                 editingEnvironment = null
             },
-            onSave = { name, desc, selections, selectAfterCreate ->
-                val target = editingEnvironment
-                if (target != null) {
-                    viewModel.updateEnvironment(target, name, desc, selections)
+            onSave = { name, desc, selections, selectAfterCreate, reapplyIfActive ->
+                if (editing != null) {
+                    viewModel.updateEnvironment(editing, name, desc, selections, reapplyIfActive)
                 } else {
                     viewModel.createEnvironment(name, desc, selections, selectAfterCreate)
                 }
@@ -794,12 +824,12 @@ fun PresetManagementScreen(
                 onToggleIncludeReferencedPresets = viewModel::setExportIncludeReferencedPresets,
                 onDismiss = viewModel::dismissExportDialog,
                 onSaveToFile = {
-                    val fileName = if (uiState.exportIncludesManaged) {
-                        "ntp-dig-ping-presets-all.json"
-                    } else {
-                        "ntp-dig-ping-presets-personal.json"
-                    }
-                    exportFileLauncher.launch(fileName)
+                    exportFileLauncher.launch(
+                        exportFileName(
+                            singleEnvironment = uiState.exportSingleEnvironment,
+                            includeManaged = uiState.exportIncludesManaged,
+                        )
+                    )
                 },
                 onCopyJson = {
                     copyTextToClipboard(context, exportResult.json)
@@ -812,11 +842,10 @@ fun PresetManagementScreen(
                 },
                 onShareJson = {
                     scope.launch {
-                        val fileName = if (uiState.exportIncludesManaged) {
-                            "ntp-dig-ping-presets-all.json"
-                        } else {
-                            "ntp-dig-ping-presets-personal.json"
-                        }
+                        val fileName = exportFileName(
+                            singleEnvironment = uiState.exportSingleEnvironment,
+                            includeManaged = uiState.exportIncludesManaged,
+                        )
                         runCatching {
                             val intent = LogExporter.createShareIntent(
                                 context = context,
@@ -1613,18 +1642,19 @@ private fun PresetFormDialog(
 }
 
 @Composable
-private fun RenamePresetDialog(
-    preset: Preset,
+private fun RenameItemDialog(
+    titleRes: Int,
+    initialName: String,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
-    var name by remember(preset) { mutableStateOf(preset.name) }
+    var name by remember(initialName) { mutableStateOf(initialName) }
     val trimmed = name.trim()
     val isValid = trimmed.isNotEmpty() && trimmed.length <= PresetValidator.MAX_NAME_LENGTH
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.preset_dialog_rename_title)) },
+        title = { Text(stringResource(titleRes)) },
         text = {
             OutlinedTextField(
                 value = name,
@@ -2186,10 +2216,31 @@ private fun copyTextToClipboard(context: Context, text: String) {
     clipboard?.setPrimaryClip(ClipData.newPlainText("Presets JSON", text))
 }
 
+private fun exportFileName(
+    singleEnvironment: PresetEnvironment?,
+    includeManaged: Boolean,
+): String {
+    if (singleEnvironment != null) {
+        val slug = singleEnvironment.name
+            .trim()
+            .lowercase()
+            .replace(Regex("[^a-z0-9]+"), "-")
+            .trim('-')
+            .ifEmpty { singleEnvironment.id }
+        return "ntp-dig-ping-environment-$slug.json"
+    }
+    return if (includeManaged) {
+        "ntp-dig-ping-presets-all.json"
+    } else {
+        "ntp-dig-ping-presets-personal.json"
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EmptyEnvironmentsState(
     onCreate: () -> Unit,
+    onLoadSampleEnvironment: () -> Unit,
     onImportFile: () -> Unit,
     onPasteJson: () -> Unit,
 ) {
@@ -2226,6 +2277,9 @@ private fun EmptyEnvironmentsState(
                 Button(onClick = onCreate) {
                     Text(stringResource(R.string.env_mgmt_btn_create))
                 }
+                FilledTonalButton(onClick = onLoadSampleEnvironment) {
+                    Text(stringResource(R.string.env_mgmt_btn_sample_env))
+                }
                 OutlinedButton(onClick = onImportFile) {
                     Text(stringResource(R.string.preset_mgmt_menu_import_file))
                 }
@@ -2247,6 +2301,7 @@ private fun EnvironmentListCard(
     onActivate: () -> Unit,
     onReapply: () -> Unit,
     onDeactivate: () -> Unit,
+    onRename: () -> Unit,
     onEdit: () -> Unit,
     onDuplicate: () -> Unit,
     onExport: () -> Unit,
@@ -2317,7 +2372,7 @@ private fun EnvironmentListCard(
                     IconButton(onClick = { menuExpanded = true }) {
                         Icon(
                             imageVector = Icons.Filled.MoreVert,
-                            contentDescription = stringResource(R.string.preset_mgmt_cd_more_actions),
+                            contentDescription = stringResource(R.string.env_cd_actions),
                         )
                     }
                     DropdownMenu(
@@ -2325,6 +2380,14 @@ private fun EnvironmentListCard(
                         onDismissRequest = { menuExpanded = false },
                     ) {
                         if (!environment.isProtected) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.preset_action_rename)) },
+                                leadingIcon = { Icon(Icons.Filled.DriveFileRenameOutline, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onRename()
+                                },
+                            )
                             DropdownMenuItem(
                                 text = {
                                     Text(
@@ -2471,6 +2534,7 @@ private fun EnvironmentListCard(
 @Composable
 private fun EnvironmentFormDialog(
     editingEnvironment: PresetEnvironment?,
+    isActiveEnvironment: Boolean,
     catalogPresets: List<Preset>,
     onDismiss: () -> Unit,
     onSave: (
@@ -2478,12 +2542,16 @@ private fun EnvironmentFormDialog(
         description: String?,
         selections: Map<PresetFeature, String>,
         selectAfterCreate: Boolean,
+        reapplyIfActive: Boolean,
     ) -> Unit,
 ) {
     val isEdit = editingEnvironment != null
     var name by remember(editingEnvironment) { mutableStateOf(editingEnvironment?.name ?: "") }
     var description by remember(editingEnvironment) { mutableStateOf(editingEnvironment?.description ?: "") }
     var selectAfterCreate by remember(editingEnvironment) { mutableStateOf(!isEdit) }
+    var reapplyIfActive by remember(editingEnvironment, isActiveEnvironment) {
+        mutableStateOf(isEdit && isActiveEnvironment)
+    }
     var selections by remember(editingEnvironment) {
         mutableStateOf(editingEnvironment?.selections ?: emptyMap())
     }
@@ -2534,8 +2602,21 @@ private fun EnvironmentFormDialog(
                 PresetFeature.entries.forEach { feature ->
                     val presetsForFeature = remember(catalogPresets, feature) {
                         catalogPresets
+                            .asSequence()
                             .filter { it.feature == feature }
-                            .sortedBy { it.name.lowercase() }
+                            .map { it.id }
+                            .distinct()
+                            .mapNotNull { id -> resolvedCatalog.resolvePresetForEnvironment(feature, id) }
+                            .sortedWith(
+                                compareBy<Preset> {
+                                    when (it.source) {
+                                        PresetSource.MDM -> 0
+                                        PresetSource.LOCAL -> 1
+                                        PresetSource.IMPORTED -> 2
+                                    }
+                                }.thenBy { it.name.lowercase() }
+                            )
+                            .toList()
                     }
                     val currentPresetId = selections[feature]
                     val resolvedPreset = currentPresetId?.let {
@@ -2626,6 +2707,22 @@ private fun EnvironmentFormDialog(
                             onCheckedChange = { selectAfterCreate = it },
                         )
                     }
+                } else if (isActiveEnvironment) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.env_form_reapply_on_save),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(
+                            checked = reapplyIfActive,
+                            onCheckedChange = { reapplyIfActive = it },
+                        )
+                    }
                 }
             }
         },
@@ -2637,6 +2734,7 @@ private fun EnvironmentFormDialog(
                         description.trim().ifEmpty { null },
                         selections,
                         selectAfterCreate,
+                        reapplyIfActive,
                     )
                 },
                 enabled = isSaveValid,

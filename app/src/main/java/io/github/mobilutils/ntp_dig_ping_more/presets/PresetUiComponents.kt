@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -72,8 +73,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,8 +102,11 @@ object PresetTestTags {
     const val MODIFIED_UNSELECT_BUTTON = "preset_modified_unselect_button"
     const val REMOVED_MDM_CHIP = "preset_removed_mdm_chip"
     const val ENVIRONMENT_SUB_BAR = "environment_sub_bar"
+    const val ENVIRONMENT_SUB_BAR_CLEAR_BUTTON = "environment_sub_bar_clear_button"
     const val ENVIRONMENT_REAPPLY_BUTTON = "environment_reapply_button"
     const val ENVIRONMENT_CLEAR_BUTTON = "environment_clear_button"
+    const val ENVIRONMENT_SWITCHER_LIST = "environment_switcher_list"
+    const val ENVIRONMENT_MANAGEMENT_LIST = "environment_management_list"
     const val PICKER_MANAGE_BUTTON = "preset_picker_manage_button"
     const val MANAGEMENT_LIST = "preset_management_list"
     const val IMPORT_PREVIEW_LIST = "preset_import_preview_list"
@@ -1242,20 +1251,23 @@ fun EnvironmentContextSubBar(
     var showSwitcherDialog by remember { mutableStateOf(false) }
     val activeEnv = catalog.selectedEnvironment
     val overrides = remember(catalog) { catalog.environmentOverrides(activeEnv) }
+    val nonMissingOverrides = remember(overrides) {
+        overrides.filter { it.reason != EnvironmentOverrideReason.MISSING_REFERENCE }
+    }
     val missingRefs = remember(catalog, activeEnv) {
         activeEnv?.let { catalog.missingEnvironmentReferences(it) }.orEmpty()
     }
 
-    val hasIssue = missingRefs.isNotEmpty() || overrides.isNotEmpty()
+    val hasIssue = missingRefs.isNotEmpty() || nonMissingOverrides.isNotEmpty()
     val containerColor = when {
         missingRefs.isNotEmpty() -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f)
-        overrides.isNotEmpty() -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
+        nonMissingOverrides.isNotEmpty() -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
         activeEnv != null -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
         else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
     }
     val contentColor = when {
         missingRefs.isNotEmpty() -> MaterialTheme.colorScheme.onErrorContainer
-        overrides.isNotEmpty() -> MaterialTheme.colorScheme.onTertiaryContainer
+        nonMissingOverrides.isNotEmpty() -> MaterialTheme.colorScheme.onTertiaryContainer
         activeEnv != null -> MaterialTheme.colorScheme.onSecondaryContainer
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -1272,9 +1284,9 @@ fun EnvironmentContextSubBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(
                     imageVector = Icons.Filled.Public,
@@ -1302,44 +1314,40 @@ fun EnvironmentContextSubBar(
                 )
 
                 if (activeEnv != null && hasIssue) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (missingRefs.isNotEmpty()) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.tertiary
-                        },
-                        contentColor = if (missingRefs.isNotEmpty()) {
-                            MaterialTheme.colorScheme.onError
-                        } else {
-                            MaterialTheme.colorScheme.onTertiary
-                        },
+                    if (missingRefs.isNotEmpty()) {
+                        EnvironmentSubBarBadge(
+                            text = stringResource(R.string.env_bar_badge_missing, missingRefs.size),
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        )
+                    }
+                    if (nonMissingOverrides.isNotEmpty()) {
+                        EnvironmentSubBarBadge(
+                            text = stringResource(R.string.env_bar_badge_overridden, nonMissingOverrides.size),
+                            containerColor = MaterialTheme.colorScheme.tertiary,
+                            contentColor = MaterialTheme.colorScheme.onTertiary,
+                        )
+                    }
+                }
+
+                if (activeEnv != null) {
+                    val clearCd = stringResource(R.string.env_bar_cd_clear)
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button) {
+                                onSelectEnvironment(null, false)
+                            }
+                            .semantics { contentDescription = clearCd }
+                            .testTag(PresetTestTags.ENVIRONMENT_SUB_BAR_CLEAR_BUTTON),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Warning,
-                                contentDescription = null,
-                                modifier = Modifier.size(12.dp),
-                            )
-                            Text(
-                                text = when {
-                                    missingRefs.isNotEmpty() -> stringResource(
-                                        R.string.env_bar_badge_missing,
-                                        missingRefs.size,
-                                    )
-                                    else -> stringResource(
-                                        R.string.env_bar_badge_overridden,
-                                        overrides.size,
-                                    )
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Filled.Clear,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
                     }
                 }
 
@@ -1372,6 +1380,37 @@ fun EnvironmentContextSubBar(
 }
 
 @Composable
+private fun EnvironmentSubBarBadge(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = containerColor,
+        contentColor = contentColor,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Warning,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
 private fun EnvironmentSwitcherDialog(
     catalog: PresetCatalog,
     onDismiss: () -> Unit,
@@ -1380,6 +1419,7 @@ private fun EnvironmentSwitcherDialog(
 ) {
     val activeEnv = catalog.selectedEnvironment
     val overrides = remember(catalog) { catalog.environmentOverrides(activeEnv) }
+    var searchQuery by remember { mutableStateOf("") }
     val sortedEnvs = remember(catalog.environments) {
         catalog.environments.sortedWith(
             compareBy<PresetEnvironment> {
@@ -1391,225 +1431,282 @@ private fun EnvironmentSwitcherDialog(
             }.thenBy { it.name.lowercase() }
         )
     }
+    val filteredEnvs = remember(sortedEnvs, searchQuery, catalog.presets) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) {
+            sortedEnvs
+        } else {
+            sortedEnvs.filter { env ->
+                env.name.lowercase().contains(q) ||
+                    (env.description?.lowercase()?.contains(q) == true) ||
+                    env.selections.any { (feature, presetId) ->
+                        presetId.lowercase().contains(q) ||
+                            (catalog.resolvePresetForEnvironment(feature, presetId)?.name?.lowercase()?.contains(q) == true)
+                    }
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.env_switcher_title)) },
         text = {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 440.dp)
-                    .verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (activeEnv != null && overrides.isNotEmpty()) {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        ),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.env_switcher_status_header, activeEnv.name),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            overrides.forEach { ov ->
-                                val featLabel = stringResource(envFeatureLabelRes(ov.feature))
-                                val line = when (ov.reason) {
-                                    EnvironmentOverrideReason.MISSING_REFERENCE ->
-                                        stringResource(
-                                            R.string.env_missing_ref_item,
-                                            activeEnv.name,
-                                            featLabel,
-                                            ov.expectedPresetId,
-                                        )
-                                    EnvironmentOverrideReason.MODIFIED_FIELDS ->
-                                        stringResource(
-                                            R.string.env_override_modified_item,
-                                            featLabel,
-                                            ov.expectedPreset?.name ?: ov.expectedPresetId,
-                                        )
-                                    EnvironmentOverrideReason.SWITCHED_PRESET ->
-                                        stringResource(
-                                            R.string.env_override_switched_item,
-                                            featLabel,
-                                            ov.actualPreset?.name ?: stringResource(R.string.env_override_none),
-                                            ov.expectedPreset?.name ?: ov.expectedPresetId,
-                                        )
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Warning,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp),
-                                        tint = if (ov.reason == EnvironmentOverrideReason.MISSING_REFERENCE) {
-                                            MaterialTheme.colorScheme.error
-                                        } else {
-                                            MaterialTheme.colorScheme.tertiary
-                                        },
-                                    )
-                                    Text(
-                                        text = line,
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
+                if (sortedEnvs.size >= 6) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text(stringResource(R.string.env_mgmt_search_hint)) },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Filled.Clear, contentDescription = stringResource(R.string.common_btn_clear))
                                 }
                             }
-                            if (overrides.any { it.reason != EnvironmentOverrideReason.MISSING_REFERENCE }) {
-                                OutlinedButton(
-                                    onClick = { onSelectEnvironment(activeEnv.ref, true) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag(PresetTestTags.ENVIRONMENT_REAPPLY_BUTTON),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.RestartAlt,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(stringResource(R.string.env_action_reapply))
-                                }
-                            }
-                        }
-                    }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
 
-                // Clear / None option (keeps current tool presets & field values untouched)
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    border = if (activeEnv == null) {
-                        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-                    } else {
-                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    },
+                LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag(PresetTestTags.ENVIRONMENT_CLEAR_BUTTON)
-                        .clickable { onSelectEnvironment(null, false) },
+                        .heightIn(max = 420.dp)
+                        .testTag(PresetTestTags.ENVIRONMENT_SWITCHER_LIST),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.env_switcher_none_title),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (activeEnv == null) FontWeight.SemiBold else FontWeight.Medium,
-                            )
-                            Text(
-                                text = stringResource(R.string.env_switcher_none_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (activeEnv == null) {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = stringResource(R.string.preset_cd_selected),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                }
-
-                sortedEnvs.forEach { env ->
-                    val isSelected = env.ref == activeEnv?.ref
-                    val missing = catalog.missingEnvironmentReferences(env)
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
-                        } else {
-                            MaterialTheme.colorScheme.surface
-                        },
-                        border = BorderStroke(
-                            width = if (isSelected) 1.5.dp else 1.dp,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag(PresetTestTags.environmentOptionTag(env.id))
-                            .clickable { onSelectEnvironment(env.ref, false) },
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    if (activeEnv != null && overrides.isNotEmpty()) {
+                        item(key = "__overrides__", contentType = "overrides") {
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                ),
                             ) {
-                                if (env.isProtected) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Lock,
-                                        contentDescription = stringResource(R.string.preset_cd_managed_locked),
-                                        modifier = Modifier.size(14.dp),
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                                Text(
-                                    text = env.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        text = when (env.source) {
-                                            PresetSource.MDM -> stringResource(R.string.preset_source_mdm)
-                                            PresetSource.LOCAL -> stringResource(R.string.preset_source_local)
-                                            PresetSource.IMPORTED -> stringResource(R.string.preset_source_imported)
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        text = stringResource(R.string.env_switcher_status_header, activeEnv.name),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    overrides.forEach { ov ->
+                                        val featLabel = stringResource(envFeatureLabelRes(ov.feature))
+                                        val line = when (ov.reason) {
+                                            EnvironmentOverrideReason.MISSING_REFERENCE ->
+                                                stringResource(
+                                                    R.string.env_missing_ref_item,
+                                                    activeEnv.name,
+                                                    featLabel,
+                                                    ov.expectedPresetId,
+                                                )
+                                            EnvironmentOverrideReason.MODIFIED_FIELDS ->
+                                                stringResource(
+                                                    R.string.env_override_modified_item,
+                                                    featLabel,
+                                                    ov.expectedPreset?.name ?: ov.expectedPresetId,
+                                                )
+                                            EnvironmentOverrideReason.SWITCHED_PRESET ->
+                                                stringResource(
+                                                    R.string.env_override_switched_item,
+                                                    featLabel,
+                                                    ov.actualPreset?.name ?: stringResource(R.string.env_override_none),
+                                                    ov.expectedPreset?.name ?: ov.expectedPresetId,
+                                                )
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Warning,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(14.dp),
+                                                tint = if (ov.reason == EnvironmentOverrideReason.MISSING_REFERENCE) {
+                                                    MaterialTheme.colorScheme.error
+                                                } else {
+                                                    MaterialTheme.colorScheme.tertiary
+                                                },
+                                            )
+                                            Text(
+                                                text = line,
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                        }
+                                    }
+                                    if (overrides.any { it.reason != EnvironmentOverrideReason.MISSING_REFERENCE }) {
+                                        OutlinedButton(
+                                            onClick = { onSelectEnvironment(activeEnv.ref, true) },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag(PresetTestTags.ENVIRONMENT_REAPPLY_BUTTON),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.RestartAlt,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(stringResource(R.string.env_action_reapply))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Clear / None option (keeps current tool presets & field values untouched)
+                    item(key = "__clear_none__", contentType = "clear_option") {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            border = if (activeEnv == null) {
+                                BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                            } else {
+                                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag(PresetTestTags.ENVIRONMENT_CLEAR_BUTTON)
+                                .clickable { onSelectEnvironment(null, false) },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.env_switcher_none_title),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (activeEnv == null) FontWeight.SemiBold else FontWeight.Medium,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.env_switcher_none_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                if (isSelected) {
+                                if (activeEnv == null) {
                                     Icon(
                                         imageVector = Icons.Filled.Check,
                                         contentDescription = stringResource(R.string.preset_cd_selected),
-                                        modifier = Modifier.size(18.dp),
                                         tint = MaterialTheme.colorScheme.primary,
                                     )
                                 }
                             }
-                            if (!env.description.isNullOrBlank()) {
-                                Text(
-                                    text = env.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            val toolNames = PresetFeature.entries
-                                .filter { it in env.selections }
-                                .map { stringResource(envFeatureLabelRes(it)) }
+                        }
+                    }
+
+                    if (filteredEnvs.isEmpty() && searchQuery.isNotBlank()) {
+                        item(key = "__no_matches__", contentType = "empty") {
                             Text(
-                                text = stringResource(R.string.env_tools_summary, toolNames.joinToString(", ")),
-                                style = MaterialTheme.typography.labelSmall,
+                                text = stringResource(R.string.env_mgmt_no_matches),
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 8.dp),
                             )
-                            if (missing.isNotEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.env_bar_badge_missing, missing.size),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                )
+                        }
+                    } else {
+                        items(
+                            items = filteredEnvs,
+                            key = { it.ref.toStorageKey() },
+                            contentType = { "env_option" },
+                        ) { env ->
+                            val isSelected = env.ref == activeEnv?.ref
+                            val missing = catalog.missingEnvironmentReferences(env)
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                },
+                                border = BorderStroke(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag(PresetTestTags.environmentOptionTag(env.id))
+                                    .clickable { onSelectEnvironment(env.ref, false) },
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        if (env.isProtected) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Lock,
+                                                contentDescription = stringResource(R.string.preset_cd_managed_locked),
+                                                modifier = Modifier.size(14.dp),
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                        Text(
+                                            text = env.name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                        ) {
+                                            Text(
+                                                text = when (env.source) {
+                                                    PresetSource.MDM -> stringResource(R.string.preset_source_mdm)
+                                                    PresetSource.LOCAL -> stringResource(R.string.preset_source_local)
+                                                    PresetSource.IMPORTED -> stringResource(R.string.preset_source_imported)
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Check,
+                                                contentDescription = stringResource(R.string.preset_cd_selected),
+                                                modifier = Modifier.size(18.dp),
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                    if (!env.description.isNullOrBlank()) {
+                                        Text(
+                                            text = env.description,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    val toolNames = PresetFeature.entries
+                                        .filter { it in env.selections }
+                                        .map { stringResource(envFeatureLabelRes(it)) }
+                                    Text(
+                                        text = stringResource(R.string.env_tools_summary, toolNames.joinToString(", ")),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (missing.isNotEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.env_bar_badge_missing, missing.size),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

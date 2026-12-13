@@ -1,6 +1,7 @@
 // docs/pages/en/developers/tests/_meta.js
 export default {
     'automated-testing-guide': 'Automated Testing Guide',
+    'instrumented-ui-tests': 'Instrumented UI Tests',
     'jacoco-setup': 'JaCoCo Setup',
     'test-managed-configuration-mdm': 'Test Managed Config (MDM)',
     'working-within-workprofile-mdm': 'Working within WorkProfile (MDM)',

@@ -22,6 +22,11 @@ data class ImportApplySummary(
     val skippedEnvironmentsCount: Int = 0,
 )
 
+data class SampleEnvironmentLoadResult(
+    val addedPresets: Int,
+    val addedEnvironments: Int,
+)
+
 private data class ImportUndoSnapshot(
     val fileExistedBefore: Boolean,
     val previousPersonal: List<Preset>,
@@ -56,7 +61,7 @@ class PresetRepository(
     private var selectionData: PresetSelectionData = PresetSelectionData()
     private var removedMdmNotices: Map<PresetFeature, String> = emptyMap()
     private var dirtyFeatures: Set<PresetFeature> = emptySet()
-    private var environmentReapplyVersion: Long = 0L
+    private var featureReapplyVersions: Map<PresetFeature, Long> = emptyMap()
     private var lastImportUndo: ImportUndoSnapshot? = null
 
     private val _catalog = MutableStateFlow(PresetCatalog())
@@ -322,6 +327,7 @@ class PresetRepository(
     }
 
     suspend fun setFeatureModified(feature: PresetFeature, modified: Boolean) {
+        if (!initialized.isCompleted && !modified) return
         initialized.await()
         mutex.withLock {
             val currentlyDirty = feature in dirtyFeatures
@@ -372,6 +378,7 @@ class PresetRepository(
         description: String? = null,
         updateDescription: Boolean = false,
         selections: Map<PresetFeature, String>? = null,
+        reapplyIfActive: Boolean = false,
     ): Result<PresetEnvironment> {
         initialized.await()
         return mutex.withLock {
@@ -396,10 +403,17 @@ class PresetRepository(
             store.saveBundle(personalPresets, nextEnvs)
             personalEnvironments = nextEnvs
             clearUndoLocked()
+            if (reapplyIfActive && selectionData.activeEnvironment == validated.ref) {
+                applyEnvironmentSelectionsLocked(validated, forceReapply = true)
+                selectionStore.write(selectionData)
+            }
             publishLocked()
             Result.success(validated)
         }
     }
+
+    suspend fun renameEnvironment(ref: PresetRef, newName: String): Result<PresetEnvironment> =
+        updateEnvironment(ref = ref, name = newName)
 
     suspend fun duplicateEnvironment(
         ref: PresetRef,
@@ -487,6 +501,7 @@ class PresetRepository(
     private fun applyEnvironmentSelectionsLocked(env: PresetEnvironment, forceReapply: Boolean) {
         val currentSelections = selectionData.selections.toMutableMap()
         val recentUpdates = mutableListOf<PresetRef>()
+        val nextReapplyVersions = featureReapplyVersions.toMutableMap()
         val catalogSnapshot = PresetCatalog(
             presets = allPresetsLocked(),
             selections = currentSelections,
@@ -494,10 +509,15 @@ class PresetRepository(
         env.selections.forEach { (feature, presetId) ->
             val resolved = catalogSnapshot.resolvePresetForEnvironment(feature, presetId)
             if (resolved != null) {
+                val changedSelection = currentSelections[feature] != resolved.ref
+                val wasDirty = feature in dirtyFeatures
                 currentSelections[feature] = resolved.ref
                 recentUpdates.add(resolved.ref)
                 removedMdmNotices = removedMdmNotices - feature
                 dirtyFeatures = dirtyFeatures - feature
+                if (forceReapply || changedSelection || wasDirty) {
+                    nextReapplyVersions[feature] = (nextReapplyVersions[feature] ?: 0L) + 1L
+                }
             }
         }
         val nextRecent = (recentUpdates + selectionData.recentOrder.filterNot { it in recentUpdates })
@@ -506,9 +526,7 @@ class PresetRepository(
             recentOrder = nextRecent,
             activeEnvironment = env.ref,
         )
-        if (forceReapply || recentUpdates.isNotEmpty()) {
-            environmentReapplyVersion++
-        }
+        featureReapplyVersions = nextReapplyVersions.toMap()
     }
 
     suspend fun dismissRemovedMdmNotice(feature: PresetFeature) {
@@ -864,6 +882,67 @@ class PresetRepository(
         }
     }
 
+    suspend fun loadSampleEnvironment(): Result<SampleEnvironmentLoadResult> {
+        initialized.await()
+        return mutex.withLock {
+            val now = clockMillis()
+            val sampleEnvs = SamplePresetsProvider.buildSampleEnvironments(now)
+            val samplePresetsByPair = SamplePresetsProvider.buildSamplePresets(now)
+                .associateBy { it.feature to it.id }
+
+            val nextPersonal = personalPresets.toMutableList()
+            val nextEnvs = personalEnvironments.toMutableList()
+            var addedPresets = 0
+            var addedEnvs = 0
+
+            sampleEnvs.forEach { sampleEnv ->
+                sampleEnv.selections.forEach { (feature, presetId) ->
+                    val hasId = (managedPresets + nextPersonal).any {
+                        it.feature == feature && it.id == presetId
+                    }
+                    if (!hasId) {
+                        val samplePreset = samplePresetsByPair[feature to presetId] ?: return@forEach
+                        val validatedPreset = PresetValidator.validate(samplePreset).getOrElse {
+                            return@withLock Result.failure(it)
+                        }
+                        nextPersonal.add(validatedPreset)
+                        addedPresets++
+                    }
+                }
+
+                val envExists = (managedEnvironments + nextEnvs).any { existing ->
+                    existing.id == sampleEnv.id || (
+                        existing.name == sampleEnv.name &&
+                            existing.description == sampleEnv.description &&
+                            existing.selections == sampleEnv.selections
+                        )
+                }
+                if (!envExists) {
+                    val usedIds = (managedEnvironments + nextEnvs).map { it.id }.toSet()
+                    val finalId = if (sampleEnv.id !in usedIds) {
+                        sampleEnv.id
+                    } else {
+                        PresetIdGenerator.generateEnvironment(usedIds)
+                    }
+                    val validatedEnv = PresetValidator.validateEnvironment(sampleEnv.copy(id = finalId)).getOrElse {
+                        return@withLock Result.failure(it)
+                    }
+                    nextEnvs.add(validatedEnv)
+                    addedEnvs++
+                }
+            }
+
+            if (addedPresets > 0 || addedEnvs > 0) {
+                store.saveBundle(nextPersonal, nextEnvs)
+                personalPresets = nextPersonal
+                personalEnvironments = nextEnvs
+                clearUndoLocked()
+                publishLocked()
+            }
+            Result.success(SampleEnvironmentLoadResult(addedPresets = addedPresets, addedEnvironments = addedEnvs))
+        }
+    }
+
     private fun clearUndoLocked() {
         lastImportUndo = null
         _canUndoLastImport.value = false
@@ -885,7 +964,7 @@ class PresetRepository(
             environments = allEnvironmentsLocked(),
             activeEnvironment = selectionData.activeEnvironment,
             dirtyFeatures = dirtyFeatures,
-            environmentReapplyVersion = environmentReapplyVersion,
+            featureReapplyVersions = featureReapplyVersions,
         )
     }
 

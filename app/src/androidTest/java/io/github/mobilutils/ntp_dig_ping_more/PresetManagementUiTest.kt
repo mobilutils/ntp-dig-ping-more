@@ -1,8 +1,11 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -27,6 +30,7 @@ import io.github.mobilutils.ntp_dig_ping_more.presets.PresetEnvironment
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetFeature
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetManagementScreen
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetManagementViewModel
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetMgmtTab
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetSelectionStore
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetSource
@@ -36,6 +40,7 @@ import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import io.github.mobilutils.ntp_dig_ping_more.ui.theme.NtpDigPingMoreTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -415,6 +420,158 @@ class PresetManagementUiTest {
             composeRule.onNodeWithText(context.getString(R.string.preset_mgmt_menu_undo_import)).performClick()
             composeRule.waitUntil(timeoutMillis = 5_000L) { vm.uiState.value.personalCount == 1 }
             assertEquals(1, vm.uiState.value.personalCount)
+        }
+    }
+
+    @Test
+    fun environmentSubBar_oneTapClear_simultaneousBadges_and_manageNavigatesToEnvironmentsTab() {
+        runBlocking {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val dir = tempFolder.newFolder("mgmt-env-subbar-ui")
+            val ds = PreferenceDataStoreFactory.create { dir.resolve("sel.preferences_pb") }
+            val repo = PresetRepository(PresetStore(dir.resolve("personal.json")), PresetSelectionStore(ds))
+            repo.awaitLoaded()
+
+            val pingMain = repo.createLocalPreset(
+                name = "Main Ping",
+                feature = PresetFeature.PING,
+                configuration = PingPresetConfig("10.0.0.1"),
+                selectAfterCreate = false,
+            ).getOrThrow()
+            val pingAlt = repo.createLocalPreset(
+                name = "Alt Ping",
+                feature = PresetFeature.PING,
+                configuration = PingPresetConfig("10.0.0.2"),
+                selectAfterCreate = false,
+            ).getOrThrow()
+            val env = repo.createLocalEnvironment(
+                name = "Dual Issue Site",
+                selections = mapOf(
+                    PresetFeature.PING to pingMain.id,
+                    PresetFeature.NTP to "missing-ntp-id",
+                ),
+                selectAfterCreate = true,
+            ).getOrThrow()
+            // Switch PING away so env has BOTH 1 missing ref AND 1 override
+            repo.selectPreset(PresetFeature.PING, pingAlt.ref)
+
+            val vm = PresetManagementViewModel(presetRepository = repo)
+            var requestedTab by mutableStateOf<PresetMgmtTab?>(null)
+
+            composeRule.setContent {
+                NtpDigPingMoreTheme {
+                    val catalog by repo.catalog.collectAsState()
+                    Column {
+                        EnvironmentContextSubBar(
+                            catalog = catalog,
+                            onSelectEnvironment = { ref, forceReapply ->
+                                runBlocking { repo.selectEnvironment(ref, forceReapply) }
+                            },
+                            onManageEnvironments = { requestedTab = PresetMgmtTab.ENVIRONMENTS },
+                        )
+                        PresetManagementScreen(
+                            initialTab = requestedTab,
+                            viewModel = vm,
+                        )
+                    }
+                }
+            }
+            composeRule.waitForIdle()
+
+            // Simultaneous missing-ref + override badges are both visible on the sub-bar
+            composeRule.onNodeWithText(context.getString(R.string.env_bar_badge_missing, 1)).assertIsDisplayed()
+            composeRule.onNodeWithText(context.getString(R.string.env_bar_badge_overridden, 1)).assertIsDisplayed()
+
+            // Tapping Manage environments in the switcher opens the Environments tab directly
+            composeRule.onNodeWithTag(PresetTestTags.ENVIRONMENT_SUB_BAR).performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(context.getString(R.string.env_action_manage)).performClick()
+            composeRule.waitForIdle()
+            assertEquals(PresetMgmtTab.ENVIRONMENTS, vm.uiState.value.activeTab)
+            composeRule.onNodeWithTag(PresetTestTags.ENVIRONMENT_MANAGEMENT_LIST).assertIsDisplayed()
+
+            // One-tap clear on sub-bar clears active environment while keeping Ping preset intact
+            composeRule.onNodeWithTag(PresetTestTags.ENVIRONMENT_SUB_BAR_CLEAR_BUTTON).performClick()
+            composeRule.waitForIdle()
+            assertNull(repo.catalog.value.activeEnvironment)
+            assertEquals(pingAlt.ref, repo.catalog.value.selectedPreset(PresetFeature.PING)?.ref)
+            assertEquals(env.ref, repo.catalog.value.environments.single().ref)
+        }
+    }
+
+    @Test
+    fun environments_sampleLoad_quickRename_and_100PlusListAndSwitcherScale() {
+        runBlocking {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val dir = tempFolder.newFolder("mgmt-env-scale-ui")
+            val ds = PreferenceDataStoreFactory.create { dir.resolve("sel.preferences_pb") }
+            val repo = PresetRepository(PresetStore(dir.resolve("personal.json")), PresetSelectionStore(ds))
+            repo.awaitLoaded()
+
+            val vm = PresetManagementViewModel(presetRepository = repo)
+            composeRule.setContent {
+                NtpDigPingMoreTheme {
+                    val catalog by repo.catalog.collectAsState()
+                    Column {
+                        EnvironmentContextSubBar(
+                            catalog = catalog,
+                            onSelectEnvironment = { ref, forceReapply ->
+                                runBlocking { repo.selectEnvironment(ref, forceReapply) }
+                            },
+                        )
+                        PresetManagementScreen(
+                            initialTab = PresetMgmtTab.ENVIRONMENTS,
+                            viewModel = vm,
+                        )
+                    }
+                }
+            }
+            composeRule.waitForIdle()
+
+            // Empty environments state loads Public Baseline via "Load sample environment"
+            composeRule.onNodeWithText(context.getString(R.string.env_mgmt_btn_sample_env)).performClick()
+            composeRule.waitUntil(timeoutMillis = 5_000L) { vm.uiState.value.totalEnvironmentCount == 1 }
+            composeRule.onNodeWithText("Public Baseline").assertIsDisplayed()
+
+            // Quick Rename environment
+            composeRule.onNodeWithContentDescription(context.getString(R.string.env_cd_actions)).performClick()
+            composeRule.onNodeWithText(context.getString(R.string.preset_action_rename)).performClick()
+            composeRule.onNode(hasText("Public Baseline") and hasSetTextAction())
+                .performTextReplacement("Public Baseline Renamed")
+            composeRule.onNodeWithText(context.getString(R.string.preset_btn_save)).performClick()
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                repo.catalog.value.environments.any { it.name == "Public Baseline Renamed" }
+            }
+
+            // Import 105 environments and verify bounded lazy scrolling in both manager and switcher
+            val envJson = buildString {
+                append("{\"schemaVersion\":1,\"presets\":{},\"environments\":[")
+                for (i in 0 until 105) {
+                    if (i > 0) append(',')
+                    append("{\"id\":\"bulk_env_$i\",\"name\":\"Bulk Site $i\",\"selections\":{\"ping\":\"sample-ping-cloudflare\"}}")
+                }
+                append("]}")
+            }
+            vm.parseAndPreviewImport(envJson)
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(context.getString(R.string.preset_import_btn_apply)).performClick()
+            composeRule.waitUntil(timeoutMillis = 5_000L) { vm.uiState.value.totalEnvironmentCount == 106 }
+
+            composeRule.onNodeWithTag(PresetTestTags.ENVIRONMENT_MANAGEMENT_LIST)
+                .performScrollToKey("env_IMPORTED:bulk_env_104")
+            composeRule.onNodeWithText("Bulk Site 104").assertIsDisplayed()
+
+            // Open switcher and scroll lazily to Bulk Site 104
+            composeRule.onNodeWithTag(PresetTestTags.ENVIRONMENT_SUB_BAR).performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag(PresetTestTags.ENVIRONMENT_SWITCHER_LIST)
+                .performScrollToKey("IMPORTED:bulk_env_104")
+            composeRule.onNodeWithTag(PresetTestTags.environmentOptionTag("bulk_env_104"))
+                .assertIsDisplayed()
+                .performClick()
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                repo.catalog.value.activeEnvironment?.id == "bulk_env_104"
+            }
         }
     }
 }

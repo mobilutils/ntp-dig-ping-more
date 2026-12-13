@@ -116,7 +116,7 @@ so the app behaves identically to before — no code path is affected.
 
 | Key | Type | Default | Behaviour |
 |---|---|---|---|
-| `presets_json` | `string` | `""` | Inline JSON (`schemaVersion: 1`) declaring read-only `MDM` tool presets; parsed by `ManagedPresetProvider` into `PresetRepository.replaceManagedPresets()` and exposed under Device Info diagnostics (`MdmPresetDiagnostics`) |
+| `presets_json` | `string` | `""` | Inline JSON (`schemaVersion: 1`) declaring read-only `MDM` tool presets and optional `environments`; parsed by `ManagedPresetProvider` into `PresetRepository.replaceManagedCatalog()` and exposed under Device Info diagnostics (`MdmPresetDiagnostics`: preset/environment counts, per-item/env diffs, schema version, timestamp, error) |
 
 ### General / Language (`Settings` screen)
 

@@ -10,6 +10,7 @@ import io.github.mobilutils.ntp_dig_ping_more.presets.LocalNavigateToPresets
 import io.github.mobilutils.ntp_dig_ping_more.presets.ManagedPresetProvider
 import io.github.mobilutils.ntp_dig_ping_more.presets.NtpPresetConfig
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetManagementScreen
+import io.github.mobilutils.ntp_dig_ping_more.presets.PresetMgmtTab
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetSelectorBar
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetStarActionButton
 import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetModalsHost
@@ -179,6 +180,9 @@ private val environmentBarScreens = setOf(
 
 private fun appLogsRoute(category: LogCategory? = null): String =
     if (category == null) AppScreen.AppLogs.route else "${AppScreen.AppLogs.route}?category=${category.name}"
+
+private fun presetsRoute(tab: PresetMgmtTab? = null): String =
+    if (tab == null) AppScreen.Presets.route else "${AppScreen.Presets.route}?tab=${tab.name}"
 
 private fun contextualCategoriesFor(screen: AppScreen): Set<LogCategory> = when (screen) {
     AppScreen.NtpCheck -> setOf(LogCategory.NTP, LogCategory.DNS)
@@ -369,7 +373,8 @@ fun AppRoot(
     val currentScreen = allAppScreens.firstOrNull { screen ->
         currentDest?.hierarchy?.any {
             it.route == screen.route ||
-                (screen == AppScreen.AppLogs && it.route?.startsWith(AppScreen.AppLogs.route) == true)
+                (screen == AppScreen.AppLogs && it.route?.startsWith(AppScreen.AppLogs.route) == true) ||
+                (screen == AppScreen.Presets && it.route?.startsWith(AppScreen.Presets.route) == true)
         } == true
     } ?: AppScreen.NtpCheck
 
@@ -505,9 +510,9 @@ fun AppRoot(
                             AppScreen.BulkActions.route,
                             AppScreen.ShowMdmConfigurations.route,
                             AppScreen.Settings.route,
-                            AppScreen.Presets.route,
                             AppScreen.MoreTools.route,
-                        ) || currentRoute?.startsWith(AppScreen.AppLogs.route) == true
+                        ) || currentRoute?.startsWith(AppScreen.Presets.route) == true ||
+                            currentRoute?.startsWith(AppScreen.AppLogs.route) == true
                     )
                     val selected = currentDest?.hierarchy?.any { it.route == screen.route } == true || isMoreToolsSelected
                     NavigationBarItem(
@@ -552,14 +557,13 @@ fun AppRoot(
                             presetRepository.selectEnvironment(ref, forceReapply = forceReapply)
                         }
                     },
-                    onManageEnvironments = if (currentScreen != AppScreen.Presets) {
-                        {
-                            navController.navigate(AppScreen.Presets.route) {
-                                launchSingleTop = true
+                    onManageEnvironments = {
+                        navController.navigate(presetsRoute(PresetMgmtTab.ENVIRONMENTS)) {
+                            if (currentScreen == AppScreen.Presets) {
+                                popUpTo(AppScreen.Presets.route) { inclusive = true }
                             }
+                            launchSingleTop = true
                         }
-                    } else {
-                        null
                     },
                 )
             }
@@ -610,8 +614,19 @@ fun AppRoot(
                     },
                 )
             }
-            composable(AppScreen.Presets.route) {
-                PresetManagementScreen()
+            composable(
+                route = "${AppScreen.Presets.route}?tab={tab}",
+                arguments = listOf(
+                    navArgument("tab") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                ),
+            ) { backStackEntry ->
+                val tabArg = backStackEntry.arguments?.getString("tab")
+                val initialTab = tabArg?.let { raw -> runCatching { PresetMgmtTab.valueOf(raw) }.getOrNull() }
+                PresetManagementScreen(initialTab = initialTab)
             }
             composable(
                 route = "${AppScreen.AppLogs.route}?category={category}",
