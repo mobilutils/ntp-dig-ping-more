@@ -14,10 +14,17 @@ Chargez un fichier de configuration JSON dans l'interface (ou lancez-le via ADB)
 Vous cherchez le schéma JSON, les 12 pseudo-commandes, l'automatisation ADB ou les fichiers d'exemple ? Rendez-vous dans la section dédiée **[Actions en Lots & Pseudo-Commandes](/fr/bulk-actions)**.
 </Callout>
 
-## Capture d'écran
+## Captures d'écran
 
-<div style={{ maxWidth: '320px', margin: '16px 0' }}>
-  <Img src="/images/6_screencap_bulkactions.jpg" alt="Écran Actions en Lots affichant la progression et les statuts des commandes" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+<div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px', margin: '16px 0' }}>
+  <div>
+    <Img src="/images/6_screencap_bulkactions.jpg" alt="Écran Actions en Lots affichant l'exécution terminée avec pastilles de statut et export fichier" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Exécution **Actions en Lots** terminée avec progression, pastilles de statut et export **Write to File**</div>
+  </div>
+  <div>
+    <Img src="/images/6_screencap_bulkactions_comparison.jpg" alt="Vue Actions en Lots dépliée affichant les tableaux comparatifs multi-préréglages" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Résultats dépliés avec tableaux **Comparison** côte à côte sur lots multi-préréglages</div>
+  </div>
 </div>
 
 ## Utilisation
@@ -34,6 +41,7 @@ Vous cherchez le schéma JSON, les 12 pseudo-commandes, l'automatisation ADB ou 
 | **Valider Config** | Vérifie la structure JSON et l'accessibilité en écriture du chemin de sortie, en proposant un chemin de repli si nécessaire. |
 | Interrupteur **CSV output** | Exporte au format CSV plutôt qu'en rapport texte (préférence mémorisée ; également activable via `"output-as-csv": true` dans l'en-tête JSON). |
 | **Écrire dans le fichier** | Lance le sélecteur SAF pour enregistrer manuellement le rapport. |
+| **Tableaux comparatifs** | Compare automatiquement les métriques côte à côte dès qu'au moins deux commandes d'un lot utilisent le même outil (également ajoutés en ASCII aux rapports texte). |
 | Timeouts & erreurs | Chaque commande dispose par défaut de 30 s (surchargeable par `"timeout"` ou `-t` / `-m`) ; les erreurs et dépassements sont capturés par commande sans interrompre le lot. |
 | `--ipv6` / `--ipv4` par commande | Supporté sur `ping`, `ntp`, `port-scan`, `checkcert`, `curl`, `tracert` et `google-timesync` (mutuellement exclusifs sur une même commande ; badge `IPv6` ou `IPv4` à l'écran et `( IPv6 )` ou `( IPv4 )` dans les rapports texte). |
 | Mots-clés inconnus | Les préfixes non reconnus retombent sur l'exécution shell brute. |

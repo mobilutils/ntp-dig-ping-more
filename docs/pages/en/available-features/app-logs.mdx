@@ -10,10 +10,17 @@ import Img from '../../../components/Img'
 
 Centralized on-device diagnostics logging across every network tool, Proxy PAC evaluation, Bulk Actions run, and MDM configuration change — with automatic secret redaction and sanitized sharing/export.
 
-## Screenshot
+## Screenshots
 
-<div style={{ maxWidth: '320px', margin: '16px 0' }}>
-  <Img src="/images/14_screencap_applogs.jpg" alt="App Logs screen showing Share/Save/Copy actions, logcat toggle, search bar, severity chips, and category filters" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+<div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px', margin: '16px 0' }}>
+  <div>
+    <Img src="/images/14_screencap_applogs.jpg" alt="App Logs screen showing Share/Save/Copy actions, logcat toggle, search bar, severity chips, and category filters" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Full **App Logs** viewer with search, severity/category chips, and sanitized export</div>
+  </div>
+  <div>
+    <Img src="/images/14_screencap_applogs_quickpeek.jpg" alt="Live App Logs Quick-Peek bottom sheet opened from the TopAppBar over an active tool" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>**Quick-Peek Sheet** (`Live App Logs`) opened from the top bar above any tool</div>
+  </div>
 </div>
 
 ## Walkthrough

@@ -15,10 +15,12 @@ Instrumented tests in `app/src/androidTest/` run directly on a physical Android 
 
 ```
 app/src/androidTest/java/io/github/mobilutils/ntp_dig_ping_more/
-├── DigRecordTypesUiTest.kt      # Multi-record DIG chips & UI flows
-├── DnsFamilyUiTest.kt           # IPv6 / IPv4 DNS family badges & overrides
-├── PresetManagementUiTest.kt    # Presets & Environments manager, import/export, 100+ scale
-└── PresetSelectorUiTest.kt      # Per-tool preset bar, star actions & picker sheet
+├── DigRecordTypesUiTest.kt                # Multi-record DIG chips & UI flows
+├── DnsFamilyUiTest.kt                     # IPv6 / IPv4 DNS family badges & overrides
+├── PresetManagementUiTest.kt              # Presets & Environments manager, import/export, 100+ scale
+├── PresetSelectorUiTest.kt                # Per-tool preset bar, star actions & picker sheet
+├── PresetWorkflowsAndComparisonUiTest.kt  # Multi-preset Run-on-All, Workflows & comparison tables
+└── ScreenshotCaptureAndroidTest.kt        # Opt-in automated screenshot driver (-e captureScreenshots true)
 ```
 
 ---
@@ -118,6 +120,23 @@ adb -s R52R903MDBF shell am instrument -w \
 | **Per-Device JUnit XML** | `app/build/outputs/androidTest-results/connected/debug/TEST-<model> - <api>.xml` |
 | **Live TestRunner Logcat** | `adb logcat -s TestRunner` |
 | **AndroidTest Coverage Report** | `./gradlew createDebugAndroidTestCoverageReport` (`enableAndroidTestCoverage = true` is already enabled in `debug`) |
+
+---
+
+## 5. Automated Documentation Screenshots
+
+`ScreenshotCaptureAndroidTest` skips by default during normal `./gradlew connectedDebugAndroidTest` runs (`-e captureScreenshots true` is required). To regenerate all README/docs JPEGs (`docs/public/images/*.jpg`) and Play Store PNGs (`docs/public/images/4playstore/*.png`) with Android System UI Demo Mode enabled:
+
+```bash
+# Full capture on default AVD (Medium_Phone_API_35, English UI)
+./scripts/CAPTURE-SCREENSHOTS.sh
+
+# Re-shoot specific screens only, skipping Play Store PNG updates
+./scripts/CAPTURE-SCREENSHOTS.sh --only presets,bulk_comparison --no-playstore
+
+# Capture on a connected physical device in French
+./scripts/CAPTURE-SCREENSHOTS.sh --real-device --lang fr
+```
 
 ---
 

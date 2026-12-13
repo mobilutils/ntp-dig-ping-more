@@ -14,10 +14,17 @@ Load a JSON configuration file in the app UI (or launch it via ADB) to execute a
 Looking for JSON schemas, all 12 pseudo-commands, ADB automation, or bundled sample files? Go to the dedicated **[Bulk Actions & Pseudo-Commands](/en/bulk-actions)** section.
 </Callout>
 
-## Screenshot
+## Screenshots
 
-<div style={{ maxWidth: '320px', margin: '16px 0' }}>
-  <Img src="/images/6_screencap_bulkactions.jpg" alt="Bulk Actions screen running commands with status badges" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+<div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px', margin: '16px 0' }}>
+  <div>
+    <Img src="/images/6_screencap_bulkactions.jpg" alt="Bulk Actions screen showing completed workflow run with status badges and Write to File button" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Completed **Bulk Actions** run with live progress, status badges, and **Write to File** export</div>
+  </div>
+  <div>
+    <Img src="/images/6_screencap_bulkactions_comparison.jpg" alt="Bulk Actions expanded view showing side-by-side Multi-Preset comparison tables" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Expanded results with side-by-side **Comparison** tables across multi-preset runs</div>
+  </div>
 </div>
 
 ## Walkthrough
@@ -34,6 +41,7 @@ Looking for JSON schemas, all 12 pseudo-commands, ADB automation, or bundled sam
 | **Validate Config** | Checks JSON structure and `output-file` writability, suggesting a fallback path if needed. |
 | **CSV output** toggle | Exports results as CSV instead of plain text (persisted preference; also activated by `"output-as-csv": true` in the JSON header). |
 | **Write to File** | Launches the system file picker for manual save location selection. |
+| **Comparison tables** | Automatically compares metrics side-by-side whenever two or more commands in a batch share the same tool (also appended as ASCII tables in plain-text reports). |
 | Timeouts & failures | Each command defaults to 30 s (overridable via `"timeout"` or inline `-t` / `-m`); failures and timeouts are captured per command without stopping the batch. |
 | Per-command `--ipv6` / `--ipv4` | Supported on `ping`, `ntp`, `port-scan`, `checkcert`, `curl`, `tracert`, and `google-timesync` (mutually exclusive per command; shows an `IPv6` or `IPv4` badge in UI and `( IPv6 )` or `( IPv4 )` in exported text reports). |
 | Unknown keywords | Unrecognized command prefixes fall back to raw shell execution. |

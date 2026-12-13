@@ -1,0 +1,298 @@
+#!/usr/bin/env bash
+# ------------------------------------------------------------------
+# CAPTURE-SCREENSHOTS.sh
+#
+# Automated screenshot capture pipeline for README.md, Nextra docs,
+# and Google Play Store assets.
+#
+# Drives ScreenshotCaptureAndroidTest on an AVD (default:
+# Medium_Phone_API_35) or connected physical device with Android
+# System UI Demo Mode enabled, pulls captured PNGs, converts docs
+# assets to JPEG in docs/public/images/, and refreshes PNGs in
+# docs/public/images/4playstore/.
+#
+# Usage:
+#   ./scripts/CAPTURE-SCREENSHOTS.sh [options]
+#
+# Options:
+#   -e, --emulator-name <avd>   AVD name to launch (default: Medium_Phone_API_35)
+#   -d, --real-device           Use an already connected physical device / emulator
+#   -s, --show-emulator         Launch emulator with a visible window
+#   -l, --lang <en|fr>          App UI language for captures (default: en)
+#   -o, --only <filter>         Comma-separated substring filter (e.g. presets,curl)
+#       --no-playstore          Skip refreshing docs/public/images/4playstore/*.png
+#   -k, --keep-emulator         Keep auto-started emulator running on exit
+#   -h, --help                  Show this help message
+#
+# Examples:
+#   ./scripts/CAPTURE-SCREENSHOTS.sh
+#   ./scripts/CAPTURE-SCREENSHOTS.sh -e Medium_Phone_API_35 --show-emulator
+#   ./scripts/CAPTURE-SCREENSHOTS.sh --only presets,bulk_comparison --no-playstore
+#   ./scripts/CAPTURE-SCREENSHOTS.sh --real-device --lang fr
+# ------------------------------------------------------------------
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+APP_ID="io.github.mobilutils.ntp_dig_ping_more"
+TEST_CLASS="${APP_ID}.ScreenshotCaptureAndroidTest"
+REMOTE_REL_DIR="files/screenshots"
+RAW_OUT_DIR="${REPO_ROOT}/build/screenshots/raw"
+DOCS_IMG_DIR="${REPO_ROOT}/docs/public/images"
+PLAYSTORE_IMG_DIR="${DOCS_IMG_DIR}/4playstore"
+
+AVD_NAME="Medium_Phone_API_35"
+REAL_DEVICE=false
+SHOW_EMULATOR=false
+LANG_CODE="en"
+FILTER=""
+UPDATE_PLAYSTORE=true
+KEEP_EMULATOR=false
+
+EMULATOR_PID=""
+STARTED_EMULATOR=false
+SERIAL=""
+
+show_help() {
+    sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -e|--emulator-name)
+            AVD_NAME="$2"; shift 2 ;;
+        -d|--real-device)
+            REAL_DEVICE=true; shift ;;
+        -s|--show-emulator)
+            SHOW_EMULATOR=true; shift ;;
+        -l|--lang)
+            LANG_CODE="$2"; shift 2 ;;
+        -o|--only)
+            FILTER="$2"; shift 2 ;;
+        --no-playstore)
+            UPDATE_PLAYSTORE=false; shift ;;
+        -k|--keep-emulator)
+            KEEP_EMULATOR=true; shift ;;
+        -h|--help)
+            show_help; exit 0 ;;
+        *)
+            echo "Unknown option: $1" >&2
+            show_help >&2
+            exit 1 ;;
+    esac
+done
+
+if [[ "$LANG_CODE" != "en" && "$LANG_CODE" != "fr" ]]; then
+    echo "Unsupported --lang '$LANG_CODE' (expected 'en' or 'fr')." >&2
+    exit 1
+fi
+
+# Locate Android SDK tools
+SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+ADB_BIN="$(command -v adb || true)"
+if [[ -z "$ADB_BIN" && -x "$SDK_ROOT/platform-tools/adb" ]]; then
+    ADB_BIN="$SDK_ROOT/platform-tools/adb"
+fi
+EMU_BIN="$(command -v emulator || true)"
+if [[ -z "$EMU_BIN" && -x "$SDK_ROOT/emulator/emulator" ]]; then
+    EMU_BIN="$SDK_ROOT/emulator/emulator"
+fi
+
+if [[ -z "$ADB_BIN" ]]; then
+    echo "Error: 'adb' not found on PATH or under '$SDK_ROOT/platform-tools'." >&2
+    exit 1
+fi
+
+cleanup() {
+    if [[ -n "$SERIAL" ]]; then
+        "$ADB_BIN" -s "$SERIAL" shell am broadcast -a com.android.systemui.demo -e command exit >/dev/null 2>&1 || true
+        "$ADB_BIN" -s "$SERIAL" shell settings put global window_animation_scale 1.0 >/dev/null 2>&1 || true
+        "$ADB_BIN" -s "$SERIAL" shell settings put global transition_animation_scale 1.0 >/dev/null 2>&1 || true
+        "$ADB_BIN" -s "$SERIAL" shell settings put global animator_duration_scale 1.0 >/dev/null 2>&1 || true
+        "$ADB_BIN" -s "$SERIAL" shell svc power stayon false >/dev/null 2>&1 || true
+    fi
+    if [[ "$STARTED_EMULATOR" == true && "$KEEP_EMULATOR" == false && -n "$SERIAL" ]]; then
+        echo "Stopping emulator ($SERIAL)..."
+        "$ADB_BIN" -s "$SERIAL" emu kill >/dev/null 2>&1 || true
+    fi
+}
+trap cleanup EXIT
+
+# Select or boot target device
+if [[ "$REAL_DEVICE" == true ]]; then
+    SERIAL="$("$ADB_BIN" devices | awk '$2 == "device" { print $1; exit }')"
+    if [[ -z "$SERIAL" ]]; then
+        echo "Error: No connected device found in 'device' state." >&2
+        exit 1
+    fi
+else
+    SERIAL="$("$ADB_BIN" devices | awk '$1 ~ /^emulator-/ && $2 == "device" { print $1; exit }')"
+    if [[ -z "$SERIAL" ]]; then
+        if [[ -z "$EMU_BIN" ]]; then
+            echo "Error: 'emulator' binary not found on PATH or under '$SDK_ROOT/emulator'." >&2
+            exit 1
+        fi
+        echo "Starting AVD '$AVD_NAME'..."
+        EMU_ARGS=(-avd "$AVD_NAME" -no-snapshot-save -no-boot-anim)
+        if [[ "$SHOW_EMULATOR" == false ]]; then
+            EMU_ARGS+=(-no-window)
+        fi
+        "$EMU_BIN" "${EMU_ARGS[@]}" >/tmp/capture-emulator.log 2>&1 &
+        EMULATOR_PID=$!
+        STARTED_EMULATOR=true
+
+        echo "Waiting for emulator to appear in adb..."
+        for _ in $(seq 1 60); do
+            SERIAL="$("$ADB_BIN" devices | awk '$1 ~ /^emulator-/ && $2 == "device" { print $1; exit }')"
+            if [[ -n "$SERIAL" ]]; then
+                break
+            fi
+            sleep 2
+        done
+        if [[ -z "$SERIAL" ]]; then
+            echo "Error: Emulator failed to come online. Check /tmp/capture-emulator.log" >&2
+            exit 1
+        fi
+    fi
+fi
+
+echo "Using device: $SERIAL"
+"$ADB_BIN" -s "$SERIAL" wait-for-device
+echo "Waiting for Android boot completion..."
+until [[ "$("$ADB_BIN" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]]; do
+    sleep 2
+done
+sleep 2
+
+# Prepare clean display, wake lock, Wi-Fi connectivity, animations, and System UI Demo Mode
+"$ADB_BIN" -s "$SERIAL" shell svc power stayon true >/dev/null 2>&1 || true
+"$ADB_BIN" -s "$SERIAL" shell svc wifi enable >/dev/null 2>&1 || true
+for _ in $(seq 1 20); do
+  if "$ADB_BIN" -s "$SERIAL" shell ip -4 addr show wlan0 2>/dev/null | grep -q "inet " && \
+     "$ADB_BIN" -s "$SERIAL" shell dumpsys connectivity 2>/dev/null | grep -q "WIFI.*CONNECTED"; then
+    break
+  fi
+  sleep 1
+done
+"$ADB_BIN" -s "$SERIAL" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+"$ADB_BIN" -s "$SERIAL" shell wm dismiss-keyguard >/dev/null 2>&1 || true
+"$ADB_BIN" -s "$SERIAL" shell settings put global window_animation_scale 0.0 >/dev/null 2>&1 || true
+"$ADB_BIN" -s "$SERIAL" shell settings put global transition_animation_scale 0.0 >/dev/null 2>&1 || true
+"$ADB_BIN" -s "$SERIAL" shell settings put global animator_duration_scale 0.0 >/dev/null 2>&1 || true
+
+"$ADB_BIN" -s "$SERIAL" shell settings put global sysui_demo_allowed 1 >/dev/null 2>&1 || true
+"$ADB_BIN" -s "$SERIAL" shell am broadcast -a com.android.systemui.demo -e command enter >/dev/null 2>&1 || true
+"$ADB_BIN" -s "$SERIAL" shell am broadcast -a com.android.systemui.demo -e command clock -e hhmm 1200 >/dev/null 2>&1 || true
+"$ADB_BIN" -s "$SERIAL" shell am broadcast -a com.android.systemui.demo -e command network -e airplane hide -e nosim false >/dev/null 2>&1 || true
+"$ADB_BIN" -s "$SERIAL" shell am broadcast -a com.android.systemui.demo -e command network -e wifi show -e level 4 -e fully true >/dev/null 2>&1 || true
+"$ADB_BIN" -s "$SERIAL" shell am broadcast -a com.android.systemui.demo -e command network -e mobile show -e datatype 5g -e level 4 -e fully true >/dev/null 2>&1 || true
+"$ADB_BIN" -s "$SERIAL" shell am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false >/dev/null 2>&1 || true
+"$ADB_BIN" -s "$SERIAL" shell am broadcast -a com.android.systemui.demo -e command notifications -e visible false >/dev/null 2>&1 || true
+
+# Install debug & androidTest APKs, clear app state, and run am instrument directly
+# (connectedDebugAndroidTest uninstalls APKs after completion, which wipes app storage).
+echo "Building and installing debug + androidTest APKs..."
+(
+    cd "$REPO_ROOT"
+    ANDROID_SERIAL="$SERIAL" ./gradlew installDebug installDebugAndroidTest
+)
+
+# Clear previous app state after install so history/settings/logs are deterministic
+"$ADB_BIN" -s "$SERIAL" shell pm clear "$APP_ID" >/dev/null 2>&1 || true
+"$ADB_BIN" -s "$SERIAL" shell "run-as ${APP_ID} rm -rf ${REMOTE_REL_DIR}" >/dev/null 2>&1 || true
+
+echo "Running ScreenshotCaptureAndroidTest (lang=$LANG_CODE, filter=${FILTER:-<all>})..."
+INSTR_ARGS=(
+    -w
+    -e class "${TEST_CLASS}"
+    -e captureScreenshots true
+    -e screenshotLang "${LANG_CODE}"
+)
+if [[ -n "$FILTER" ]]; then
+    INSTR_ARGS+=(-e screenshotFilter "${FILTER}")
+fi
+
+INSTR_OUTPUT="$("$ADB_BIN" -s "$SERIAL" shell am instrument "${INSTR_ARGS[@]}" "${APP_ID}.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r')"
+echo "$INSTR_OUTPUT"
+if echo "$INSTR_OUTPUT" | grep -qE "FAILURES!!!|Process crashed|INSTRUMENTATION_FAILED"; then
+    echo "Error: ScreenshotCaptureAndroidTest failed." >&2
+    exit 1
+fi
+
+# Pull raw PNGs from app private storage via run-as (works cleanly on API 26-37)
+rm -rf "$RAW_OUT_DIR"
+mkdir -p "$RAW_OUT_DIR" "$DOCS_IMG_DIR"
+REMOTE_FILES="$("$ADB_BIN" -s "$SERIAL" shell "run-as ${APP_ID} ls ${REMOTE_REL_DIR}" | tr -d '\r' || true)"
+if [[ -z "$REMOTE_FILES" ]]; then
+    echo "Diagnostic listing of app data directory:" >&2
+    "$ADB_BIN" -s "$SERIAL" shell "run-as ${APP_ID} ls -la files" >&2 || true
+fi
+for fname in $REMOTE_FILES; do
+    if [[ "$fname" == *.png ]]; then
+        "$ADB_BIN" -s "$SERIAL" exec-out "run-as ${APP_ID} cat ${REMOTE_REL_DIR}/${fname}" > "${RAW_OUT_DIR}/${fname}"
+    fi
+done
+
+shopt -s nullglob
+CAPTURED_PNGS=("$RAW_OUT_DIR"/*.png)
+if [[ ${#CAPTURED_PNGS[@]} -eq 0 ]]; then
+    echo "Error: No PNG files were pulled from ${REMOTE_REL_DIR} on ${APP_ID}" >&2
+    exit 1
+fi
+
+convert_to_jpg() {
+    local src_png="$1"
+    local dst_jpg="$2"
+    if command -v sips >/dev/null 2>&1; then
+        sips -s format jpeg -s formatOptions 85 "$src_png" --out "$dst_jpg" >/dev/null
+    elif command -v magick >/dev/null 2>&1; then
+        magick "$src_png" -quality 85 "$dst_jpg"
+    elif command -v convert >/dev/null 2>&1; then
+        convert "$src_png" -quality 85 "$dst_jpg"
+    else
+        echo "Error: Neither 'sips' (macOS) nor ImageMagick ('magick'/'convert') is available to convert PNG -> JPG." >&2
+        exit 1
+    fi
+}
+
+echo "Converting ${#CAPTURED_PNGS[@]} screenshot(s) to JPEG in $DOCS_IMG_DIR..."
+for png in "${CAPTURED_PNGS[@]}"; do
+    base="$(basename "$png" .png)"
+    convert_to_jpg "$png" "${DOCS_IMG_DIR}/${base}.jpg"
+    echo "  -> docs/public/images/${base}.jpg"
+done
+
+if [[ "$UPDATE_PLAYSTORE" == true ]]; then
+    mkdir -p "$PLAYSTORE_IMG_DIR"
+    rm -f "${PLAYSTORE_IMG_DIR}/2026-06-11_06-30-46.png"
+
+    copy_playstore() {
+        local src_name="$1"
+        local dst_name="$2"
+        if [[ -f "${RAW_OUT_DIR}/${src_name}" ]]; then
+            cp "${RAW_OUT_DIR}/${src_name}" "${PLAYSTORE_IMG_DIR}/${dst_name}"
+            echo "  -> docs/public/images/4playstore/${dst_name}"
+        fi
+    }
+
+    echo "Updating Play Store PNGs in $PLAYSTORE_IMG_DIR..."
+    copy_playstore "1_screencap_ntp.png" "1_screencap_ntp.png"
+    copy_playstore "2_screencap_dig.png" "2_screencap_dig.png"
+    copy_playstore "3_screencap_ping.png" "3_screencap_ping.png"
+    copy_playstore "5_screencap_settings_top.png" "5_screencap_settings.png"
+    if [[ -f "${RAW_OUT_DIR}/6_screencap_bulkactions_comparison.png" ]]; then
+        copy_playstore "6_screencap_bulkactions_comparison.png" "6_screencap_bulkactions.png"
+    else
+        copy_playstore "6_screencap_bulkactions.png" "6_screencap_bulkactions.png"
+    fi
+    copy_playstore "7_screencap_traceroute.png" "7_screencap_traceroute.png"
+    copy_playstore "11_screencap_checkcert_expired.png" "11_screencap_badssl.png"
+    copy_playstore "11_screencap_checkcert_chain.png" "11_screencap_httpcheckcert.png"
+    copy_playstore "13_screencap_curl_good.png" "13_screencap_curl.png"
+    copy_playstore "14_screencap_applogs.png" "14_screencap_applogs.png"
+    copy_playstore "15_screencap_presets_tab.png" "15_screencap_presets.png"
+fi
+
+echo "Done! Captured ${#CAPTURED_PNGS[@]} screen(s)."
