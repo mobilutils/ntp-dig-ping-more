@@ -159,9 +159,12 @@ Exécute une requête HTTP/1.1 ou HTTPS avec en-têtes, méthode, redirections, 
   - Les options courtes combinées (ex. `-vikL`) sont supportées ; les options non supportées (dont `-4`, `-d`, `-u`, `-x`) et les règles `--resolve` invalides échouent immédiatement avec `ERROR`.
 - **Règles de schéma :** hôte nu → `http` (port 80) ; hôte nu + `--secure` → `https` (port 443) ; `http://` ou `https://` explicite → conservé tel quel.
 - **Exemples :**
-  - `curl -IL --secure example.com`
-  - `curl -m 10 -H "Accept: application/json" https://httpbin.org/get`
-  - `curl -v --resolve example.com:443:192.168.1.100,192.168.1.101 https://example.com/health`
+  - `curl -IL --secure example.com` — suit les redirections en HTTPS avec `HEAD`
+  - `curl -vL --resolve *:443:10.0.1.50 https://app.staging.local/health` — joker `*` `--resolve` forçant tout hôte sur le port `443` (redirections incluses) vers `10.0.1.50` (`DIRECT`)
+  - `curl -Lw --compressed --resolve login.corp.local:443:10.0.2.10 --resolve api.corp.local:8443:10.0.2.20 https://login.corp.local/sso` — `--resolve` répétable sur plusieurs sauts de redirection avec chronométrie et compression
+  - `curl -v --ipv6 --resolve edge.example.com:443:192.0.2.10,2001:db8::10 https://edge.example.com/status` — forçage `--ipv6` sélectionnant l'adresse IPv6 dans une liste double pile `--resolve`
+  - `curl -ikw -X OPTIONS -m 10 -A "DiagProbe/3.84" -H "Accept: application/json" -H "Authorization: Bearer tok" https://internal.example.local/api` — méthode personnalisée, en-têtes, User-Agent, timeout et contournement TLS `-k`
+  - `curl --preset corp-curl-https --secure -H "X-Trace: 99" -m 15 --resolve api.corp.local:443:127.0.0.1` — expansion de préréglage avec surcharges CLI en ligne
 - **Statuts :** `SUCCESS` (HTTP `< 400` sans avertissement), `WARNING` (HTTP `≥ 400`, contournement TLS `-k`, ou conflit `--secure` + `http://`), `ERROR` (DNS, transport, proxy, TLS, timeout ou option non supportée).
 
 ### `device-info`
