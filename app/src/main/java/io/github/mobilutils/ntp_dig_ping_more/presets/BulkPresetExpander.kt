@@ -1,9 +1,11 @@
 package io.github.mobilutils.ntp_dig_ping_more.presets
 
 import io.github.mobilutils.ntp_dig_ping_more.BulkCurlCommandParser
+import io.github.mobilutils.ntp_dig_ping_more.CurlRepository
 import io.github.mobilutils.ntp_dig_ping_more.DigRecordType
 import io.github.mobilutils.ntp_dig_ping_more.DnsAddressFamily
 import io.github.mobilutils.ntp_dig_ping_more.PortScannerProtocol
+import io.github.mobilutils.ntp_dig_ping_more.ResolveTargetParseResult
 import java.util.Locale
 
 sealed interface BulkPresetExpansionResult {
@@ -585,15 +587,36 @@ object BulkPresetExpander {
             mergedHeaders[hName.lowercase(Locale.US)] = hName to hVal
         }
 
+        val parsedPresetResolveTarget = if (cfg.resolveTargetMode) {
+            when (val res = CurlRepository.parseResolveTarget(cfg.target)) {
+                is ResolveTargetParseResult.Success -> res
+                is ResolveTargetParseResult.Error -> {
+                    return Result.failure(
+                        IllegalArgumentException("Invalid --resolve target in preset '${preset.id}': ${cfg.target}")
+                    )
+                }
+            }
+        } else {
+            null
+        }
+
         // Merge --resolve rules preserving preset order + appending CLI specs not already equal.
+        // Skip the preset's target-bound resolveTargetMode rule when CLI overrides the target URL.
         val mergedResolve = LinkedHashSet<String>()
+        if (parsedPresetResolveTarget != null && explicitTarget == null) {
+            mergedResolve.add(parsedPresetResolveTarget.rule.toCliSpec())
+        }
         mergedResolve.addAll(cfg.resolveRules)
         mergedResolve.addAll(cliResolveSpecs)
 
         val effectiveUserAgent = cliUserAgent ?: cfg.userAgent?.takeIf { it.isNotBlank() }
 
-        val cleanPresetTarget = cfg.target.trim().replaceFirst(Regex("^(?i)https?://"), "")
-        val presetUrl = if (cfg.https) "https://$cleanPresetTarget" else "http://$cleanPresetTarget"
+        val presetUrl = if (parsedPresetResolveTarget != null) {
+            parsedPresetResolveTarget.toTargetUrlString(defaultHttps = cfg.https, includeScheme = true)
+        } else {
+            val cleanPresetTarget = cfg.target.trim().replaceFirst(Regex("^(?i)https?://"), "")
+            if (cfg.https) "https://$cleanPresetTarget" else "http://$cleanPresetTarget"
+        }
         val effectiveUrl = explicitTarget?.let { cliUrl ->
             if (cliUrl.startsWith("http://", ignoreCase = true) || cliUrl.startsWith("https://", ignoreCase = true)) {
                 cliUrl

@@ -1,9 +1,11 @@
 package io.github.mobilutils.ntp_dig_ping_more.presets
 
+import io.github.mobilutils.ntp_dig_ping_more.CurlRepository
 import io.github.mobilutils.ntp_dig_ping_more.DigRecordType
 import io.github.mobilutils.ntp_dig_ping_more.PortScannerProtocol
 import io.github.mobilutils.ntp_dig_ping_more.PortSpecParseResult
 import io.github.mobilutils.ntp_dig_ping_more.PortSpecParser
+import io.github.mobilutils.ntp_dig_ping_more.ResolveTargetParseResult
 import io.github.mobilutils.ntp_dig_ping_more.SensitiveHeaderHelper
 import java.security.SecureRandom
 
@@ -252,15 +254,34 @@ data class CurlPresetConfig(
 
     override fun suggestedName(): String = normalizedTarget().ifBlank { "curl" }
 
-    override fun matchesNormalized(other: PresetConfiguration): Boolean =
-        other is CurlPresetConfig &&
+    private fun canonicalTargetAndRules(): Pair<String, List<String>>? {
+        val cleanTarget = normalizedTarget()
+        if (!resolveTargetMode) return cleanTarget to normalizedRules()
+        val parsed = CurlRepository.parseResolveTarget(cleanTarget) as? ResolveTargetParseResult.Success
+            ?: return null
+        val urlTarget = parsed.toTargetUrlString(defaultHttps = https, includeScheme = false)
+        val mergedRules = (listOf(parsed.rule.toCliSpec()) + normalizedRules()).distinct()
+        return urlTarget to mergedRules
+    }
+
+    override fun matchesNormalized(other: PresetConfiguration): Boolean {
+        if (other !is CurlPresetConfig) return false
+        if (https != other.https ||
+            options != other.options ||
+            normalizedHeaders() != other.normalizedHeaders() ||
+            normalizedUserAgent() != other.normalizedUserAgent()
+        ) {
+            return false
+        }
+        val selfCanonical = canonicalTargetAndRules()
+        val otherCanonical = other.canonicalTargetAndRules()
+        if (selfCanonical != null && otherCanonical != null) {
+            return selfCanonical == otherCanonical
+        }
+        return resolveTargetMode == other.resolveTargetMode &&
             normalizedTarget() == other.normalizedTarget() &&
-            https == other.https &&
-            options == other.options &&
-            resolveTargetMode == other.resolveTargetMode &&
-            normalizedRules() == other.normalizedRules() &&
-            normalizedHeaders() == other.normalizedHeaders() &&
-            normalizedUserAgent() == other.normalizedUserAgent()
+            normalizedRules() == other.normalizedRules()
+    }
 }
 
 data class Preset(
@@ -550,6 +571,11 @@ object PresetValidator {
                 val cleanTarget = cfg.target.trim().replaceFirst(Regex("^(?i)https?://"), "")
                 if (cleanTarget.isEmpty()) {
                     return Result.failure(IllegalArgumentException("Curl target must not be blank"))
+                }
+                if (cfg.resolveTargetMode && CurlRepository.parseResolveTarget(cfg.target) is ResolveTargetParseResult.Error) {
+                    return Result.failure(
+                        IllegalArgumentException("Invalid Curl --resolve target (expected host[:/path]:port:ip[,ip2]): $cleanTarget")
+                    )
                 }
                 cfg.copy(
                     target = cleanTarget,

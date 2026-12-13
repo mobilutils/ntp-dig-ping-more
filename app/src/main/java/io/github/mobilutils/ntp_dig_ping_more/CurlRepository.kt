@@ -220,6 +220,24 @@ sealed class ResolveTargetParseResult {
         val httpsFromScheme: Boolean?,
     ) : ResolveTargetParseResult() {
         val rule: CurlResolveRule get() = CurlResolveRule(host = host, port = port, addresses = addresses)
+
+        /**
+         * Formats the parsed target back into a standard URL/target string without `:port:ip`,
+         * omitting default ports (`443` for HTTPS, `80` for HTTP).
+         */
+        fun toTargetUrlString(defaultHttps: Boolean, includeScheme: Boolean = false): String {
+            val effectiveHttps = httpsFromScheme ?: defaultHttps
+            val schemePrefix = if (includeScheme) {
+                if (effectiveHttps) "https://" else "http://"
+            } else {
+                ""
+            }
+            val isDefaultPort = (effectiveHttps && port == 443) || (!effectiveHttps && port == 80)
+            val formattedHost = if (host.contains(':')) "[$host]" else host
+            val hostPort = if (isDefaultPort) formattedHost else "$formattedHost:$port"
+            val cleanPath = if (path == "/") "" else path
+            return "$schemePrefix$hostPort$cleanPath"
+        }
     }
 
     sealed class Error : ResolveTargetParseResult() {
@@ -519,6 +537,76 @@ class CurlRepository(
                 path = path,
                 addresses = ips,
                 httpsFromScheme = httpsFromScheme,
+            )
+        }
+
+        /**
+         * Strips `:port:ip[,ip2]` from a valid `--resolve` target input back to a standard
+         * `host[:port][/path]` string, returning `null` if [rawInput] is not a valid resolve target.
+         */
+        fun stripResolveTarget(rawInput: String, defaultHttps: Boolean): Pair<String, Boolean?>? {
+            val parsed = parseResolveTarget(rawInput) as? ResolveTargetParseResult.Success ?: return null
+            return parsed.toTargetUrlString(defaultHttps = defaultHttps, includeScheme = false) to parsed.httpsFromScheme
+        }
+
+        data class ResolveRuleToTargetConversion(
+            val resolveTarget: String?,
+            val hasMultipleMatchingRules: Boolean,
+            val hasUnconvertibleRules: Boolean,
+        )
+
+        /**
+         * Converts a standard target + [resolveRules] list (e.g. from JSON/MDM presets) into
+         * single-target `host[:/path]:port:ip[,ip2]` syntax when a non-wildcard rule matches
+         * the target's host and effective port.
+         */
+        fun convertRulesToResolveTarget(
+            rawTarget: String,
+            https: Boolean,
+            resolveRules: List<String>,
+        ): ResolveRuleToTargetConversion? {
+            if (resolveRules.isEmpty()) return null
+            val parsedTarget = runCatching { parseTarget(rawTarget) }.getOrNull()
+                ?: return ResolveRuleToTargetConversion(
+                    resolveTarget = null,
+                    hasMultipleMatchingRules = false,
+                    hasUnconvertibleRules = true,
+                )
+            val effectiveHttps = parsedTarget.httpsFromScheme ?: https
+            val effectivePort = parsedTarget.port ?: if (effectiveHttps) 443 else 80
+            val targetHostNorm = CurlResolveRule.normalizeHostForMatch(parsedTarget.host)
+
+            val matchingExact = mutableListOf<CurlResolveRule>()
+            var hasOtherRules = false
+            resolveRules.forEach { spec ->
+                val rule = runCatching { CurlResolveRule.parse(spec) }.getOrNull()
+                if (rule != null &&
+                    rule.host != "*" &&
+                    rule.port == effectivePort &&
+                    CurlResolveRule.normalizeHostForMatch(rule.host).equals(targetHostNorm, ignoreCase = true)
+                ) {
+                    matchingExact.add(rule)
+                } else {
+                    hasOtherRules = true
+                }
+            }
+
+            if (matchingExact.isEmpty()) {
+                return ResolveRuleToTargetConversion(
+                    resolveTarget = null,
+                    hasMultipleMatchingRules = false,
+                    hasUnconvertibleRules = true,
+                )
+            }
+
+            val first = matchingExact.first()
+            val formattedHost = if (parsedTarget.host.contains(':')) "[${parsedTarget.host}]" else parsedTarget.host
+            val cleanPath = if (parsedTarget.path == "/") "" else parsedTarget.path
+            val resolved = "$formattedHost$cleanPath:$effectivePort:${first.addresses.joinToString(",")}"
+            return ResolveRuleToTargetConversion(
+                resolveTarget = resolved,
+                hasMultipleMatchingRules = matchingExact.size > 1,
+                hasUnconvertibleRules = hasOtherRules,
             )
         }
 

@@ -32,8 +32,8 @@ Client de diagnostic HTTP/1.1 & HTTPS intégré permettant d'inspecter codes HTT
 1. Ouvrez **...Plus → Curl** (cible par défaut : `notes.phttp.com` avec `https (--secure)` coché).
 2. Saisissez ou collez une URL ou un nom d'hôte — coller `http://` ou `https://` supprime automatiquement le schéma et met à jour la case `https (--secure)`.
 3. Sélectionnez vos options dans la ligne de contrôles compacte (interrupteur `https` + menu déroulant **Options**).
-   - **Mode rapide `--resolve` :** Cochez `--resolve` dans **Options** pour saisir directement `host:port:ip`, `host/path:port:ip1,ip2` ou `host:port:ip1,ip2/path` dans le champ cible (une erreur explicative s'affiche à l'exécution si le format est invalide).
-   - **Mode Avancé :** Laissez `--resolve` décoché dans **Options** et dépliez **Avancé** pour configurer le **Forçage DNS (`--resolve`)**, des en-têtes personnalisés ou un `User-Agent`.
+   - **Mode `--resolve` :** Cochez `--resolve` dans **Options** pour saisir directement `host:port:ip`, `host/path:port:ip1,ip2` ou `host:port:ip1,ip2/path` dans le champ cible (une erreur explicative s'affiche à l'exécution si le format est invalide ; décocher `--resolve` retire automatiquement `:port:ip[,ip2]` pour retrouver une cible classique).
+   - **Section Avancé :** Dépliez **Avancé** pour ajouter des en-têtes personnalisés (`Nom: valeur`) ou modifier le `User-Agent`.
 4. Copiez l'**Aperçu de la commande** (`curl ...`) si besoin, lancez la requête, consultez la sortie monospace sélectionnable avec préfixes colorés (`*`, `>`, `<`, erreurs), puis utilisez **Copier** ou **Partager**.
 5. Touchez une entrée dans l'**historique des 5 dernières exécutions** (pastilles de statut colorées) pour la rejouer.
 
@@ -43,15 +43,19 @@ Client de diagnostic HTTP/1.1 & HTTPS intégré permettant d'inspecter codes HTT
 |---|---|
 | `https (--secure)` | Bascule entre HTTP (port 80) et HTTPS (port 443) ; synchronisé automatiquement à la saisie d'une URL avec schéma. |
 | Menu **Options** | Sélection multiple (`Tout effacer`, `-v`, `-I`, `-i`, `-L`, `-k`, `-w`, `--compressed`, `--resolve`), avec affichage en ligne des options actives. |
-| `--resolve` (Options) | Passe le champ cible au format `host[:/chemin]:port:ip[,ip2]` (`host:port:ip`, `host/path:port:ip1,ip2`, `host:port:ip1,ip2/path`), évite le DNS et contourne le proxy PAC (`DIRECT`) tout en conservant l'en-tête `Host:`, le SNI TLS et la vérification SAN du certificat. |
-| Section **Avancé** | Panneau repliable incluant le **Forçage DNS (`--resolve`)** (badge `host:port` synchronisé automatiquement, portée personnalisée `Hôte (ou *)` + `Port`, empilement de règles `+ Ajouter règle`, collage intelligent et pastille active supprimable sous **Options**), les en-têtes personnalisés (`Nom: valeur`, avec masquage automatique et bouton d'affichage pour les en-têtes sensibles tels que `Authorization`, `Cookie` et jetons/clés API) et le `User-Agent` modifiable. |
-| **Aperçu de la commande** | Équivalent CLI `curl` copiable en direct reflétant les options, règles `--resolve`, en-têtes (valeurs sensibles masquées par défaut avec bouton d'affichage), `User-Agent` et URL cible. |
+| `--resolve` (Options) | Passe le champ cible au format `host[:/chemin]:port:ip[,ip2]` (`host:port:ip`, `host/path:port:ip1,ip2`, `host:port:ip1,ip2/path`), évite le DNS et contourne le proxy PAC (`DIRECT`) tout en conservant l'en-tête `Host:`, le SNI TLS et la vérification SAN du certificat. Décocher `--resolve` supprime automatiquement `:port:ip[,ip2]` pour restaurer la cible normale. |
+| Section **Avancé** | Panneau repliable pour les en-têtes personnalisés (`Nom: valeur`, avec masquage automatique et bouton d'affichage pour les en-têtes sensibles tels que `Authorization`, `Cookie` et jetons/clés API) et le `User-Agent` modifiable. |
+| **Aperçu de la commande** | Équivalent CLI `curl` copiable en direct reflétant les options, `--resolve`, en-têtes (valeurs sensibles masquées par défaut avec bouton d'affichage), `User-Agent` et URL cible. |
 | **IPv6 dns resolution** (Paramètres) | Badge `IPv6` en haut à droite et résolution `AAAA` uniquement (hors règle `--resolve`) ; badge `IPv6` sur la carte de sortie et l'historique selon la famille IP réellement utilisée. |
 | **Proxy PAC** (Paramètres) | Icône proxy en haut à droite ainsi que sur les résultats/historique lorsqu'un proxy est utilisé (`HTTP CONNECT` pour HTTPS, forme absolue pour HTTP, SOCKS). Les sauts couverts par `--resolve` passent en `DIRECT`. |
 | Pastilles & traces | Affiche `⇄ <ip>` dans l'en-tête de sortie lorsqu'une règle `--resolve` s'applique, et émet les lignes `* Added ... to DNS cache` / `* Hostname ... was found in DNS cache` avec `-v`. |
-| Historique | Persiste les 5 dernières exécutions (y compris l'état `--resolve` et ses règles) avec pastille de statut colorée et variantes IPv6/Proxy côte à côte. |
+| Historique | Persiste les 5 dernières exécutions (y compris l'état de l'option `--resolve`) avec pastille de statut colorée et variantes IPv6/Proxy côte à côte. |
 
 ## Conseils & limites
+
+<Callout type="info">
+**Besoin d'options `curl` plus avancées ?** Les [pseudo-commandes `curl` d'Actions en Lots](/fr/bulk-actions/pseudo-commands#curl) permettent un usage avancé : règles `--resolve` répétables (ex. sur plusieurs redirections `-L`), hôtes jokers `*`, méthode HTTP personnalisée (`-X`), timeout dédié (`-m`) et forçage `--ipv4` / `--ipv6`.
+</Callout>
 
 <Callout type="info">
 Les corps de réponse sont limités à **256 Ko** dans l'écran interactif (et à **2 Ko** dans les rapports Actions en Lots).

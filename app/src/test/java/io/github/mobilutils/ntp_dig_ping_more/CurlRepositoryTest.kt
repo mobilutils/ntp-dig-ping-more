@@ -570,6 +570,44 @@ class CurlRepositoryTest {
     }
 
     @Test
+    fun `stripResolveTarget and convertRulesToResolveTarget handle default ports, non-default ports, IPv6, and warnings`() {
+        assertEquals(
+            "example.com/api?v=2" to null,
+            CurlRepository.stripResolveTarget("example.com/api?v=2:443:192.168.1.100,192.168.1.101", defaultHttps = true),
+        )
+        assertEquals(
+            "api.example.com:8443/v1" to true,
+            CurlRepository.stripResolveTarget("https://api.example.com/v1:8443:2001:db8::1", defaultHttps = false),
+        )
+        assertNull(CurlRepository.stripResolveTarget("notes.phttp.com", defaultHttps = true))
+
+        val singleMatch = CurlRepository.convertRulesToResolveTarget(
+            rawTarget = "api.example.com/health",
+            https = true,
+            resolveRules = listOf("api.example.com:443:10.0.0.5"),
+        )!!
+        assertEquals("api.example.com/health:443:10.0.0.5", singleMatch.resolveTarget)
+        assertFalse(singleMatch.hasMultipleMatchingRules)
+        assertFalse(singleMatch.hasUnconvertibleRules)
+
+        val multiMatch = CurlRepository.convertRulesToResolveTarget(
+            rawTarget = "api.example.com/health",
+            https = true,
+            resolveRules = listOf("api.example.com:443:10.0.0.5", "api.example.com:443:10.0.0.6"),
+        )!!
+        assertEquals("api.example.com/health:443:10.0.0.5", multiMatch.resolveTarget)
+        assertTrue(multiMatch.hasMultipleMatchingRules)
+
+        val wildcardOnly = CurlRepository.convertRulesToResolveTarget(
+            rawTarget = "api.example.com/health",
+            https = true,
+            resolveRules = listOf("*:443:10.0.0.5"),
+        )!!
+        assertNull(wildcardOnly.resolveTarget)
+        assertTrue(wildcardOnly.hasUnconvertibleRules)
+    }
+
+    @Test
     fun `execute with --resolve connects to pinned IP, preserves Host header, skips DNS and bypasses PAC proxy`() = withServer(
         handler = { server ->
             val client = server.accept()

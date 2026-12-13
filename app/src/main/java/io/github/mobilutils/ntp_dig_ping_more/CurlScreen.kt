@@ -34,12 +34,9 @@ import io.github.mobilutils.ntp_dig_ping_more.presets.PresetSelectorBar
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetStarActionButton
 import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetModalsHost
 import io.github.mobilutils.ntp_dig_ping_more.presets.rememberToolPresetModalState
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
@@ -71,7 +68,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -122,7 +118,6 @@ fun CurlScreen(
     val targetResolveError by vm.targetResolveError.collectAsState()
     val headersRaw by vm.headersRaw.collectAsState()
     val userAgent by vm.userAgent.collectAsState()
-    val resolveState by vm.resolveState.collectAsState()
     val pseudoCommand by vm.pseudoCommand.collectAsState()
     val history by vm.history.collectAsState()
     val presetState by vm.presetUiState.collectAsState()
@@ -384,22 +379,12 @@ fun CurlScreen(
                         )
                     }
                 }
-
-                AnimatedVisibility(visible = resolveState.effectiveRules.isNotEmpty()) {
-                    ActiveResolvePill(
-                        rules = resolveState.effectiveRules,
-                        enabled = !isLoading,
-                        onOpenAdvanced = { advancedExpanded = true },
-                        onClear = vm::clearAllResolveRules,
-                    )
-                }
             }
         }
 
         // ── Collapsible Advanced section ────────────────────────────────────
         item {
-            val advancedActiveCount = resolveState.activeRuleCount +
-                (if (headersRaw.isNotBlank()) 1 else 0)
+            val advancedActiveCount = if (headersRaw.isNotBlank()) 1 else 0
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -456,27 +441,6 @@ fun CurlScreen(
                                 .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            CurlResolveEditor(
-                                resolveState = resolveState,
-                                enabled = !isLoading,
-                                onIpChange = vm::onResolveIpChange,
-                                onToggleCustomScope = vm::onToggleResolveCustomScope,
-                                onCustomHostChange = vm::onResolveCustomHostChange,
-                                onCustomPortChange = vm::onResolveCustomPortChange,
-                                onAddRule = vm::addCurrentResolveRule,
-                                onRemoveStackedRule = vm::removeStackedResolveRule,
-                                onDoneAction = {
-                                    focusManager.clearFocus()
-                                    if (!resolveState.isInputInvalid && target.isNotBlank()) {
-                                        vm.run()
-                                    }
-                                },
-                            )
-
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.14f),
-                            )
-
                             OutlinedTextField(
                                 value = headersRaw,
                                 onValueChange = vm::onHeadersRawChange,
@@ -538,7 +502,7 @@ fun CurlScreen(
 
         // ── Run / Stop + Save Preset row ────────────────────────────────────
         item {
-            val canSaveForm = target.isNotBlank() && !resolveState.isInputInvalid
+            val canSaveForm = target.isNotBlank()
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -638,7 +602,7 @@ fun CurlScreen(
         controller = vm.presetController,
         presetState = presetState,
         currentConfig = vm::currentPresetConfiguration,
-        canSaveCurrentForm = target.isNotBlank() && !resolveState.isInputInvalid,
+        canSaveCurrentForm = target.isNotBlank(),
         modalState = presetModalState,
     )
 }
@@ -1002,11 +966,7 @@ private fun CurlHistoryRow(
         if (entry.insecure) add("-k")
         if (entry.timing) add("-w")
         if (entry.compressed) add("--compressed")
-        if (entry.resolveOption) {
-            add("--resolve")
-        } else {
-            entry.resolveRules.forEach { add("--resolve $it") }
-        }
+        if (entry.resolveOption) add("--resolve")
     }.joinToString(" ")
 
     Row(
@@ -1073,312 +1033,6 @@ private fun CurlHistoryRow(
         HistoryRowPresetStarButton(
             isSavedAsPreset = isSavedAsPreset,
             onClick = onSavePresetClick,
-        )
-    }
-}
-
-@Composable
-private fun ActiveResolvePill(
-    rules: List<CurlResolveRule>,
-    enabled: Boolean,
-    onOpenAdvanced: () -> Unit,
-    onClear: () -> Unit,
-) {
-    val first = rules.firstOrNull() ?: return
-    val baseLabel = stringResource(R.string.curl_resolve_active_pill_prefix, first.toCliSpec())
-    val fullLabel = if (rules.size > 1) {
-        stringResource(R.string.curl_resolve_active_pill_more, baseLabel, rules.size - 1)
-    } else {
-        baseLabel
-    }
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onOpenAdvanced),
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
-        border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.22f),
-        ),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.SwapHoriz,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = fullLabel,
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(
-                onClick = onClear,
-                enabled = enabled,
-                modifier = Modifier.size(30.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = stringResource(R.string.curl_resolve_cd_clear),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CurlResolveEditor(
-    resolveState: CurlResolveUiState,
-    enabled: Boolean,
-    onIpChange: (String) -> Unit,
-    onToggleCustomScope: () -> Unit,
-    onCustomHostChange: (String) -> Unit,
-    onCustomPortChange: (String) -> Unit,
-    onAddRule: () -> Unit,
-    onRemoveStackedRule: (CurlResolveRule) -> Unit,
-    onDoneAction: () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = stringResource(R.string.curl_resolve_section_title),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            if (resolveState.draftRule != null) {
-                TextButton(
-                    onClick = onAddRule,
-                    enabled = enabled,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.curl_resolve_btn_add_rule),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
-            }
-        }
-
-        if (resolveState.stackedRules.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                resolveState.stackedRules.forEach { rule ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f),
-                        ),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${rule.host}:${rule.port} \u2192 ${rule.addresses.joinToString(",")}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(
-                                onClick = { onRemoveStackedRule(rule) },
-                                enabled = enabled,
-                                modifier = Modifier.size(28.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Close,
-                                    contentDescription = stringResource(R.string.curl_resolve_cd_remove_rule),
-                                    modifier = Modifier.size(15.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (!resolveState.isCustomScope) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Surface(
-                    modifier = Modifier.clickable(enabled = enabled, onClick = onToggleCustomScope),
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                    ),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = "${resolveState.autoHost}:${resolveState.autoPort}",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Icon(
-                            imageVector = Icons.Filled.Edit,
-                            contentDescription = stringResource(R.string.curl_resolve_cd_edit_scope),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                }
-            }
-            Text(
-                text = stringResource(
-                    R.string.curl_resolve_auto_scope_hint,
-                    resolveState.autoHost,
-                    resolveState.autoPort,
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    OutlinedTextField(
-                        value = resolveState.customHost,
-                        onValueChange = onCustomHostChange,
-                        label = { Text(stringResource(R.string.curl_resolve_label_host)) },
-                        singleLine = true,
-                        enabled = enabled,
-                        isError = resolveState.validationErrorRes == R.string.curl_resolve_error_invalid_host,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Uri,
-                            imeAction = ImeAction.Next,
-                        ),
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedTextField(
-                        value = resolveState.customPort,
-                        onValueChange = onCustomPortChange,
-                        label = { Text(stringResource(R.string.curl_resolve_label_port)) },
-                        singleLine = true,
-                        enabled = enabled,
-                        isError = resolveState.validationErrorRes == R.string.curl_resolve_error_invalid_port,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Number,
-                            imeAction = ImeAction.Next,
-                        ),
-                        modifier = Modifier.width(92.dp),
-                    )
-                }
-                TextButton(
-                    onClick = onToggleCustomScope,
-                    enabled = enabled,
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.curl_resolve_custom_scope_reset),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
-            }
-        }
-
-        OutlinedTextField(
-            value = resolveState.quickIpInput,
-            onValueChange = onIpChange,
-            label = { Text(stringResource(R.string.curl_resolve_label_ip)) },
-            placeholder = { Text(stringResource(R.string.curl_resolve_placeholder_ip)) },
-            singleLine = true,
-            enabled = enabled,
-            isError = resolveState.isInputInvalid,
-            trailingIcon = {
-                if (resolveState.quickIpInput.isNotEmpty()) {
-                    IconButton(
-                        onClick = { onIpChange("") },
-                        enabled = enabled,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Clear,
-                            contentDescription = stringResource(R.string.common_btn_clear),
-                        )
-                    }
-                }
-            },
-            supportingText = when {
-                resolveState.validationErrorRes != null -> {
-                    {
-                        val msg = if (resolveState.validationErrorArg != null) {
-                            stringResource(resolveState.validationErrorRes, resolveState.validationErrorArg)
-                        } else {
-                            stringResource(resolveState.validationErrorRes)
-                        }
-                        Text(
-                            text = msg,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-                resolveState.hasScopeMismatchWarning -> {
-                    {
-                        Text(
-                            text = stringResource(
-                                R.string.curl_resolve_warning_mismatch,
-                                resolveState.autoHost,
-                                resolveState.autoPort,
-                            ),
-                            color = MaterialTheme.colorScheme.tertiary,
-                        )
-                    }
-                }
-                else -> null
-            },
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Uri,
-                imeAction = ImeAction.Go,
-            ),
-            keyboardActions = KeyboardActions(onGo = { onDoneAction() }),
-            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

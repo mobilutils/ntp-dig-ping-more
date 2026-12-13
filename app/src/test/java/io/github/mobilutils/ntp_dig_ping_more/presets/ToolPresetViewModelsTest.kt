@@ -26,9 +26,11 @@ import io.github.mobilutils.ntp_dig_ping_more.PingViewModel
 import io.github.mobilutils.ntp_dig_ping_more.PortScannerHistoryStore
 import io.github.mobilutils.ntp_dig_ping_more.PortScannerProtocol
 import io.github.mobilutils.ntp_dig_ping_more.PortScannerViewModel
+import io.github.mobilutils.ntp_dig_ping_more.R
 import io.github.mobilutils.ntp_dig_ping_more.SimpleNtpViewModel
 import io.github.mobilutils.ntp_dig_ping_more.TracerouteHistoryStore
 import io.github.mobilutils.ntp_dig_ping_more.TracerouteViewModel
+import io.github.mobilutils.ntp_dig_ping_more.UiText
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsKeys
@@ -41,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -136,27 +139,56 @@ class ToolPresetViewModelsTest {
         )
         advanceUntilIdle()
 
-        // Select preset 1 -> populates entire form
+        // Select preset 1 -> populates entire form and converts single matching resolve rule cleanly
         vm.presetController.selectPreset(authPreset)
         advanceUntilIdle()
-        assertEquals("api.corp.local/v1/health", vm.target.value)
+        assertEquals("api.corp.local/v1/health:443:10.0.0.25", vm.target.value)
         assertTrue(vm.https.value)
         assertTrue(vm.head.value)
         assertTrue(vm.insecure.value)
+        assertTrue(vm.resolveOption.value)
         assertTrue(vm.headersRaw.value.contains("Bearer top-secret"))
         assertEquals("corp-probe/2.0", vm.userAgent.value)
-        assertEquals(1, vm.resolveState.value.effectiveRules.size)
+        assertTrue(vm.pseudoCommand.value.contains("--resolve api.corp.local:443:10.0.0.25"))
+        assertFalse(vm.presetUiState.value.isModified)
 
-        // Select preset 2 -> clears headers, UA, flags, resolve rules (no carryover)
+        // Select preset 2 -> clears headers, UA, flags, resolveOption (no carryover)
         vm.presetController.selectPreset(plainPreset)
         advanceUntilIdle()
         assertEquals("example.com/status", vm.target.value)
         assertFalse(vm.https.value)
         assertFalse(vm.head.value)
         assertFalse(vm.insecure.value)
+        assertFalse(vm.resolveOption.value)
         assertEquals("", vm.headersRaw.value)
         assertEquals("ntp_dig_ping_more/3.75", vm.userAgent.value)
-        assertTrue(vm.resolveState.value.effectiveRules.isEmpty())
+        assertFalse(vm.pseudoCommand.value.contains("--resolve"))
+
+        // Multi-rule preset emits warning snackbar and loads first matching rule
+        val multiResolvePreset = presetRepo.createLocalPreset(
+            name = "Multi Resolve",
+            feature = PresetFeature.CURL,
+            configuration = CurlPresetConfig(
+                target = "multi.example.com/api",
+                https = true,
+                resolveTargetMode = false,
+                resolveRules = listOf(
+                    "multi.example.com:443:10.0.0.1",
+                    "multi.example.com:443:10.0.0.2",
+                ),
+            ),
+            selectAfterCreate = false,
+        ).getOrThrow()
+        val snackbarEvents = mutableListOf<UiText>()
+        val collectJob = launch { vm.snackbarEvents.collect { snackbarEvents.add(it) } }
+        vm.presetController.selectPreset(multiResolvePreset)
+        advanceUntilIdle()
+        assertTrue(vm.resolveOption.value)
+        assertEquals("multi.example.com/api:443:10.0.0.1", vm.target.value)
+        assertTrue(
+            snackbarEvents.any { (it as? UiText.Res)?.resId == R.string.curl_preset_resolve_warning_partial }
+        )
+        collectJob.cancel()
 
         // Zero network calls performed on selection/deselection
         vm.presetController.unselectPreset()
@@ -432,7 +464,8 @@ class ToolPresetViewModelsTest {
         )
         advanceUntilIdle()
 
-        assertEquals("api.example.com/health", vm.target.value)
+        assertEquals("api.example.com/health:443:10.0.0.5", vm.target.value)
+        assertTrue(vm.resolveOption.value)
         assertTrue(vm.https.value)
         assertTrue(vm.head.value)
         assertTrue(vm.verbose.value)
