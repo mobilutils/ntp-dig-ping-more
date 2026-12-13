@@ -48,6 +48,7 @@ export const routes: Record<Locale, string[]> = {
     '/developers/presets',
     '/developers/settings',
     '/developers/tests/automated-testing-guide',
+    '/developers/tests/instrumented-ui-tests',
     '/developers/tests/jacoco-setup',
     '/developers/tests/test-managed-configuration-mdm',
     '/developers/tests/walkthrough-android-11-realdevice-zebra-tc57-workprofile-setup-run',
