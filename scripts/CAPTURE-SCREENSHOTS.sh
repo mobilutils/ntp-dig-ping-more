@@ -17,6 +17,7 @@
 # Options:
 #   -e, --emulator-name <avd>   AVD name to launch (default: Medium_Phone_API_35)
 #   -d, --real-device           Use an already connected physical device / emulator
+#   -S, --serial <id>           Target a specific adb device serial
 #   -s, --show-emulator         Launch emulator with a visible window
 #   -l, --lang <en|fr>          App UI language for captures (default: en)
 #   -o, --only <filter>         Comma-separated substring filter (e.g. presets,curl)
@@ -54,9 +55,14 @@ KEEP_EMULATOR=false
 EMULATOR_PID=""
 STARTED_EMULATOR=false
 SERIAL=""
+TARGET_SERIAL=""
+ORIG_WINDOW_SCALE="1.0"
+ORIG_TRANSITION_SCALE="1.0"
+ORIG_ANIMATOR_SCALE="1.0"
+ORIG_STAY_ON=""
 
 show_help() {
-    sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
@@ -65,6 +71,8 @@ while [[ $# -gt 0 ]]; do
             AVD_NAME="$2"; shift 2 ;;
         -d|--real-device)
             REAL_DEVICE=true; shift ;;
+        -S|--serial)
+            TARGET_SERIAL="$2"; shift 2 ;;
         -s|--show-emulator)
             SHOW_EMULATOR=true; shift ;;
         -l|--lang)
@@ -108,10 +116,14 @@ fi
 cleanup() {
     if [[ -n "$SERIAL" ]]; then
         "$ADB_BIN" -s "$SERIAL" shell am broadcast -a com.android.systemui.demo -e command exit >/dev/null 2>&1 || true
-        "$ADB_BIN" -s "$SERIAL" shell settings put global window_animation_scale 1.0 >/dev/null 2>&1 || true
-        "$ADB_BIN" -s "$SERIAL" shell settings put global transition_animation_scale 1.0 >/dev/null 2>&1 || true
-        "$ADB_BIN" -s "$SERIAL" shell settings put global animator_duration_scale 1.0 >/dev/null 2>&1 || true
-        "$ADB_BIN" -s "$SERIAL" shell svc power stayon false >/dev/null 2>&1 || true
+        "$ADB_BIN" -s "$SERIAL" shell settings put global window_animation_scale "${ORIG_WINDOW_SCALE:-1.0}" >/dev/null 2>&1 || true
+        "$ADB_BIN" -s "$SERIAL" shell settings put global transition_animation_scale "${ORIG_TRANSITION_SCALE:-1.0}" >/dev/null 2>&1 || true
+        "$ADB_BIN" -s "$SERIAL" shell settings put global animator_duration_scale "${ORIG_ANIMATOR_SCALE:-1.0}" >/dev/null 2>&1 || true
+        if [[ -n "$ORIG_STAY_ON" && "$ORIG_STAY_ON" != "null" ]]; then
+            "$ADB_BIN" -s "$SERIAL" shell settings put global stay_on_while_plugged_in "$ORIG_STAY_ON" >/dev/null 2>&1 || true
+        else
+            "$ADB_BIN" -s "$SERIAL" shell svc power stayon false >/dev/null 2>&1 || true
+        fi
     fi
     if [[ "$STARTED_EMULATOR" == true && "$KEEP_EMULATOR" == false && -n "$SERIAL" ]]; then
         echo "Stopping emulator ($SERIAL)..."
@@ -121,8 +133,14 @@ cleanup() {
 trap cleanup EXIT
 
 # Select or boot target device
-if [[ "$REAL_DEVICE" == true ]]; then
-    SERIAL="$("$ADB_BIN" devices | awk '$2 == "device" { print $1; exit }')"
+if [[ -n "$TARGET_SERIAL" ]]; then
+    SERIAL="$TARGET_SERIAL"
+elif [[ "$REAL_DEVICE" == true ]]; then
+    # Prefer an actual physical device before falling back to any running emulator.
+    SERIAL="$("$ADB_BIN" devices | awk '$1 !~ /^emulator-/ && $2 == "device" { print $1; exit }')"
+    if [[ -z "$SERIAL" ]]; then
+        SERIAL="$("$ADB_BIN" devices | awk '$2 == "device" { print $1; exit }')"
+    fi
     if [[ -z "$SERIAL" ]]; then
         echo "Error: No connected device found in 'device' state." >&2
         exit 1
@@ -166,16 +184,32 @@ until [[ "$("$ADB_BIN" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null
 done
 sleep 2
 
-# Prepare clean display, wake lock, Wi-Fi connectivity, animations, and System UI Demo Mode
+# Prepare clean display, wake lock, Wi-Fi connectivity (AVDs), animations, and System UI Demo Mode
+read_global_setting() {
+    local val
+    val="$("$ADB_BIN" -s "$SERIAL" shell settings get global "$1" 2>/dev/null | tr -d '\r')"
+    if [[ -z "$val" || "$val" == "null" ]]; then
+        echo "$2"
+    else
+        echo "$val"
+    fi
+}
+ORIG_WINDOW_SCALE="$(read_global_setting window_animation_scale 1.0)"
+ORIG_TRANSITION_SCALE="$(read_global_setting transition_animation_scale 1.0)"
+ORIG_ANIMATOR_SCALE="$(read_global_setting animator_duration_scale 1.0)"
+ORIG_STAY_ON="$(read_global_setting stay_on_while_plugged_in "")"
+
 "$ADB_BIN" -s "$SERIAL" shell svc power stayon true >/dev/null 2>&1 || true
-"$ADB_BIN" -s "$SERIAL" shell svc wifi enable >/dev/null 2>&1 || true
-for _ in $(seq 1 20); do
-  if "$ADB_BIN" -s "$SERIAL" shell ip -4 addr show wlan0 2>/dev/null | grep -q "inet " && \
-     "$ADB_BIN" -s "$SERIAL" shell dumpsys connectivity 2>/dev/null | grep -q "WIFI.*CONNECTED"; then
-    break
-  fi
-  sleep 1
-done
+if [[ "$REAL_DEVICE" == false && "$SERIAL" == emulator-* ]]; then
+    "$ADB_BIN" -s "$SERIAL" shell svc wifi enable >/dev/null 2>&1 || true
+    for _ in $(seq 1 20); do
+      if "$ADB_BIN" -s "$SERIAL" shell ip -4 addr show wlan0 2>/dev/null | grep -q "inet " && \
+         "$ADB_BIN" -s "$SERIAL" shell dumpsys connectivity 2>/dev/null | grep -q "WIFI.*CONNECTED"; then
+        break
+      fi
+      sleep 1
+    done
+fi
 "$ADB_BIN" -s "$SERIAL" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
 "$ADB_BIN" -s "$SERIAL" shell wm dismiss-keyguard >/dev/null 2>&1 || true
 "$ADB_BIN" -s "$SERIAL" shell settings put global window_animation_scale 0.0 >/dev/null 2>&1 || true

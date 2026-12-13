@@ -87,6 +87,7 @@ class ScreenshotCaptureAndroidTest {
     private lateinit var localizedContext: Context
     private lateinit var screenshotDir: File
     private lateinit var settingsRepo: SettingsRepository
+    private lateinit var presetRepo: PresetRepository
     private var scenario: ActivityScenario<MainActivity>? = null
     private var filters: List<String> = emptyList()
 
@@ -146,7 +147,7 @@ class ScreenshotCaptureAndroidTest {
             AppLogger.getInstance(File(targetContext.filesDir, "app-logs.log")).clear()
 
             PresetRepository.resetInstance()
-            val presetRepo = PresetRepository.getInstance(targetContext)
+            presetRepo = PresetRepository.getInstance(targetContext)
             presetRepo.awaitLoaded()
             presetRepo.loadSamplePack()
             presetRepo.createLocalPreset(
@@ -179,9 +180,10 @@ class ScreenshotCaptureAndroidTest {
             )
             presetRepo.togglePin(PresetRef(PresetSource.LOCAL, "sample-ntp-pool"))
             presetRepo.togglePin(PresetRef(PresetSource.LOCAL, "sample-ping-cloudflare"))
-            presetRepo.loadSampleEnvironment()
             presetRepo.loadSampleWorkflow()
-            presetRepo.selectEnvironment(PresetRef(PresetSource.LOCAL, "sample-env-public"))
+            // Keep environments empty initially so no Environment sub-bar is shown before Ping.
+            presetRepo.selectPreset(PresetFeature.NTP, PresetRef(PresetSource.LOCAL, "sample-ntp-pool"))
+            presetRepo.selectPreset(PresetFeature.DIG, PresetRef(PresetSource.LOCAL, "sample-dig-cloudflare"))
         }
     }
 
@@ -243,13 +245,26 @@ class ScreenshotCaptureAndroidTest {
             capture("2_screencap_dig")
         }
 
-        // 3. Ping + 25. Multi-Preset Picker ("Run on All")
+        // 3. Ping (clean active Environment sub-bar) + 25. Multi-Preset Picker (no Environment sub-bar)
         if (shouldCapture("3_screencap_ping") || shouldCapture("15_screencap_presets_picker")) {
+            val sampleEnvRef = PresetRef(PresetSource.LOCAL, "sample-env-public")
             navigateBottomTab(R.string.nav_ping)
             val pingBtn = str(R.string.ping_btn_start)
             waitForText(pingBtn)
 
             if (shouldCapture("3_screencap_ping")) {
+                runBlocking {
+                    presetRepo.loadSampleEnvironment()
+                    presetRepo.selectEnvironment(sampleEnvRef, forceReapply = true)
+                }
+                composeRule.waitForIdle()
+                waitForTag(PresetTestTags.ENVIRONMENT_SUB_BAR, timeoutMs = 5_000L)
+                waitForText(
+                    localizedContext.getString(R.string.env_bar_active_label, "Public Baseline"),
+                    timeoutMs = 5_000L,
+                )
+                waitForText("1.1.1.1", timeoutMs = 5_000L)
+
                 clickButton(R.string.ping_btn_start)
                 val gotReplies = waitUntilOptional(6_500L) {
                     existsWithText("Sent: 4", substring = true) ||
@@ -265,6 +280,9 @@ class ScreenshotCaptureAndroidTest {
                         val gw = activeGatewayIp()
                         if (gw != null) {
                             setFieldValue(str(R.string.common_label_hostname_ip), gw)
+                            runBlocking {
+                                presetRepo.setFeatureModified(PresetFeature.PING, false)
+                            }
                             clickButton(R.string.ping_btn_start)
                             waitUntilOptional(6_000L) {
                                 existsWithText("Sent: 4", substring = true)
@@ -280,6 +298,12 @@ class ScreenshotCaptureAndroidTest {
                     waitForButton(R.string.ping_btn_start, timeoutMs = 5_000L)
                 }
                 capture("3_screencap_ping")
+
+                // Remove sample environment immediately so the picker sheet and all later screens have no banner.
+                runBlocking {
+                    presetRepo.deleteEnvironment(sampleEnvRef)
+                }
+                composeRule.waitForIdle()
             }
 
             if (shouldCapture("15_screencap_presets_picker")) {
@@ -513,19 +537,29 @@ class ScreenshotCaptureAndroidTest {
             shouldCapture("6_screencap_bulkactions_comparison")
         ) {
             openMoreTool(R.string.more_tools_presets_title)
-            waitForTag(PresetTestTags.MANAGEMENT_LIST, timeoutMs = 5_000L)
+            waitForTag(PresetTestTags.MANAGEMENT_LIST, timeoutMs = 10_000L)
 
             if (shouldCapture("15_screencap_presets_tab")) {
                 capture("15_screencap_presets_tab")
             }
 
             if (shouldCapture("15_screencap_presets_environments")) {
+                val sampleEnvRef = PresetRef(PresetSource.LOCAL, "sample-env-public")
+                runBlocking {
+                    presetRepo.loadSampleEnvironment()
+                    presetRepo.selectEnvironment(null)
+                }
+                composeRule.waitForIdle()
                 composeRule.onNodeWithText(
                     str(R.string.preset_mgmt_tab_environments).substringBefore(" ("),
                     substring = true,
                 ).performClick()
                 waitForTag(PresetTestTags.ENVIRONMENT_MANAGEMENT_LIST, timeoutMs = 5_000L)
                 capture("15_screencap_presets_environments")
+                runBlocking {
+                    presetRepo.deleteEnvironment(sampleEnvRef)
+                }
+                composeRule.waitForIdle()
             }
 
             if (shouldCapture("15_screencap_presets_workflows") || shouldCapture("6_screencap_bulkactions")) {
@@ -632,12 +666,21 @@ class ScreenshotCaptureAndroidTest {
         ).fetchSemanticsNodes().isNotEmpty()
 
     private fun openMoreHub() {
+        var didNavigate = false
         if (!isOnMoreHubScreen()) {
             navigateBottomTab(R.string.nav_more)
+            didNavigate = true
         }
         // Pop back to root of More tab if a sub-screen under More was active.
         if (!isOnMoreHubScreen()) {
             navigateBottomTab(R.string.nav_more)
+            didNavigate = true
+        }
+        composeRule.waitUntil(5_000L) { isOnMoreHubScreen() }
+        if (didNavigate) {
+            // Allow NavHost pop/switch transition to finish so MoreTools reaches RESUMED before clicking.
+            Thread.sleep(450)
+            composeRule.waitForIdle()
         }
     }
 
@@ -664,10 +707,8 @@ class ScreenshotCaptureAndroidTest {
     private fun openMoreTool(labelResId: Int) {
         openMoreHub()
         val label = str(labelResId)
-        if (!existsWithText(label)) {
-            composeRule.onNode(verticalScrollableMatcher()).performScrollToNode(hasText(label))
-            composeRule.waitForIdle()
-        }
+        composeRule.onNode(verticalScrollableMatcher()).performScrollToNode(hasText(label))
+        composeRule.waitForIdle()
         composeRule.onNodeWithText(label).performClick()
         composeRule.waitForIdle()
     }
