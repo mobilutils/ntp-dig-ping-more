@@ -1,11 +1,15 @@
 package io.github.mobilutils.ntp_dig_ping_more.presets
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import io.github.mobilutils.ntp_dig_ping_more.CurlHistoryEntry
 import io.github.mobilutils.ntp_dig_ping_more.CurlHistoryStore
 import io.github.mobilutils.ntp_dig_ping_more.CurlRepository
 import io.github.mobilutils.ntp_dig_ping_more.CurlRequest
 import io.github.mobilutils.ntp_dig_ping_more.CurlResult
 import io.github.mobilutils.ntp_dig_ping_more.CurlViewModel
+import io.github.mobilutils.ntp_dig_ping_more.DigHistoryStore
+import io.github.mobilutils.ntp_dig_ping_more.DigRepository
+import io.github.mobilutils.ntp_dig_ping_more.DigViewModel
 import io.github.mobilutils.ntp_dig_ping_more.DnsAddressFamily
 import io.github.mobilutils.ntp_dig_ping_more.HostResolver
 import io.github.mobilutils.ntp_dig_ping_more.HttpsCertHistoryStore
@@ -20,6 +24,7 @@ import io.github.mobilutils.ntp_dig_ping_more.NtpResult
 import io.github.mobilutils.ntp_dig_ping_more.PingHistoryStore
 import io.github.mobilutils.ntp_dig_ping_more.PingViewModel
 import io.github.mobilutils.ntp_dig_ping_more.PortScannerHistoryStore
+import io.github.mobilutils.ntp_dig_ping_more.PortScannerProtocol
 import io.github.mobilutils.ntp_dig_ping_more.PortScannerViewModel
 import io.github.mobilutils.ntp_dig_ping_more.SimpleNtpViewModel
 import io.github.mobilutils.ntp_dig_ping_more.TracerouteHistoryStore
@@ -38,6 +43,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -45,6 +51,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -357,5 +364,225 @@ class ToolPresetViewModelsTest {
 
         assertEquals("time.saved.example", vm.uiState.value.serverAddress)
         assertEquals("9123", vm.uiState.value.port)
+    }
+
+    @Test
+    fun `CurlViewModel initializes safely under eager main dispatcher when Curl preset is already active`() = runTest {
+        val eagerDispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(eagerDispatcher)
+
+        val dir = tempFolder.newFolder()
+        val ds = PreferenceDataStoreFactory.create(scope = backgroundScope) {
+            dir.resolve("sel.preferences_pb")
+        }
+        val presetRepo = PresetRepository(
+            store = PresetStore(dir.resolve("personal.json")),
+            selectionStore = PresetSelectionStore(ds),
+            ioDispatcher = eagerDispatcher,
+        )
+        presetRepo.awaitLoaded()
+        val selectedPreset = presetRepo.createLocalPreset(
+            name = "Startup Curl Preset",
+            feature = PresetFeature.CURL,
+            configuration = CurlPresetConfig(
+                target = "api.example.com/health",
+                https = true,
+                options = setOf(CurlOption.HEAD, CurlOption.VERBOSE),
+                resolveTargetMode = false,
+                resolveRules = listOf("api.example.com:443:10.0.0.5"),
+                headers = listOf("X-Probe" to "1"),
+                userAgent = "probe/1.0",
+            ),
+            selectAfterCreate = true,
+        ).getOrThrow()
+
+        val curlRepo = mockk<CurlRepository>(relaxed = true)
+        val historyEntry = CurlHistoryEntry(
+            timestamp = "2026/12/13 06:00:00",
+            target = "prev.example.com",
+            https = true,
+            verbose = false,
+            head = false,
+            include = false,
+            followRedirects = false,
+            insecure = false,
+            timing = false,
+            compressed = false,
+            headersRaw = "",
+            userAgent = "ntp_dig_ping_more/3.83",
+            statusLabel = "HTTP 200",
+        )
+        val historyStore = mockk<CurlHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(listOf(historyEntry))
+        }
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(SettingsKeys.DEFAULT_TIMEOUT_SECONDS)
+            coEvery { it.ipv6DnsResolutionFlow } returns flowOf(false)
+        }
+
+        // Regression test for #173: previously threw NullPointerException inside CurlViewModel.<init>
+        // because ToolPresetController invoked applyPresetConfig -> recomputeDerivedState() ->
+        // presetController.onFormChanged() before the presetController property assignment finished.
+        val vm = CurlViewModel(
+            repository = curlRepo,
+            historyStore = historyStore,
+            settingsRepository = settingsRepo,
+            defaultUserAgent = "ntp_dig_ping_more/3.83",
+            presetRepository = presetRepo,
+        )
+        advanceUntilIdle()
+
+        assertEquals("api.example.com/health", vm.target.value)
+        assertTrue(vm.https.value)
+        assertTrue(vm.head.value)
+        assertTrue(vm.verbose.value)
+        assertEquals("X-Probe: 1", vm.headersRaw.value)
+        assertEquals("probe/1.0", vm.userAgent.value)
+        assertTrue(vm.pseudoCommand.value.contains("--resolve api.example.com:443:10.0.0.5"))
+        assertEquals(selectedPreset.ref, vm.presetUiState.value.selectedPreset?.ref)
+        assertFalse(vm.presetUiState.value.isModified)
+        assertEquals(listOf(historyEntry), vm.history.value)
+
+        // Subsequent user edits still mark the preset as modified via recomputeDerivedState()
+        vm.onTargetChange("changed.example.com")
+        advanceUntilIdle()
+        assertTrue(vm.presetUiState.value.isModified)
+    }
+
+    @Test
+    fun `CurlViewModel initializes derived command and history under eager dispatcher when no preset is active`() = runTest {
+        val eagerDispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(eagerDispatcher)
+
+        val dir = tempFolder.newFolder()
+        val ds = PreferenceDataStoreFactory.create(scope = backgroundScope) {
+            dir.resolve("sel.preferences_pb")
+        }
+        val presetRepo = PresetRepository(
+            store = PresetStore(dir.resolve("personal.json")),
+            selectionStore = PresetSelectionStore(ds),
+            ioDispatcher = eagerDispatcher,
+        )
+        presetRepo.awaitLoaded()
+
+        val historyEntry = CurlHistoryEntry(
+            timestamp = "2026/12/13 06:00:00",
+            target = "prev.example.com",
+            https = true,
+            verbose = false,
+            head = false,
+            include = false,
+            followRedirects = false,
+            insecure = false,
+            timing = false,
+            compressed = false,
+            headersRaw = "",
+            userAgent = "ntp_dig_ping_more/3.83",
+            statusLabel = "HTTP 200",
+        )
+        val historyStore = mockk<CurlHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(listOf(historyEntry))
+        }
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(SettingsKeys.DEFAULT_TIMEOUT_SECONDS)
+            coEvery { it.ipv6DnsResolutionFlow } returns flowOf(false)
+        }
+
+        val vm = CurlViewModel(
+            repository = mockk(relaxed = true),
+            historyStore = historyStore,
+            settingsRepository = settingsRepo,
+            defaultUserAgent = "ntp_dig_ping_more/3.83",
+            presetRepository = presetRepo,
+        )
+        advanceUntilIdle()
+
+        assertNull(vm.presetUiState.value.selectedPreset)
+        assertEquals(CurlViewModel.DEFAULT_TARGET, vm.target.value)
+        assertEquals("curl https://${CurlViewModel.DEFAULT_TARGET}", vm.pseudoCommand.value)
+        assertEquals(listOf(historyEntry), vm.history.value)
+    }
+
+    @Test
+    fun `all 7 tool ViewModels initialize safely under eager dispatcher when presets are already active`() = runTest {
+        val eagerDispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(eagerDispatcher)
+
+        val dir = tempFolder.newFolder()
+        val ds = PreferenceDataStoreFactory.create(scope = backgroundScope) {
+            dir.resolve("sel.preferences_pb")
+        }
+        val presetRepo = PresetRepository(
+            store = PresetStore(dir.resolve("personal.json")),
+            selectionStore = PresetSelectionStore(ds),
+            ioDispatcher = eagerDispatcher,
+        )
+        presetRepo.awaitLoaded()
+
+        presetRepo.createLocalPreset("NTP", PresetFeature.NTP, NtpPresetConfig("time.example.com", 1234), selectAfterCreate = true).getOrThrow()
+        presetRepo.createLocalPreset("DIG", PresetFeature.DIG, DigPresetConfig("1.1.1.1", "example.com"), selectAfterCreate = true).getOrThrow()
+        presetRepo.createLocalPreset("PING", PresetFeature.PING, PingPresetConfig("ping.example.com"), selectAfterCreate = true).getOrThrow()
+        presetRepo.createLocalPreset("TRACE", PresetFeature.TRACEROUTE, TraceroutePresetConfig("trace.example.com"), selectAfterCreate = true).getOrThrow()
+        presetRepo.createLocalPreset("PORTS", PresetFeature.PORT_SCANNER, PortScanPresetConfig("scan.example.com", "80,443", PortScannerProtocol.TCP), selectAfterCreate = true).getOrThrow()
+        presetRepo.createLocalPreset("CERT", PresetFeature.HTTPS_CERT, HttpsCertPresetConfig("cert.example.com", 8443), selectAfterCreate = true).getOrThrow()
+        presetRepo.createLocalPreset("CURL", PresetFeature.CURL, CurlPresetConfig("curl.example.com"), selectAfterCreate = true).getOrThrow()
+
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(SettingsKeys.DEFAULT_TIMEOUT_SECONDS)
+            coEvery { it.ipv6DnsResolutionFlow } returns flowOf(false)
+        }
+
+        val ntpVm = SimpleNtpViewModel(
+            repository = mockk(relaxed = true),
+            historyStore = mockk<NtpHistoryStore>(relaxed = true).also { coEvery { it.historyFlow } returns flowOf(emptyList()) },
+            settingsRepository = settingsRepo,
+            presetRepository = presetRepo,
+        )
+        val digVm = DigViewModel(
+            repository = mockk(relaxed = true),
+            historyStore = mockk<DigHistoryStore>(relaxed = true).also { coEvery { it.historyFlow } returns flowOf(emptyList()) },
+            settingsRepository = settingsRepo,
+            presetRepository = presetRepo,
+        )
+        val pingVm = PingViewModel(
+            historyStore = mockk<PingHistoryStore>(relaxed = true).also { coEvery { it.historyFlow } returns flowOf(emptyList()) },
+            settingsRepository = settingsRepo,
+            ioDispatcher = eagerDispatcher,
+            presetRepository = presetRepo,
+        )
+        val traceVm = TracerouteViewModel(
+            historyStore = mockk<TracerouteHistoryStore>(relaxed = true).also { coEvery { it.historyFlow } returns flowOf(emptyList()) },
+            settingsRepository = settingsRepo,
+            ioDispatcher = eagerDispatcher,
+            presetRepository = presetRepo,
+        )
+        val portVm = PortScannerViewModel(
+            historyStore = mockk<PortScannerHistoryStore>(relaxed = true).also { coEvery { it.historyFlow } returns flowOf(emptyList()) },
+            settingsRepository = settingsRepo,
+            scanDispatcher = eagerDispatcher,
+            presetRepository = presetRepo,
+        )
+        val certVm = HttpsCertViewModel(
+            repository = mockk(relaxed = true),
+            historyStore = mockk<HttpsCertHistoryStore>(relaxed = true).also { coEvery { it.historyFlow } returns flowOf(emptyList()) },
+            settingsRepository = settingsRepo,
+            presetRepository = presetRepo,
+        )
+        val curlVm = CurlViewModel(
+            repository = mockk(relaxed = true),
+            historyStore = mockk<CurlHistoryStore>(relaxed = true).also { coEvery { it.historyFlow } returns flowOf(emptyList()) },
+            settingsRepository = settingsRepo,
+            presetRepository = presetRepo,
+        )
+        advanceUntilIdle()
+
+        assertEquals("time.example.com", ntpVm.uiState.value.serverAddress)
+        assertEquals("example.com", digVm.uiState.value.fqdn)
+        assertEquals("ping.example.com", pingVm.uiState.value.host)
+        assertEquals("trace.example.com", traceVm.uiState.value.host)
+        assertEquals("scan.example.com", portVm.uiState.value.host)
+        assertEquals("cert.example.com", certVm.host.value)
+        assertEquals("curl.example.com", curlVm.target.value)
+        assertFalse(curlVm.presetUiState.value.isModified)
     }
 }
