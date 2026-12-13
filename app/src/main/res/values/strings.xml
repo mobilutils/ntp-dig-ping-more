@@ -86,8 +86,12 @@
     <string name="dig_btn_run">Run DIG</string>
     <string name="dig_btn_resolving">Resolving…</string>
     <string name="dig_status_resolved">Resolved</string>
+    <string name="dig_status_no_records">No Matching Records</string>
     <string name="dig_status_nxdomain">Not Found (NXDOMAIN)</string>
     <string name="dig_status_resolver_error">Resolver Error</string>
+    <string name="dig_label_record_types">Record types</string>
+    <string name="dig_tip_any_rfc8482">Tips: for ANY look at RFC 8482</string>
+    <string name="dig_no_matching_records_msg">No matching %1$s records found for \"%2$s\".</string>
     <string name="dig_history_title">Recent DIG Queries</string>
 
     <!-- ══════════════════════════════════════════════════════════════ -->

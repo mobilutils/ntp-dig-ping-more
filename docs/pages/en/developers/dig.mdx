@@ -11,9 +11,10 @@ The DIG Test screen performs DNS lookups using **dnsjava** — a pure-Java DNS c
 
 The feature rxeports:
 
-- **QUESTION section** — the query that was sent (e.g. `pool.ntp.org.    IN    A`)
-- **ANSWER section** — all resolved records (A + AAAA), formatted like `dig` CLI output
-- **NXDOMAIN** — when neither A nor AAAA records exist for the FQDN
+- **QUESTION section** — all queried `<name> IN <TYPE>` lines
+- **ANSWER section** — deduplicated records across the selected types (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY`; defaults to `A + AAAA`), formatted like `dig` CLI output
+- **No Matching Records (NODATA)** — when the resolver answers `NOERROR` with 0 records for the requested types (distinct from `NXDOMAIN`)
+- **NXDOMAIN** — when `Rcode.NXDOMAIN` indicates the domain itself does not exist
 - **Resolver errors** — when the DNS server itself is unreachable or times out
 
 The feature is implemented across **four files** that follow the project's standard screen module pattern:
@@ -132,7 +133,17 @@ suspend fun resolve(dnsServerHost: String, fqdn: String): DigResult =
 
 ```kotlin
 sealed class DigResult {
-    data class Success(val questionSection: String, val records: List<String>, val dnsServer: String) : DigResult()
+    data class Success(
+        val questionSection: String,
+        val records: List<String>,
+        val dnsServer: String,
+        val questionSections: List<String> = listOf(questionSection),
+    ) : DigResult()
+    data class NoMatchingRecords(
+        val fqdn: String,
+        val queriedTypes: List<DigRecordType>,
+        val dnsServer: String,
+    ) : DigResult()
     data class NxDomain(val fqdn: String) : DigResult()
     data class DnsServerError(val detail: String) : DigResult()
     object NoNetwork : DigResult()
@@ -140,7 +151,7 @@ sealed class DigResult {
 }
 ```
 
-Five variants cover all possible outcomes: success (with A + AAAA records), NXDOMAIN, resolver error, no network, and generic errors.
+Six variants cover all possible outcomes: success (across all selected `DigRecordType`s), `NOERROR` NODATA (`NoMatchingRecords`), true `Rcode.NXDOMAIN`, resolver error, no network, and generic errors. Selecting `ANY` in the UI or presets also triggers an informational 3-second snackbar tip (`RFC 8482`).
 
 ### Record formatting
 
@@ -463,11 +474,11 @@ fun DigScreen() {
 ```kotlin
 @Composable
 private fun DigResultCard(result: DigResult) {
-    val isSuccess = result is DigResult.Success
-    val cardColor = if (isSuccess)
-        MaterialTheme.colorScheme.secondaryContainer
-    else
-        MaterialTheme.colorScheme.errorContainer
+    val cardColor = when (result) {
+        is DigResult.Success -> MaterialTheme.colorScheme.secondaryContainer
+        is DigResult.NoMatchingRecords -> MaterialTheme.colorScheme.tertiaryContainer
+        else -> MaterialTheme.colorScheme.errorContainer
+    }
 
     Card(/* containerColor = cardColor */) {
         Column {
@@ -476,20 +487,24 @@ private fun DigResultCard(result: DigResult) {
             when (result) {
                 is DigResult.Success -> {
                     Text(";; SERVER: ${result.dnsServer}")
-                    DnsSection(";; QUESTION SECTION:", listOf(result.questionSection))
+                    DnsSection(";; QUESTION SECTION:", result.questionSections)
                     DnsSection(";; ANSWER SECTION:", result.records)
-                         }
+                }
+
+                is DigResult.NoMatchingRecords -> {
+                    Text("No matching ${queriedList} records found for \"${result.fqdn}\".")
+                }
 
                 is DigResult.NxDomain -> {
                     Text("\"${result.fqdn}\" could not be resolved (NXDOMAIN). ...")
-                         }
+                }
 
                 is DigResult.DnsServerError -> Text(result.detail)
                 is DigResult.NoNetwork -> Text("Please check your internet connection...")
                 is DigResult.Error -> Text(result.message)
-                    }
-                }
             }
+        }
+    }
 }
 ```
 

@@ -8,12 +8,41 @@ import kotlinx.coroutines.withContext
 import org.xbill.DNS.DClass
 import org.xbill.DNS.Message
 import org.xbill.DNS.Name
+import org.xbill.DNS.Rcode
 import org.xbill.DNS.Record
+import org.xbill.DNS.Resolver
 import org.xbill.DNS.Section
 import org.xbill.DNS.SimpleResolver
 import org.xbill.DNS.Type
 import java.net.UnknownHostException
 import java.time.Duration
+
+/**
+ * Supported DNS resource record types selectable in the DIG tool, Presets, and Bulk Actions.
+ */
+enum class DigRecordType(val dnsJavaType: Int, val displayName: String) {
+    A(Type.A, "A"),
+    AAAA(Type.AAAA, "AAAA"),
+    CNAME(Type.CNAME, "CNAME"),
+    MX(Type.MX, "MX"),
+    NS(Type.NS, "NS"),
+    TXT(Type.TXT, "TXT"),
+    CAA(Type.CAA, "CAA"),
+    ANY(Type.ANY, "ANY");
+
+    companion object {
+        val DEFAULT_SELECTION: List<DigRecordType> = listOf(A, AAAA)
+
+        fun parseOrNull(raw: String): DigRecordType? =
+            entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }
+
+        fun canonicalOrder(types: Collection<DigRecordType>): List<DigRecordType> {
+            val distinct = types.toSet()
+            if (distinct.isEmpty()) return DEFAULT_SELECTION
+            return entries.filter { it in distinct }
+        }
+    }
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Result sealed hierarchy
@@ -23,18 +52,27 @@ sealed class DigResult {
     /**
      * Successful DNS response.
      *
-     * @param questionSection  The formatted question line, e.g. `"pool.ntp.org.  IN  A"`
+     * @param questionSection  Formatted question block (one or more `;name IN TYPE` lines).
      * @param records          Answer-section records formatted like real dig output,
      *                         e.g. `"pool.ntp.org.  300  IN  A  1.2.3.4"`
      * @param dnsServer        Server that was queried.
+     * @param questionSections Individual formatted question lines, one per queried record type.
      */
     data class Success(
         val questionSection: String,
         val records: List<String>,
         val dnsServer: String,
+        val questionSections: List<String> = listOf(questionSection),
     ) : DigResult()
 
-    /** The FQDN does not exist (NXDOMAIN / empty answer). */
+    /** The domain exists (`NOERROR`), but returned 0 records for any requested type. */
+    data class NoMatchingRecords(
+        val fqdn: String,
+        val queriedTypes: List<DigRecordType>,
+        val dnsServer: String,
+    ) : DigResult()
+
+    /** The FQDN does not exist (Rcode.NXDOMAIN). */
     data class NxDomain(val fqdn: String) : DigResult()
 
     /** The DNS server itself could not be reached. */
@@ -52,24 +90,35 @@ sealed class DigResult {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Performs a DNS A query for [fqdn] against [dnsServerHost], returning full
- * dig-style answer-section records (name, TTL, class, type, rdata).
+ * Performs DNS queries for [fqdn] against [dnsServerHost] across one or more
+ * [DigRecordType]s, returning full dig-style answer-section records (name, TTL, class, type, rdata).
  *
- * Uses **dnsjava** which works on all API levels and sends the query directly
+ * Uses **dnsjava** which works on all API levels and sends queries directly
  * to the specified server — no OS resolver involved.
  */
-class DigRepository {
+class DigRepository(
+    private val resolverFactory: (String) -> Resolver = { host ->
+        SimpleResolver(host).apply { setTimeout(TIMEOUT) }
+    },
+) {
 
     companion object {
         private val TIMEOUT = Duration.ofSeconds(5)
     }
 
     suspend fun resolve(dnsServerHost: String, fqdn: String): DigResult =
+        resolve(dnsServerHost, fqdn, DigRecordType.DEFAULT_SELECTION)
+
+    suspend fun resolve(
+        dnsServerHost: String,
+        fqdn: String,
+        recordTypes: List<DigRecordType>,
+    ): DigResult =
         withContext(Dispatchers.IO) {
             val server = dnsServerHost.ifBlank { "8.8.8.8" }
+            val effectiveTypes = DigRecordType.canonicalOrder(recordTypes)
             try {
-                val resolver = SimpleResolver(server)
-                resolver.setTimeout(TIMEOUT)
+                val resolver = resolverFactory(server)
 
                 // Check for cancellation before DNS processing
                 ensureActive()
@@ -82,56 +131,65 @@ class DigRepository {
                     return@withContext DigResult.Error("Invalid FQDN: $fqdn")
                 }
 
-                // Query A records (CNAME chain is included automatically)
-                val questionRecord = Record.newRecord(name, Type.A, DClass.IN)
-                val query = Message.newQuery(questionRecord)
-                
-                // Check for cancellation before the blocking resolver.send() call
-                ensureActive()
-                val response: Message = resolver.send(query)
+                val questionSections = mutableListOf<String>()
+                val collectedRecords = mutableListOf<Record>()
+                var sawNoError = false
+                var sawNxDomain = false
+                var lastFailureRcode: Int? = null
 
-                val answerRecords = response.getSection(Section.ANSWER)
-
-                // Build question-section string
-                val questionSection = ";${name}    IN    A"
-
-                if (answerRecords.isNullOrEmpty()) {
-                    // Check for cancellation before AAAA query
+                for (recordType in effectiveTypes) {
                     ensureActive()
-                    // Also try AAAA before declaring NXDOMAIN
-                    val query6 = Message.newQuery(Record.newRecord(name, Type.AAAA, DClass.IN))
-                    
-                    // Check for cancellation before the blocking resolver.send() call
+                    val questionRecord = Record.newRecord(name, recordType.dnsJavaType, DClass.IN)
+                    val query = Message.newQuery(questionRecord)
+                    val questionLine = ";${name}    IN    ${recordType.displayName}"
+                    questionSections.add(questionLine)
+
                     ensureActive()
-                    val response6: Message = resolver.send(query6)
-                    val aaaa = response6.getSection(Section.ANSWER)
-                    if (aaaa.isNullOrEmpty()) {
-                        AppLogger.w(LogCategory.DNS, "DIG $fqdn @$server -> NXDOMAIN")
-                        return@withContext DigResult.NxDomain(fqdn)
+                    val response: Message = resolver.send(query)
+                    val rcode = response.header.rcode
+                    when (rcode) {
+                        Rcode.NXDOMAIN -> sawNxDomain = true
+                        Rcode.NOERROR -> sawNoError = true
+                        else -> lastFailureRcode = rcode
                     }
-                    AppLogger.i(LogCategory.DNS, "DIG $fqdn @$server -> ${aaaa.size} AAAA record(s)")
-                    return@withContext DigResult.Success(
-                        questionSection = ";${name}    IN    AAAA",
-                        records = formatRecords(aaaa),
-                        dnsServer = server,
-                    )
+
+                    val answers = response.getSection(Section.ANSWER)
+                    if (!answers.isNullOrEmpty()) {
+                        collectedRecords.addAll(answers)
+                    }
                 }
 
-                // Also append AAAA records if present
-                // Check for cancellation before the blocking resolver.send() call
-                ensureActive()
-                val query6 = Message.newQuery(Record.newRecord(name, Type.AAAA, DClass.IN))
-                val response6: Message = resolver.send(query6)
-                val aaaaRecords = response6.getSection(Section.ANSWER) ?: emptyList()
+                val allRecords = collectedRecords.distinctBy { it.toString() }
+                if (allRecords.isEmpty()) {
+                    val typeListStr = effectiveTypes.joinToString(",") { it.displayName }
+                    if (sawNoError) {
+                        AppLogger.i(LogCategory.DNS, "DIG $fqdn @$server [$typeListStr] -> NOERROR (0 records)")
+                        return@withContext DigResult.NoMatchingRecords(
+                            fqdn = fqdn,
+                            queriedTypes = effectiveTypes,
+                            dnsServer = server,
+                        )
+                    }
+                    if (sawNxDomain) {
+                        AppLogger.w(LogCategory.DNS, "DIG $fqdn @$server [$typeListStr] -> NXDOMAIN")
+                        return@withContext DigResult.NxDomain(fqdn)
+                    }
+                    lastFailureRcode?.let { errCode ->
+                        val rcodeText = Rcode.string(errCode)
+                        AppLogger.w(LogCategory.DNS, "DIG $fqdn @$server [$typeListStr] -> $rcodeText")
+                        return@withContext DigResult.DnsServerError("DNS server responded with $rcodeText")
+                    }
+                    AppLogger.w(LogCategory.DNS, "DIG $fqdn @$server [$typeListStr] -> NXDOMAIN")
+                    return@withContext DigResult.NxDomain(fqdn)
+                }
 
-                val allRecords = (answerRecords + aaaaRecords)
-                    .distinctBy { it.toString() }
-
-                AppLogger.i(LogCategory.DNS, "DIG $fqdn @$server -> ${allRecords.size} record(s)")
+                val typeListStr = effectiveTypes.joinToString(",") { it.displayName }
+                AppLogger.i(LogCategory.DNS, "DIG $fqdn @$server [$typeListStr] -> ${allRecords.size} record(s)")
                 DigResult.Success(
-                    questionSection = questionSection,
+                    questionSection = questionSections.joinToString("\n"),
                     records = formatRecords(allRecords),
                     dnsServer = server,
+                    questionSections = questionSections,
                 )
 
             } catch (e: UnknownHostException) {

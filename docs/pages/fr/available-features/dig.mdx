@@ -21,7 +21,8 @@ Interrogez directement un serveur DNS spécifique (sans passer par le résolveur
 1. Ouvrez l'onglet **DIG** dans la barre de navigation inférieure.
 2. Saisissez un serveur DNS (IP ou FQDN, ex. `8.8.8.8`).
 3. Saisissez le nom de domaine à résoudre.
-4. Lancez le test DIG et consultez les colonnes alignées de la section de réponse ainsi que la chaîne CNAME complète.
+4. Sélectionnez un ou plusieurs **Types d'enregistrement** (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY` — par défaut `A` + `AAAA`, avec au moins un type actif).
+5. Lancez le test DIG et consultez les sections QUESTION et ANSWER alignées façon `dig`.
 
 ## Options
 
@@ -29,11 +30,12 @@ Interrogez directement un serveur DNS spécifique (sans passer par le résolveur
 |---|---|
 | Serveur DNS | IP ou nom d'hôte du résolveur interrogé directement (ex. `8.8.8.8` ou `1.1.1.1`). |
 | Nom à résoudre | Nom de domaine pleinement qualifié (FQDN). |
+| Types d'enregistrement | Puces multi-sélection pour `A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA` et `ANY` (par défaut `A` + `AAAA`). Sélectionner `ANY` affiche une astuce de 3 s renvoyant vers la RFC 8482. |
 
 ## Conseils & limites
 
 <Callout type="info">
-La requête part directement vers le serveur DNS spécifié (API 29+), et non vers le résolveur système. Les échecs (`NXDOMAIN`, résolveur injoignable, aucun réseau) sont signalés proprement.
+La requête part directement vers le serveur DNS spécifié (API 29+), et non vers le résolveur système. Les réponses `NOERROR` sans aucun enregistrement correspondant affichent *Aucun enregistrement* (distinguées du vrai `NXDOMAIN`), tandis que les erreurs réseau ou résolveur injoignable sont signalées proprement.
 </Callout>
 
 ## Sous le capot

@@ -1,5 +1,6 @@
 package io.github.mobilutils.ntp_dig_ping_more.presets
 
+import io.github.mobilutils.ntp_dig_ping_more.DigRecordType
 import io.github.mobilutils.ntp_dig_ping_more.PortScannerProtocol
 import io.github.mobilutils.ntp_dig_ping_more.PortSpecParseResult
 import io.github.mobilutils.ntp_dig_ping_more.PortSpecParser
@@ -103,25 +104,39 @@ data class NtpPresetConfig(
 data class DigPresetConfig(
     val server: String = "",
     val fqdn: String,
+    val recordTypes: List<DigRecordType> = DigRecordType.DEFAULT_SELECTION,
 ) : PresetConfiguration {
     override val feature: PresetFeature = PresetFeature.DIG
 
     override fun targetPreview(): String {
         val cleanServer = server.trim()
         val cleanFqdn = fqdn.trim()
-        return if (cleanServer.isNotEmpty()) "@$cleanServer $cleanFqdn" else cleanFqdn
+        val base = if (cleanServer.isNotEmpty()) "@$cleanServer $cleanFqdn" else cleanFqdn
+        val canonicalTypes = DigRecordType.canonicalOrder(recordTypes)
+        return if (canonicalTypes == DigRecordType.DEFAULT_SELECTION) {
+            base
+        } else {
+            "$base [${canonicalTypes.joinToString(",") { it.displayName }}]"
+        }
     }
 
     override fun suggestedName(): String {
         val cleanFqdn = fqdn.trim()
         val cleanServer = server.trim()
-        return if (cleanServer.isNotEmpty()) "$cleanFqdn @$cleanServer" else cleanFqdn
+        val base = if (cleanServer.isNotEmpty()) "$cleanFqdn @$cleanServer" else cleanFqdn
+        val canonicalTypes = DigRecordType.canonicalOrder(recordTypes)
+        return if (canonicalTypes == DigRecordType.DEFAULT_SELECTION) {
+            base
+        } else {
+            "$base (${canonicalTypes.joinToString(",") { it.displayName }})"
+        }
     }
 
     override fun matchesNormalized(other: PresetConfiguration): Boolean =
         other is DigPresetConfig &&
             server.trim() == other.server.trim() &&
-            fqdn.trim() == other.fqdn.trim()
+            fqdn.trim() == other.fqdn.trim() &&
+            DigRecordType.canonicalOrder(recordTypes) == DigRecordType.canonicalOrder(other.recordTypes)
 }
 
 data class PingPresetConfig(
@@ -490,7 +505,14 @@ object PresetValidator {
                 if (cleanFqdn.isEmpty()) {
                     return Result.failure(IllegalArgumentException("DIG FQDN must not be blank"))
                 }
-                cfg.copy(server = cfg.server.trim(), fqdn = cleanFqdn)
+                if (cfg.recordTypes.isEmpty()) {
+                    return Result.failure(IllegalArgumentException("DIG recordTypes must not be empty"))
+                }
+                cfg.copy(
+                    server = cfg.server.trim(),
+                    fqdn = cleanFqdn,
+                    recordTypes = DigRecordType.canonicalOrder(cfg.recordTypes),
+                )
             }
             is PingPresetConfig -> {
                 val cleanHost = cfg.host.trim()

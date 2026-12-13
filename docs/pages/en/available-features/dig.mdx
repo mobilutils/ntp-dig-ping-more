@@ -21,7 +21,8 @@ Query a specific DNS server directly (bypassing the Android system resolver on A
 1. Open the **DIG** tab in the bottom navigation bar.
 2. Enter a DNS server IP or FQDN (for example `8.8.8.8`).
 3. Enter the domain name (FQDN) you want to resolve.
-4. Run the lookup and review the `dig`-style answer section with aligned columns and resolved CNAME chain.
+4. Select one or more **Record types** (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY` — defaults to `A` + `AAAA`, keeping at least one selected).
+5. Run the lookup and review the `dig`-style QUESTION and ANSWER sections with aligned columns.
 
 ## Options
 
@@ -29,11 +30,12 @@ Query a specific DNS server directly (bypassing the Android system resolver on A
 |---|---|
 | DNS server | IP address or hostname of the resolver to query directly (for example `8.8.8.8` or `1.1.1.1`). |
 | Domain name | Fully qualified domain name to resolve. |
+| Record types | Multi-select chips for `A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, and `ANY` (defaults to `A` + `AAAA`). Selecting `ANY` shows a 3-second tip pointing to RFC 8482. |
 
 ## Tips & Limits
 
 <Callout type="info">
-Queries go directly to the specified DNS server on Android API 29+, rather than through the device's system resolver. Common failures (`NXDOMAIN`, resolver unreachable, no network) are reported cleanly inline.
+Queries go directly to the specified DNS server on Android API 29+, rather than through the device's system resolver. `NOERROR` responses with zero matching answers report *No Matching Records* (distinguished from real `NXDOMAIN`), and resolver unreachable / no network errors are reported cleanly inline.
 </Callout>
 
 ## Under the Hood

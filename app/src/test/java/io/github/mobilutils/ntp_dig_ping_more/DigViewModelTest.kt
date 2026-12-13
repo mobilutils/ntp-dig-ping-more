@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -440,5 +441,152 @@ class DigViewModelTest {
 
         ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(viewModel)
         verify(exactly = 1) { mdmRepo.unregister() }
+    }
+
+    @Test
+    fun `onRecordTypeToggle preserves min one type and emits RFC 8482 tip when ANY selected`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val historyStore = mockk<DigHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val viewModel = DigViewModel(mockk(relaxed = true), historyStore, fakeSettingsRepository())
+        assertEquals(DigRecordType.DEFAULT_SELECTION.toSet(), viewModel.uiState.value.selectedRecordTypes)
+
+        val emittedTips = mutableListOf<UiText>()
+        val job = launch(kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.anyTipEvents.collect { emittedTips.add(it) }
+        }
+
+        // Remove A -> AAAA remains; cannot remove last remaining AAAA
+        viewModel.onRecordTypeToggle(DigRecordType.A)
+        assertEquals(setOf(DigRecordType.AAAA), viewModel.uiState.value.selectedRecordTypes)
+        viewModel.onRecordTypeToggle(DigRecordType.AAAA)
+        assertEquals(setOf(DigRecordType.AAAA), viewModel.uiState.value.selectedRecordTypes)
+
+        // Toggle ANY ON -> emits RFC 8482 tip once; toggle ANY OFF -> does not re-emit
+        viewModel.onRecordTypeToggle(DigRecordType.ANY)
+        assertEquals(setOf(DigRecordType.AAAA, DigRecordType.ANY), viewModel.uiState.value.selectedRecordTypes)
+        assertEquals(listOf(UiText.Res(R.string.dig_tip_any_rfc8482)), emittedTips)
+
+        viewModel.onRecordTypeToggle(DigRecordType.ANY)
+        assertEquals(setOf(DigRecordType.AAAA), viewModel.uiState.value.selectedRecordTypes)
+        assertEquals(1, emittedTips.size)
+
+        job.cancel()
+    }
+
+    @Test
+    fun `runDigQuery with non-default types calls 3-arg resolve and deduplicates history by recordTypes`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val existingEntry = DigHistoryEntry(
+            timestamp = "2026/01/01 10:00:00",
+            dnsServer = "1.1.1.1",
+            fqdn = "example.com",
+            status = DigStatus.SUCCESS,
+            recordTypes = listOf(DigRecordType.A, DigRecordType.AAAA),
+        )
+        val savedHistories = mutableListOf<List<DigHistoryEntry>>()
+        val historyStore = mockk<DigHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(listOf(existingEntry))
+            coEvery { it.save(capture(savedHistories)) } coAnswers { }
+        }
+        val repository = mockk<DigRepository>(relaxed = true)
+        val viewModel = DigViewModel(repository, historyStore, fakeSettingsRepository())
+        advanceUntilIdle()
+
+        viewModel.onDnsServerChange("1.1.1.1")
+        viewModel.onFqdnChange("example.com")
+        // Switch from A+AAAA to MX only
+        viewModel.onRecordTypeToggle(DigRecordType.MX)
+        viewModel.onRecordTypeToggle(DigRecordType.A)
+        viewModel.onRecordTypeToggle(DigRecordType.AAAA)
+        assertEquals(setOf(DigRecordType.MX), viewModel.uiState.value.selectedRecordTypes)
+
+        coEvery { repository.resolve("1.1.1.1", "example.com", listOf(DigRecordType.MX)) } returns
+            DigResult.NoMatchingRecords(
+                fqdn = "example.com",
+                queriedTypes = listOf(DigRecordType.MX),
+                dnsServer = "1.1.1.1",
+            )
+
+        viewModel.runDigQuery()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.result is DigResult.NoMatchingRecords)
+        assertTrue(savedHistories.isNotEmpty())
+        val latest = savedHistories.last()
+        assertEquals(2, latest.size)
+        assertEquals(listOf(DigRecordType.MX), latest[0].recordTypes)
+        assertEquals(DigStatus.FAILED, latest[0].status)
+        assertEquals(listOf(DigRecordType.A, DigRecordType.AAAA), latest[1].recordTypes)
+    }
+
+    @Test
+    fun `selectHistoryEntry restores recordTypes and presetController selectPreset sets DigPresetConfig recordTypes`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val dir = java.nio.file.Files.createTempDirectory("dig_vm_preset").toFile()
+        try {
+            val ds = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                dir.resolve("sel.preferences_pb")
+            }
+            val presetRepo = io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository(
+                store = io.github.mobilutils.ntp_dig_ping_more.presets.PresetStore(dir.resolve("personal.json")),
+                selectionStore = io.github.mobilutils.ntp_dig_ping_more.presets.PresetSelectionStore(ds),
+                ioDispatcher = testDispatcher,
+            )
+            val historyStore = mockk<DigHistoryStore>(relaxed = true).also {
+                coEvery { it.historyFlow } returns flowOf(emptyList())
+                coEvery { it.save(any()) } coAnswers { }
+            }
+            val repository = mockk<DigRepository>(relaxed = true)
+            coEvery { repository.resolve("9.9.9.9", "mail.example.com", listOf(DigRecordType.MX, DigRecordType.TXT)) } returns
+                DigResult.Success("mail.example.com. IN MX", listOf("mail.example.com. 300 IN MX 10 mx.example.com."), "9.9.9.9")
+
+            val viewModel = DigViewModel(
+                repository = repository,
+                historyStore = historyStore,
+                settingsRepository = fakeSettingsRepository(),
+                presetRepository = presetRepo,
+            )
+            viewModel.selectHistoryEntry(
+                DigHistoryEntry(
+                    timestamp = "2026/01/01 10:00:00",
+                    dnsServer = "9.9.9.9",
+                    fqdn = "mail.example.com",
+                    status = DigStatus.SUCCESS,
+                    recordTypes = listOf(DigRecordType.MX, DigRecordType.TXT),
+                )
+            )
+            advanceUntilIdle()
+
+            assertEquals(setOf(DigRecordType.MX, DigRecordType.TXT), viewModel.uiState.value.selectedRecordTypes)
+            assertTrue(viewModel.uiState.value.result is DigResult.Success)
+            coVerify { repository.resolve("9.9.9.9", "mail.example.com", listOf(DigRecordType.MX, DigRecordType.TXT)) }
+
+            val caaPreset = presetRepo.createLocalPreset(
+                name = "CAA Preset",
+                feature = io.github.mobilutils.ntp_dig_ping_more.presets.PresetFeature.DIG,
+                configuration = io.github.mobilutils.ntp_dig_ping_more.presets.DigPresetConfig(
+                    server = "8.8.4.4",
+                    fqdn = "example.org",
+                    recordTypes = listOf(DigRecordType.CAA),
+                ),
+                selectAfterCreate = false,
+            ).getOrThrow()
+
+            viewModel.presetController.selectPreset(caaPreset)
+            advanceUntilIdle()
+            assertEquals("8.8.4.4", viewModel.uiState.value.dnsServer)
+            assertEquals("example.org", viewModel.uiState.value.fqdn)
+            assertEquals(setOf(DigRecordType.CAA), viewModel.uiState.value.selectedRecordTypes)
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

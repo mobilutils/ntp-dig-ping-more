@@ -72,18 +72,20 @@ Envoie des requêtes ICMP (ou ICMPv6 avec `--ipv6`) via le binaire `ping` / `pin
 
 ### `dig`
 
-Effectue une résolution DNS sur un serveur DNS choisi.
+Effectue une résolution DNS pour un ou plusieurs types d'enregistrements (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY` ; par défaut `A,AAAA`) sur un serveur DNS choisi.
 
 - **Syntaxe :**
-  - `dig [@serveur] [-t N] <fqdn>`
-  - `dig <fqdn> @<serveur> [-t N]` (les deux ordres de paramètres sont acceptés)
+  - `dig [@serveur] [-t N] [--type TYPES] <fqdn> [TYPE...]`
+  - `dig <fqdn> [@serveur] [-t N] [--type TYPES]` (options et `@serveur` acceptés dans tout ordre ; des types positionnels peuvent suivre `<fqdn>`)
 - **Options & défauts :**
   - `@serveur` — adresse IP ou nom du serveur DNS (par défaut `8.8.8.8`)
-  - `-t N` — surcharge du timeout de commande en secondes
+  - `-t N` — surcharge du timeout de commande en secondes (strictement numérique ; passer un type comme `-t MX` échoue immédiatement et suggère `--type MX`)
+  - `--type TYPES` / `--types TYPES` — liste séparée par des virgules parmi `A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY` (accepte `--type=MX,TXT` ; par défaut `A,AAAA`)
 - **Exemples :**
   - `dig @1.1.1.1 example.com`
-  - `dig google.com @8.8.8.8 -t 5`
-- **Statuts :** `SUCCESS`, `ERROR` (NXDOMAIN, erreur DNS, pas de réseau ou échec), `TIMEOUT`.
+  - `dig @1.1.1.1 --type MX,TXT example.com`
+  - `dig google.com @8.8.8.8 -t 5 AAAA CAA`
+- **Statuts :** `SUCCESS`, `WARNING` (`NOERROR` avec 0 enregistrement correspondant aux types demandés), `ERROR` (vrai `NXDOMAIN`, option/type invalide, erreur DNS, pas de réseau ou échec), `TIMEOUT`.
 
 ### `ntp`
 

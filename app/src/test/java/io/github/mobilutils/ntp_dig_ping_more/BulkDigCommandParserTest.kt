@@ -129,4 +129,57 @@ class BulkDigCommandParserTest {
         val result2 = parseDig("dig google.com @8.8.8.8 -t 30")
         assertEquals(result1, result2)
     }
+
+    // ── Extended parser with --type / record types ───────────────────
+
+    @Test
+    fun `parseDigCommandFull_defaultsToAAndAAAA`() {
+        val res = BulkActionsRepository.parseDigCommandFull("dig @1.1.1.1 example.com")
+            as BulkActionsRepository.Companion.DigCommandParseResult.Success
+        assertEquals("1.1.1.1", res.server)
+        assertEquals("example.com", res.fqdn)
+        assertEquals(DigRecordType.DEFAULT_SELECTION, res.recordTypes)
+    }
+
+    @Test
+    fun `parseDigCommandFull_supportsCommaSeparatedTypeFlagAndEqualsForm`() {
+        val res1 = BulkActionsRepository.parseDigCommandFull("dig @1.1.1.1 --type txt,mx example.com")
+            as BulkActionsRepository.Companion.DigCommandParseResult.Success
+        assertEquals("1.1.1.1", res1.server)
+        assertEquals("example.com", res1.fqdn)
+        assertEquals(listOf(DigRecordType.MX, DigRecordType.TXT), res1.recordTypes)
+
+        val res2 = BulkActionsRepository.parseDigCommandFull("dig example.com --type=caa,any")
+            as BulkActionsRepository.Companion.DigCommandParseResult.Success
+        assertEquals("8.8.8.8", res2.server)
+        assertEquals("example.com", res2.fqdn)
+        assertEquals(listOf(DigRecordType.CAA, DigRecordType.ANY), res2.recordTypes)
+    }
+
+    @Test
+    fun `parseDigCommandFull_supportsPositionalRecordTypesAfterFqdn`() {
+        val res = BulkActionsRepository.parseDigCommandFull("dig example.com @9.9.9.9 -t 5 NS MX")
+            as BulkActionsRepository.Companion.DigCommandParseResult.Success
+        assertEquals("9.9.9.9", res.server)
+        assertEquals("example.com", res.fqdn)
+        assertEquals(listOf(DigRecordType.MX, DigRecordType.NS), res.recordTypes)
+    }
+
+    @Test
+    fun `parseDigCommandFull_failsFastOnRecordTypePassedToTimeoutFlag`() {
+        val res = BulkActionsRepository.parseDigCommandFull("dig example.com -t MX")
+        assert(res is BulkActionsRepository.Companion.DigCommandParseResult.Error)
+        val msg = (res as BulkActionsRepository.Companion.DigCommandParseResult.Error).message
+        assert(msg.contains("--type MX"))
+    }
+
+    @Test
+    fun `parseDigCommandFull_failsFastOnUnsupportedRecordTypeAndMissingFqdn`() {
+        val badType = BulkActionsRepository.parseDigCommandFull("dig example.com --type SRV")
+        assert(badType is BulkActionsRepository.Companion.DigCommandParseResult.Error)
+        assert((badType as BulkActionsRepository.Companion.DigCommandParseResult.Error).message.contains("SRV"))
+
+        val missingFqdn = BulkActionsRepository.parseDigCommandFull("dig @8.8.8.8 --type MX")
+        assert(missingFqdn is BulkActionsRepository.Companion.DigCommandParseResult.Error)
+    }
 }

@@ -22,13 +22,14 @@ data class DigHistoryEntry(
     val dnsServer: String,
     val fqdn: String,
     val status: DigStatus,
+    val recordTypes: List<DigRecordType> = DigRecordType.DEFAULT_SELECTION,
 )
 
 /**
  * Persists the dig query history (up to [MAX_ENTRIES] entries) in Preferences DataStore.
  *
  * Serialisation format (single string preference):
- *   timestamp|dnsServer|fqdn|status  — one entry per line ('\n' separated)
+ *   timestamp|dnsServer|fqdn|status[|TYPE1,TYPE2]  — one entry per line ('\n' separated)
  */
 class DigHistoryStore(private val context: Context) {
 
@@ -37,6 +38,7 @@ class DigHistoryStore(private val context: Context) {
         private val KEY = stringPreferencesKey("dig_history")
         private const val FIELD_SEP = "|"
         private const val ENTRY_SEP = "\n"
+        private const val TYPES_SEP = ","
     }
 
     /** Emits the current history list (newest-first) whenever it changes on disk. */
@@ -48,7 +50,9 @@ class DigHistoryStore(private val context: Context) {
     suspend fun save(history: List<DigHistoryEntry>) {
         context.digHistoryDataStore.edit { prefs ->
             prefs[KEY] = history.take(MAX_ENTRIES).joinToString(ENTRY_SEP) { entry ->
-                "${entry.timestamp}$FIELD_SEP${entry.dnsServer}$FIELD_SEP${entry.fqdn}$FIELD_SEP${entry.status.name}"
+                val typesStr = DigRecordType.canonicalOrder(entry.recordTypes)
+                    .joinToString(TYPES_SEP) { it.name }
+                "${entry.timestamp}$FIELD_SEP${entry.dnsServer}$FIELD_SEP${entry.fqdn}$FIELD_SEP${entry.status.name}$FIELD_SEP$typesStr"
             }
         }
     }
@@ -65,11 +69,18 @@ class DigHistoryStore(private val context: Context) {
                         "SUCCESS" -> DigStatus.SUCCESS
                         else      -> DigStatus.FAILED
                     }
+                    val parsedTypes = parts.getOrNull(4)
+                        ?.split(TYPES_SEP)
+                        ?.mapNotNull { DigRecordType.parseOrNull(it) }
+                        ?.takeIf { it.isNotEmpty() }
+                        ?.let { DigRecordType.canonicalOrder(it) }
+                        ?: DigRecordType.DEFAULT_SELECTION
                     DigHistoryEntry(
-                        timestamp = parts[0],
-                        dnsServer = parts[1],
-                        fqdn      = parts[2],
-                        status    = status,
+                        timestamp   = parts[0],
+                        dnsServer   = parts[1],
+                        fqdn        = parts[2],
+                        status      = status,
+                        recordTypes = parsedTypes,
                     )
                 } else null
             }

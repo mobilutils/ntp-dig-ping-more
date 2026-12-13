@@ -1,6 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more.presets
 
 import io.github.mobilutils.ntp_dig_ping_more.BulkCurlCommandParser
+import io.github.mobilutils.ntp_dig_ping_more.DigRecordType
 import io.github.mobilutils.ntp_dig_ping_more.DnsAddressFamily
 import io.github.mobilutils.ntp_dig_ping_more.PortScannerProtocol
 import java.util.Locale
@@ -286,6 +287,7 @@ object BulkPresetExpander {
         val outFlags = mutableListOf<String>()
         var explicitServer: String? = null
         var explicitFqdn: String? = null
+        var hasExplicitRecordTypes = false
 
         var i = 0
         while (i < tokens.size) {
@@ -295,6 +297,15 @@ object BulkPresetExpander {
                     outFlags.add(tok)
                     outFlags.add(tokens[++i])
                 }
+                (tok == "--type" || tok == "--types") && i + 1 < tokens.size -> {
+                    hasExplicitRecordTypes = true
+                    outFlags.add("--type")
+                    outFlags.add(tokens[++i])
+                }
+                tok.startsWith("--type=", ignoreCase = true) || tok.startsWith("--types=", ignoreCase = true) -> {
+                    hasExplicitRecordTypes = true
+                    outFlags.add(tok)
+                }
                 tok == "--ipv6" || tok == "--ipv4" -> Unit // DIG presets do not override IPv6.
                 tok.startsWith("-") -> outFlags.add(tok)
                 tok.startsWith("@") && tok.length > 1 -> explicitServer = tok.substring(1)
@@ -302,6 +313,14 @@ object BulkPresetExpander {
                 else -> outFlags.add(tok)
             }
             i++
+        }
+
+        if (!hasExplicitRecordTypes) {
+            val canonicalTypes = DigRecordType.canonicalOrder(cfg.recordTypes)
+            if (canonicalTypes != DigRecordType.DEFAULT_SELECTION) {
+                outFlags.add("--type")
+                outFlags.add(canonicalTypes.joinToString(",") { it.displayName })
+            }
         }
 
         val server = explicitServer ?: cfg.server.trim()

@@ -439,4 +439,46 @@ class BulkPresetExpanderTest {
         val conflict = BulkPresetExpander.expand("ntp --preset ntp-v4 --ipv4 --ipv6", catalog)
         assertTrue(conflict is BulkPresetExpansionResult.Error)
     }
+
+    @Test
+    fun `expand_digPreset_emitsNonDefaultRecordTypesAndAllowsInlineTypeOverride`() {
+        val catalog = PresetCatalog(
+            presets = listOf(
+                Preset(
+                    id = "dig-mx",
+                    name = "Mail DNS",
+                    feature = PresetFeature.DIG,
+                    source = PresetSource.LOCAL,
+                    configuration = DigPresetConfig(
+                        server = "1.1.1.1",
+                        fqdn = "example.com",
+                        recordTypes = listOf(
+                            io.github.mobilutils.ntp_dig_ping_more.DigRecordType.MX,
+                            io.github.mobilutils.ntp_dig_ping_more.DigRecordType.TXT,
+                        ),
+                    ),
+                ),
+                Preset(
+                    id = "dig-def",
+                    name = "Default DNS",
+                    feature = PresetFeature.DIG,
+                    source = PresetSource.LOCAL,
+                    configuration = DigPresetConfig(
+                        server = "8.8.8.8",
+                        fqdn = "example.com",
+                    ),
+                ),
+            )
+        )
+
+        val mxExp = BulkPresetExpander.expand("dig --preset dig-mx", catalog) as BulkPresetExpansionResult.Expanded
+        assertEquals("dig --type MX,TXT @1.1.1.1 example.com", mxExp.expandedCommand)
+
+        val defExp = BulkPresetExpander.expand("dig --preset dig-def", catalog) as BulkPresetExpansionResult.Expanded
+        assertEquals("dig @8.8.8.8 example.com", defExp.expandedCommand)
+
+        val overrideExp = BulkPresetExpander.expand("dig --preset dig-mx --type CAA", catalog)
+            as BulkPresetExpansionResult.Expanded
+        assertEquals("dig --type CAA @1.1.1.1 example.com", overrideExp.expandedCommand)
+    }
 }
