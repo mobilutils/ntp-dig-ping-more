@@ -851,4 +851,75 @@
     <string name="env_export_include_referenced_label">Include referenced presets</string>
     <string name="env_export_include_referenced_desc">Bundle the tool presets assigned to this environment (non-exportable IT presets stay excluded).</string>
 
+    <!-- Multi-Preset Run-on-All, Workflows & Bulk Comparison -->
+    <string name="preset_mgmt_tab_workflows">Workflows (%1$d)</string>
+    <string name="wf_mgmt_search_hint">Search workflows…</string>
+    <string name="wf_mgmt_cd_create">Create workflow</string>
+    <string name="wf_cd_actions">Workflow actions</string>
+    <string name="wf_mgmt_mdm_diff_summary">%1$d active workflow(s) · +%2$d added · ~%3$d updated · -%4$d removed</string>
+    <string name="wf_mgmt_no_matches">No workflows match the current filter</string>
+    <string name="wf_mgmt_empty_title">No workflows yet</string>
+    <string name="wf_mgmt_empty_desc">Chain presets across tools with optional Sleep delays and Comment notes into repeatable diagnostic workflows.</string>
+    <string name="wf_mgmt_btn_create">Create workflow</string>
+    <string name="wf_mgmt_btn_sample_wf">Load sample workflow</string>
+    <string name="wf_mgmt_msg_sample_loaded">Loaded sample workflow (%1$d preset(s) added)</string>
+    <string name="wf_mgmt_msg_sample_already_present">Sample workflow is already loaded</string>
+
+    <string name="preset_picker_btn_select_multiple">Select multiple</string>
+    <string name="preset_picker_btn_done_select">Done</string>
+    <string name="preset_picker_btn_select_all">Select all</string>
+    <string name="preset_picker_btn_clear_selection">Clear</string>
+    <string name="preset_picker_btn_run_selected">Run on All (%1$d)</string>
+    <string name="preset_picker_btn_run_filtered">Run filtered (%1$d)</string>
+    <string name="preset_mgmt_btn_run_all_feature">Run all (%1$d)</string>
+    <string name="preset_mgmt_cd_multi_select">Select multiple presets</string>
+    <string name="preset_mgmt_btn_run_selected">Run (%1$d)</string>
+    <string name="preset_mgmt_btn_save_workflow">Save as Workflow</string>
+    <string name="env_action_run_all">Run all</string>
+
+    <string name="wf_action_run">Run</string>
+    <string name="wf_action_export_bulk">Export Bulk JSON</string>
+    <string name="wf_steps_count">%1$d step(s)</string>
+    <string name="wf_missing_ref_item">Step %1$d: missing %2$s preset (%3$s)</string>
+    <string name="wf_delete_confirm_title">Delete workflow?</string>
+    <string name="wf_delete_confirm_message">Delete "%1$s"? Referenced presets will not be deleted.</string>
+    <string name="wf_msg_saved">Saved workflow "%1$s"</string>
+    <string name="wf_msg_updated">Updated workflow "%1$s"</string>
+    <string name="wf_msg_deleted">Deleted workflow "%1$s"</string>
+    <string name="wf_dialog_rename_title">Rename workflow</string>
+    <string name="wf_form_title_create">Create workflow</string>
+    <string name="wf_form_title_edit">Edit workflow</string>
+    <string name="wf_field_name_hint">e.g. Site Health Check</string>
+    <string name="wf_form_steps_label">Ordered steps (%1$d)</string>
+    <string name="wf_form_btn_add_preset">+ Preset</string>
+    <string name="wf_form_btn_add_sleep">+ Sleep</string>
+    <string name="wf_form_btn_add_comment">+ Comment</string>
+    <string name="wf_step_sleep_label">Sleep %1$ds</string>
+    <string name="wf_step_comment_label">Comment: %1$s</string>
+    <string name="wf_step_missing_preset">Missing preset (%1$s)</string>
+    <string name="wf_step_label_hint">Step label (optional)</string>
+    <string name="wf_step_args_hint">CLI flags override (optional, e.g. -c 5)</string>
+    <string name="wf_step_sleep_seconds_label">Seconds (1–3600)</string>
+    <string name="wf_step_comment_text_label">Comment text</string>
+    <string name="wf_step_cd_move_up">Move step up</string>
+    <string name="wf_step_cd_move_down">Move step down</string>
+    <string name="wf_step_cd_remove">Remove step</string>
+    <string name="wf_shadowed_mdm_warning">Step %1$d ("%2$s") uses a personal preset whose ID "%3$s" is shadowed by a Managed by IT preset. Running the workflow will use the IT preset unless duplicated.</string>
+    <string name="wf_shadowed_mdm_fix_btn">Duplicate with unique ID</string>
+    <string name="wf_import_summary_counts">Workflows: %1$d new · %2$d skipped · %3$d conflict(s)</string>
+    <string name="wf_import_section_header">Workflows (%1$d)</string>
+    <string name="wf_import_applied_msg">Imported %1$d preset(s), %2$d env(s), %3$d workflow(s) (%4$d updated, %5$d skipped)</string>
+    <string name="wf_export_title">Export Workflow</string>
+    <string name="wf_export_bulk_title">Export Bulk Actions JSON</string>
+    <string name="wf_export_summary_with_workflows">%1$d preset(s) and %2$d workflow(s) ready to export as schemaVersion 1 JSON.</string>
+    <string name="wf_export_summary_all">%1$d preset(s), %2$d env(s), %3$d workflow(s) ready to export as schemaVersion 1 JSON.</string>
+    <string name="wf_export_include_referenced_desc">Bundle the tool presets referenced by this workflow (non-exportable IT presets stay excluded).</string>
+
+    <string name="bulk_comparison_title">Comparison (%1$d tool(s))</string>
+    <string name="bulk_comparison_toggle_expand">Show comparison</string>
+    <string name="bulk_comparison_toggle_collapse">Hide comparison</string>
+    <string name="bulk_source_multi_preset">Multi-Preset (%1$d)</string>
+    <string name="bulk_source_environment">Env: %1$s</string>
+    <string name="bulk_source_workflow">Workflow: %1$s</string>
+
 </resources>

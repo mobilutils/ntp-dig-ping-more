@@ -85,5 +85,50 @@
         "curl": "sample-curl-example"
       }
     }
+  ],
+  "workflows": [
+    {
+      "id": "sample-wf-baseline-health",
+      "name": "Public Baseline Check",
+      "description": "Checks DNS resolution, ICMP latency, NTP clock offset, and HTTPS cert/headers.",
+      "tags": ["sample", "healthcheck"],
+      "steps": [
+        {
+          "type": "comment",
+          "text": "Start baseline diagnostics"
+        },
+        {
+          "type": "preset",
+          "feature": "dig",
+          "presetId": "sample-dig-cloudflare",
+          "label": "Resolve example.com"
+        },
+        {
+          "type": "preset",
+          "feature": "ping",
+          "presetId": "sample-ping-cloudflare",
+          "label": "Ping 1.1.1.1",
+          "args": "-c 3"
+        },
+        {
+          "type": "preset",
+          "feature": "ntp",
+          "presetId": "sample-ntp-pool",
+          "label": "Check NTP offset"
+        },
+        {
+          "type": "preset",
+          "feature": "checkcert",
+          "presetId": "sample-cert-example",
+          "label": "Verify TLS certificate"
+        },
+        {
+          "type": "preset",
+          "feature": "curl",
+          "presetId": "sample-curl-example",
+          "label": "HTTP HEAD probe"
+        }
+      ]
+    }
   ]
 }

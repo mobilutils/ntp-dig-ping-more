@@ -112,4 +112,45 @@ object SamplePresetsProvider {
             updatedAt = nowMillis,
         ),
     )
+
+    fun buildSampleWorkflows(nowMillis: Long): List<PresetWorkflow> = listOf(
+        PresetWorkflow(
+            id = "sample-wf-baseline-health",
+            name = "Public Baseline Check",
+            description = "Checks DNS resolution, ICMP latency, NTP clock offset, and HTTPS cert/headers.",
+            tags = listOf("sample", "healthcheck"),
+            steps = listOf(
+                WorkflowStep.Comment(text = "Start baseline diagnostics"),
+                WorkflowStep.PresetCommand(
+                    feature = PresetFeature.DIG,
+                    presetId = "sample-dig-cloudflare",
+                    label = "Resolve example.com",
+                ),
+                WorkflowStep.PresetCommand(
+                    feature = PresetFeature.PING,
+                    presetId = "sample-ping-cloudflare",
+                    label = "Ping 1.1.1.1",
+                    extraArgs = "-c 3",
+                ),
+                WorkflowStep.PresetCommand(
+                    feature = PresetFeature.NTP,
+                    presetId = "sample-ntp-pool",
+                    label = "Check NTP offset",
+                ),
+                WorkflowStep.PresetCommand(
+                    feature = PresetFeature.HTTPS_CERT,
+                    presetId = "sample-cert-example",
+                    label = "Verify TLS certificate",
+                ),
+                WorkflowStep.PresetCommand(
+                    feature = PresetFeature.CURL,
+                    presetId = "sample-curl-example",
+                    label = "HTTP HEAD probe",
+                ),
+            ),
+            source = PresetSource.LOCAL,
+            createdAt = nowMillis,
+            updatedAt = nowMillis,
+        ),
+    )
 }

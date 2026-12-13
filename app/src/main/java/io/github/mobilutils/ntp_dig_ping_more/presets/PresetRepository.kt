@@ -20,6 +20,9 @@ data class ImportApplySummary(
     val addedEnvironmentsCount: Int = 0,
     val updatedEnvironmentsCount: Int = 0,
     val skippedEnvironmentsCount: Int = 0,
+    val addedWorkflowsCount: Int = 0,
+    val updatedWorkflowsCount: Int = 0,
+    val skippedWorkflowsCount: Int = 0,
 )
 
 data class SampleEnvironmentLoadResult(
@@ -27,10 +30,16 @@ data class SampleEnvironmentLoadResult(
     val addedEnvironments: Int,
 )
 
+data class SampleWorkflowLoadResult(
+    val addedPresets: Int,
+    val addedWorkflows: Int,
+)
+
 private data class ImportUndoSnapshot(
     val fileExistedBefore: Boolean,
     val previousPersonal: List<Preset>,
     val previousPersonalEnvironments: List<PresetEnvironment>,
+    val previousPersonalWorkflows: List<PresetWorkflow>,
     val previousSelections: PresetSelectionData,
 )
 
@@ -58,6 +67,8 @@ class PresetRepository(
     private var managedPresets: List<Preset> = emptyList()
     private var personalEnvironments: List<PresetEnvironment> = emptyList()
     private var managedEnvironments: List<PresetEnvironment> = emptyList()
+    private var personalWorkflows: List<PresetWorkflow> = emptyList()
+    private var managedWorkflows: List<PresetWorkflow> = emptyList()
     private var selectionData: PresetSelectionData = PresetSelectionData()
     private var removedMdmNotices: Map<PresetFeature, String> = emptyMap()
     private var dirtyFeatures: Set<PresetFeature> = emptySet()
@@ -77,6 +88,7 @@ class PresetRepository(
                     val bundle = store.loadBundle()
                     personalPresets = bundle.presets
                     personalEnvironments = bundle.environments
+                    personalWorkflows = bundle.workflows
                     val loadedSelections = selectionStore.read()
                     selectionData = pruneMissingSelections(
                         data = loadedSelections,
@@ -170,7 +182,7 @@ class PresetRepository(
             )
             val validated = PresetValidator.validate(candidate).getOrElse { return@withLock Result.failure(it) }
             val nextPersonal = personalPresets + validated
-            store.saveBundle(nextPersonal, personalEnvironments)
+            store.saveBundle(nextPersonal, personalEnvironments, personalWorkflows)
             personalPresets = nextPersonal
             clearUndoLocked()
 
@@ -217,7 +229,7 @@ class PresetRepository(
                 return@withLock Result.failure(it)
             }
             val nextPersonal = personalPresets.toMutableList().apply { set(index, validated) }
-            store.saveBundle(nextPersonal, personalEnvironments)
+            store.saveBundle(nextPersonal, personalEnvironments, personalWorkflows)
             personalPresets = nextPersonal
             clearUndoLocked()
             publishLocked()
@@ -260,7 +272,7 @@ class PresetRepository(
             )
             val validated = PresetValidator.validate(candidate).getOrElse { return@withLock Result.failure(it) }
             val nextPersonal = personalPresets + validated
-            store.saveBundle(nextPersonal, personalEnvironments)
+            store.saveBundle(nextPersonal, personalEnvironments, personalWorkflows)
             personalPresets = nextPersonal
             clearUndoLocked()
 
@@ -284,7 +296,7 @@ class PresetRepository(
             if (nextPersonal.size == personalPresets.size) {
                 return@withLock Result.failure(NoSuchElementException("Preset not found: ${ref.id}"))
             }
-            store.saveBundle(nextPersonal, personalEnvironments)
+            store.saveBundle(nextPersonal, personalEnvironments, personalWorkflows)
             personalPresets = nextPersonal
             clearUndoLocked()
 
@@ -360,7 +372,7 @@ class PresetRepository(
                 return@withLock Result.failure(it)
             }
             val nextEnvs = personalEnvironments + validated
-            store.saveBundle(personalPresets, nextEnvs)
+            store.saveBundle(personalPresets, nextEnvs, personalWorkflows)
             personalEnvironments = nextEnvs
             clearUndoLocked()
             if (selectAfterCreate) {
@@ -400,7 +412,7 @@ class PresetRepository(
                 return@withLock Result.failure(it)
             }
             val nextEnvs = personalEnvironments.toMutableList().apply { set(index, validated) }
-            store.saveBundle(personalPresets, nextEnvs)
+            store.saveBundle(personalPresets, nextEnvs, personalWorkflows)
             personalEnvironments = nextEnvs
             clearUndoLocked()
             if (reapplyIfActive && selectionData.activeEnvironment == validated.ref) {
@@ -442,7 +454,7 @@ class PresetRepository(
                 return@withLock Result.failure(it)
             }
             val nextEnvs = personalEnvironments + validated
-            store.saveBundle(personalPresets, nextEnvs)
+            store.saveBundle(personalPresets, nextEnvs, personalWorkflows)
             personalEnvironments = nextEnvs
             clearUndoLocked()
             if (selectCopy) {
@@ -464,13 +476,138 @@ class PresetRepository(
             if (nextEnvs.size == personalEnvironments.size) {
                 return@withLock Result.failure(NoSuchElementException("Environment not found: ${ref.id}"))
             }
-            store.saveBundle(personalPresets, nextEnvs)
+            store.saveBundle(personalPresets, nextEnvs, personalWorkflows)
             personalEnvironments = nextEnvs
             clearUndoLocked()
             if (selectionData.activeEnvironment == ref) {
                 selectionData = selectionData.copy(activeEnvironment = null)
                 selectionStore.write(selectionData)
             }
+            publishLocked()
+            Result.success(Unit)
+        }
+    }
+
+    suspend fun createLocalWorkflow(
+        name: String,
+        description: String? = null,
+        tags: List<String> = emptyList(),
+        steps: List<WorkflowStep>,
+    ): Result<PresetWorkflow> {
+        initialized.await()
+        return mutex.withLock {
+            val now = clockMillis()
+            val existingIds = allWorkflowsLocked().map { it.id }.toSet()
+            val candidate = PresetWorkflow(
+                id = PresetIdGenerator.generateWorkflow(existingIds),
+                name = name,
+                description = description,
+                tags = tags,
+                steps = steps,
+                source = PresetSource.LOCAL,
+                createdAt = now,
+                updatedAt = now,
+            )
+            val validated = PresetValidator.validateWorkflow(candidate).getOrElse {
+                return@withLock Result.failure(it)
+            }
+            val nextWorkflows = personalWorkflows + validated
+            store.saveBundle(personalPresets, personalEnvironments, nextWorkflows)
+            personalWorkflows = nextWorkflows
+            clearUndoLocked()
+            publishLocked()
+            Result.success(validated)
+        }
+    }
+
+    suspend fun updateWorkflow(
+        ref: PresetRef,
+        name: String? = null,
+        description: String? = null,
+        updateDescription: Boolean = false,
+        tags: List<String>? = null,
+        steps: List<WorkflowStep>? = null,
+    ): Result<PresetWorkflow> {
+        initialized.await()
+        return mutex.withLock {
+            if (ref.source == PresetSource.MDM) {
+                return@withLock Result.failure(IllegalStateException("Managed MDM workflows cannot be modified"))
+            }
+            val index = personalWorkflows.indexOfFirst { it.source == ref.source && it.id == ref.id }
+            if (index < 0) {
+                return@withLock Result.failure(NoSuchElementException("Workflow not found: ${ref.id}"))
+            }
+            val current = personalWorkflows[index]
+            val candidate = current.copy(
+                name = name ?: current.name,
+                description = if (updateDescription) description else current.description,
+                tags = tags ?: current.tags,
+                steps = steps ?: current.steps,
+                updatedAt = clockMillis(),
+            )
+            val validated = PresetValidator.validateWorkflow(candidate).getOrElse {
+                return@withLock Result.failure(it)
+            }
+            val nextWorkflows = personalWorkflows.toMutableList().apply { set(index, validated) }
+            store.saveBundle(personalPresets, personalEnvironments, nextWorkflows)
+            personalWorkflows = nextWorkflows
+            clearUndoLocked()
+            publishLocked()
+            Result.success(validated)
+        }
+    }
+
+    suspend fun renameWorkflow(ref: PresetRef, newName: String): Result<PresetWorkflow> =
+        updateWorkflow(ref = ref, name = newName)
+
+    suspend fun duplicateWorkflow(
+        ref: PresetRef,
+        newName: String? = null,
+    ): Result<PresetWorkflow> {
+        initialized.await()
+        return mutex.withLock {
+            val original = allWorkflowsLocked().firstOrNull { it.ref == ref }
+                ?: return@withLock Result.failure(NoSuchElementException("Workflow not found: ${ref.id}"))
+            val copyName = (newName ?: "${original.name} (copy)")
+                .trim()
+                .take(PresetValidator.MAX_NAME_LENGTH)
+            val now = clockMillis()
+            val existingIds = allWorkflowsLocked().map { it.id }.toSet()
+            val candidate = PresetWorkflow(
+                id = PresetIdGenerator.generateWorkflow(existingIds),
+                name = copyName,
+                description = original.description,
+                tags = original.tags,
+                steps = original.steps,
+                source = PresetSource.LOCAL,
+                createdAt = now,
+                updatedAt = now,
+            )
+            val validated = PresetValidator.validateWorkflow(candidate).getOrElse {
+                return@withLock Result.failure(it)
+            }
+            val nextWorkflows = personalWorkflows + validated
+            store.saveBundle(personalPresets, personalEnvironments, nextWorkflows)
+            personalWorkflows = nextWorkflows
+            clearUndoLocked()
+            publishLocked()
+            Result.success(validated)
+        }
+    }
+
+    suspend fun deleteWorkflow(ref: PresetRef): Result<Unit> {
+        initialized.await()
+        return mutex.withLock {
+            if (ref.source == PresetSource.MDM) {
+                return@withLock Result.failure(IllegalStateException("Managed MDM workflows cannot be deleted"))
+            }
+            val nextWorkflows = personalWorkflows.filterNot { it.source == ref.source && it.id == ref.id }
+            if (nextWorkflows.size == personalWorkflows.size) {
+                return@withLock Result.failure(NoSuchElementException("Workflow not found: ${ref.id}"))
+            }
+            store.saveBundle(personalPresets, personalEnvironments, nextWorkflows)
+            personalWorkflows = nextWorkflows
+            clearUndoLocked()
             publishLocked()
             Result.success(Unit)
         }
@@ -563,12 +700,13 @@ class PresetRepository(
     }
 
     /**
-     * Atomically replaces both managed ([PresetSource.MDM]) presets and managed environments
-     * without touching user-owned presets/environments.
+     * Atomically replaces managed ([PresetSource.MDM]) presets, environments, and workflows
+     * without touching user-owned items.
      */
     suspend fun replaceManagedCatalog(
         managedPresetsList: List<Preset>,
         managedEnvironmentsList: List<PresetEnvironment>,
+        managedWorkflowsList: List<PresetWorkflow> = emptyList(),
     ) {
         initialized.await()
         mutex.withLock {
@@ -577,6 +715,9 @@ class PresetRepository(
             }
             val validManagedEnvs = managedEnvironmentsList.mapNotNull { candidate ->
                 PresetValidator.validateEnvironment(candidate.copy(source = PresetSource.MDM)).getOrNull()
+            }
+            val validManagedWorkflows = managedWorkflowsList.mapNotNull { candidate ->
+                PresetValidator.validateWorkflow(candidate.copy(source = PresetSource.MDM)).getOrNull()
             }
             val validManagedRefs = validManaged.map { it.ref }.toSet()
             val newlyRemovedByFeature = buildMap {
@@ -592,6 +733,7 @@ class PresetRepository(
             }
             managedPresets = validManaged
             managedEnvironments = validManagedEnvs
+            managedWorkflows = validManagedWorkflows
             val pruned = pruneMissingSelections(
                 data = selectionData,
                 personal = personalPresets,
@@ -618,6 +760,7 @@ class PresetRepository(
             val fileExistedBefore = store.file.exists()
             val previousPersonal = personalPresets
             val previousPersonalEnvironments = personalEnvironments
+            val previousPersonalWorkflows = personalWorkflows
             val previousSelectionData = selectionData
 
             val now = clockMillis()
@@ -631,6 +774,11 @@ class PresetRepository(
             } else {
                 personalEnvironments.toMutableList()
             }
+            val nextPersonalWorkflows = if (preview.mode == PresetImportMode.REPLACE_PERSONAL) {
+                mutableListOf()
+            } else {
+                personalWorkflows.toMutableList()
+            }
 
             fun usedIdsFor(feature: PresetFeature): MutableSet<String> = buildSet {
                 nextPersonal.filter { it.feature == feature }.forEach { add(it.id) }
@@ -640,6 +788,11 @@ class PresetRepository(
             fun usedEnvIds(): MutableSet<String> = buildSet {
                 nextPersonalEnvs.forEach { add(it.id) }
                 managedEnvironments.forEach { add(it.id) }
+            }.toMutableSet()
+
+            fun usedWorkflowIds(): MutableSet<String> = buildSet {
+                nextPersonalWorkflows.forEach { add(it.id) }
+                managedWorkflows.forEach { add(it.id) }
             }.toMutableSet()
 
             var addedCount = 0
@@ -765,16 +918,84 @@ class PresetRepository(
                 addedEnvCount++
             }
 
+            var addedWfCount = 0
+            var updatedWfCount = 0
+            var skippedWfCount = 0
+
+            preview.workflows.forEach { wfItem ->
+                if (wfItem.status == ImportItemStatus.IDENTICAL_SKIPPED) {
+                    skippedWfCount++
+                    return@forEach
+                }
+                val wf = wfItem.parsed.workflow
+                val rewrittenSteps = wf.steps.map { step ->
+                    if (step is WorkflowStep.PresetCommand) {
+                        val rewrittenId = rekeyedPresetIds[step.feature to step.presetId] ?: step.presetId
+                        step.copy(presetId = rewrittenId)
+                    } else {
+                        step
+                    }
+                }
+
+                if (
+                    wfItem.status == ImportItemStatus.CONFLICT &&
+                    wfItem.effectiveResolution == ConflictResolution.UPDATE_EXISTING &&
+                    !wfItem.conflictIsMdm &&
+                    wfItem.existingConflict != null
+                ) {
+                    val existingIdx = nextPersonalWorkflows.indexOfFirst { it.id == wfItem.existingConflict.id }
+                    if (existingIdx >= 0) {
+                        val existing = nextPersonalWorkflows[existingIdx]
+                        val updated = existing.copy(
+                            name = wf.name,
+                            description = wf.description,
+                            tags = wf.tags,
+                            steps = rewrittenSteps,
+                            updatedAt = now,
+                        )
+                        val validated = PresetValidator.validateWorkflow(updated).getOrElse {
+                            return@withLock Result.failure(it)
+                        }
+                        nextPersonalWorkflows[existingIdx] = validated
+                        updatedWfCount++
+                        return@forEach
+                    }
+                }
+
+                val usedIds = usedWorkflowIds()
+                val requestedId = wfItem.parsed.explicitId
+                val finalId = if (requestedId != null && requestedId !in usedIds) {
+                    requestedId
+                } else {
+                    PresetIdGenerator.generateWorkflow(usedIds)
+                }
+                val newWf = wf.copy(
+                    id = finalId,
+                    steps = rewrittenSteps,
+                    source = PresetSource.IMPORTED,
+                    createdAt = now,
+                    updatedAt = now,
+                )
+                val validated = PresetValidator.validateWorkflow(newWf).getOrElse {
+                    return@withLock Result.failure(it)
+                }
+                nextPersonalWorkflows.add(validated)
+                addedWfCount++
+            }
+
             if (
                 addedCount > 0 ||
                 updatedCount > 0 ||
                 addedEnvCount > 0 ||
                 updatedEnvCount > 0 ||
+                addedWfCount > 0 ||
+                updatedWfCount > 0 ||
                 preview.mode == PresetImportMode.REPLACE_PERSONAL
             ) {
-                store.saveBundle(nextPersonal, nextPersonalEnvs)
+                store.saveBundle(nextPersonal, nextPersonalEnvs, nextPersonalWorkflows)
                 personalPresets = nextPersonal
                 personalEnvironments = nextPersonalEnvs
+                personalWorkflows = nextPersonalWorkflows
                 val pruned = pruneMissingSelections(
                     data = selectionData,
                     personal = personalPresets,
@@ -791,6 +1012,7 @@ class PresetRepository(
                     fileExistedBefore = fileExistedBefore,
                     previousPersonal = previousPersonal,
                     previousPersonalEnvironments = previousPersonalEnvironments,
+                    previousPersonalWorkflows = previousPersonalWorkflows,
                     previousSelections = previousSelectionData,
                 )
                 _canUndoLastImport.value = true
@@ -805,6 +1027,9 @@ class PresetRepository(
                     addedEnvironmentsCount = addedEnvCount,
                     updatedEnvironmentsCount = updatedEnvCount,
                     skippedEnvironmentsCount = skippedEnvCount,
+                    addedWorkflowsCount = addedWfCount,
+                    updatedWorkflowsCount = updatedWfCount,
+                    skippedWorkflowsCount = skippedWfCount,
                 )
             )
         }
@@ -818,18 +1043,28 @@ class PresetRepository(
             val restoredBundle = if (snapshot.fileExistedBefore && store.hasBackup()) {
                 store.restoreBundleFromBackup()
             } else {
-                if (snapshot.previousPersonal.isEmpty() && snapshot.previousPersonalEnvironments.isEmpty()) {
+                if (
+                    snapshot.previousPersonal.isEmpty() &&
+                    snapshot.previousPersonalEnvironments.isEmpty() &&
+                    snapshot.previousPersonalWorkflows.isEmpty()
+                ) {
                     store.clearToEmpty()
                 } else {
-                    store.saveBundle(snapshot.previousPersonal, snapshot.previousPersonalEnvironments)
+                    store.saveBundle(
+                        snapshot.previousPersonal,
+                        snapshot.previousPersonalEnvironments,
+                        snapshot.previousPersonalWorkflows,
+                    )
                 }
                 PersonalPresetBundle(
                     presets = snapshot.previousPersonal,
                     environments = snapshot.previousPersonalEnvironments,
+                    workflows = snapshot.previousPersonalWorkflows,
                 )
             }
             personalPresets = restoredBundle.presets
             personalEnvironments = restoredBundle.environments
+            personalWorkflows = restoredBundle.workflows
             selectionData = pruneMissingSelections(
                 data = snapshot.previousSelections,
                 personal = personalPresets,
@@ -873,7 +1108,7 @@ class PresetRepository(
                 added++
             }
             if (added > 0) {
-                store.saveBundle(nextPersonal, personalEnvironments)
+                store.saveBundle(nextPersonal, personalEnvironments, personalWorkflows)
                 personalPresets = nextPersonal
                 clearUndoLocked()
                 publishLocked()
@@ -933,13 +1168,75 @@ class PresetRepository(
             }
 
             if (addedPresets > 0 || addedEnvs > 0) {
-                store.saveBundle(nextPersonal, nextEnvs)
+                store.saveBundle(nextPersonal, nextEnvs, personalWorkflows)
                 personalPresets = nextPersonal
                 personalEnvironments = nextEnvs
                 clearUndoLocked()
                 publishLocked()
             }
             Result.success(SampleEnvironmentLoadResult(addedPresets = addedPresets, addedEnvironments = addedEnvs))
+        }
+    }
+
+    suspend fun loadSampleWorkflow(): Result<SampleWorkflowLoadResult> {
+        initialized.await()
+        return mutex.withLock {
+            val now = clockMillis()
+            val sampleWorkflows = SamplePresetsProvider.buildSampleWorkflows(now)
+            val samplePresetsByPair = SamplePresetsProvider.buildSamplePresets(now)
+                .associateBy { it.feature to it.id }
+
+            val nextPersonal = personalPresets.toMutableList()
+            val nextWorkflows = personalWorkflows.toMutableList()
+            var addedPresets = 0
+            var addedWorkflows = 0
+
+            sampleWorkflows.forEach { sampleWf ->
+                sampleWf.referencedPresetPairs().forEach { (feature, presetId) ->
+                    val hasId = (managedPresets + nextPersonal).any {
+                        it.feature == feature && it.id == presetId
+                    }
+                    if (!hasId) {
+                        val samplePreset = samplePresetsByPair[feature to presetId] ?: return@forEach
+                        val validatedPreset = PresetValidator.validate(samplePreset).getOrElse {
+                            return@withLock Result.failure(it)
+                        }
+                        nextPersonal.add(validatedPreset)
+                        addedPresets++
+                    }
+                }
+
+                val wfExists = (managedWorkflows + nextWorkflows).any { existing ->
+                    existing.id == sampleWf.id || (
+                        existing.name == sampleWf.name &&
+                            existing.description == sampleWf.description &&
+                            existing.tags == sampleWf.tags &&
+                            existing.steps == sampleWf.steps
+                        )
+                }
+                if (!wfExists) {
+                    val usedIds = (managedWorkflows + nextWorkflows).map { it.id }.toSet()
+                    val finalId = if (sampleWf.id !in usedIds) {
+                        sampleWf.id
+                    } else {
+                        PresetIdGenerator.generateWorkflow(usedIds)
+                    }
+                    val validatedWf = PresetValidator.validateWorkflow(sampleWf.copy(id = finalId)).getOrElse {
+                        return@withLock Result.failure(it)
+                    }
+                    nextWorkflows.add(validatedWf)
+                    addedWorkflows++
+                }
+            }
+
+            if (addedPresets > 0 || addedWorkflows > 0) {
+                store.saveBundle(nextPersonal, personalEnvironments, nextWorkflows)
+                personalPresets = nextPersonal
+                personalWorkflows = nextWorkflows
+                clearUndoLocked()
+                publishLocked()
+            }
+            Result.success(SampleWorkflowLoadResult(addedPresets = addedPresets, addedWorkflows = addedWorkflows))
         }
     }
 
@@ -954,6 +1251,9 @@ class PresetRepository(
     private fun allEnvironmentsLocked(): List<PresetEnvironment> =
         managedEnvironments + personalEnvironments
 
+    private fun allWorkflowsLocked(): List<PresetWorkflow> =
+        managedWorkflows + personalWorkflows
+
     private fun publishLocked() {
         _catalog.value = PresetCatalog(
             presets = allPresetsLocked(),
@@ -965,6 +1265,7 @@ class PresetRepository(
             activeEnvironment = selectionData.activeEnvironment,
             dirtyFeatures = dirtyFeatures,
             featureReapplyVersions = featureReapplyVersions,
+            workflows = allWorkflowsLocked(),
         )
     }
 

@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,10 +27,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmarks
@@ -43,10 +46,12 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Warning
@@ -56,6 +61,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -124,6 +130,7 @@ fun PresetManagementScreen(
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     val snackbarHostState = LocalAppSnackbarHostState.current
+    val onRunCompiledBulk = LocalRunCompiledBulk.current
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(initialTab) {
@@ -141,7 +148,27 @@ fun PresetManagementScreen(
     var editingEnvironment by remember { mutableStateOf<PresetEnvironment?>(null) }
     var renamingEnvironment by remember { mutableStateOf<PresetEnvironment?>(null) }
     var pendingDeleteEnvironment by remember { mutableStateOf<PresetEnvironment?>(null) }
+    var workflowDraftInit by remember { mutableStateOf<WorkflowDraftInit?>(null) }
+    var renamingWorkflow by remember { mutableStateOf<PresetWorkflow?>(null) }
+    var pendingDeleteWorkflow by remember { mutableStateOf<PresetWorkflow?>(null) }
+    var pendingBulkJsonExport by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var multiSelectMode by remember { mutableStateOf(false) }
+    var selectedPresetOrder by remember { mutableStateOf<List<PresetRef>>(emptyList()) }
     var showPasteDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.activeTab) {
+        if (uiState.activeTab != PresetMgmtTab.PRESETS && multiSelectMode) {
+            multiSelectMode = false
+            selectedPresetOrder = emptyList()
+        }
+    }
+
+    val presetByRef = remember(uiState.catalogPresets) {
+        uiState.catalogPresets.associateBy { it.ref }
+    }
+    val validSelectedPresetOrder = remember(selectedPresetOrder, presetByRef) {
+        selectedPresetOrder.filter { it in presetByRef }
+    }
 
     val importFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -191,6 +218,30 @@ fun PresetManagementScreen(
         }
     }
 
+    val exportBulkFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        val payload = pendingBulkJsonExport?.third
+        if (uri != null && payload != null) {
+            scope.launch {
+                val res = LogExporter.writeToSafUri(context, uri, payload)
+                res.onSuccess {
+                    pendingBulkJsonExport = null
+                    snackbarHostState?.showSnackbar(
+                        context.getString(R.string.preset_export_saved_msg)
+                    )
+                }.onFailure { err ->
+                    snackbarHostState?.showSnackbar(
+                        context.getString(
+                            R.string.preset_export_save_failed_msg,
+                            err.message ?: "Unknown error",
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     LaunchedEffect(viewModel) {
         viewModel.snackbarEvents.collect { event ->
             val msg = event.message.resolve(context)
@@ -211,15 +262,17 @@ fun PresetManagementScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // ── Segmented Toggle: Presets | Environments ──────────────────────────
+        // ── Segmented Toggle: Presets | Environments | Workflows ─────────────
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
             SegmentedButton(
                 selected = uiState.activeTab == PresetMgmtTab.PRESETS,
                 onClick = { viewModel.selectTab(PresetMgmtTab.PRESETS) },
-                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                icon = {},
                 label = {
                     Text(
                         text = stringResource(R.string.preset_mgmt_tab_presets, uiState.totalCount),
+                        style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -228,10 +281,26 @@ fun PresetManagementScreen(
             SegmentedButton(
                 selected = uiState.activeTab == PresetMgmtTab.ENVIRONMENTS,
                 onClick = { viewModel.selectTab(PresetMgmtTab.ENVIRONMENTS) },
-                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                icon = {},
                 label = {
                     Text(
                         text = stringResource(R.string.preset_mgmt_tab_environments, uiState.totalEnvironmentCount),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
+            SegmentedButton(
+                selected = uiState.activeTab == PresetMgmtTab.WORKFLOWS,
+                onClick = { viewModel.selectTab(PresetMgmtTab.WORKFLOWS) },
+                shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                icon = {},
+                label = {
+                    Text(
+                        text = stringResource(R.string.preset_mgmt_tab_workflows, uiState.totalWorkflowCount),
+                        style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -251,10 +320,10 @@ fun PresetManagementScreen(
                 placeholder = {
                     Text(
                         stringResource(
-                            if (uiState.activeTab == PresetMgmtTab.ENVIRONMENTS) {
-                                R.string.env_mgmt_search_hint
-                            } else {
-                                R.string.preset_mgmt_search_hint
+                            when (uiState.activeTab) {
+                                PresetMgmtTab.ENVIRONMENTS -> R.string.env_mgmt_search_hint
+                                PresetMgmtTab.WORKFLOWS -> R.string.wf_mgmt_search_hint
+                                PresetMgmtTab.PRESETS -> R.string.preset_mgmt_search_hint
                             }
                         )
                     )
@@ -271,12 +340,29 @@ fun PresetManagementScreen(
                 modifier = Modifier.weight(1f),
             )
 
+            if (uiState.activeTab == PresetMgmtTab.PRESETS && uiState.totalCount >= 2) {
+                FilledTonalButton(
+                    onClick = {
+                        multiSelectMode = !multiSelectMode
+                        if (!multiSelectMode) selectedPresetOrder = emptyList()
+                    },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                    modifier = Modifier.testTag(PresetTestTags.MANAGEMENT_MULTI_SELECT_TOGGLE),
+                ) {
+                    Icon(
+                        imageVector = if (multiSelectMode) Icons.Filled.Check else Icons.Filled.SelectAll,
+                        contentDescription = stringResource(R.string.preset_mgmt_cd_multi_select),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
             FilledTonalButton(
                 onClick = {
-                    if (uiState.activeTab == PresetMgmtTab.ENVIRONMENTS) {
-                        showCreateEnvDialog = true
-                    } else {
-                        showCreateDialog = true
+                    when (uiState.activeTab) {
+                        PresetMgmtTab.ENVIRONMENTS -> showCreateEnvDialog = true
+                        PresetMgmtTab.WORKFLOWS -> workflowDraftInit = WorkflowDraftInit()
+                        PresetMgmtTab.PRESETS -> showCreateDialog = true
                     }
                 },
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
@@ -284,10 +370,10 @@ fun PresetManagementScreen(
                 Icon(
                     imageVector = Icons.Filled.Add,
                     contentDescription = stringResource(
-                        if (uiState.activeTab == PresetMgmtTab.ENVIRONMENTS) {
-                            R.string.env_mgmt_cd_create
-                        } else {
-                            R.string.preset_mgmt_cd_create
+                        when (uiState.activeTab) {
+                            PresetMgmtTab.ENVIRONMENTS -> R.string.env_mgmt_cd_create
+                            PresetMgmtTab.WORKFLOWS -> R.string.wf_mgmt_cd_create
+                            PresetMgmtTab.PRESETS -> R.string.preset_mgmt_cd_create
                         }
                     ),
                     modifier = Modifier.size(20.dp),
@@ -363,7 +449,13 @@ fun PresetManagementScreen(
 
         // ── MDM Managed Status Card (when managed or diagnostic error/diff exists) ──
         val diag = uiState.mdmDiagnostics
-        if (uiState.managedCount > 0 || uiState.managedEnvironmentCount > 0 || diag.lastParseError != null || diag.lastDiff != null) {
+        if (
+            uiState.managedCount > 0 ||
+            uiState.managedEnvironmentCount > 0 ||
+            uiState.managedWorkflowCount > 0 ||
+            diag.lastParseError != null ||
+            diag.lastDiff != null
+        ) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                 modifier = Modifier.fillMaxWidth(),
@@ -415,6 +507,20 @@ fun PresetManagementScreen(
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
                     }
+                    val hasWfDiff = diff != null && (diff.workflowAdded > 0 || diff.workflowUpdated > 0 || diff.workflowRemoved > 0)
+                    if (uiState.managedWorkflowCount > 0 || hasWfDiff) {
+                        Text(
+                            text = stringResource(
+                                R.string.wf_mgmt_mdm_diff_summary,
+                                uiState.managedWorkflowCount,
+                                diff?.workflowAdded ?: 0,
+                                diff?.workflowUpdated ?: 0,
+                                diff?.workflowRemoved ?: 0,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
                     diag.lastParseError?.let { err ->
                         Text(
                             text = stringResource(R.string.preset_mgmt_mdm_parse_error, err),
@@ -427,10 +533,10 @@ fun PresetManagementScreen(
         }
 
         // ── Source & Tag Filters ─────────────────────────────────────────────
-        val hasItemsInTab = if (uiState.activeTab == PresetMgmtTab.ENVIRONMENTS) {
-            uiState.totalEnvironmentCount > 0
-        } else {
-            uiState.totalCount > 0
+        val hasItemsInTab = when (uiState.activeTab) {
+            PresetMgmtTab.ENVIRONMENTS -> uiState.totalEnvironmentCount > 0
+            PresetMgmtTab.WORKFLOWS -> uiState.totalWorkflowCount > 0
+            PresetMgmtTab.PRESETS -> uiState.totalCount > 0
         }
         if (hasItemsInTab) {
             Row(
@@ -464,7 +570,10 @@ fun PresetManagementScreen(
                 )
             }
 
-            if (uiState.activeTab == PresetMgmtTab.PRESETS && uiState.availableTags.isNotEmpty()) {
+            if (
+                (uiState.activeTab == PresetMgmtTab.PRESETS || uiState.activeTab == PresetMgmtTab.WORKFLOWS) &&
+                uiState.availableTags.isNotEmpty()
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -487,7 +596,7 @@ fun PresetManagementScreen(
             }
         }
 
-        // ── Main Content: Presets vs Environments ────────────────────────────
+        // ── Main Content: Presets vs Environments vs Workflows ───────────────
         if (uiState.activeTab == PresetMgmtTab.ENVIRONMENTS) {
             if (uiState.totalEnvironmentCount == 0) {
                 EmptyEnvironmentsState(
@@ -525,6 +634,7 @@ fun PresetManagementScreen(
                     ) { env ->
                         val isActive = env.ref == uiState.activeEnvironmentRef
                         val missing = uiState.environmentMissingRefs[env.ref].orEmpty()
+                        val envRunLabel = stringResource(R.string.bulk_source_environment, env.name)
                         EnvironmentListCard(
                             environment = env,
                             catalogPresets = uiState.catalogPresets,
@@ -534,6 +644,17 @@ fun PresetManagementScreen(
                             onActivate = { viewModel.selectEnvironment(env.ref) },
                             onReapply = { viewModel.selectEnvironment(env.ref, forceReapply = true) },
                             onDeactivate = { viewModel.selectEnvironment(null) },
+                            onRunAll = if (onRunCompiledBulk != null && env.selections.isNotEmpty()) {
+                                {
+                                    val config = PresetBulkCompiler.compileEnvironmentRun(
+                                        environment = env,
+                                        catalog = uiState.catalogSnapshot,
+                                    )
+                                    onRunCompiledBulk(
+                                        CompiledBulkLaunch(config = config, sourceLabel = envRunLabel, autoRun = true)
+                                    )
+                                }
+                            } else null,
                             onRename = { renamingEnvironment = env },
                             onEdit = { editingEnvironment = env },
                             onDuplicate = { viewModel.duplicateEnvironment(env) },
@@ -545,6 +666,86 @@ fun PresetManagementScreen(
                                 )
                             },
                             onDelete = { pendingDeleteEnvironment = env },
+                        )
+                    }
+                }
+            }
+        } else if (uiState.activeTab == PresetMgmtTab.WORKFLOWS) {
+            if (uiState.totalWorkflowCount == 0) {
+                EmptyWorkflowsState(
+                    onCreate = { workflowDraftInit = WorkflowDraftInit() },
+                    onLoadSampleWorkflow = viewModel::loadSampleWorkflow,
+                    onImportFile = { importFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                    onPasteJson = { showPasteDialog = true },
+                )
+            } else if (uiState.filteredWorkflows.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.wf_mgmt_no_matches),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .testTag(PresetTestTags.WORKFLOW_MANAGEMENT_LIST),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                ) {
+                    items(
+                        items = uiState.filteredWorkflows,
+                        key = { "wf_${it.ref.toStorageKey()}" },
+                        contentType = { "workflow_row" },
+                    ) { wf ->
+                        val missing = uiState.workflowMissingRefs[wf.ref].orEmpty()
+                        val wfRunLabel = stringResource(R.string.bulk_source_workflow, wf.name)
+                        WorkflowListCard(
+                            workflow = wf,
+                            catalog = uiState.catalogSnapshot,
+                            missingRefs = missing,
+                            onRun = {
+                                val config = PresetBulkCompiler.compileWorkflowRun(
+                                    workflow = wf,
+                                    catalog = uiState.catalogSnapshot,
+                                )
+                                onRunCompiledBulk?.invoke(
+                                    CompiledBulkLaunch(config = config, sourceLabel = wfRunLabel, autoRun = true)
+                                )
+                            },
+                            onRename = { renamingWorkflow = wf },
+                            onEdit = { workflowDraftInit = WorkflowDraftInit(editingWorkflow = wf) },
+                            onDuplicate = { viewModel.duplicateWorkflow(wf) },
+                            onExportPresetPack = {
+                                viewModel.prepareExport(
+                                    includeManaged = wf.source == PresetSource.MDM,
+                                    singleWorkflow = wf,
+                                    includeReferencedPresets = true,
+                                )
+                            },
+                            onExportBulkJson = {
+                                val compiled = PresetBulkCompiler.compileWorkflowRun(
+                                    workflow = wf,
+                                    catalog = uiState.catalogSnapshot,
+                                )
+                                val slug = wf.name.trim().lowercase()
+                                    .replace(Regex("[^a-z0-9]+"), "-")
+                                    .trim('-')
+                                    .ifEmpty { wf.id }
+                                pendingBulkJsonExport = Triple(
+                                    wf.name,
+                                    "ntp-dig-ping-bulk-$slug.json",
+                                    PresetBulkCompiler.toBulkJson(compiled),
+                                )
+                            },
+                            onDelete = { pendingDeleteWorkflow = wf },
                         )
                     }
                 }
@@ -570,6 +771,9 @@ fun PresetManagementScreen(
                 )
             }
         } else {
+            val orderedVisiblePresets = remember(uiState.groupedPresets) {
+                uiState.groupedPresets.values.flatten()
+            }
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -593,6 +797,39 @@ fun PresetManagementScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary,
                             )
+                            if (!multiSelectMode && presetsForFeature.size >= 2 && onRunCompiledBulk != null) {
+                                val runLabel = stringResource(R.string.bulk_source_multi_preset, presetsForFeature.size)
+                                TextButton(
+                                    onClick = {
+                                        val config = PresetBulkCompiler.compileMultiPresetRun(
+                                            presets = presetsForFeature,
+                                            catalog = uiState.catalogSnapshot,
+                                        )
+                                        onRunCompiledBulk(
+                                            CompiledBulkLaunch(
+                                                config = config,
+                                                sourceLabel = runLabel,
+                                                autoRun = true,
+                                            )
+                                        )
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PlayArrow,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = stringResource(
+                                            R.string.preset_mgmt_btn_run_all_feature,
+                                            presetsForFeature.size,
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
                         }
                     }
                     items(
@@ -600,15 +837,145 @@ fun PresetManagementScreen(
                         key = { it.ref.toStorageKey() },
                         contentType = { "preset_row" },
                     ) { preset ->
+                        val selectionIdx = if (multiSelectMode) {
+                            val idx = validSelectedPresetOrder.indexOf(preset.ref)
+                            if (idx >= 0) idx + 1 else null
+                        } else {
+                            null
+                        }
                         ManagedPresetListCard(
                             preset = preset,
                             isPinned = preset.ref in uiState.pinnedRefs,
+                            multiSelectMode = multiSelectMode,
+                            selectionOrderNumber = selectionIdx,
+                            onToggleSelect = {
+                                selectedPresetOrder = if (preset.ref in validSelectedPresetOrder) {
+                                    validSelectedPresetOrder - preset.ref
+                                } else {
+                                    validSelectedPresetOrder + preset.ref
+                                }
+                            },
                             onTogglePin = { viewModel.togglePin(preset) },
                             onDuplicate = { viewModel.duplicatePreset(preset) },
                             onRename = { renamingPreset = preset },
                             onEdit = { editingPreset = preset },
                             onDelete = { pendingDeletePreset = preset },
                         )
+                    }
+                }
+            }
+
+            if (multiSelectMode) {
+                val selectedPresets = validSelectedPresetOrder.mapNotNull { presetByRef[it] }
+                val runLabel = stringResource(R.string.bulk_source_multi_preset, selectedPresets.size)
+                Surface(
+                    tonalElevation = 3.dp,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val currentSet = validSelectedPresetOrder.toSet()
+                                    val appended = orderedVisiblePresets.map { it.ref }.filter { it !in currentSet }
+                                    selectedPresetOrder = validSelectedPresetOrder + appended
+                                },
+                                enabled = orderedVisiblePresets.isNotEmpty(),
+                            ) {
+                                Text(stringResource(R.string.preset_picker_btn_select_all))
+                            }
+                            if (validSelectedPresetOrder.isNotEmpty()) {
+                                TextButton(onClick = { selectedPresetOrder = emptyList() }) {
+                                    Text(stringResource(R.string.preset_picker_btn_clear_selection))
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (onRunCompiledBulk != null) {
+                                Button(
+                                    onClick = {
+                                        val config = PresetBulkCompiler.compileMultiPresetRun(
+                                            presets = selectedPresets,
+                                            catalog = uiState.catalogSnapshot,
+                                        )
+                                        multiSelectMode = false
+                                        selectedPresetOrder = emptyList()
+                                        onRunCompiledBulk(
+                                            CompiledBulkLaunch(
+                                                config = config,
+                                                sourceLabel = runLabel,
+                                                autoRun = true,
+                                            )
+                                        )
+                                    },
+                                    enabled = selectedPresets.isNotEmpty(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag(PresetTestTags.MANAGEMENT_RUN_SELECTED_BUTTON),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PlayArrow,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = stringResource(
+                                            R.string.preset_mgmt_btn_run_selected,
+                                            selectedPresets.size,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    val draftSteps = selectedPresets.map { preset ->
+                                        WorkflowStep.PresetCommand(
+                                            feature = preset.feature,
+                                            presetId = preset.id,
+                                            label = preset.name,
+                                        )
+                                    }
+                                    val selectedMap = selectedPresets.withIndex().associate { (i, p) -> i to p }
+                                    workflowDraftInit = WorkflowDraftInit(
+                                        editingWorkflow = null,
+                                        initialSteps = draftSteps,
+                                        initialSelectedPresetsByStep = selectedMap,
+                                    )
+                                },
+                                enabled = selectedPresets.isNotEmpty(),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag(PresetTestTags.MANAGEMENT_SAVE_WORKFLOW_BUTTON),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = stringResource(R.string.preset_mgmt_btn_save_workflow),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -739,6 +1106,110 @@ fun PresetManagementScreen(
         )
     }
 
+    // ── Create / Edit Workflow Dialog ────────────────────────────────────────
+    workflowDraftInit?.let { draftInit ->
+        WorkflowFormDialog(
+            draftInit = draftInit,
+            catalog = uiState.catalogSnapshot,
+            onDismiss = { workflowDraftInit = null },
+            onDuplicateShadowedPreset = { personalPreset, onDuplicated ->
+                viewModel.duplicatePresetForStep(personalPreset, onDuplicated)
+            },
+            onSave = { name, desc, tags, steps ->
+                val editing = draftInit.editingWorkflow
+                if (editing != null) {
+                    viewModel.updateWorkflow(editing, name, desc, tags, steps)
+                } else {
+                    viewModel.createWorkflow(name, desc, tags, steps)
+                    if (multiSelectMode) {
+                        multiSelectMode = false
+                        selectedPresetOrder = emptyList()
+                        viewModel.selectTab(PresetMgmtTab.WORKFLOWS)
+                    }
+                }
+                workflowDraftInit = null
+            },
+        )
+    }
+
+    // ── Quick Rename Workflow Dialog ─────────────────────────────────────────
+    renamingWorkflow?.let { toRename ->
+        RenameItemDialog(
+            titleRes = R.string.wf_dialog_rename_title,
+            initialName = toRename.name,
+            onDismiss = { renamingWorkflow = null },
+            onConfirm = { newName ->
+                viewModel.renameWorkflow(toRename, newName)
+                renamingWorkflow = null
+            },
+        )
+    }
+
+    // ── Delete Workflow Confirmation ─────────────────────────────────────────
+    pendingDeleteWorkflow?.let { toDelete ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteWorkflow = null },
+            title = { Text(stringResource(R.string.wf_delete_confirm_title)) },
+            text = { Text(stringResource(R.string.wf_delete_confirm_message, toDelete.name)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteWorkflow(toDelete)
+                        pendingDeleteWorkflow = null
+                    }
+                ) {
+                    Text(
+                        text = stringResource(R.string.preset_action_delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteWorkflow = null }) {
+                    Text(stringResource(R.string.common_btn_cancel))
+                }
+            },
+        )
+    }
+
+    // ── Bulk Actions JSON Export Dialog ──────────────────────────────────────
+    pendingBulkJsonExport?.let { (wfName, fileName, jsonContent) ->
+        BulkJsonExportDialog(
+            workflowName = wfName,
+            json = jsonContent,
+            onDismiss = { pendingBulkJsonExport = null },
+            onSaveToFile = { exportBulkFileLauncher.launch(fileName) },
+            onCopyJson = {
+                copyTextToClipboard(context, jsonContent)
+                pendingBulkJsonExport = null
+                scope.launch {
+                    snackbarHostState?.showSnackbar(context.getString(R.string.preset_export_copied_msg))
+                }
+            },
+            onShareJson = {
+                scope.launch {
+                    runCatching {
+                        val intent = LogExporter.createShareIntent(
+                            context = context,
+                            content = jsonContent,
+                            chooserTitle = context.getString(R.string.preset_export_btn_share),
+                            fileName = fileName,
+                        )
+                        pendingBulkJsonExport = null
+                        context.startActivity(intent)
+                    }.onFailure { err ->
+                        snackbarHostState?.showSnackbar(
+                            context.getString(
+                                R.string.preset_export_save_failed_msg,
+                                err.message ?: "Unknown error",
+                            )
+                        )
+                    }
+                }
+            },
+        )
+    }
+
     // ── Paste JSON Import Dialog ─────────────────────────────────────────────
     if (showPasteDialog) {
         PasteImportJsonDialog(
@@ -779,6 +1250,7 @@ fun PresetManagementScreen(
             onGlobalConflictResolutionChange = viewModel::setGlobalConflictResolution,
             onItemConflictResolutionChange = viewModel::overrideItemConflictResolution,
             onEnvConflictResolutionChange = viewModel::overrideEnvironmentConflictResolution,
+            onWorkflowConflictResolutionChange = viewModel::overrideWorkflowConflictResolution,
             onApply = viewModel::applyImportPreview,
         )
     }
@@ -820,6 +1292,7 @@ fun PresetManagementScreen(
                 exportResult = exportResult,
                 includeManaged = uiState.exportIncludesManaged,
                 isEnvironmentExport = uiState.exportSingleEnvironment != null,
+                isWorkflowExport = uiState.exportSingleWorkflow != null,
                 includeReferencedPresets = uiState.exportIncludeReferencedPresets,
                 onToggleIncludeReferencedPresets = viewModel::setExportIncludeReferencedPresets,
                 onDismiss = viewModel::dismissExportDialog,
@@ -827,6 +1300,7 @@ fun PresetManagementScreen(
                     exportFileLauncher.launch(
                         exportFileName(
                             singleEnvironment = uiState.exportSingleEnvironment,
+                            singleWorkflow = uiState.exportSingleWorkflow,
                             includeManaged = uiState.exportIncludesManaged,
                         )
                     )
@@ -844,6 +1318,7 @@ fun PresetManagementScreen(
                     scope.launch {
                         val fileName = exportFileName(
                             singleEnvironment = uiState.exportSingleEnvironment,
+                            singleWorkflow = uiState.exportSingleWorkflow,
                             includeManaged = uiState.exportIncludesManaged,
                         )
                         runCatching {
@@ -930,6 +1405,9 @@ private fun EmptyPresetsState(
 private fun ManagedPresetListCard(
     preset: Preset,
     isPinned: Boolean,
+    multiSelectMode: Boolean = false,
+    selectionOrderNumber: Int? = null,
+    onToggleSelect: () -> Unit = {},
     onTogglePin: () -> Unit,
     onDuplicate: () -> Unit,
     onRename: () -> Unit,
@@ -938,19 +1416,59 @@ private fun ManagedPresetListCard(
 ) {
     var showMenu by remember { mutableStateOf(false) }
     val isCurlInsecure = (preset.configuration as? CurlPresetConfig)?.hasInsecureFlag == true
+    val isChecked = selectionOrderNumber != null
 
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
-        modifier = Modifier.fillMaxWidth(),
+        color = if (isChecked) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+        },
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isChecked) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+            },
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (multiSelectMode) Modifier.clickable(onClick = onToggleSelect) else Modifier),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(
+                    start = if (multiSelectMode) 4.dp else 12.dp,
+                    end = 12.dp,
+                    top = 10.dp,
+                    bottom = 10.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (multiSelectMode) {
+                Checkbox(
+                    checked = isChecked,
+                    onCheckedChange = { onToggleSelect() },
+                )
+                if (selectionOrderNumber != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                    ) {
+                        Text(
+                            text = selectionOrderNumber.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
+            }
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -1039,71 +1557,73 @@ private fun ManagedPresetListCard(
                 }
             }
 
-            IconButton(onClick = onTogglePin) {
-                Icon(
-                    imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                    contentDescription = stringResource(
-                        if (isPinned) R.string.preset_cd_unpin else R.string.preset_cd_pin
-                    ),
-                    tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            Box {
-                IconButton(onClick = { showMenu = true }) {
+            if (!multiSelectMode) {
+                IconButton(onClick = onTogglePin) {
                     Icon(
-                        imageVector = Icons.Filled.MoreVert,
-                        contentDescription = stringResource(R.string.preset_cd_actions),
+                        imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                        contentDescription = stringResource(
+                            if (isPinned) R.string.preset_cd_unpin else R.string.preset_cd_pin
+                        ),
+                        tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                DropdownMenu(
-                    expanded = showMenu,
-                    onDismissRequest = { showMenu = false },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.preset_action_duplicate)) },
-                        leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
-                        onClick = {
-                            showMenu = false
-                            onDuplicate()
-                        },
-                    )
-                    if (!preset.isProtected) {
+
+                Box {
+                    IconButton(onClick = { showMenu = true }) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = stringResource(R.string.preset_cd_actions),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false },
+                    ) {
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.preset_action_rename)) },
-                            leadingIcon = { Icon(Icons.Filled.DriveFileRenameOutline, contentDescription = null) },
+                            text = { Text(stringResource(R.string.preset_action_duplicate)) },
+                            leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
                             onClick = {
                                 showMenu = false
-                                onRename()
+                                onDuplicate()
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.preset_action_edit)) },
-                            leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
-                            onClick = {
-                                showMenu = false
-                                onEdit()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = stringResource(R.string.preset_action_delete),
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Filled.Delete,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                )
-                            },
-                            onClick = {
-                                showMenu = false
-                                onDelete()
-                            },
-                        )
+                        if (!preset.isProtected) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.preset_action_rename)) },
+                                leadingIcon = { Icon(Icons.Filled.DriveFileRenameOutline, contentDescription = null) },
+                                onClick = {
+                                    showMenu = false
+                                    onRename()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.preset_action_edit)) },
+                                leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                onClick = {
+                                    showMenu = false
+                                    onEdit()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.preset_action_delete),
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.Delete,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    onDelete()
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -1758,6 +2278,7 @@ private fun ImportPreviewDialog(
     onGlobalConflictResolutionChange: (ConflictResolution) -> Unit,
     onItemConflictResolutionChange: (String, ConflictResolution) -> Unit,
     onEnvConflictResolutionChange: (String, ConflictResolution) -> Unit,
+    onWorkflowConflictResolutionChange: (String, ConflictResolution) -> Unit,
     onApply: () -> Unit,
 ) {
     AlertDialog(
@@ -1820,6 +2341,19 @@ private fun ImportPreviewDialog(
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
+                        if (preview.workflowCount > 0) {
+                            Text(
+                                text = stringResource(
+                                    R.string.wf_import_summary_counts,
+                                    preview.newWorkflowCount,
+                                    preview.skippedWorkflowCount,
+                                    preview.conflictWorkflowCount,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
 
                         // Per-feature count chips
                         if (preview.perFeatureCounts.isNotEmpty()) {
@@ -1839,7 +2373,7 @@ private fun ImportPreviewDialog(
                         }
 
                         // Batch conflict toggle when personal conflicts exist
-                        if (preview.personalConflictCount + preview.personalEnvironmentConflictCount > 0) {
+                        if (preview.personalConflictCount + preview.personalEnvironmentConflictCount + preview.personalWorkflowConflictCount > 0) {
                             Text(
                                 text = stringResource(R.string.preset_import_conflict_all_label),
                                 style = MaterialTheme.typography.labelMedium,
@@ -2078,6 +2612,101 @@ private fun ImportPreviewDialog(
                         }
                     }
                 }
+
+                if (preview.workflows.isNotEmpty()) {
+                    item(key = "wf_header", contentType = "wf_header") {
+                        Text(
+                            text = stringResource(R.string.wf_import_section_header, preview.workflows.size),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    items(
+                        items = preview.workflows,
+                        key = { it.key },
+                        contentType = { "preview_wf" },
+                    ) { wfItem ->
+                        val wf = wfItem.parsed.workflow
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${wf.name} (${wf.steps.size})",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(
+                                        when (wfItem.status) {
+                                            ImportItemStatus.NEW -> R.string.preset_import_status_new
+                                            ImportItemStatus.IDENTICAL_SKIPPED -> R.string.preset_import_status_skipped
+                                            ImportItemStatus.CONFLICT -> R.string.preset_import_status_conflict
+                                        }
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = when (wfItem.status) {
+                                        ImportItemStatus.NEW -> MaterialTheme.colorScheme.primary
+                                        ImportItemStatus.IDENTICAL_SKIPPED -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        ImportItemStatus.CONFLICT -> MaterialTheme.colorScheme.error
+                                    },
+                                )
+                            }
+                            if (wfItem.missingReferences.isNotEmpty()) {
+                                wfItem.missingReferences.forEach { missing ->
+                                    Text(
+                                        text = stringResource(
+                                            R.string.wf_missing_ref_item,
+                                            missing.stepIndex + 1,
+                                            stringResource(featureLabelRes(missing.feature)),
+                                            missing.presetId,
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                            if (wfItem.status == ImportItemStatus.CONFLICT) {
+                                if (wfItem.conflictIsMdm) {
+                                    Text(
+                                        text = stringResource(R.string.preset_import_conflict_mdm_notice),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                } else {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FilterChip(
+                                            selected = wfItem.resolution == ConflictResolution.KEEP_BOTH,
+                                            onClick = {
+                                                onWorkflowConflictResolutionChange(wfItem.key, ConflictResolution.KEEP_BOTH)
+                                            },
+                                            label = { Text(stringResource(R.string.preset_import_conflict_keep_both)) },
+                                        )
+                                        FilterChip(
+                                            selected = wfItem.resolution == ConflictResolution.UPDATE_EXISTING,
+                                            onClick = {
+                                                onWorkflowConflictResolutionChange(wfItem.key, ConflictResolution.UPDATE_EXISTING)
+                                            },
+                                            label = { Text(stringResource(R.string.preset_import_conflict_update_existing)) },
+                                        )
+                                    }
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -2101,6 +2730,7 @@ private fun ExportPresetsDialog(
     exportResult: ExportPayloadResult,
     includeManaged: Boolean,
     isEnvironmentExport: Boolean,
+    isWorkflowExport: Boolean,
     includeReferencedPresets: Boolean,
     onToggleIncludeReferencedPresets: (Boolean) -> Unit,
     onDismiss: () -> Unit,
@@ -2115,6 +2745,7 @@ private fun ExportPresetsDialog(
                 stringResource(
                     when {
                         isEnvironmentExport -> R.string.env_export_title
+                        isWorkflowExport -> R.string.wf_export_title
                         includeManaged -> R.string.preset_export_title_all
                         else -> R.string.preset_export_title_personal
                     }
@@ -2124,18 +2755,32 @@ private fun ExportPresetsDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = if (exportResult.exportedEnvironmentCount > 0) {
-                        stringResource(
-                            R.string.env_export_summary_with_envs,
-                            exportResult.exportedCount,
-                            exportResult.exportedEnvironmentCount,
-                        )
-                    } else {
-                        stringResource(R.string.preset_export_summary, exportResult.exportedCount)
+                    text = when {
+                        exportResult.exportedEnvironmentCount > 0 && exportResult.exportedWorkflowCount > 0 ->
+                            stringResource(
+                                R.string.wf_export_summary_all,
+                                exportResult.exportedCount,
+                                exportResult.exportedEnvironmentCount,
+                                exportResult.exportedWorkflowCount,
+                            )
+                        exportResult.exportedWorkflowCount > 0 ->
+                            stringResource(
+                                R.string.wf_export_summary_with_workflows,
+                                exportResult.exportedCount,
+                                exportResult.exportedWorkflowCount,
+                            )
+                        exportResult.exportedEnvironmentCount > 0 ->
+                            stringResource(
+                                R.string.env_export_summary_with_envs,
+                                exportResult.exportedCount,
+                                exportResult.exportedEnvironmentCount,
+                            )
+                        else ->
+                            stringResource(R.string.preset_export_summary, exportResult.exportedCount)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                if (isEnvironmentExport) {
+                if (isEnvironmentExport || isWorkflowExport) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -2148,7 +2793,13 @@ private fun ExportPresetsDialog(
                                 fontWeight = FontWeight.Medium,
                             )
                             Text(
-                                text = stringResource(R.string.env_export_include_referenced_desc),
+                                text = stringResource(
+                                    if (isWorkflowExport) {
+                                        R.string.wf_export_include_referenced_desc
+                                    } else {
+                                        R.string.env_export_include_referenced_desc
+                                    }
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -2166,7 +2817,7 @@ private fun ExportPresetsDialog(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                if (exportResult.exportedCount > 0 || exportResult.exportedEnvironmentCount > 0) {
+                if (exportResult.exportedCount > 0 || exportResult.exportedEnvironmentCount > 0 || exportResult.exportedWorkflowCount > 0) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = onSaveToFile,
@@ -2204,7 +2855,7 @@ private fun ExportPresetsDialog(
     )
 }
 
-private fun featureLabelRes(feature: PresetFeature): Int = when (feature) {
+internal fun featureLabelRes(feature: PresetFeature): Int = when (feature) {
     PresetFeature.NTP -> R.string.nav_ntp_check
     PresetFeature.DIG -> R.string.nav_dig_test
     PresetFeature.PING -> R.string.nav_ping
@@ -2247,6 +2898,7 @@ private fun copyTextToClipboard(context: Context, text: String) {
 
 private fun exportFileName(
     singleEnvironment: PresetEnvironment?,
+    singleWorkflow: PresetWorkflow?,
     includeManaged: Boolean,
 ): String {
     if (singleEnvironment != null) {
@@ -2257,6 +2909,15 @@ private fun exportFileName(
             .trim('-')
             .ifEmpty { singleEnvironment.id }
         return "ntp-dig-ping-environment-$slug.json"
+    }
+    if (singleWorkflow != null) {
+        val slug = singleWorkflow.name
+            .trim()
+            .lowercase()
+            .replace(Regex("[^a-z0-9]+"), "-")
+            .trim('-')
+            .ifEmpty { singleWorkflow.id }
+        return "ntp-dig-ping-workflow-$slug.json"
     }
     return if (includeManaged) {
         "ntp-dig-ping-presets-all.json"
@@ -2330,6 +2991,7 @@ private fun EnvironmentListCard(
     onActivate: () -> Unit,
     onReapply: () -> Unit,
     onDeactivate: () -> Unit,
+    onRunAll: (() -> Unit)? = null,
     onRename: () -> Unit,
     onEdit: () -> Unit,
     onDuplicate: () -> Unit,
@@ -2552,6 +3214,17 @@ private fun EnvironmentListCard(
                     }
                     OutlinedButton(onClick = onDeactivate) {
                         Text(stringResource(R.string.env_action_deactivate))
+                    }
+                }
+                if (onRunAll != null) {
+                    OutlinedButton(onClick = onRunAll) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.env_action_run_all))
                     }
                 }
             }
