@@ -126,7 +126,8 @@ class PresetSelectorUiTest {
         composeRule.waitForIdle()
         vm.onServerAddressChange("edited.ntp.org")
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Corp NTP • Modified").assertIsDisplayed()
+        val modifiedSuffix = context.getString(R.string.preset_chip_modified_suffix)
+        composeRule.onNodeWithText("Corp NTP $modifiedSuffix").assertIsDisplayed()
 
         composeRule.onNodeWithTag(PresetTestTags.STAR_BUTTON).performClick()
         composeRule.onNodeWithTag(PresetTestTags.MODIFIED_RESET_BUTTON).performClick()
