@@ -81,7 +81,7 @@ object SamplePresetsProvider {
         ),
         Preset(
             id = "sample-curl-example",
-            name = "HTTP GET example.com",
+            name = "HTTPS HEAD example.com",
             feature = PresetFeature.CURL,
             source = PresetSource.LOCAL,
             configuration = CurlPresetConfig(

@@ -34,6 +34,14 @@ private data class PendingExportState(
     val showCredentialWarning: Boolean,
 )
 
+private data class PendingImportDraft(
+    val parsed: PresetImportParseResult.Success,
+    val mode: PresetImportMode = PresetImportMode.MERGE,
+    val globalConflictResolution: ConflictResolution = ConflictResolution.KEEP_BOTH,
+    val itemOverrides: Map<String, ConflictResolution> = emptyMap(),
+    val envOverrides: Map<String, ConflictResolution> = emptyMap(),
+)
+
 data class PresetManagementUiState(
     val activeTab: PresetMgmtTab = PresetMgmtTab.PRESETS,
     val searchQuery: String = "",
@@ -79,8 +87,7 @@ class PresetManagementViewModel(
     private val searchInput = MutableStateFlow("")
     private val sourceFilter = MutableStateFlow<PresetSource?>(null)
     private val tagFilter = MutableStateFlow<String?>(null)
-    private val pendingParsedImport = MutableStateFlow<PresetImportParseResult.Success?>(null)
-    private val importPreviewState = MutableStateFlow<PresetImportPreview?>(null)
+    private val pendingImportDraft = MutableStateFlow<PendingImportDraft?>(null)
     private val importErrorState = MutableStateFlow<String?>(null)
     private val pendingExportState = MutableStateFlow<PendingExportState?>(null)
 
@@ -104,7 +111,7 @@ class PresetManagementViewModel(
                 debouncedQuery,
                 sourceFilter,
                 tagFilter,
-                importPreviewState,
+                pendingImportDraft,
                 importErrorState,
                 pendingExportState,
                 activeTabState,
@@ -116,7 +123,8 @@ class PresetManagementViewModel(
                 val query = (values[4] as String).trim().lowercase()
                 val source = values[5] as PresetSource?
                 val tag = values[6] as String?
-                val preview = values[7] as PresetImportPreview?
+                val draft = values[7] as PendingImportDraft?
+                val preview = draft?.let { buildPreview(it, catalog) }
                 val importErr = values[8] as String?
                 val exportState = values[9] as PendingExportState?
                 val activeTab = values[10] as PresetMgmtTab
@@ -284,6 +292,23 @@ class PresetManagementViewModel(
         }
     }
 
+    fun renamePreset(preset: Preset, newName: String) {
+        if (preset.isProtected) return
+        viewModelScope.launch {
+            presetRepository.renamePreset(ref = preset.ref, newName = newName)
+                .onSuccess { updated ->
+                    _snackbarEvents.tryEmit(
+                        PresetMgmtSnackbar(UiText.Res(R.string.preset_msg_updated, listOf(updated.name)))
+                    )
+                }
+                .onFailure { err ->
+                    _snackbarEvents.tryEmit(
+                        PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to rename preset"))
+                    )
+                }
+        }
+    }
+
     fun duplicatePreset(preset: Preset) {
         viewModelScope.launch {
             presetRepository.duplicatePreset(ref = preset.ref, selectCopy = false)
@@ -433,8 +458,7 @@ class PresetManagementViewModel(
         when (val parsed = PresetJsonCodec.parseImportPayload(rawJson)) {
             is PresetImportParseResult.Failure -> {
                 AppLogger.w(LogCategory.APP, "Preset import validation failed: ${parsed.errorMessage}")
-                pendingParsedImport.value = null
-                importPreviewState.value = null
+                pendingImportDraft.value = null
                 importErrorState.value = parsed.errorMessage
             }
             is PresetImportParseResult.Success -> {
@@ -442,46 +466,41 @@ class PresetManagementViewModel(
                     AppLogger.w(LogCategory.APP, "Preset import warning: $warning")
                 }
                 importErrorState.value = null
-                pendingParsedImport.value = parsed
-                importPreviewState.value = PresetJsonCodec.buildImportPreview(
-                    parsed = parsed,
-                    existingCatalog = presetRepository.catalog.value,
-                    mode = PresetImportMode.MERGE,
-                    globalConflictResolution = ConflictResolution.KEEP_BOTH,
-                )
+                pendingImportDraft.value = PendingImportDraft(parsed = parsed)
             }
         }
     }
 
     fun setImportMode(mode: PresetImportMode) {
-        val parsed = pendingParsedImport.value ?: return
-        val currentResolution = importPreviewState.value?.globalConflictResolution ?: ConflictResolution.KEEP_BOTH
-        importPreviewState.value = PresetJsonCodec.buildImportPreview(
-            parsed = parsed,
-            existingCatalog = presetRepository.catalog.value,
-            mode = mode,
-            globalConflictResolution = currentResolution,
-        )
+        pendingImportDraft.update { current ->
+            current?.copy(mode = mode)
+        }
     }
 
     fun setGlobalConflictResolution(resolution: ConflictResolution) {
-        val current = importPreviewState.value ?: return
-        importPreviewState.value = PresetJsonCodec.applyGlobalConflictResolution(current, resolution)
+        pendingImportDraft.update { current ->
+            current?.copy(
+                globalConflictResolution = resolution,
+                itemOverrides = emptyMap(),
+                envOverrides = emptyMap(),
+            )
+        }
     }
 
     fun overrideItemConflictResolution(itemKey: String, resolution: ConflictResolution) {
-        val current = importPreviewState.value ?: return
-        importPreviewState.value = PresetJsonCodec.overrideItemConflictResolution(current, itemKey, resolution)
+        pendingImportDraft.update { current ->
+            current?.copy(itemOverrides = current.itemOverrides + (itemKey to resolution))
+        }
     }
 
     fun overrideEnvironmentConflictResolution(envKey: String, resolution: ConflictResolution) {
-        val current = importPreviewState.value ?: return
-        importPreviewState.value = PresetJsonCodec.overrideEnvironmentConflictResolution(current, envKey, resolution)
+        pendingImportDraft.update { current ->
+            current?.copy(envOverrides = current.envOverrides + (envKey to resolution))
+        }
     }
 
     fun dismissImportPreview() {
-        pendingParsedImport.value = null
-        importPreviewState.value = null
+        pendingImportDraft.value = null
         importErrorState.value = null
     }
 
@@ -490,7 +509,8 @@ class PresetManagementViewModel(
     }
 
     fun applyImportPreview() {
-        val preview = importPreviewState.value ?: return
+        val draft = pendingImportDraft.value ?: return
+        val preview = buildPreview(draft, presetRepository.catalog.value)
         viewModelScope.launch {
             presetRepository.applyImport(preview)
                 .onSuccess { summary ->
@@ -587,6 +607,25 @@ class PresetManagementViewModel(
 
     fun dismissExportDialog() {
         pendingExportState.value = null
+    }
+
+    private fun buildPreview(
+        draft: PendingImportDraft,
+        catalog: PresetCatalog,
+    ): PresetImportPreview {
+        var preview = PresetJsonCodec.buildImportPreview(
+            parsed = draft.parsed,
+            existingCatalog = catalog,
+            mode = draft.mode,
+            globalConflictResolution = draft.globalConflictResolution,
+        )
+        draft.itemOverrides.forEach { (itemKey, resolution) ->
+            preview = PresetJsonCodec.overrideItemConflictResolution(preview, itemKey, resolution)
+        }
+        draft.envOverrides.forEach { (envKey, resolution) ->
+            preview = PresetJsonCodec.overrideEnvironmentConflictResolution(preview, envKey, resolution)
+        }
+        return preview
     }
 
     private fun sourcePriority(source: PresetSource): Int = when (source) {

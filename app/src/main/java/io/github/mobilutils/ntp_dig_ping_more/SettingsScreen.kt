@@ -610,7 +610,6 @@ fun SettingsScreen(
         }
 
         // ── 5. Presets Management shortcut ───────────────────────────────────
-        Spacer(Modifier.height(16.dp))
         SettingsSectionCard(title = stringResource(R.string.settings_section_presets)) {
             Text(
                 text = stringResource(R.string.settings_presets_desc),

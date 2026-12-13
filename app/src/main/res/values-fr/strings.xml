@@ -363,8 +363,12 @@
     <string name="device_info_field_battery_no">Non</string>
     <string name="device_info_field_total_ram">RAM totale</string>
     <string name="device_info_field_available_ram">RAM disponible</string>
+    <string name="device_info_field_used_ram">RAM utilisée</string>
     <string name="device_info_field_total_storage">Stockage total</string>
     <string name="device_info_field_available_storage">Stockage disponible</string>
+    <string name="device_info_field_used_storage">Stockage utilisé</string>
+    <string name="device_info_field_ram">Mémoire</string>
+    <string name="device_info_field_storage">Stockage</string>
     <string name="device_info_field_imei_slot">IMEI Emplacement %1$d</string>
     <string name="device_info_mdm_status_label">Statut MDM</string>
     <string name="device_info_mdm_managed_badge">L\'app est gérée</string>
@@ -660,6 +664,7 @@
     <string name="preset_action_reset">Réinitialiser au préréglage</string>
     <string name="preset_action_unselect">Désélectionner</string>
     <string name="preset_action_edit">Modifier les détails</string>
+    <string name="preset_action_rename">Renommer</string>
     <string name="preset_action_duplicate">Dupliquer</string>
     <string name="preset_action_delete">Supprimer</string>
     <string name="preset_picker_title">Préréglages</string>
@@ -723,6 +728,7 @@
 
     <string name="preset_mgmt_dialog_create_title">Créer un préréglage</string>
     <string name="preset_mgmt_dialog_edit_title">Modifier le préréglage</string>
+    <string name="preset_dialog_rename_title">Renommer le préréglage</string>
     <string name="preset_mgmt_label_tool">Outil</string>
     <string name="preset_mgmt_label_server">Serveur / Nom d\'hôte</string>
     <string name="preset_mgmt_label_port">Port</string>
@@ -754,6 +760,7 @@
     <string name="preset_import_status_conflict">Conflit</string>
     <string name="preset_import_warning_tls">Contient -k (TLS non sécurisé)</string>
     <string name="preset_import_warning_headers">En-têtes : %1$s</string>
+    <string name="preset_import_warnings_more">+%1$d autre(s) avertissement(s)</string>
     <string name="preset_import_btn_apply">Appliquer l\'import</string>
     <string name="preset_import_applied_msg">%1$d préréglage(s) importé(s) (%2$d mis à jour, %3$d ignoré(s))</string>
     <string name="preset_import_undo_action">Annuler</string>

@@ -459,4 +459,92 @@ class PresetJsonCodecTest {
         val emptyRes = PresetJsonCodec.parseImportPayload(emptyTypeJson) as PresetImportParseResult.Failure
         assertTrue(emptyRes.errorMessage.contains("presets.dig[0].recordTypes"))
     }
+
+    @Test
+    fun `duplicateIds_acrossCanonicalAndAliasKeys_rejectedInBothImportAndMdm`() {
+        val payloads = listOf(
+            """{"schemaVersion":1,"presets":{"tracert":[{"id":"dup","name":"A","target":"1.1.1.1"}],"traceroute":[{"id":"dup","name":"B","host":"8.8.8.8"}]}}""",
+            """{"schemaVersion":1,"presets":{"port-scan":[{"id":"dup","name":"A","host":"1.1.1.1"}],"port_scanner":[{"id":"dup","name":"B","host":"8.8.8.8"}]}}""",
+            """{"schemaVersion":1,"presets":{"checkcert":[{"id":"dup","name":"A","host":"example.com"}],"https_cert":[{"id":"dup","name":"B","host":"cloudflare.com"}]}}""",
+        )
+        payloads.forEach { payload ->
+            val importRes = PresetJsonCodec.parseImportPayload(payload)
+            assertTrue("Expected failure for import payload: $payload", importRes is PresetImportParseResult.Failure)
+            assertTrue((importRes as PresetImportParseResult.Failure).errorMessage.contains("duplicate id 'dup'"))
+
+            val mdmRes = PresetJsonCodec.parseMdmPayload(payload)
+            assertTrue("Expected failure for MDM payload: $payload", mdmRes is ManagedPresetParseResult.Failure)
+            assertTrue((mdmRes as ManagedPresetParseResult.Failure).errorMessage.contains("duplicate id 'dup'"))
+        }
+    }
+
+    @Test
+    fun `idLessDeduplication_skipsIntraPayloadDuplicates_andDistinguishesMetadata`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val (_, repo) = newRepo()
+        repo.awaitLoaded()
+
+        repo.createLocalPreset(
+            name = "Edge Ping",
+            feature = PresetFeature.PING,
+            configuration = PingPresetConfig("1.1.1.1"),
+            ipv6 = false,
+            description = "IPv4 only",
+            tags = listOf("edge"),
+        ).getOrThrow()
+
+        val payload = """
+            {
+              "schemaVersion": 1,
+              "presets": {
+                "ping": [
+                  {"name": "Edge Ping", "host": "1.1.1.1", "ipv6": false, "description": "IPv4 only", "tags": ["edge"]},
+                  {"name": "Edge Ping", "host": "1.1.1.1", "ipv6": true, "description": "IPv6 override", "tags": ["edge"]},
+                  {"name": "Intra Dup", "host": "8.8.8.8"},
+                  {"name": "Intra Dup", "host": "8.8.8.8"}
+                ]
+              },
+              "environments": [
+                {"name": "Dup Env", "selections": {"ping": "sample"}},
+                {"name": "Dup Env", "selections": {"ping": "sample"}}
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = PresetJsonCodec.parseImportPayload(payload) as PresetImportParseResult.Success
+        val preview = PresetJsonCodec.buildImportPreview(parsed, repo.catalog.value, PresetImportMode.MERGE)
+
+        assertEquals(4, preview.items.size)
+        assertEquals(ImportItemStatus.IDENTICAL_SKIPPED, preview.items[0].status)
+        assertEquals(ImportItemStatus.NEW, preview.items[1].status) // differs in ipv6/description
+        assertEquals(ImportItemStatus.NEW, preview.items[2].status)
+        assertEquals(ImportItemStatus.IDENTICAL_SKIPPED, preview.items[3].status) // intra-payload duplicate
+
+        assertEquals(2, preview.environments.size)
+        assertEquals(ImportItemStatus.NEW, preview.environments[0].status)
+        assertEquals(ImportItemStatus.IDENTICAL_SKIPPED, preview.environments[1].status)
+    }
+
+    @Test
+    fun `fieldPathValidation_reportsHostAlias_curlResolveTarget_neutralJsonPrefix_andDigIpv6Warning`() {
+        val syntaxImport = PresetJsonCodec.parseImportPayload("{not-json") as PresetImportParseResult.Failure
+        assertFalse(syntaxImport.errorMessage.contains("presets_json"))
+        assertTrue(syntaxImport.errorMessage.startsWith("Invalid JSON"))
+
+        val syntaxMdm = PresetJsonCodec.parseMdmPayload("{not-json") as ManagedPresetParseResult.Failure
+        assertTrue(syntaxMdm.errorMessage.startsWith("presets_json: invalid JSON"))
+
+        val badTraceHost = """{"schemaVersion":1,"presets":{"traceroute":[{"name":"T","host":"https://bad"}]}}"""
+        val traceErr = PresetJsonCodec.parseImportPayload(badTraceHost) as PresetImportParseResult.Failure
+        assertTrue(traceErr.errorMessage.contains("presets.traceroute[0].host"))
+
+        val badCurlResolve = """{"schemaVersion":1,"presets":{"curl":[{"name":"C","target":"example.com","resolveTargetMode":true}]}}"""
+        val curlErr = PresetJsonCodec.parseImportPayload(badCurlResolve) as PresetImportParseResult.Failure
+        assertTrue(curlErr.errorMessage.contains("presets.curl[0].target"))
+
+        val digWithIpv6 = """{"schemaVersion":1,"presets":{"dig":[{"name":"D","fqdn":"example.com","ipv6":true}]}}"""
+        val digRes = PresetJsonCodec.parseImportPayload(digWithIpv6) as PresetImportParseResult.Success
+        assertEquals(null, digRes.items.single().preset.ipv6)
+        assertTrue(digRes.warnings.any { it.contains("presets.dig[0].ipv6") })
+    }
 }

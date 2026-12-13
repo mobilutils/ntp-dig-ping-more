@@ -1,10 +1,12 @@
 package io.github.mobilutils.ntp_dig_ping_more.presets
 
+import io.github.mobilutils.ntp_dig_ping_more.CurlRepository
 import io.github.mobilutils.ntp_dig_ping_more.CurlResolveRule
 import io.github.mobilutils.ntp_dig_ping_more.DigRecordType
 import io.github.mobilutils.ntp_dig_ping_more.PortScannerProtocol
 import io.github.mobilutils.ntp_dig_ping_more.PortSpecParseResult
 import io.github.mobilutils.ntp_dig_ping_more.PortSpecParser
+import io.github.mobilutils.ntp_dig_ping_more.ResolveTargetParseResult
 import io.github.mobilutils.ntp_dig_ping_more.SensitiveHeaderHelper
 import org.json.JSONArray
 import org.json.JSONObject
@@ -148,6 +150,7 @@ object PresetJsonCodec {
             requireIds = true,
             enforceMaxBytes = false,
             assignedSource = PresetSource.MDM,
+            rootLabel = "presets_json",
         )
         return when (internal) {
             is PresetImportParseResult.Failure -> ManagedPresetParseResult.Failure(internal.errorMessage)
@@ -166,6 +169,7 @@ object PresetJsonCodec {
             requireIds = false,
             enforceMaxBytes = true,
             assignedSource = PresetSource.IMPORTED,
+            rootLabel = "JSON",
         )
 
     private fun parseDocument(
@@ -173,6 +177,7 @@ object PresetJsonCodec {
         requireIds: Boolean,
         enforceMaxBytes: Boolean,
         assignedSource: PresetSource,
+        rootLabel: String,
     ): PresetImportParseResult {
         if (enforceMaxBytes) {
             val bytes = rawJson.toByteArray(Charsets.UTF_8).size
@@ -190,7 +195,12 @@ object PresetJsonCodec {
         val root = try {
             JSONObject(trimmedJson)
         } catch (e: Exception) {
-            return PresetImportParseResult.Failure("presets_json: invalid JSON (${e.message})")
+            val message = if (rootLabel == "JSON") {
+                "Invalid JSON (${e.message})"
+            } else {
+                "$rootLabel: invalid JSON (${e.message})"
+            }
+            return PresetImportParseResult.Failure(message)
         }
 
         if (!root.has("schemaVersion") || root.isNull("schemaVersion")) {
@@ -222,6 +232,7 @@ object PresetJsonCodec {
             ?: return PresetImportParseResult.Failure("presets: expected object")
 
         val parsedItems = mutableListOf<ParsedImportItem>()
+        val seenIdsByFeature = mutableMapOf<PresetFeature, MutableSet<String>>()
         val featureKeys = presetsObj.keys()
         while (featureKeys.hasNext()) {
             val featureKey = featureKeys.next()
@@ -232,7 +243,7 @@ object PresetJsonCodec {
             }
             val arr = presetsObj.optJSONArray(featureKey)
                 ?: return PresetImportParseResult.Failure("presets.$featureKey: expected array")
-            val seenIds = mutableSetOf<String>()
+            val seenIds = seenIdsByFeature.getOrPut(feature) { mutableSetOf() }
 
             for (i in 0 until arr.length()) {
                 val pathPrefix = "presets.$featureKey[$i]"
@@ -248,7 +259,9 @@ object PresetJsonCodec {
                         return PresetImportParseResult.Failure("$pathPrefix.id: invalid id '$cleanId'")
                     }
                     if (!seenIds.add(cleanId)) {
-                        return PresetImportParseResult.Failure("$pathPrefix.id: duplicate id '$cleanId'")
+                        return PresetImportParseResult.Failure(
+                            "$pathPrefix.id: duplicate id '$cleanId' for ${feature.canonicalKey}"
+                        )
                     }
                     cleanId
                 } else {
@@ -312,7 +325,12 @@ object PresetJsonCodec {
                 val ipv6 = if (item.has("ipv6") && !item.isNull("ipv6")) {
                     val b = item.opt("ipv6") as? Boolean
                         ?: return PresetImportParseResult.Failure("$pathPrefix.ipv6: expected boolean")
-                    if (feature.supportsIpv6Override) b else null
+                    if (feature.supportsIpv6Override) {
+                        b
+                    } else {
+                        warnings.add("$pathPrefix.ipv6: ignored because ${feature.canonicalKey} does not support ipv6 override")
+                        null
+                    }
                 } else null
 
                 val configResult = parseFeatureConfiguration(feature, item, pathPrefix, warnings)
@@ -498,6 +516,7 @@ object PresetJsonCodec {
             .filter { it.source != PresetSource.MDM }
             .associateBy { it.feature to it.id }
 
+        val seenIdLessPresets = mutableListOf<Preset>()
         val previewItems = parsed.items.mapIndexed { idx, item ->
             val p = item.preset
             val incomingHeaders = (p.configuration as? CurlPresetConfig)?.headers.orEmpty()
@@ -519,15 +538,16 @@ object PresetJsonCodec {
 
             val idLessMatch = if (item.explicitId == null) {
                 val pool = if (mode == PresetImportMode.MERGE) {
-                    existingCatalog.presets
+                    existingCatalog.presets + seenIdLessPresets
                 } else {
-                    existingCatalog.presets.filter { it.source == PresetSource.MDM }
+                    existingCatalog.presets.filter { it.source == PresetSource.MDM } + seenIdLessPresets
                 }
-                pool.firstOrNull { existing ->
-                    existing.feature == p.feature &&
-                        existing.name == p.name &&
-                        existing.configuration.matchesNormalized(p.configuration)
-                }
+                pool.firstOrNull { existing -> matchesContentForDedup(existing, p) }
+                    .also { match ->
+                        if (match == null) {
+                            seenIdLessPresets.add(p)
+                        }
+                    }
             } else {
                 null
             }
@@ -598,6 +618,7 @@ object PresetJsonCodec {
             }
         }
 
+        val seenIdLessEnvironments = mutableListOf<PresetEnvironment>()
         val previewEnvironments = parsed.environments.mapIndexed { idx, envItem ->
             val env = envItem.environment
             val mdmMatch = envItem.explicitId?.let { mdmEnvsById[it] }
@@ -608,11 +629,16 @@ object PresetJsonCodec {
             }
             val idLessMatch = if (envItem.explicitId == null) {
                 val pool = if (mode == PresetImportMode.MERGE) {
-                    existingCatalog.environments
+                    existingCatalog.environments + seenIdLessEnvironments
                 } else {
-                    existingCatalog.environments.filter { it.source == PresetSource.MDM }
+                    existingCatalog.environments.filter { it.source == PresetSource.MDM } + seenIdLessEnvironments
                 }
                 pool.firstOrNull { existing -> matchesEnvContentForDedup(existing, env) }
+                    .also { match ->
+                        if (match == null) {
+                            seenIdLessEnvironments.add(env)
+                        }
+                    }
             } else {
                 null
             }
@@ -978,7 +1004,7 @@ object PresetJsonCodec {
             PresetFeature.TRACEROUTE -> {
                 specificKnownKeys = setOf("target", "host")
                 val keyName = if (item.has("target")) "target" else "host"
-                val target = parseHostField(item, keyName, "$pathPrefix.target", required = true)
+                val target = parseHostField(item, keyName, "$pathPrefix.$keyName", required = true)
                     .getOrElse { return Result.failure(it) }
                 TraceroutePresetConfig(target = target)
             }
@@ -992,11 +1018,12 @@ object PresetJsonCodec {
                     "headers",
                     "userAgent",
                 )
-                val target = (item.opt("target") as? String)?.trim().orEmpty()
-                if (target.isEmpty() || target.any { it.isWhitespace() }) {
+                val rawTarget = (item.opt("target") as? String)?.trim().orEmpty()
+                if (rawTarget.isEmpty() || rawTarget.any { it.isWhitespace() }) {
                     return Result.failure(IllegalArgumentException("$pathPrefix.target: invalid Curl target"))
                 }
-                val https = if (item.has("https") && !item.isNull("https")) {
+                val hasExplicitHttps = item.has("https") && !item.isNull("https")
+                var https = if (hasExplicitHttps) {
                     item.opt("https") as? Boolean
                         ?: return Result.failure(IllegalArgumentException("$pathPrefix.https: expected boolean"))
                 } else true
@@ -1020,6 +1047,25 @@ object PresetJsonCodec {
                     item.opt("resolveTargetMode") as? Boolean
                         ?: return Result.failure(IllegalArgumentException("$pathPrefix.resolveTargetMode: expected boolean"))
                 } else false
+                val target = if (resolveTargetMode) {
+                    when (val parsedResolve = CurlRepository.parseResolveTarget(rawTarget)) {
+                        is ResolveTargetParseResult.Error -> {
+                            return Result.failure(
+                                IllegalArgumentException(
+                                    "$pathPrefix.target: invalid Curl --resolve target (expected host[:/path]:port:ip[,ip2]): $rawTarget"
+                                )
+                            )
+                        }
+                        is ResolveTargetParseResult.Success -> {
+                            if (!hasExplicitHttps && parsedResolve.httpsFromScheme != null) {
+                                https = parsedResolve.httpsFromScheme
+                            }
+                            rawTarget.replaceFirst(Regex("^(?i)https?://"), "")
+                        }
+                    }
+                } else {
+                    rawTarget
+                }
                 val resolveRules = if (item.has("resolve") && !item.isNull("resolve")) {
                     val rulesArr = item.optJSONArray("resolve")
                         ?: return Result.failure(IllegalArgumentException("$pathPrefix.resolve: expected array"))
