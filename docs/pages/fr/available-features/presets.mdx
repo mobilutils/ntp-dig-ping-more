@@ -4,6 +4,7 @@ description: Enregistrer, organiser, importer et exporter des configurations ré
 ---
 
 import { Callout } from 'nextra/components'
+import Img from '../../../components/Img'
 
 # Préréglages (Presets)
 
@@ -36,6 +37,21 @@ Vous pouvez :
 - **Charger le pack d’exemples** depuis l’état vide ou le menu (**⋮**) pour ajouter des cibles publiques sûres (`pool.ntp.org`, `1.1.1.1`, `example.com`).
 - Basculez entre **Préréglages | Environnements | Workflows** pour gérer vos préréglages, vos profils de site ou vos séquences multi-outils ordonnées.
 
+<div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', margin: '16px 0' }}>
+  <div>
+    <Img src="/images/15_screencap_presets_tab.jpg" alt="Gestionnaire des Préréglages affichant l'onglet Presets, la barre Environnement, les filtres et les groupes d'outils" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Onglet **Presets** avec barre d'environnement, filtres par tag et actions `Run all`</div>
+  </div>
+  <div>
+    <Img src="/images/15_screencap_presets_environments.jpg" alt="Onglet Environnements affichant le profil actif Public Baseline" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Onglet **Environments** montrant le profil actif *Public Baseline* et `Run all`</div>
+  </div>
+  <div>
+    <Img src="/images/15_screencap_presets_workflows.jpg" alt="Onglet Workflows affichant la séquence ordonnée Public Baseline Check" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Onglet **Workflows** montrant la séquence ordonnée *Public Baseline Check*</div>
+  </div>
+</div>
+
 ---
 
 ## Exécution multi-préréglages (« Tout exécuter ») et tableaux comparatifs
@@ -46,6 +62,17 @@ Exécutez plusieurs préréglages en lot sans écrire de JSON Bulk manuellement 
 - **Gestionnaire central (onglet `Préréglages`) :** Touchez **Tout exécuter (N)** dans l’en-tête d’un outil, ou activez la sélection multiple pour choisir plusieurs préréglages dans l’ordre des clics puis **Exécuter (N)** ou **Enregistrer en workflow**.
 - **Onglet `Environnements` :** Touchez **Tout exécuter** sur n’importe quelle carte d’environnement pour lancer l’ensemble de ses outils.
 - **Tableaux comparatifs :** Dès qu’au moins deux commandes d’une exécution Bulk partagent le même outil, **Actions en Lots** affiche un tableau comparatif côte à côte dans l’interface et l’ajoute aux rapports texte (décalage et RTT NTP, perte et RTT min/avg/max Ping, jours restants et CN des certificats HTTPS, ainsi que les métriques cURL/DIG/Scan de Ports/Traceroute). Le format CSV reste inchangé pour préserver la compatibilité des scripts.
+
+<div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px', margin: '16px 0' }}>
+  <div>
+    <Img src="/images/15_screencap_presets_picker.jpg" alt="Sélecteur de préréglages en mode sélection multiple avec ordre numérique et bouton Run on All" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Sélecteur multi-préréglages avec ordre des clics (`1`, `2`) et **Run on All**</div>
+  </div>
+  <div>
+    <Img src="/images/6_screencap_bulkactions_comparison.jpg" alt="Vue Actions en Lots dépliée affichant les tableaux comparatifs NTP et Ping" style={{ width: '100%', height: 'auto', border: '1px solid #e5e7eb', borderRadius: '8px' }} />
+    <div style={{ fontSize: '0.85em', color: '#6b7280', marginTop: '6px' }}>Carte **Comparison** côte à côte dans Actions en Lots sur des lots NTP et Ping</div>
+  </div>
+</div>
 
 ---
 

@@ -4,7 +4,7 @@
   <img src="docs/public/images/icon_ntp-dig-ping-more_macgiver.png" alt="App Icon" width="128" height="128">
 </p>
 
-A modern Android app for network diagnostics (**v3.87**, `versionCode 74`): **NTP reachability testing**, **DNS lookup (DIG)** (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY`), **Ping**, **Traceroute**, **Port Scanner**, **LAN Scanner**, **Google Time Sync**, **HTTPS Certificate Inspector**, **Curl (HTTP/1.1 & HTTPS)**, **Device Info**, **App Logs**, and **Bulk Actions** (batch execute commands from a JSON config with `--preset <id>` expansion), with a central **Presets** manager (per-tool quick chips, **Cross-Tool Environments / Site Profiles** for one-tap switching across tools, enterprise MDM managed presets & environments, versioned JSON import/export with conflict preview & undo, bundled sample pack, and published `presets.schema.json`). Includes a global **Settings** screen with configurable operation timeouts, optional **IPv6 dns resolution** (explicit AAAA DNS lookup) or mutually exclusive **IPv4 dns resolution** (explicit A-record lookup), optional **Proxy PAC** routing, **Diagnostics & Logging** (live log viewer, Quick-Peek TopAppBar sheet, and sanitized log/logcat export), and an in-app **General / Language** selector (`System default`, `English`, `Français`).
+A modern Android app for network diagnostics (**v3.89**, `versionCode 76`): **NTP reachability testing**, **DNS lookup (DIG)** (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY`), **Ping**, **Traceroute**, **Port Scanner**, **LAN Scanner**, **Google Time Sync**, **HTTPS Certificate Inspector**, **Curl (HTTP/1.1 & HTTPS)**, **Device Info**, **App Logs**, and **Bulk Actions** (batch execute commands from a JSON config with `--preset <id>` expansion), with a central **Presets** manager (per-tool quick chips, **Cross-Tool Environments / Site Profiles** for one-tap switching across tools, enterprise MDM managed presets & environments, versioned JSON import/export with conflict preview & undo, bundled sample pack, and published `presets.schema.json`). Includes a global **Settings** screen with configurable operation timeouts, optional **IPv6 dns resolution** (explicit AAAA DNS lookup) or mutually exclusive **IPv4 dns resolution** (explicit A-record lookup), optional **Proxy PAC** routing, **Diagnostics & Logging** (live log viewer, Quick-Peek TopAppBar sheet, and sanitized log/logcat export), and an in-app **General / Language** selector (`System default`, `English`, `Français`).
 
 Available on the playstore: https://play.google.com/store/apps/details?id=io.github.mobilutils.ntp_dig_ping_more
 Github pages: [https://mobilutils.github.io/ntp-dig-ping-more/](https://mobilutils.github.io/ntp-dig-ping-more/)
@@ -20,8 +20,8 @@ Github pages: [https://mobilutils.github.io/ntp-dig-ping-more/](https://mobiluti
 | ![Traceroute](./docs/public/images/7_screencap_traceroute.jpg) | ![Port Scan](./docs/public/images/8_screencap_portscan.jpg) | ![LAN Scan](./docs/public/images/9_screencap_lanscan.jpg) |
 | Google Time Sync | HTTPS Cert | Device Info |
 | ![Google Time Sync](./docs/public/images/10_screencap_ggtimesync.jpg) | ![HTTPS Cert](./docs/public/images/11_screencap_checkcert_expired.jpg) | ![Device Info](./docs/public/images/12_screencap_deviceinfo.jpg) |
-| Curl | App Logs | |
-| ![Curl](./docs/public/images/13_screencap_curl_good.jpg) | ![App Logs](./docs/public/images/14_screencap_applogs.jpg) | |
+| Curl | App Logs | Presets |
+| ![Curl](./docs/public/images/13_screencap_curl_good.jpg) | ![App Logs](./docs/public/images/14_screencap_applogs.jpg) | ![Presets](./docs/public/images/15_screencap_presets_tab.jpg) |
 
 More to Github pages : [Github Pages](https://mobilutils.github.io/ntp-dig-ping-more/en/available-features)
 
