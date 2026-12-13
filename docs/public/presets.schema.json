@@ -97,7 +97,7 @@
           "type": "object",
           "required": ["server"],
           "properties": {
-            "server": { "type": "string", "minLength": 1 },
+            "server": { "type": "string", "minLength": 1, "pattern": "^\\S+$" },
             "port": { "$ref": "#/$defs/portValue", "default": 123 }
           }
         }
@@ -110,8 +110,8 @@
           "type": "object",
           "required": ["fqdn"],
           "properties": {
-            "server": { "type": "string" },
-            "fqdn": { "type": "string", "minLength": 1 },
+            "server": { "type": "string", "pattern": "^(\\S+)?$" },
+            "fqdn": { "type": "string", "minLength": 1, "pattern": "^\\S+$" },
             "recordTypes": {
               "type": "array",
               "minItems": 1,
@@ -132,7 +132,7 @@
           "type": "object",
           "required": ["host"],
           "properties": {
-            "host": { "type": "string", "minLength": 1 }
+            "host": { "type": "string", "minLength": 1, "pattern": "^\\S+$" }
           }
         }
       ]
@@ -144,7 +144,7 @@
           "type": "object",
           "required": ["host"],
           "properties": {
-            "host": { "type": "string", "minLength": 1 },
+            "host": { "type": "string", "minLength": 1, "pattern": "^\\S+$" },
             "ports": { "type": "string", "default": "1-1024" },
             "protocol": { "type": "string", "enum": ["TCP", "UDP"], "default": "TCP" }
           }
@@ -158,7 +158,7 @@
           "type": "object",
           "required": ["host"],
           "properties": {
-            "host": { "type": "string", "minLength": 1 },
+            "host": { "type": "string", "minLength": 1, "pattern": "^\\S+$" },
             "port": { "$ref": "#/$defs/portValue", "default": 443 }
           }
         }
@@ -174,8 +174,8 @@
             { "required": ["host"] }
           ],
           "properties": {
-            "target": { "type": "string", "minLength": 1 },
-            "host": { "type": "string", "minLength": 1 }
+            "target": { "type": "string", "minLength": 1, "pattern": "^\\S+$" },
+            "host": { "type": "string", "minLength": 1, "pattern": "^\\S+$" }
           }
         }
       ]
@@ -187,7 +187,12 @@
           "type": "object",
           "required": ["target"],
           "properties": {
-            "target": { "type": "string", "minLength": 1 },
+            "target": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "description": "Host, URL path, or host[:/path]:port:ip[,ip2] when resolveTargetMode is true."
+            },
             "https": { "type": "boolean", "default": true },
             "options": {
               "type": "array",
@@ -204,7 +209,11 @@
                 ]
               }
             },
-            "resolveTargetMode": { "type": "boolean", "default": false },
+            "resolveTargetMode": {
+              "type": "boolean",
+              "default": false,
+              "description": "When true, target uses host[:/path]:port:ip[,ip2] syntax (parsed as an inline --resolve override)."
+            },
             "resolve": {
               "type": "array",
               "items": { "type": "string" }
@@ -262,7 +271,7 @@
           "type": "object",
           "minProperties": 1,
           "description": "Map from tool feature key (ntp, dig, ping, port-scan, checkcert, curl, tracert) to preset id.",
-          "additionalProperties": false,
+          "additionalProperties": true,
           "properties": {
             "ntp": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
             "dig": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },

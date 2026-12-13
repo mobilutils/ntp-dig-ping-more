@@ -8,7 +8,7 @@ How the "More" bottom navigation tab works: hidden screens, selection state, and
 
 ## Overview
 
-The "More" tab is the **fourth item** on the app's bottom navigation bar. It acts as a gateway to **eleven overflow screens** — tools and diagnostic utilities that are not placed directly on the primary bottom bar. The app has 15 routes total (`AppScreen`), with 4 primary bottom-bar items:
+The "More" tab is the **fourth item** on the app's bottom navigation bar. It acts as a gateway to **twelve overflow screens** — tools and diagnostic utilities that are not placed directly on the primary bottom bar. The app has 16 routes total (`AppScreen`), with 4 primary bottom-bar items:
 
 | Tab | Screen | Position |
 |---|---|---|
@@ -17,11 +17,12 @@ The "More" tab is the **fourth item** on the app's bottom navigation bar. It act
 | 3 | Ping | Primary |
 | 4 | **More** | Primary (gateway) |
 
-The remaining **11 screens** are accessible from the "More" tab (`MoreToolsScreen` — ordered Settings, App Logs, Bulk Actions, Show MDM Configurations, followed by Remaining Tools):
+The remaining **12 screens** are accessible from the "More" tab (`MoreToolsScreen` — ordered Settings, Presets, App Logs, Bulk Actions, Show MDM Configurations, followed by Remaining Tools):
 
 | Screen | Route | Icon |
 |---|---|---|
 | Settings | `settings` | `Icons.Filled.Settings` |
+| Presets | `presets` | `Icons.Filled.Bookmarks` |
 | App Logs | `app_logs` (`?category=...`) | `Icons.Filled.Article` |
 | Bulk Actions | `bulk_actions` | `Icons.Filled.Dns` |
 | Show MDM Configurations | `show_mdm_configurations` | `Icons.Filled.Shield` |
@@ -38,8 +39,8 @@ The feature spans **three files**:
 | File | Role |
 |---|---|
 | `MainActivity.kt` | `AppRoot()` composable — bottom bar, NavHost, TopAppBar Quick-Peek log trigger (`QuickLogsBottomSheet`), More tab selection logic |
-| `MoreToolsScreen.kt` | Categorized tool hub — Primary cards (**Settings**, **App Logs** with live entry count, **Bulk Actions**, **Show MDM Configurations**), and **Remaining Tools** |
-| `MoreToolsViewModel.kt` | Observes `ManagedConfigRepository.isAppManaged` and `AppLogger.entriesFlow` count for live badges/subtitles |
+| `MoreToolsScreen.kt` | Categorized tool hub — Primary cards (**Settings**, **Presets** with live `personal · managed` counts, **App Logs** with live entry count, **Bulk Actions**, **Show MDM Configurations**), and **Remaining Tools** |
+| `MoreToolsViewModel.kt` | Observes `ManagedConfigRepository.isAppManaged`, `AppLogger.entriesFlow` count, and `PresetRepository.catalog` counts (`personalPresetCount`, `managedPresetCount`) for live badges/subtitles |
 
 ---
 
@@ -69,6 +70,7 @@ sealed class AppScreen(
     object AppLogs         : AppScreen("app_logs",          "App Logs",         Icons.Filled.Article)
     object BulkActions     : AppScreen("bulk_actions",      "Bulk Actions",     Icons.Filled.Dns)
     object Settings        : AppScreen("settings",          "Settings",         Icons.Filled.Settings)
+    object Presets         : AppScreen("presets",           "Presets",          Icons.Filled.Bookmarks)
     object MoreTools       : AppScreen("more_tools",        "More",             Icons.Filled.MoreHoriz)
 }
 ```
@@ -97,11 +99,12 @@ private val allAppScreens = listOf(
     AppScreen.AppLogs,
     AppScreen.BulkActions,
     AppScreen.Settings,
+    AppScreen.Presets,
     AppScreen.MoreTools,
 )
 ```
 
-A flat list of **all 15 screens** (`allAppScreens`). This is used by `AppRoot()` to derive the top app bar title and current tool `LogCategory` from the navigation destination.
+A flat list of **all 16 screens** (`allAppScreens`). This is used by `AppRoot()` to derive the top app bar title and current tool `LogCategory` from the navigation destination.
 
 ### bottomNavItems
 
@@ -157,7 +160,7 @@ NavHost(
 
 **Key observations:**
 - `startDestination` is `AppScreen.NtpCheck.route` ("ntp_check") — the app always starts on NTP Check
-- All 15 screens are registered in the NavHost (`AppLogs` accepts optional `?category={category}` query argument so Settings can open `PROXY`-filtered logs or Quick-Peek can jump straight to **Open Full View**)
+- All 16 screens are registered in the NavHost (`AppLogs` accepts optional `?category={category}` query argument so Settings can open `PROXY`-filtered logs or Quick-Peek can jump straight to **Open Full View**)
 - `BulkActionsScreen` is registered with intent arguments (`configUri` and `autoRun`)
 - The `MoreToolsScreen`'s `onNavigate` callback uses `popUpTo(MoreTools.route)` to prevent back-stack buildup when navigating to an overflow screen
 
@@ -190,7 +193,7 @@ bottomNavItems.forEach { screen ->
 
 1. `isMoreToolsSelected` is `true` when:
    - The screen being rendered is `MoreTools`, **AND**
-   - The current destination route starts with one of the overflow routes (`settings`, `app_logs`, `bulk_actions`, `show_mdm_configurations`, `traceroute`, `port_scanner`, `lan_scanner`, `google_time_sync`, `https_cert`, `curl`, `device_info`, or `more_tools` — matched with prefix check for `app_logs?category=...`)
+   - The current destination route starts with one of the overflow routes (`settings`, `presets`, `app_logs`, `bulk_actions`, `show_mdm_configurations`, `traceroute`, `port_scanner`, `lan_scanner`, `google_time_sync`, `https_cert`, `curl`, `device_info`, or `more_tools` — matched with prefix check for `app_logs?category=...`)
 
 2. `selected` is `true` when:
    - The screen's route is in the current navigation **hierarchy** (standard selection), **OR**

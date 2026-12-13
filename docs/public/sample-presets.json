@@ -55,7 +55,7 @@
     "curl": [
       {
         "id": "sample-curl-example",
-        "name": "HTTP GET example.com",
+        "name": "HTTPS HEAD example.com",
         "description": "Quick HTTPS HEAD & timing probe against example.com",
         "tags": ["sample", "web"],
         "target": "example.com",

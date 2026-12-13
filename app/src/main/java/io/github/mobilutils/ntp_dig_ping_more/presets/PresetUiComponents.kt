@@ -98,6 +98,9 @@ object PresetTestTags {
     const val ENVIRONMENT_SUB_BAR = "environment_sub_bar"
     const val ENVIRONMENT_REAPPLY_BUTTON = "environment_reapply_button"
     const val ENVIRONMENT_CLEAR_BUTTON = "environment_clear_button"
+    const val PICKER_MANAGE_BUTTON = "preset_picker_manage_button"
+    const val MANAGEMENT_LIST = "preset_management_list"
+    const val IMPORT_PREVIEW_LIST = "preset_import_preview_list"
 
     fun chipTag(id: String): String = "preset_chip_$id"
     fun environmentOptionTag(id: String): String = "environment_option_$id"
@@ -855,6 +858,7 @@ private fun PresetPickerBottomSheet(
                             onDismiss()
                             onManagePresets()
                         },
+                        modifier = Modifier.testTag(PresetTestTags.PICKER_MANAGE_BUTTON),
                     ) {
                         Text(stringResource(R.string.preset_picker_manage_all))
                     }

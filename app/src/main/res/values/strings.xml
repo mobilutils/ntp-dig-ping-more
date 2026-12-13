@@ -669,6 +669,7 @@
     <string name="preset_action_reset">Reset to preset</string>
     <string name="preset_action_unselect">Unselect preset</string>
     <string name="preset_action_edit">Edit details</string>
+    <string name="preset_action_rename">Rename</string>
     <string name="preset_action_duplicate">Duplicate</string>
     <string name="preset_action_delete">Delete</string>
     <string name="preset_picker_title">Presets</string>
@@ -732,6 +733,7 @@
 
     <string name="preset_mgmt_dialog_create_title">Create preset</string>
     <string name="preset_mgmt_dialog_edit_title">Edit preset</string>
+    <string name="preset_dialog_rename_title">Rename preset</string>
     <string name="preset_mgmt_label_tool">Tool</string>
     <string name="preset_mgmt_label_server">Server / Hostname</string>
     <string name="preset_mgmt_label_port">Port</string>
@@ -763,6 +765,7 @@
     <string name="preset_import_status_conflict">Conflict</string>
     <string name="preset_import_warning_tls">Contains -k (insecure TLS)</string>
     <string name="preset_import_warning_headers">Headers: %1$s</string>
+    <string name="preset_import_warnings_more">+%1$d more warning(s)</string>
     <string name="preset_import_btn_apply">Apply import</string>
     <string name="preset_import_applied_msg">Imported %1$d preset(s) (%2$d updated, %3$d skipped)</string>
     <string name="preset_import_undo_action">Undo</string>

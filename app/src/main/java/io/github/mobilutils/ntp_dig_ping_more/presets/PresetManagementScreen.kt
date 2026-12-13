@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Lock
@@ -89,6 +90,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -126,6 +128,7 @@ fun PresetManagementScreen(
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingPreset by remember { mutableStateOf<Preset?>(null) }
+    var renamingPreset by remember { mutableStateOf<Preset?>(null) }
     var pendingDeletePreset by remember { mutableStateOf<Preset?>(null) }
     var showCreateEnvDialog by remember { mutableStateOf(false) }
     var editingEnvironment by remember { mutableStateOf<PresetEnvironment?>(null) }
@@ -555,7 +558,8 @@ fun PresetManagementScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f)
+                    .testTag(PresetTestTags.MANAGEMENT_LIST),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 16.dp),
             ) {
@@ -586,6 +590,7 @@ fun PresetManagementScreen(
                             isPinned = preset.ref in uiState.pinnedRefs,
                             onTogglePin = { viewModel.togglePin(preset) },
                             onDuplicate = { viewModel.duplicatePreset(preset) },
+                            onRename = { renamingPreset = preset },
                             onEdit = { editingPreset = preset },
                             onDelete = { pendingDeletePreset = preset },
                         )
@@ -612,6 +617,18 @@ fun PresetManagementScreen(
                 }
                 showCreateDialog = false
                 editingPreset = null
+            },
+        )
+    }
+
+    // ── Quick Rename Preset Dialog ───────────────────────────────────────────
+    renamingPreset?.let { toRename ->
+        RenamePresetDialog(
+            preset = toRename,
+            onDismiss = { renamingPreset = null },
+            onConfirm = { newName ->
+                viewModel.renamePreset(toRename, newName)
+                renamingPreset = null
             },
         )
     }
@@ -886,6 +903,7 @@ private fun ManagedPresetListCard(
     isPinned: Boolean,
     onTogglePin: () -> Unit,
     onDuplicate: () -> Unit,
+    onRename: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -1022,6 +1040,14 @@ private fun ManagedPresetListCard(
                         },
                     )
                     if (!preset.isProtected) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.preset_action_rename)) },
+                            leadingIcon = { Icon(Icons.Filled.DriveFileRenameOutline, contentDescription = null) },
+                            onClick = {
+                                showMenu = false
+                                onRename()
+                            },
+                        )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.preset_action_edit)) },
                             leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
@@ -1449,12 +1475,12 @@ private fun PresetFormDialog(
                         FilterChip(
                             selected = ipv6Override == true,
                             onClick = { ipv6Override = true },
-                            label = { Text(stringResource(R.string.preset_badge_ipv6)) },
+                            label = { Text(stringResource(R.string.preset_ipv6_force_ipv6)) },
                         )
                         FilterChip(
                             selected = ipv6Override == false,
                             onClick = { ipv6Override = false },
-                            label = { Text(stringResource(R.string.preset_badge_ipv4)) },
+                            label = { Text(stringResource(R.string.preset_ipv6_force_ipv4)) },
                         )
                     }
                 }
@@ -1587,6 +1613,48 @@ private fun PresetFormDialog(
 }
 
 @Composable
+private fun RenamePresetDialog(
+    preset: Preset,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var name by remember(preset) { mutableStateOf(preset.name) }
+    val trimmed = name.trim()
+    val isValid = trimmed.isNotEmpty() && trimmed.length <= PresetValidator.MAX_NAME_LENGTH
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.preset_dialog_rename_title)) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { if (it.length <= PresetValidator.MAX_NAME_LENGTH) name = it },
+                label = { Text(stringResource(R.string.preset_label_name)) },
+                singleLine = true,
+                isError = trimmed.isEmpty(),
+                supportingText = if (trimmed.isEmpty()) {
+                    { Text(stringResource(R.string.preset_error_name_required)) }
+                } else null,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(trimmed) },
+                enabled = isValid,
+            ) {
+                Text(stringResource(R.string.preset_btn_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_btn_cancel))
+            }
+        },
+    )
+}
+
+@Composable
 private fun PasteImportJsonDialog(
     onDismiss: () -> Unit,
     onValidate: (String) -> Unit,
@@ -1637,123 +1705,145 @@ private fun ImportPreviewDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.preset_import_preview_title)) },
         text = {
-            Column(
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .testTag(PresetTestTags.IMPORT_PREVIEW_LIST),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = preview.mode == PresetImportMode.MERGE,
-                        onClick = { onModeChange(PresetImportMode.MERGE) },
-                        label = { Text(stringResource(R.string.preset_import_mode_merge)) },
-                    )
-                    FilterChip(
-                        selected = preview.mode == PresetImportMode.REPLACE_PERSONAL,
-                        onClick = { onModeChange(PresetImportMode.REPLACE_PERSONAL) },
-                        label = { Text(stringResource(R.string.preset_import_mode_replace)) },
-                    )
-                }
-
-                if (preview.mode == PresetImportMode.REPLACE_PERSONAL) {
-                    Text(
-                        text = stringResource(R.string.preset_import_mode_replace_warn),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-
-                Text(
-                    text = stringResource(
-                        R.string.preset_import_summary_counts,
-                        preview.newCount,
-                        preview.skippedCount,
-                        preview.conflictCount,
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                if (preview.environmentCount > 0) {
-                    Text(
-                        text = stringResource(
-                            R.string.env_import_summary_counts,
-                            preview.newEnvironmentCount,
-                            preview.skippedEnvironmentCount,
-                            preview.conflictEnvironmentCount,
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-
-                // Per-feature count chips
-                if (preview.perFeatureCounts.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                item(key = "controls", contentType = "controls") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        preview.perFeatureCounts.forEach { (feature, count) ->
-                            AssistChip(
-                                onClick = {},
-                                label = {
-                                    Text("${stringResource(featureLabelRes(feature))}: $count")
-                                },
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = preview.mode == PresetImportMode.MERGE,
+                                onClick = { onModeChange(PresetImportMode.MERGE) },
+                                label = { Text(stringResource(R.string.preset_import_mode_merge)) },
+                            )
+                            FilterChip(
+                                selected = preview.mode == PresetImportMode.REPLACE_PERSONAL,
+                                onClick = { onModeChange(PresetImportMode.REPLACE_PERSONAL) },
+                                label = { Text(stringResource(R.string.preset_import_mode_replace)) },
                             )
                         }
-                    }
-                }
 
-                // Batch conflict toggle when personal conflicts exist
-                if (preview.personalConflictCount + preview.personalEnvironmentConflictCount > 0) {
-                    Text(
-                        text = stringResource(R.string.preset_import_conflict_all_label),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = preview.globalConflictResolution == ConflictResolution.KEEP_BOTH,
-                            onClick = { onGlobalConflictResolutionChange(ConflictResolution.KEEP_BOTH) },
-                            label = { Text(stringResource(R.string.preset_import_conflict_keep_both)) },
-                        )
-                        FilterChip(
-                            selected = preview.globalConflictResolution == ConflictResolution.UPDATE_EXISTING,
-                            onClick = { onGlobalConflictResolutionChange(ConflictResolution.UPDATE_EXISTING) },
-                            label = { Text(stringResource(R.string.preset_import_conflict_update_existing)) },
-                        )
-                    }
-                }
+                        if (preview.mode == PresetImportMode.REPLACE_PERSONAL) {
+                            Text(
+                                text = stringResource(R.string.preset_import_mode_replace_warn),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
 
-                // Unknown fields warnings
-                if (preview.warnings.isNotEmpty()) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            preview.warnings.take(5).forEach { w ->
-                                Text(
-                                    text = "• $w",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                        Text(
+                            text = stringResource(
+                                R.string.preset_import_summary_counts,
+                                preview.newCount,
+                                preview.skippedCount,
+                                preview.conflictCount,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (preview.environmentCount > 0) {
+                            Text(
+                                text = stringResource(
+                                    R.string.env_import_summary_counts,
+                                    preview.newEnvironmentCount,
+                                    preview.skippedEnvironmentCount,
+                                    preview.conflictEnvironmentCount,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+
+                        // Per-feature count chips
+                        if (preview.perFeatureCounts.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                preview.perFeatureCounts.forEach { (feature, count) ->
+                                    AssistChip(
+                                        onClick = {},
+                                        label = {
+                                            Text("${stringResource(featureLabelRes(feature))}: $count")
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        // Batch conflict toggle when personal conflicts exist
+                        if (preview.personalConflictCount + preview.personalEnvironmentConflictCount > 0) {
+                            Text(
+                                text = stringResource(R.string.preset_import_conflict_all_label),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = preview.globalConflictResolution == ConflictResolution.KEEP_BOTH,
+                                    onClick = { onGlobalConflictResolutionChange(ConflictResolution.KEEP_BOTH) },
+                                    label = { Text(stringResource(R.string.preset_import_conflict_keep_both)) },
+                                )
+                                FilterChip(
+                                    selected = preview.globalConflictResolution == ConflictResolution.UPDATE_EXISTING,
+                                    onClick = { onGlobalConflictResolutionChange(ConflictResolution.UPDATE_EXISTING) },
+                                    label = { Text(stringResource(R.string.preset_import_conflict_update_existing)) },
                                 )
                             }
                         }
+
+                        // Unknown fields warnings
+                        if (preview.warnings.isNotEmpty()) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    preview.warnings.take(5).forEach { w ->
+                                        Text(
+                                            text = "• $w",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                        )
+                                    }
+                                    if (preview.warnings.size > 5) {
+                                        Text(
+                                            text = stringResource(
+                                                R.string.preset_import_warnings_more,
+                                                preview.warnings.size - 5,
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider()
                     }
                 }
 
-                HorizontalDivider()
-
-                preview.items.forEach { item ->
+                items(
+                    items = preview.items,
+                    key = { it.key },
+                    contentType = { "preview_preset" },
+                ) { item ->
                     val preset = item.parsed.preset
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = 2.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Row(
@@ -1831,22 +1921,28 @@ private fun ImportPreviewDialog(
                                 }
                             }
                         }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 }
 
                 if (preview.environments.isNotEmpty()) {
-                    Text(
-                        text = stringResource(R.string.env_import_section_header, preview.environments.size),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    preview.environments.forEach { envItem ->
+                    item(key = "env_header", contentType = "env_header") {
+                        Text(
+                            text = stringResource(R.string.env_import_section_header, preview.environments.size),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    items(
+                        items = preview.environments,
+                        key = { it.key },
+                        contentType = { "preview_env" },
+                    ) { envItem ->
                         val env = envItem.parsed.environment
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 4.dp),
+                                .padding(vertical = 2.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Row(
@@ -1919,8 +2015,8 @@ private fun ImportPreviewDialog(
                                     }
                                 }
                             }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     }
                 }
             }

@@ -147,4 +147,112 @@ class PresetManagementViewModelTest {
         assertTrue("770-preset scale workflow took too long: ${elapsedMs}ms", elapsedMs < 5_000L)
         assertNull(vm.uiState.value.importError)
     }
+
+    @Test
+    fun `liveMdmUpdate_recomputesOpenImportPreview_preservingPersonalOverrides`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repo = newRepo()
+        repo.awaitLoaded()
+
+        val local = repo.createLocalPreset(
+            name = "Local Ping",
+            feature = PresetFeature.PING,
+            configuration = PingPresetConfig("1.1.1.1"),
+        ).getOrThrow()
+        repo.replaceManagedPresets(
+            listOf(
+                Preset(
+                    id = "corp_ping",
+                    name = "Corp Ping",
+                    feature = PresetFeature.PING,
+                    source = PresetSource.MDM,
+                    configuration = PingPresetConfig("10.0.0.1"),
+                )
+            )
+        )
+
+        val vm = PresetManagementViewModel(presetRepository = repo)
+        advanceTimeBy(200)
+        advanceUntilIdle()
+
+        val incomingJson = """
+            {
+              "schemaVersion": 1,
+              "presets": {
+                "ping": [
+                  {"id": "corp_ping", "name": "Corp Ping", "host": "10.0.0.1"},
+                  {"id": "${local.id}", "name": "Local Ping v2", "host": "9.9.9.9"}
+                ]
+              }
+            }
+        """.trimIndent()
+        vm.parseAndPreviewImport(incomingJson)
+        advanceUntilIdle()
+
+        val initialPreview = vm.uiState.value.importPreview!!
+        val localItem = initialPreview.items.first { it.parsed.explicitId == local.id }
+        val corpItemBefore = initialPreview.items.first { it.parsed.explicitId == "corp_ping" }
+        assertEquals(ImportItemStatus.IDENTICAL_SKIPPED, corpItemBefore.status)
+        assertEquals(ImportItemStatus.CONFLICT, localItem.status)
+
+        vm.overrideItemConflictResolution(localItem.key, ConflictResolution.UPDATE_EXISTING)
+        advanceUntilIdle()
+
+        // MDM pushes an updated host for corp_ping while preview is still open
+        repo.replaceManagedPresets(
+            listOf(
+                Preset(
+                    id = "corp_ping",
+                    name = "Corp Ping",
+                    feature = PresetFeature.PING,
+                    source = PresetSource.MDM,
+                    configuration = PingPresetConfig("10.0.0.2"),
+                )
+            )
+        )
+        advanceUntilIdle()
+
+        val refreshed = vm.uiState.value.importPreview!!
+        val corpItemAfter = refreshed.items.first { it.parsed.explicitId == "corp_ping" }
+        val localItemAfter = refreshed.items.first { it.parsed.explicitId == local.id }
+        assertEquals(ImportItemStatus.CONFLICT, corpItemAfter.status)
+        assertTrue(corpItemAfter.conflictIsMdm)
+        assertEquals(ConflictResolution.UPDATE_EXISTING, localItemAfter.effectiveResolution)
+    }
+
+    @Test
+    fun `renamePreset_updatesPersonalName_and_ignoresMdm`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repo = newRepo()
+        repo.awaitLoaded()
+
+        val local = repo.createLocalPreset(
+            name = "Old Name",
+            feature = PresetFeature.PING,
+            configuration = PingPresetConfig("1.1.1.1"),
+        ).getOrThrow()
+        repo.replaceManagedPresets(
+            listOf(
+                Preset(
+                    id = "corp_ping",
+                    name = "Corp Ping",
+                    feature = PresetFeature.PING,
+                    source = PresetSource.MDM,
+                    configuration = PingPresetConfig("10.0.0.1"),
+                )
+            )
+        )
+
+        val vm = PresetManagementViewModel(presetRepository = repo)
+        advanceTimeBy(200)
+        advanceUntilIdle()
+
+        val mdm = repo.catalog.value.presets.first { it.source == PresetSource.MDM }
+        vm.renamePreset(local, "Renamed Ping")
+        vm.renamePreset(mdm, "Hacked MDM")
+        advanceUntilIdle()
+
+        assertEquals("Renamed Ping", repo.catalog.value.find(local.ref)?.name)
+        assertEquals("Corp Ping", repo.catalog.value.find(mdm.ref)?.name)
+    }
 }
