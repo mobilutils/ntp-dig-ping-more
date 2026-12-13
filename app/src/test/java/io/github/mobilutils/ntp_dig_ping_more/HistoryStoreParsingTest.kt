@@ -122,6 +122,21 @@ class HistoryStoreParsingTest {
 
         assertEquals(TracerouteStatus.PARTIAL, entries[0].status)
         assertTrue(entries[0].isIpv6)
+        assertEquals(30, entries[0].maxHops)
+    }
+
+    @Test
+    fun `TracerouteHistoryStore parsing - with custom and out-of-range maxHops`() {
+        val raw = listOf(
+            "2024/01/15 10:30:00|example.com|ALL_SUCCESS|false|true|15",
+            "2024/01/15 10:31:00|bad.example.com|ALL_FAILED|false|false|999",
+        ).joinToString("\n")
+        val entries = parseTracerouteHistory(raw)
+
+        assertEquals(2, entries.size)
+        assertTrue(entries[0].forceIpv4)
+        assertEquals(15, entries[0].maxHops)
+        assertEquals(30, entries[1].maxHops)
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -466,7 +481,16 @@ class HistoryStoreParsingTest {
                         else -> TracerouteStatus.ALL_FAILED
                     }
                     val isIpv6 = parts.getOrNull(3)?.toBooleanStrictOrNull() ?: false
-                    TracerouteHistoryEntry(timestamp = parts[0], host = parts[1], status = status, isIpv6 = isIpv6)
+                    val forceIpv4 = parts.getOrNull(4)?.toBooleanStrictOrNull() ?: false
+                    val maxHops = parts.getOrNull(5)?.toIntOrNull()?.takeIf { it in 1..255 } ?: 30
+                    TracerouteHistoryEntry(
+                        timestamp = parts[0],
+                        host = parts[1],
+                        status = status,
+                        isIpv6 = isIpv6,
+                        forceIpv4 = forceIpv4,
+                        maxHops = maxHops,
+                    )
                 } else null
             }
             .take(5)

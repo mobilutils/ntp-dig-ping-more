@@ -618,4 +618,60 @@ class ToolPresetViewModelsTest {
         assertEquals("curl.example.com", curlVm.target.value)
         assertFalse(curlVm.presetUiState.value.isModified)
     }
+
+    @Test
+    fun `TracerouteViewModel preset selection hydrates maxHopsInput and tracks dirty equivalence for 30 vs blank`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+
+        val presetRepo = newPresetRepository()
+        val shortTrace = presetRepo.createLocalPreset(
+            name = "Short Trace",
+            feature = PresetFeature.TRACEROUTE,
+            configuration = TraceroutePresetConfig("trace.corp.local", maxHops = 12),
+            selectAfterCreate = false,
+        ).getOrThrow()
+        val defaultTrace = presetRepo.createLocalPreset(
+            name = "Default Trace",
+            feature = PresetFeature.TRACEROUTE,
+            configuration = TraceroutePresetConfig("default.corp.local", maxHops = null),
+            selectAfterCreate = false,
+        ).getOrThrow()
+
+        val vm = TracerouteViewModel(
+            historyStore = mockk<TracerouteHistoryStore>(relaxed = true).also { coEvery { it.historyFlow } returns flowOf(emptyList()) },
+            settingsRepository = mockk<SettingsRepository>(relaxed = true).also {
+                coEvery { it.timeoutSecondsFlow } returns flowOf(SettingsKeys.DEFAULT_TIMEOUT_SECONDS)
+            },
+            ioDispatcher = dispatcher,
+            hostResolver = object : HostResolver {
+                override suspend fun resolve(host: String, forceIpv6: Boolean): InetAddress =
+                    error("Must not resolve on preset selection")
+                override fun hasDeviceIpv6Address(): Boolean = false
+            },
+            presetRepository = presetRepo,
+        )
+        advanceUntilIdle()
+
+        vm.presetController.selectPreset(shortTrace)
+        advanceUntilIdle()
+        assertEquals("trace.corp.local", vm.uiState.value.host)
+        assertEquals("12", vm.uiState.value.maxHopsInput)
+        assertFalse(vm.presetUiState.value.isModified)
+
+        vm.onMaxHopsChange("20")
+        advanceUntilIdle()
+        assertTrue(vm.presetUiState.value.isModified)
+
+        vm.presetController.selectPreset(defaultTrace)
+        advanceUntilIdle()
+        assertEquals("default.corp.local", vm.uiState.value.host)
+        assertEquals("", vm.uiState.value.maxHopsInput)
+        assertFalse(vm.presetUiState.value.isModified)
+
+        // Entering "30" matches default null without marking preset dirty
+        vm.onMaxHopsChange("30")
+        advanceUntilIdle()
+        assertFalse(vm.presetUiState.value.isModified)
+    }
 }

@@ -602,4 +602,67 @@ class PresetJsonCodecTest {
         val preview = PresetJsonCodec.buildImportPreview(parsedSynthetic, PresetCatalog(), PresetImportMode.MERGE)
         assertEquals(mapOf(PresetFeature.PING to "tmp-0"), preview.environments.single().missingReferences)
     }
+
+    @Test
+    fun `tracerouteMaxHops_normalizesDefault30_roundTripsCustom_andValidatesBounds`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        // matchesNormalized treats null and 30 identically
+        assertTrue(
+            TraceroutePresetConfig("example.com", null)
+                .matchesNormalized(TraceroutePresetConfig("example.com", 30))
+        )
+        assertFalse(
+            TraceroutePresetConfig("example.com", 15)
+                .matchesNormalized(TraceroutePresetConfig("example.com", null))
+        )
+
+        // PresetValidator rejects out-of-range and normalizes 30 -> null
+        assertTrue(
+            PresetValidator.validate(
+                Preset("t1", "Bad Low", PresetFeature.TRACEROUTE, PresetSource.LOCAL, TraceroutePresetConfig("example.com", 0))
+            ).isFailure
+        )
+        assertTrue(
+            PresetValidator.validate(
+                Preset("t2", "Bad High", PresetFeature.TRACEROUTE, PresetSource.LOCAL, TraceroutePresetConfig("example.com", 256))
+            ).isFailure
+        )
+        val validatedDefault = PresetValidator.validate(
+            Preset("t3", "Default 30", PresetFeature.TRACEROUTE, PresetSource.LOCAL, TraceroutePresetConfig("example.com", 30))
+        ).getOrThrow()
+        assertEquals(null, (validatedDefault.configuration as TraceroutePresetConfig).maxHops)
+
+        // Import custom int + string "20" + default 30, verify no unrecognized field warnings & round-trip export
+        val importJson = """
+            {
+              "schemaVersion": 1,
+              "presets": {
+                "tracert": [
+                  {"id": "tr-15", "name": "Short Trace", "target": "trace.example.com", "maxHops": 15},
+                  {"id": "tr-20", "name": "String Hops", "target": "str.example.com", "maxHops": "20"},
+                  {"id": "tr-30", "name": "Default Hops", "target": "def.example.com", "maxHops": 30}
+                ]
+              }
+            }
+        """.trimIndent()
+        val parsed = PresetJsonCodec.parseImportPayload(importJson) as PresetImportParseResult.Success
+        assertTrue(parsed.warnings.isEmpty())
+        assertEquals(15, (parsed.items[0].preset.configuration as TraceroutePresetConfig).maxHops)
+        assertEquals(20, (parsed.items[1].preset.configuration as TraceroutePresetConfig).maxHops)
+        assertEquals(null, (parsed.items[2].preset.configuration as TraceroutePresetConfig).maxHops)
+
+        val exported = PresetJsonCodec.exportToJson(parsed.items.map { it.preset }, includeManaged = false)
+        assertTrue(exported.json.contains("\"maxHops\": 15"))
+        assertTrue(exported.json.contains("\"maxHops\": 20"))
+        assertFalse(exported.json.contains("\"maxHops\": 30"))
+
+        // Invalid JSON maxHops reports path
+        listOf("0", "256", "12.5", "\"abc\"", "true").forEach { badVal ->
+            val badJson = """{"schemaVersion":1,"presets":{"tracert":[{"name":"Bad","target":"example.com","maxHops":$badVal}]}}"""
+            val res = PresetJsonCodec.parseImportPayload(badJson)
+            assertTrue("Expected failure for $badVal, got $res", res is PresetImportParseResult.Failure)
+            val err = res as PresetImportParseResult.Failure
+            assertTrue("Expected maxHops path error for $badVal, got ${err.errorMessage}", err.errorMessage.contains("presets.tracert[0].maxHops"))
+        }
+    }
 }

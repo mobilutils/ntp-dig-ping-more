@@ -515,4 +515,42 @@ class BulkPresetExpanderTest {
             as BulkPresetExpansionResult.Expanded
         assertEquals("dig --type CAA @1.1.1.1 example.com", overrideExp.expandedCommand)
     }
+
+    @Test
+    fun `expand_tracertPreset_emitsMaxHopsWhenNonDefaultAndAllowsCliOverride`() {
+        val catalog = PresetCatalog(
+            presets = listOf(
+                Preset(
+                    id = "trace-12",
+                    name = "Trace 12",
+                    feature = PresetFeature.TRACEROUTE,
+                    source = PresetSource.LOCAL,
+                    configuration = TraceroutePresetConfig("trace.corp.local", maxHops = 12),
+                ),
+                Preset(
+                    id = "trace-30",
+                    name = "Trace 30",
+                    feature = PresetFeature.TRACEROUTE,
+                    source = PresetSource.LOCAL,
+                    configuration = TraceroutePresetConfig("default.corp.local", maxHops = 30),
+                ),
+            )
+        )
+
+        val custom = BulkPresetExpander.expand("tracert --preset trace-12", catalog) as BulkPresetExpansionResult.Expanded
+        assertEquals("tracert -m 12 trace.corp.local", custom.expandedCommand)
+
+        val withTimeout = BulkPresetExpander.expand("tracert --preset trace-12 -t 8", catalog) as BulkPresetExpansionResult.Expanded
+        assertEquals("tracert -m 12 -t 8 trace.corp.local", withTimeout.expandedCommand)
+
+        val defaultNormalized = BulkPresetExpander.expand("tracert --preset trace-30", catalog) as BulkPresetExpansionResult.Expanded
+        assertEquals("tracert default.corp.local", defaultNormalized.expandedCommand)
+
+        val cliShortOverride = BulkPresetExpander.expand("tracert --preset trace-12 -m 7", catalog) as BulkPresetExpansionResult.Expanded
+        assertEquals("tracert -m 7 trace.corp.local", cliShortOverride.expandedCommand)
+
+        val cliLongEqOverride = BulkPresetExpander.expand("tracert --preset trace-12 --max-hops=9 other.example", catalog)
+            as BulkPresetExpansionResult.Expanded
+        assertEquals("tracert --max-hops=9 other.example", cliLongEqOverride.expandedCommand)
+    }
 }

@@ -41,6 +41,7 @@ import java.time.format.DateTimeFormatter
  */
 data class TracerouteUiState(
     val host: String = "",
+    val maxHopsInput: String = "",
     val isRunning: Boolean = false,
     val outputLines: List<String> = emptyList(),
     val history: List<TracerouteHistoryEntry> = emptyList(),
@@ -54,7 +55,15 @@ data class TracerouteUiState(
     val timeoutMessage: UiText? = null,
     /** Set when DNS / IPv6 pre-resolution fails before probing hops; rendered in error red. */
     val errorMessage: UiText? = null,
-)
+) {
+    val isMaxHopsInvalid: Boolean
+        get() {
+            val trimmed = maxHopsInput.trim()
+            if (trimmed.isEmpty()) return false
+            val parsed = trimmed.toIntOrNull()
+            return parsed == null || parsed !in TraceroutePresetConfig.MIN_MAX_HOPS..TraceroutePresetConfig.MAX_MAX_HOPS
+        }
+}
 
 /**
  * ViewModel for the Traceroute screen.
@@ -91,6 +100,7 @@ class TracerouteViewModel(
     private var traceJob: Job? = null
     private var activeRunIpv6: Boolean = false
     private var activeRunForcedIpv4: Boolean = false
+    private var activeRunMaxHops: Int = TraceroutePresetConfig.DEFAULT_MAX_HOPS
 
     val presetController: ToolPresetController = ToolPresetController(
         feature = PresetFeature.TRACEROUTE,
@@ -118,17 +128,37 @@ class TracerouteViewModel(
         }
     }
 
+    private fun parseMaxHopsForPreset(): Int? {
+        val trimmed = _uiState.value.maxHopsInput.trim()
+        if (trimmed.isEmpty()) return null
+        val parsed = trimmed.toIntOrNull() ?: return -1
+        return if (parsed == TraceroutePresetConfig.DEFAULT_MAX_HOPS) null else parsed
+    }
+
     fun currentPresetConfiguration(): PresetConfiguration =
-        TraceroutePresetConfig(target = _uiState.value.host.trim())
+        TraceroutePresetConfig(
+            target = _uiState.value.host.trim(),
+            maxHops = parseMaxHopsForPreset(),
+        )
 
     private fun applyPresetConfig(config: PresetConfiguration) {
         if (config !is TraceroutePresetConfig) return
-        _uiState.value = _uiState.value.copy(host = config.target)
+        _uiState.value = _uiState.value.copy(
+            host = config.target,
+            maxHopsInput = config.normalizedMaxHops()?.toString() ?: "",
+        )
     }
 
     fun onHostChange(value: String) {
         _uiState.value = _uiState.value.copy(host = value)
         presetController.onFormChanged()
+    }
+
+    fun onMaxHopsChange(value: String) {
+        if (value.all { it.isDigit() } && value.length <= 3) {
+            _uiState.value = _uiState.value.copy(maxHopsInput = value)
+            presetController.onFormChanged()
+        }
     }
 
     fun startTraceroute() {
@@ -139,8 +169,33 @@ class TracerouteViewModel(
         val host = _uiState.value.host.trim()
         if (host.isBlank() || _uiState.value.isRunning) return
 
+        val effectiveMaxHops = if (replayEntry != null) {
+            replayEntry.maxHops.coerceIn(
+                TraceroutePresetConfig.MIN_MAX_HOPS,
+                TraceroutePresetConfig.MAX_MAX_HOPS,
+            )
+        } else {
+            val trimmedHops = _uiState.value.maxHopsInput.trim()
+            if (trimmedHops.isEmpty()) {
+                TraceroutePresetConfig.DEFAULT_MAX_HOPS
+            } else {
+                val parsed = trimmedHops.toIntOrNull()
+                if (parsed == null || parsed !in TraceroutePresetConfig.MIN_MAX_HOPS..TraceroutePresetConfig.MAX_MAX_HOPS) {
+                    _uiState.value = _uiState.value.copy(
+                        outputLines = emptyList(),
+                        headerLine = null,
+                        timeoutMessage = null,
+                        errorMessage = UiText.Res(R.string.traceroute_error_invalid_max_hops),
+                    )
+                    return
+                }
+                parsed
+            }
+        }
+
         activeRunIpv6 = replayEntry?.isIpv6 ?: DnsResolutionHelper.isEffectiveIpv6(host, false)
         activeRunForcedIpv4 = replayEntry?.forceIpv4 ?: false
+        activeRunMaxHops = effectiveMaxHops
         _uiState.value = _uiState.value.copy(
             isRunning   = true,
             outputLines = emptyList(),
@@ -163,7 +218,7 @@ class TracerouteViewModel(
 
             // Signal the header line via UiText so the UI can localise it.
             _uiState.value = _uiState.value.copy(
-                headerLine = UiText.Res(R.string.traceroute_header_line, listOf(host)),
+                headerLine = UiText.Res(R.string.traceroute_header_line, listOf(host, effectiveMaxHops)),
             )
 
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
@@ -194,7 +249,7 @@ class TracerouteViewModel(
                         isRunning = false,
                         errorMessage = UiText.Res(R.string.error_no_device_ipv6),
                     )
-                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6, effectiveForcedIpv4)
+                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6, effectiveForcedIpv4, effectiveMaxHops)
                     return@launch
                 } catch (e: NoIpv4NetworkException) {
                     val msg = e.message ?: "Device has no routable IPv4 address"
@@ -204,7 +259,7 @@ class TracerouteViewModel(
                         isRunning = false,
                         errorMessage = UiText.Res(R.string.error_no_device_ipv4),
                     )
-                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6, effectiveForcedIpv4)
+                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6, effectiveForcedIpv4, effectiveMaxHops)
                     return@launch
                 } catch (e: NoAaaaRecordException) {
                     val msg = e.message ?: "No AAAA record found for \"${e.host}\""
@@ -214,7 +269,7 @@ class TracerouteViewModel(
                         isRunning = false,
                         errorMessage = UiText.Res(R.string.error_no_aaaa_record, listOf(e.host)),
                     )
-                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6, effectiveForcedIpv4)
+                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6, effectiveForcedIpv4, effectiveMaxHops)
                     return@launch
                 } catch (e: NoARecordException) {
                     val msg = e.message ?: "No A record found for \"${e.host}\""
@@ -224,7 +279,7 @@ class TracerouteViewModel(
                         isRunning = false,
                         errorMessage = UiText.Res(R.string.error_no_a_record, listOf(e.host)),
                     )
-                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6, effectiveForcedIpv4)
+                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6, effectiveForcedIpv4, effectiveMaxHops)
                     return@launch
                 } catch (e: UnknownHostException) {
                     AppLogger.e(LogCategory.TRACEROUTE, "Traceroute $host failed: Cannot resolve \"$host\"")
@@ -233,7 +288,7 @@ class TracerouteViewModel(
                         isRunning = false,
                         errorMessage = UiText.Res(R.string.ntp_error_dns_failure, listOf(host)),
                     )
-                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6, effectiveForcedIpv4)
+                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6, effectiveForcedIpv4, effectiveMaxHops)
                     return@launch
                 }
             } else {
@@ -243,7 +298,7 @@ class TracerouteViewModel(
             val isIpv6Target = resolvedTarget is Inet6Address
             if (resolvedTarget?.hostAddress != null && resolvedTarget.hostAddress != host) {
                 _uiState.value = _uiState.value.copy(
-                    headerLine = UiText.Res(R.string.traceroute_header_line, listOf("$host (${resolvedTarget.hostAddress})")),
+                    headerLine = UiText.Res(R.string.traceroute_header_line, listOf("$host (${resolvedTarget.hostAddress})", effectiveMaxHops)),
                 )
             }
 
@@ -252,7 +307,7 @@ class TracerouteViewModel(
 
             try {
                 withTimeout(timeoutMs) {
-                    for (ttl in 1..30) {
+                    for (ttl in 1..effectiveMaxHops) {
                         if (!isActive) break
 
                         val hopResult = withContext(ioDispatcher) { probeHop(pingTarget, ttl, isIpv6Target) }
@@ -285,7 +340,7 @@ class TracerouteViewModel(
             _uiState.value = _uiState.value.copy(isRunning = false)
             if (wasRunning) {
                 AppLogger.i(LogCategory.TRACEROUTE, "Traceroute $host finished ($status, reachableHops=$reachableHops)")
-                saveHistory(host, status, effectiveIpv6, effectiveForcedIpv4)
+                saveHistory(host, status, effectiveIpv6, effectiveForcedIpv4, effectiveMaxHops)
             }
         }
     }
@@ -303,13 +358,17 @@ class TracerouteViewModel(
         }
         val isIpv6 = activeRunIpv6
         val forceIpv4 = activeRunForcedIpv4
+        val maxHops = activeRunMaxHops
         _uiState.value = _uiState.value.copy(isRunning = false)
-        viewModelScope.launch { saveHistory(_uiState.value.host.trim(), status, isIpv6, forceIpv4) }
+        viewModelScope.launch { saveHistory(_uiState.value.host.trim(), status, isIpv6, forceIpv4, maxHops) }
     }
 
     fun selectHistoryEntry(entry: TracerouteHistoryEntry) {
         if (_uiState.value.isRunning) stopTraceroute()
-        _uiState.value = _uiState.value.copy(host = entry.host)
+        _uiState.value = _uiState.value.copy(
+            host = entry.host,
+            maxHopsInput = entry.maxHops.takeIf { it != TraceroutePresetConfig.DEFAULT_MAX_HOPS }?.toString() ?: "",
+        )
         presetController.onFormChanged()
         startTraceroute(replayEntry = entry)
     }
@@ -403,6 +462,7 @@ class TracerouteViewModel(
         status: TracerouteStatus,
         isIpv6: Boolean,
         forceIpv4: Boolean = false,
+        maxHops: Int = TraceroutePresetConfig.DEFAULT_MAX_HOPS,
     ) {
         if (host.isBlank()) return
         val timestamp = LocalDateTime.now()
@@ -413,9 +473,15 @@ class TracerouteViewModel(
             status    = status,
             isIpv6    = isIpv6,
             forceIpv4 = forceIpv4,
+            maxHops   = maxHops,
         )
         val updatedHistory = (listOf(newEntry) + _uiState.value.history
-            .filter { it.host != host || it.isIpv6 != isIpv6 || it.forceIpv4 != forceIpv4 })
+            .filter {
+                it.host != host ||
+                    it.isIpv6 != isIpv6 ||
+                    it.forceIpv4 != forceIpv4 ||
+                    it.maxHops != maxHops
+            })
             .take(5)
         _uiState.value = _uiState.value.copy(history = updatedHistory)
         historyStore.save(updatedHistory)

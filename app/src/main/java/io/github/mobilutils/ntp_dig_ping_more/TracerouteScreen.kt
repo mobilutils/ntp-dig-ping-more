@@ -114,6 +114,9 @@ fun TracerouteScreen(
         outputScrollState.animateScrollTo(outputScrollState.maxValue)
     }
 
+    val isMaxHopsInvalid = uiState.isMaxHopsInvalid
+    val canRunOrSave = uiState.host.isNotBlank() && !isMaxHopsInvalid
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -128,26 +131,56 @@ fun TracerouteScreen(
             onDismissRemovedMdmNotice = { vm.presetController.dismissRemovedMdmNotice() },
         )
 
-        // ── Hostname field ────────────────────────────────────────────
-        OutlinedTextField(
-            value = uiState.host,
-            onValueChange = vm::onHostChange,
-            label = { Text(stringResource(R.string.common_label_hostname_ip)) },
-            placeholder = { Text(stringResource(R.string.common_placeholder_eg_google)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Uri,
-                imeAction = ImeAction.Go,
-            ),
-            keyboardActions = KeyboardActions(
-                onGo = {
-                    focusManager.clearFocus()
-                    if (uiState.isRunning) vm.stopTraceroute() else vm.startTraceroute()
-                },
-            ),
-            enabled = !uiState.isRunning,
-        )
+        // ── Hostname & Max Hops row ───────────────────────────────────
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                OutlinedTextField(
+                    value = uiState.host,
+                    onValueChange = vm::onHostChange,
+                    label = { Text(stringResource(R.string.common_label_hostname_ip)) },
+                    placeholder = { Text(stringResource(R.string.common_placeholder_eg_google)) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Next,
+                    ),
+                    enabled = !uiState.isRunning,
+                )
+                OutlinedTextField(
+                    value = uiState.maxHopsInput,
+                    onValueChange = vm::onMaxHopsChange,
+                    label = { Text(stringResource(R.string.traceroute_label_max_hops)) },
+                    placeholder = { Text(stringResource(R.string.traceroute_placeholder_max_hops)) },
+                    singleLine = true,
+                    isError = isMaxHopsInvalid,
+                    modifier = Modifier.width(104.dp),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Go,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onGo = {
+                            focusManager.clearFocus()
+                            if (uiState.isRunning) vm.stopTraceroute() else vm.startTraceroute()
+                        },
+                    ),
+                    enabled = !uiState.isRunning,
+                )
+            }
+            if (isMaxHopsInvalid) {
+                Text(
+                    text = stringResource(R.string.traceroute_error_invalid_max_hops),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+        }
 
         // ── Traceroute / Stop + Save Preset row ───────────────────────
         Row(
@@ -160,7 +193,7 @@ fun TracerouteScreen(
                     focusManager.clearFocus()
                     if (uiState.isRunning) vm.stopTraceroute() else vm.startTraceroute()
                 },
-                enabled = uiState.isRunning || uiState.host.isNotBlank(),
+                enabled = uiState.isRunning || canRunOrSave,
                 modifier = Modifier
                     .weight(1f)
                     .height(52.dp),
@@ -196,11 +229,11 @@ fun TracerouteScreen(
             }
             PresetStarActionButton(
                 presetState = presetState,
-                enabled = !uiState.isRunning && (presetState.selectedPreset != null || uiState.host.isNotBlank()),
+                enabled = !uiState.isRunning && (presetState.selectedPreset != null || canRunOrSave),
                 onClick = {
                     presetModalState.onStarButtonClick(
                         presetState = presetState,
-                        canSaveCurrentForm = uiState.host.isNotBlank(),
+                        canSaveCurrentForm = canRunOrSave,
                     )
                 },
             )
@@ -315,7 +348,12 @@ fun TracerouteScreen(
             TracerouteHistorySection(
                 entries = uiState.history,
                 isEntryMatchedByPreset = { entry ->
-                    presetState.matchesPreset(TraceroutePresetConfig(target = entry.host))
+                    presetState.matchesPreset(
+                        TraceroutePresetConfig(
+                            target = entry.host,
+                            maxHops = entry.maxHops.takeIf { it != TraceroutePresetConfig.DEFAULT_MAX_HOPS },
+                        )
+                    )
                 },
                 onEntryClick = { entry ->
                     focusManager.clearFocus()
@@ -323,7 +361,10 @@ fun TracerouteScreen(
                 },
                 onSavePresetClick = { entry ->
                     presetModalState.openHistorySaveDialog(
-                        config = TraceroutePresetConfig(target = entry.host),
+                        config = TraceroutePresetConfig(
+                            target = entry.host,
+                            maxHops = entry.maxHops.takeIf { it != TraceroutePresetConfig.DEFAULT_MAX_HOPS },
+                        ),
                         isIpv6 = entry.isIpv6,
                         hostOrTarget = entry.host,
                         isForcedIpv4 = entry.forceIpv4,
@@ -337,7 +378,7 @@ fun TracerouteScreen(
         controller = vm.presetController,
         presetState = presetState,
         currentConfig = vm::currentPresetConfiguration,
-        canSaveCurrentForm = uiState.host.isNotBlank(),
+        canSaveCurrentForm = canRunOrSave,
         modalState = presetModalState,
     )
 }
@@ -419,8 +460,13 @@ private fun TracerouteHistoryRow(
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            val hostDisplay = if (entry.maxHops != TraceroutePresetConfig.DEFAULT_MAX_HOPS) {
+                "\t${entry.host} (-m ${entry.maxHops})"
+            } else {
+                "\t${entry.host}"
+            }
             Text(
-                text = "\t${entry.host}",
+                text = hostDisplay,
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Medium,

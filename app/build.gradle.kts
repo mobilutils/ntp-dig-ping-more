@@ -39,8 +39,8 @@ android {
         applicationId = "io.github.mobilutils.ntp_dig_ping_more"
         minSdk = 26
         targetSdk { version = release(rootProject.extra["defaultTargetSdkVersion"] as Int) }
-        versionCode = 73
-        versionName = "3.86"
+        versionCode = 74
+        versionName = "3.87"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

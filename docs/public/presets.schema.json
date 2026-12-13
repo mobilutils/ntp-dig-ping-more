@@ -179,7 +179,15 @@
           ],
           "properties": {
             "target": { "type": "string", "minLength": 1, "pattern": "^\\S+$" },
-            "host": { "type": "string", "minLength": 1, "pattern": "^\\S+$" }
+            "host": { "type": "string", "minLength": 1, "pattern": "^\\S+$" },
+            "maxHops": {
+              "oneOf": [
+                { "type": "integer", "minimum": 1, "maximum": 255 },
+                { "type": "string", "pattern": "^[0-9]{1,3}$" }
+              ],
+              "default": 30,
+              "description": "Optional maximum TTL hops (1–255, default 30)."
+            }
           }
         }
       ]

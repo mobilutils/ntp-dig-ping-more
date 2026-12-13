@@ -8,7 +8,7 @@ How the Traceroute screen works: TTL probing via ping, hop classification, and s
 
 ## Overview
 
-The Traceroute screen implements traceroute by **probing with `ping -c 1 -t <TTL>`** for incrementing TTL values (1, 2, …, 30). Since Android devices typically don't ship with a `traceroute` binary, this approach uses the ICMP Time Exceeded mechanism to discover each hop along the path.
+The Traceroute screen implements traceroute by **probing with `ping -c 1 -t <TTL>`** for incrementing TTL values (`1..effectiveMaxHops`, `1..255`, default `30`). Since Android devices typically don't ship with a `traceroute` binary, this approach uses the ICMP Time Exceeded mechanism to discover each hop along the path.
 
 For each TTL:
 
@@ -60,13 +60,14 @@ class TracerouteViewModel(
 ```kotlin
 data class TracerouteUiState(
     val host: String = "",
+    val maxHopsInput: String = "",
     val isRunning: Boolean = false,
     val outputLines: List<String> = emptyList(),
     val history: List<TracerouteHistoryEntry> = emptyList(),
 )
 ```
 
-Same structure as Ping: includes `outputLines: List<String>` for streaming hop output.
+Same structure as Ping: includes `outputLines: List<String>` for streaming hop output, plus optional `maxHopsInput` (`1..255`, blank = default `30`).
 
 ### The `startTraceroute()` lifecycle
 
@@ -123,7 +124,7 @@ fun startTraceroute() {
 
 1. **No-op if already running** — `if (host.isBlank() || _uiState.value.isRunning) return` prevents duplicate traces.
 
-2. **TTL loop** — `for (ttl in 1..30)` probes up to 30 hops (standard traceroute maximum). Each iteration:
+2. **TTL loop** — `for (ttl in 1..effectiveMaxHops)` probes up to `effectiveMaxHops` (`1..255`, default `30`). Each iteration:
        - Calls `probeHop(host, ttl)` on the IO dispatcher
        - Appends the display line to `outputLines` on the main thread
        - Breaks early if `isDestination` (destination reached)

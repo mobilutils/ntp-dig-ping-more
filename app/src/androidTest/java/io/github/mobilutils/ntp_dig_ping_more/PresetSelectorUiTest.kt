@@ -1,6 +1,8 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -16,6 +18,7 @@ import io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetSelectionStore
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetStore
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetTestTags
+import io.github.mobilutils.ntp_dig_ping_more.presets.TraceroutePresetConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import io.github.mobilutils.ntp_dig_ping_more.ui.theme.NtpDigPingMoreTheme
 import kotlinx.coroutines.runBlocking
@@ -126,7 +129,8 @@ class PresetSelectorUiTest {
         composeRule.waitForIdle()
         vm.onServerAddressChange("edited.ntp.org")
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Corp NTP • Modified").assertIsDisplayed()
+        val modifiedSuffix = context.getString(R.string.preset_chip_modified_suffix)
+        composeRule.onNodeWithText("Corp NTP $modifiedSuffix").assertIsDisplayed()
 
         composeRule.onNodeWithTag(PresetTestTags.STAR_BUTTON).performClick()
         composeRule.onNodeWithTag(PresetTestTags.MODIFIED_RESET_BUTTON).performClick()
@@ -156,5 +160,59 @@ class PresetSelectorUiTest {
         assertEquals(2, presetRepo.catalog.value.forFeature(PresetFeature.NTP).size)
         composeRule.onNodeWithText("Branch NTP").assertIsDisplayed()
         assertEquals(0, resolver.calls)
+    }
+
+    @Test
+    fun traceroute_maxHops_sideBySide_validatesBounds_andNormalizes30Preset() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val resolver = CountingNoNetworkHostResolver()
+        val dir = tempFolder.newFolder("trace-hops")
+        val ds = PreferenceDataStoreFactory.create { dir.resolve("sel.preferences_pb") }
+        val presetRepo = PresetRepository(PresetStore(dir.resolve("personal.json")), PresetSelectionStore(ds))
+
+        val tracePreset = presetRepo.createLocalPreset(
+            name = "Short Trace",
+            feature = PresetFeature.TRACEROUTE,
+            configuration = TraceroutePresetConfig("trace.corp.local", maxHops = 12),
+            selectAfterCreate = false,
+        ).getOrThrow()
+
+        val vm = TracerouteViewModel(
+            historyStore = TracerouteHistoryStore(context),
+            settingsRepository = SettingsRepository(context),
+            hostResolver = resolver,
+            presetRepository = presetRepo,
+        )
+
+        composeRule.setContent {
+            NtpDigPingMoreTheme {
+                TracerouteScreen(vm = vm)
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(PresetTestTags.chipTag(tracePreset.id)).performClick()
+        composeRule.waitForIdle()
+        assertEquals("trace.corp.local", vm.uiState.value.host)
+        assertEquals("12", vm.uiState.value.maxHopsInput)
+        assertEquals(0, resolver.calls)
+
+        val maxHopsLabel = context.getString(R.string.traceroute_label_max_hops)
+        val invalidMsg = context.getString(R.string.traceroute_error_invalid_max_hops)
+        val runBtnLabel = context.getString(R.string.traceroute_btn_start)
+
+        composeRule.onNodeWithText(maxHopsLabel).performTextReplacement("0")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(invalidMsg).assertIsDisplayed()
+        composeRule.onNodeWithText(runBtnLabel).assertIsNotEnabled()
+
+        composeRule.onNodeWithText(maxHopsLabel).performTextReplacement("30")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(invalidMsg).assertDoesNotExist()
+        composeRule.onNodeWithText(runBtnLabel).assertIsEnabled()
+        assertEquals(
+            TraceroutePresetConfig("trace.corp.local", maxHops = null),
+            vm.currentPresetConfiguration(),
+        )
     }
 }

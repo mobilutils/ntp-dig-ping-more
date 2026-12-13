@@ -108,11 +108,14 @@
     <!-- ══════════════════════════════════════════════════════════════ -->
     <!-- Traceroute screen                                              -->
     <!-- ══════════════════════════════════════════════════════════════ -->
+    <string name="traceroute_label_max_hops">Max hops</string>
+    <string name="traceroute_placeholder_max_hops">30</string>
+    <string name="traceroute_error_invalid_max_hops">Max hops must be between 1 and 255</string>
     <string name="traceroute_btn_start">Traceroute</string>
     <string name="traceroute_cd_traceroute">Traceroute</string>
     <string name="traceroute_history_title">Recent Traceroutes</string>
     <!-- Header line and timeout marker injected into the terminal stream -->
-    <string name="traceroute_header_line">traceroute to %1$s, 30 hops max</string>
+    <string name="traceroute_header_line">traceroute to %1$s, %2$d hops max</string>
     <string name="traceroute_timeout_marker">--- Timed out after %1$ds ---</string>
 
     <!-- ══════════════════════════════════════════════════════════════ -->
@@ -740,6 +743,7 @@
     <string name="preset_mgmt_label_dns_server">DNS Server (optional)</string>
     <string name="preset_mgmt_label_fqdn">FQDN / Domain</string>
     <string name="preset_mgmt_label_host">Host / IP</string>
+    <string name="preset_mgmt_label_max_hops">Max hops (1–255, default 30)</string>
     <string name="preset_mgmt_label_ports">Ports (e.g. 22,80,443 or 1-1024)</string>
     <string name="preset_mgmt_label_protocol">Protocol</string>
     <string name="preset_mgmt_label_target_url">Target / URL (without scheme)</string>

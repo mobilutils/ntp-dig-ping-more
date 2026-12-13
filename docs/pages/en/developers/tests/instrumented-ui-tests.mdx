@@ -124,6 +124,7 @@ adb -s R52R903MDBF shell am instrument -w \
 ## Troubleshooting
 
 - **Device `unauthorized`:** Re-plug USB, run `adb kill-server && adb start-server`, and confirm the **Allow USB debugging** prompt on the screen.
+- **Locale-dependent assertion failures (`The component is not displayed!`):** Resolve localized UI labels via `InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.*)` rather than hardcoding English strings so tests pass regardless of device locale (for example `fr-FR`).
 - **Ambiguous Compose node match (`Expected at most 1 node but found 2`):** When an `AlertDialog` is open over a `LazyColumn`, Compose's semantics tree includes both windows. Use dedicated `testTag`s (such as `PresetTestTags.environmentOptionTag(...)`) or distinct `contentDescription` strings rather than matching text that appears in both the background list and the dialog.
 - **Animation timing flakiness:** If an older device drops frames during transitions, optionally disable system animation scales during testing:
   ```bash
