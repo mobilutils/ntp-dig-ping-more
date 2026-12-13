@@ -33,7 +33,6 @@ data class CurlHistoryEntry(
     val proxyUsed: Boolean = false,
     val isIpv6: Boolean = false,
     val resolveOption: Boolean = false,
-    val resolveRules: List<String> = emptyList(),
     val forceIpv4: Boolean = false,
 ) {
     /** Returns true when target, option flags, Advanced fields, and IPv6/IPv4/Proxy mode match [other]. */
@@ -52,8 +51,7 @@ data class CurlHistoryEntry(
             proxyUsed == other.proxyUsed &&
             isIpv6 == other.isIpv6 &&
             forceIpv4 == other.forceIpv4 &&
-            resolveOption == other.resolveOption &&
-            resolveRules == other.resolveRules
+            resolveOption == other.resolveOption
 }
 
 /**
@@ -91,9 +89,6 @@ class CurlHistoryStore(private val context: Context) {
                     if (e.resolveOption) {
                         put("resolveOption", true)
                     }
-                    if (e.resolveRules.isNotEmpty()) {
-                        put("resolveRules", JSONArray(e.resolveRules))
-                    }
                 }
                 array.put(obj)
             }
@@ -109,15 +104,6 @@ class CurlHistoryStore(private val context: Context) {
                     val obj = array.optJSONObject(i) ?: continue
                     val target = obj.optString("target", "")
                     if (target.isBlank()) continue
-                    val resolveArr = obj.optJSONArray("resolveRules")
-                    val resolveRules = buildList {
-                        if (resolveArr != null) {
-                            for (j in 0 until resolveArr.length()) {
-                                val spec = resolveArr.optString(j, "").trim()
-                                if (spec.isNotEmpty()) add(spec)
-                            }
-                        }
-                    }
                     out.add(
                         CurlHistoryEntry(
                             timestamp = obj.optString("timestamp", ""),
@@ -136,7 +122,6 @@ class CurlHistoryStore(private val context: Context) {
                             proxyUsed = obj.optBoolean("proxyUsed", false),
                             isIpv6 = obj.optBoolean("isIpv6", false),
                             resolveOption = obj.optBoolean("resolveOption", false),
-                            resolveRules = resolveRules,
                             forceIpv4 = obj.optBoolean("forceIpv4", false),
                         )
                     )

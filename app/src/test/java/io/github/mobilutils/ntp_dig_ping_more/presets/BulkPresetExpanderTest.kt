@@ -190,6 +190,40 @@ class BulkPresetExpanderTest {
 
         val curlHttp = BulkPresetExpander.expand("curl --preset=corp-curl-http", catalog) as BulkPresetExpansionResult.Expanded
         assertEquals("curl http://internal.corp.local/status", curlHttp.expandedCommand)
+
+        val resolveTargetCatalog = PresetCatalog(
+            presets = listOf(
+                Preset(
+                    id = "target-resolve-curl",
+                    name = "Target Resolve",
+                    feature = PresetFeature.CURL,
+                    source = PresetSource.LOCAL,
+                    configuration = CurlPresetConfig(
+                        target = "api.corp.local/v1/health:8443:10.0.1.10,10.0.1.11",
+                        https = true,
+                        options = setOf(CurlOption.HEAD),
+                        resolveTargetMode = true,
+                    ),
+                )
+            )
+        )
+        val expandedTargetResolve = BulkPresetExpander.expand(
+            "curl --preset target-resolve-curl",
+            resolveTargetCatalog,
+        ) as BulkPresetExpansionResult.Expanded
+        assertEquals(
+            "curl -I --resolve api.corp.local:8443:10.0.1.10,10.0.1.11 https://api.corp.local:8443/v1/health",
+            expandedTargetResolve.expandedCommand,
+        )
+
+        val overriddenTargetResolve = BulkPresetExpander.expand(
+            "curl --preset target-resolve-curl https://other.example.com/status",
+            resolveTargetCatalog,
+        ) as BulkPresetExpansionResult.Expanded
+        assertEquals(
+            "curl -I https://other.example.com/status",
+            overriddenTargetResolve.expandedCommand,
+        )
     }
 
     @Test

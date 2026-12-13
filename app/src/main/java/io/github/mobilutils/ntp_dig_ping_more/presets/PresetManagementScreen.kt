@@ -96,13 +96,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import io.github.mobilutils.ntp_dig_ping_more.CurlResolveRule
+import io.github.mobilutils.ntp_dig_ping_more.CurlRepository
 import io.github.mobilutils.ntp_dig_ping_more.DigRecordType
 import io.github.mobilutils.ntp_dig_ping_more.LocalAppSnackbarHostState
 import io.github.mobilutils.ntp_dig_ping_more.PortScannerProtocol
 import io.github.mobilutils.ntp_dig_ping_more.PortSpecParseResult
 import io.github.mobilutils.ntp_dig_ping_more.PortSpecParser
 import io.github.mobilutils.ntp_dig_ping_more.R
+import io.github.mobilutils.ntp_dig_ping_more.ResolveTargetParseResult
 import io.github.mobilutils.ntp_dig_ping_more.SensitiveHeaderHelper
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogExporter
 import kotlinx.coroutines.Dispatchers
@@ -1119,16 +1120,29 @@ private fun PresetFormDialog(
     var certHost by remember(editingPreset) { mutableStateOf(initCert?.host ?: "") }
     var certPort by remember(editingPreset) { mutableStateOf((initCert?.port ?: 443).toString()) }
     var traceTarget by remember(editingPreset) { mutableStateOf(initTrace?.target ?: "") }
-    var curlTarget by remember(editingPreset) { mutableStateOf(initCurl?.target ?: "") }
+    val initialCurlConversion = remember(editingPreset) {
+        if (initCurl != null && !initCurl.resolveTargetMode && initCurl.resolveRules.isNotEmpty()) {
+            CurlRepository.convertRulesToResolveTarget(
+                rawTarget = initCurl.target,
+                https = initCurl.https,
+                resolveRules = initCurl.resolveRules,
+            )
+        } else {
+            null
+        }
+    }
+    var curlTarget by remember(editingPreset) {
+        mutableStateOf(initialCurlConversion?.resolveTarget ?: initCurl?.target ?: "")
+    }
     var curlHttps by remember(editingPreset) { mutableStateOf(initCurl?.https ?: true) }
     var curlOptions by remember(editingPreset) { mutableStateOf(initCurl?.options ?: emptySet()) }
+    var curlResolveTargetMode by remember(editingPreset) {
+        mutableStateOf((initCurl?.resolveTargetMode == true) || (initialCurlConversion?.resolveTarget != null))
+    }
     var curlHeadersRaw by remember(editingPreset) {
         mutableStateOf(
             initCurl?.headers?.joinToString("\n") { "${it.first}: ${it.second}" } ?: ""
         )
-    }
-    var curlResolveRaw by remember(editingPreset) {
-        mutableStateOf(initCurl?.resolveRules?.joinToString("\n") ?: "")
     }
     var curlUserAgent by remember(editingPreset) { mutableStateOf(initCurl?.userAgent ?: "") }
     var validationError by remember { mutableStateOf<String?>(null) }
@@ -1318,8 +1332,36 @@ private fun PresetFormDialog(
                     PresetFeature.CURL -> {
                         OutlinedTextField(
                             value = curlTarget,
-                            onValueChange = { curlTarget = it },
-                            label = { Text(stringResource(R.string.preset_mgmt_label_target_url)) },
+                            onValueChange = { raw ->
+                                val trimmedLeading = raw.trimStart()
+                                curlTarget = when {
+                                    trimmedLeading.startsWith("https://", ignoreCase = true) -> {
+                                        curlHttps = true
+                                        trimmedLeading.substring(8)
+                                    }
+                                    trimmedLeading.startsWith("http://", ignoreCase = true) -> {
+                                        curlHttps = false
+                                        trimmedLeading.substring(7)
+                                    }
+                                    else -> raw
+                                }
+                            },
+                            label = {
+                                Text(
+                                    stringResource(
+                                        if (curlResolveTargetMode) {
+                                            R.string.curl_label_target_resolve
+                                        } else {
+                                            R.string.preset_mgmt_label_target_url
+                                        }
+                                    )
+                                )
+                            },
+                            placeholder = if (curlResolveTargetMode) {
+                                { Text(stringResource(R.string.curl_placeholder_target_resolve)) }
+                            } else {
+                                null
+                            },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -1344,6 +1386,36 @@ private fun PresetFormDialog(
                                     label = { Text(opt.name) },
                                 )
                             }
+                            FilterChip(
+                                selected = curlResolveTargetMode,
+                                onClick = {
+                                    if (curlResolveTargetMode) {
+                                        CurlRepository.stripResolveTarget(curlTarget, curlHttps)?.let { (clean, httpsFromScheme) ->
+                                            if (httpsFromScheme != null) curlHttps = httpsFromScheme
+                                            curlTarget = clean
+                                        }
+                                        curlResolveTargetMode = false
+                                    } else {
+                                        curlResolveTargetMode = true
+                                    }
+                                },
+                                label = { Text(stringResource(R.string.preset_badge_resolve)) },
+                            )
+                        }
+                        if (initialCurlConversion != null &&
+                            (initialCurlConversion.hasMultipleMatchingRules || initialCurlConversion.hasUnconvertibleRules)
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (initialCurlConversion.resolveTarget != null) {
+                                        R.string.curl_preset_resolve_warning_partial
+                                    } else {
+                                        R.string.curl_preset_resolve_warning_unsupported
+                                    }
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.tertiary,
+                            )
                         }
                         OutlinedTextField(
                             value = curlHeadersRaw,
@@ -1351,14 +1423,6 @@ private fun PresetFormDialog(
                             label = { Text(stringResource(R.string.preset_mgmt_label_curl_headers)) },
                             minLines = 2,
                             maxLines = 4,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = curlResolveRaw,
-                            onValueChange = { curlResolveRaw = it },
-                            label = { Text(stringResource(R.string.preset_mgmt_label_curl_resolve)) },
-                            minLines = 1,
-                            maxLines = 3,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         OutlinedTextField(
@@ -1458,19 +1522,23 @@ private fun PresetFormDialog(
                                     require(idx > 0) { "Invalid header line: $clean" }
                                     clean.substring(0, idx).trim() to clean.substring(idx + 1).trim()
                                 }
-                                val resolveRules = curlResolveRaw.lines().mapNotNull { line ->
-                                    val clean = line.trim()
-                                    if (clean.isEmpty()) return@mapNotNull null
-                                    val parsed = CurlResolveRule.parse(clean)
-                                        ?: error("Invalid --resolve rule: $clean")
-                                    parsed.toCliSpec()
+                                var effectiveHttps = curlHttps
+                                if (curlResolveTargetMode) {
+                                    when (val parsedResolve = CurlRepository.parseResolveTarget(curlTarget)) {
+                                        is ResolveTargetParseResult.Error -> {
+                                            error("Invalid --resolve target (expected host[:/path]:port:ip[,ip2]): ${curlTarget.trim()}")
+                                        }
+                                        is ResolveTargetParseResult.Success -> {
+                                            parsedResolve.httpsFromScheme?.let { effectiveHttps = it }
+                                        }
+                                    }
                                 }
                                 CurlPresetConfig(
                                     target = curlTarget.trim().replaceFirst(Regex("^(?i)https?://"), ""),
-                                    https = curlHttps,
+                                    https = effectiveHttps,
                                     options = curlOptions,
-                                    resolveTargetMode = false,
-                                    resolveRules = resolveRules,
+                                    resolveTargetMode = curlResolveTargetMode,
+                                    resolveRules = emptyList(),
                                     headers = headers,
                                     userAgent = curlUserAgent.trim().ifEmpty { null },
                                 )
