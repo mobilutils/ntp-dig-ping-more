@@ -557,4 +557,56 @@ class ManagedPresetProviderTest {
 
         provider.close()
     }
+
+    @Test
+    fun `environmentOnlyMdmUpdates_trackEnvironmentDiffAndClearTimestamps`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+
+        var now = 1_750_000_000_000L
+        val presetRepo = newPresetRepository()
+        val v1 = """
+            {
+              "schemaVersion": 1,
+              "environments": [
+                {"id": "site_a", "name": "Site A", "selections": {"ping": "p1"}}
+              ]
+            }
+        """.trimIndent()
+        val v2 = """
+            {
+              "schemaVersion": 1,
+              "environments": [
+                {"id": "site_a", "name": "Site A Updated", "selections": {"ping": "p2"}},
+                {"id": "site_b", "name": "Site B", "selections": {"ntp": "n1"}}
+              ]
+            }
+        """.trimIndent()
+
+        val configFlow = MutableStateFlow(ManagedConfig(presetsJson = v1))
+        val provider = newProvider(configFlow, presetRepo, nowMillis = { now })
+        awaitUntil { provider.diagnostics.value.managedEnvironmentCount == 1 }
+
+        assertEquals(1, provider.diagnostics.value.lastDiff?.envAdded)
+        assertEquals(0, provider.diagnostics.value.lastDiff?.envUpdated)
+        assertEquals(0, provider.diagnostics.value.lastDiff?.envRemoved)
+
+        now += 10_000L
+        configFlow.value = ManagedConfig(presetsJson = v2)
+        awaitUntil { provider.diagnostics.value.managedEnvironmentCount == 2 }
+
+        assertEquals(1, provider.diagnostics.value.lastDiff?.envAdded)
+        assertEquals(1, provider.diagnostics.value.lastDiff?.envUpdated)
+        assertEquals(0, provider.diagnostics.value.lastDiff?.envRemoved)
+        assertEquals(1_750_000_010_000L, provider.diagnostics.value.lastAppliedTimestamp)
+
+        now += 10_000L
+        configFlow.value = ManagedConfig(presetsJson = "")
+        awaitUntil { provider.diagnostics.value.managedEnvironmentCount == 0 }
+
+        assertEquals(2, provider.diagnostics.value.lastDiff?.envRemoved)
+        assertEquals(1_750_000_020_000L, provider.diagnostics.value.lastAppliedTimestamp)
+
+        provider.close()
+    }
 }

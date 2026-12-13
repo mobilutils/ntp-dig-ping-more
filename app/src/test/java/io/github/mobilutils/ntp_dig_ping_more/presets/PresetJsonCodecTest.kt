@@ -405,7 +405,15 @@ class PresetJsonCodecTest {
         assertNotNull("docs/public/sample-presets.json must exist", docSample)
         val parsed = PresetJsonCodec.parseImportPayload(docSample!!.readText()) as PresetImportParseResult.Success
         assertEquals(7, parsed.items.size)
+        assertEquals(1, parsed.environments.size)
         assertTrue(parsed.warnings.isEmpty())
+
+        val codeSampleEnvs = SamplePresetsProvider.buildSampleEnvironments(0L)
+        assertEquals(1, codeSampleEnvs.size)
+        assertEquals(parsed.environments.single().explicitId, codeSampleEnvs.single().id)
+        assertEquals(parsed.environments.single().environment.name, codeSampleEnvs.single().name)
+        assertEquals(parsed.environments.single().environment.description, codeSampleEnvs.single().description)
+        assertEquals(parsed.environments.single().environment.selections, codeSampleEnvs.single().selections)
     }
 
     @Test
@@ -546,5 +554,52 @@ class PresetJsonCodecTest {
         val digRes = PresetJsonCodec.parseImportPayload(digWithIpv6) as PresetImportParseResult.Success
         assertEquals(null, digRes.items.single().preset.ipv6)
         assertTrue(digRes.warnings.any { it.contains("presets.dig[0].ipv6") })
+    }
+
+    @Test
+    fun `environments_rejectCrossAliasDuplicateSelections_allowEnvOnlyDoc_andFlagSyntheticTmpRefsInPreview`() = runTest {
+        val dupAliasPayloads = listOf(
+            """{"schemaVersion":1,"presets":{},"environments":[{"id":"e1","name":"DupTrace","selections":{"tracert":"a","traceroute":"b"}}]}""",
+            """{"schemaVersion":1,"presets":{},"environments":[{"id":"e2","name":"DupScan","selections":{"port-scan":"a","port_scanner":"b"}}]}""",
+            """{"schemaVersion":1,"presets":{},"environments":[{"id":"e3","name":"DupCert","selections":{"checkcert":"a","https_cert":"b"}}]}""",
+        )
+        dupAliasPayloads.forEach { payload ->
+            val importErr = PresetJsonCodec.parseImportPayload(payload)
+            assertTrue("Expected failure for import: $payload", importErr is PresetImportParseResult.Failure)
+            assertTrue((importErr as PresetImportParseResult.Failure).errorMessage.contains("duplicate selection"))
+
+            val mdmErr = PresetJsonCodec.parseMdmPayload(payload)
+            assertTrue("Expected failure for MDM: $payload", mdmErr is ManagedPresetParseResult.Failure)
+            assertTrue((mdmErr as ManagedPresetParseResult.Failure).errorMessage.contains("duplicate selection"))
+        }
+
+        // Environment-only JSON document (omitting "presets") is accepted
+        val envOnlyJson = """
+            {
+              "schemaVersion": 1,
+              "environments": [
+                {"id": "env-only", "name": "Env Only", "selections": {"ping": "sample-ping"}}
+              ]
+            }
+        """.trimIndent()
+        val parsedEnvOnly = PresetJsonCodec.parseImportPayload(envOnlyJson) as PresetImportParseResult.Success
+        assertEquals(0, parsedEnvOnly.items.size)
+        assertEquals(1, parsedEnvOnly.environments.size)
+
+        // ID-less preset must NOT satisfy an environment reference to synthetic "tmp-0"
+        val syntheticRefPayload = """
+            {
+              "schemaVersion": 1,
+              "presets": {
+                "ping": [{"name": "No ID Ping", "host": "1.1.1.1"}]
+              },
+              "environments": [
+                {"name": "Sneaky Env", "selections": {"ping": "tmp-0"}}
+              ]
+            }
+        """.trimIndent()
+        val parsedSynthetic = PresetJsonCodec.parseImportPayload(syntheticRefPayload) as PresetImportParseResult.Success
+        val preview = PresetJsonCodec.buildImportPreview(parsedSynthetic, PresetCatalog(), PresetImportMode.MERGE)
+        assertEquals(mapOf(PresetFeature.PING to "tmp-0"), preview.environments.single().missingReferences)
     }
 }

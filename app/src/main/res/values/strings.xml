@@ -792,11 +792,16 @@
     <string name="preset_mgmt_tab_environments">Environments (%1$d)</string>
     <string name="env_mgmt_search_hint">Search environments…</string>
     <string name="env_mgmt_cd_create">Create environment</string>
+    <string name="env_cd_actions">Environment actions</string>
     <string name="env_mgmt_mdm_count">%1$d managed environment(s) from IT</string>
+    <string name="env_mgmt_mdm_diff_summary">%1$d active env(s) · +%2$d added · ~%3$d updated · -%4$d removed</string>
     <string name="env_mgmt_no_matches">No environments match the current filter</string>
     <string name="env_mgmt_empty_title">No environments yet</string>
     <string name="env_mgmt_empty_desc">Group tool presets into an environment (for example Production, DMZ, or Paris Corp) to switch across tools in one tap.</string>
     <string name="env_mgmt_btn_create">Create environment</string>
+    <string name="env_mgmt_btn_sample_env">Load sample environment</string>
+    <string name="env_mgmt_msg_sample_loaded">Loaded sample environment (%1$d preset(s) added)</string>
+    <string name="env_mgmt_msg_sample_already_present">Sample environment is already loaded</string>
     <string name="env_badge_active">Active</string>
     <string name="env_action_activate">Activate</string>
     <string name="env_action_deactivate">Deactivate</string>
@@ -808,6 +813,8 @@
     <string name="env_delete_confirm_message">Delete "%1$s"? Referenced presets will not be deleted.</string>
     <string name="env_msg_saved">Saved environment "%1$s"</string>
     <string name="env_msg_updated">Updated environment "%1$s"</string>
+    <string name="env_msg_deleted">Deleted environment "%1$s"</string>
+    <string name="env_dialog_rename_title">Rename environment</string>
     <string name="env_form_title_create">Create environment</string>
     <string name="env_form_title_edit">Edit environment</string>
     <string name="env_field_name_hint">e.g. Paris Corp or Prod API</string>
@@ -816,11 +823,13 @@
     <string name="env_form_missing_selection">Missing preset (%1$s)</string>
     <string name="env_form_missing_hint">Preset ID "%1$s" was deleted or unavailable. Pick a replacement or clear it.</string>
     <string name="env_form_activate_on_save">Activate immediately after saving</string>
+    <string name="env_form_reapply_on_save">Re-apply active environment after saving</string>
     <string name="env_bar_none_label">Environment: None</string>
     <string name="env_bar_active_label">Env: %1$s</string>
     <string name="env_bar_badge_overridden">Overridden (%1$d)</string>
     <string name="env_bar_badge_missing">Missing ref (%1$d)</string>
     <string name="env_bar_cd_switch">Switch environment</string>
+    <string name="env_bar_cd_clear">Clear active environment</string>
     <string name="env_switcher_title">Select Environment</string>
     <string name="env_switcher_status_header">Overrides in "%1$s"</string>
     <string name="env_switcher_none_title">None (clear active environment)</string>
@@ -832,6 +841,7 @@
     <string name="env_override_none">none</string>
     <string name="env_import_summary_counts">Environments: %1$d new · %2$d skipped · %3$d conflict(s)</string>
     <string name="env_import_section_header">Environments (%1$d)</string>
+    <string name="env_import_applied_msg">Imported %1$d preset(s) and %2$d environment(s) (%3$d updated, %4$d skipped)</string>
     <string name="env_export_title">Export Environment</string>
     <string name="env_export_summary_with_envs">%1$d preset(s) and %2$d environment(s) ready to export as schemaVersion 1 JSON.</string>
     <string name="env_export_include_referenced_label">Include referenced presets</string>

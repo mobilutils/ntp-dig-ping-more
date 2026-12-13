@@ -3,6 +3,8 @@ package io.github.mobilutils.ntp_dig_ping_more.presets
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -254,5 +256,63 @@ class PresetManagementViewModelTest {
 
         assertEquals("Renamed Ping", repo.catalog.value.find(local.ref)?.name)
         assertEquals("Corp Ping", repo.catalog.value.find(mdm.ref)?.name)
+    }
+
+    @Test
+    fun `environmentRename_deleteSnackbar_and_100PlusEnvironmentsScaleSearch`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repo = newRepo()
+        repo.awaitLoaded()
+
+        val p = repo.createLocalPreset(
+            name = "Base Ping",
+            feature = PresetFeature.PING,
+            configuration = PingPresetConfig("1.1.1.1"),
+        ).getOrThrow()
+
+        // Import 105 environments
+        val envJson = buildString {
+            append("{\"schemaVersion\":1,\"presets\":{},\"environments\":[")
+            for (i in 0 until 105) {
+                if (i > 0) append(',')
+                append("{\"id\":\"site_$i\",\"name\":\"Site Profile $i\",\"selections\":{\"ping\":\"${p.id}\"}}")
+            }
+            append("]}")
+        }
+
+        val vm = PresetManagementViewModel(presetRepository = repo)
+        val snackbars = mutableListOf<PresetMgmtSnackbar>()
+        val job = backgroundScope.launch {
+            vm.snackbarEvents.collect { snackbars.add(it) }
+        }
+        advanceTimeBy(200)
+        advanceUntilIdle()
+
+        vm.parseAndPreviewImport(envJson)
+        advanceUntilIdle()
+        vm.applyImportPreview()
+        advanceUntilIdle()
+
+        assertEquals(105, vm.uiState.value.totalEnvironmentCount)
+        assertTrue(snackbars.any { it.message is io.github.mobilutils.ntp_dig_ping_more.UiText.Res && it.message.resId == io.github.mobilutils.ntp_dig_ping_more.R.string.env_import_applied_msg })
+
+        // Debounced search across 105 environments
+        vm.selectTab(PresetMgmtTab.ENVIRONMENTS)
+        vm.onSearchQueryChange("Profile 99")
+        advanceTimeBy(200)
+        advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.filteredEnvironments.size)
+        val site99 = vm.uiState.value.filteredEnvironments.single()
+
+        vm.renameEnvironment(site99, "Site 99 Renamed")
+        advanceUntilIdle()
+        assertEquals("Site 99 Renamed", repo.catalog.value.findEnvironment(site99.ref)?.name)
+
+        vm.deleteEnvironment(repo.catalog.value.findEnvironment(site99.ref)!!)
+        advanceUntilIdle()
+        assertEquals(104, vm.uiState.value.totalEnvironmentCount)
+        assertTrue(snackbars.any { it.message is io.github.mobilutils.ntp_dig_ping_more.UiText.Res && it.message.resId == io.github.mobilutils.ntp_dig_ping_more.R.string.env_msg_deleted })
+
+        job.cancel()
     }
 }

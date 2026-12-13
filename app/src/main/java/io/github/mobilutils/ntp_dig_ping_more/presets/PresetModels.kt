@@ -346,7 +346,7 @@ data class PresetCatalog(
     val environments: List<PresetEnvironment> = emptyList(),
     val activeEnvironment: PresetRef? = null,
     val dirtyFeatures: Set<PresetFeature> = emptySet(),
-    val environmentReapplyVersion: Long = 0L,
+    val featureReapplyVersions: Map<PresetFeature, Long> = emptyMap(),
 ) {
     fun forFeature(feature: PresetFeature): List<Preset> =
         presets.filter { it.feature == feature }
@@ -420,6 +420,9 @@ data class PresetCatalog(
         }
         return overrides.sortedBy { it.feature.ordinal }
     }
+
+    fun nonMissingEnvironmentOverrides(env: PresetEnvironment? = selectedEnvironment): List<EnvironmentOverride> =
+        environmentOverrides(env).filter { it.reason != EnvironmentOverrideReason.MISSING_REFERENCE }
 
     /**
      * Orders presets for the compact horizontal chip bar:

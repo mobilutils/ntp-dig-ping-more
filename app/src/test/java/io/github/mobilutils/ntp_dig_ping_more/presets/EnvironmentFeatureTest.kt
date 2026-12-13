@@ -1,9 +1,11 @@
 package io.github.mobilutils.ntp_dig_ping_more.presets
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -492,5 +494,175 @@ class EnvironmentFeatureTest {
         """.trimIndent()
         val failMdm = PresetJsonCodec.parseMdmPayload(missingMdmEnvId) as ManagedPresetParseResult.Failure
         assertTrue(failMdm.errorMessage.startsWith("environments[0].id:"))
+    }
+
+    @Test
+    fun `reapply leaves uncovered controller edits untouched and cancelling controller clears dirty state`() = runTest {
+        val dir = tempFolder.newFolder("env-uncovered-and-cancel")
+        val (_, _, repo) = newRepo(dir)
+        repo.awaitLoaded()
+
+        val ntpMain = repo.createLocalPreset(
+            name = "Main NTP",
+            feature = PresetFeature.NTP,
+            configuration = NtpPresetConfig("ntp1.example.org", 123),
+        ).getOrThrow()
+        val pingMain = repo.createLocalPreset(
+            name = "Main Ping",
+            feature = PresetFeature.PING,
+            configuration = PingPresetConfig("10.1.1.1"),
+        ).getOrThrow()
+
+        val env = repo.createLocalEnvironment(
+            name = "NTP Only Env",
+            selections = mapOf(PresetFeature.NTP to ntpMain.id),
+            selectAfterCreate = true,
+        ).getOrThrow()
+
+        var currentNtpConfig = NtpPresetConfig("pool.ntp.org", 123)
+        val ntpController = ToolPresetController(
+            feature = PresetFeature.NTP,
+            presetRepository = repo,
+            scope = backgroundScope,
+            currentConfigProvider = { currentNtpConfig },
+            applyConfig = { cfg -> currentNtpConfig = cfg as NtpPresetConfig },
+        )
+        var currentPingConfig = PingPresetConfig("10.1.1.1")
+        val pingScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val pingController = ToolPresetController(
+            feature = PresetFeature.PING,
+            presetRepository = repo,
+            scope = pingScope,
+            currentConfigProvider = { currentPingConfig },
+            applyConfig = { cfg -> currentPingConfig = cfg as PingPresetConfig },
+        )
+        awaitUntil {
+            currentNtpConfig.server == "ntp1.example.org" &&
+                pingController.uiState.value.selectedPreset?.ref == pingMain.ref
+        }
+
+        // Modify both NTP (covered) and Ping (uncovered by env)
+        currentNtpConfig = NtpPresetConfig("edited-ntp.example.org", 123)
+        ntpController.onFormChanged()
+        currentPingConfig = PingPresetConfig("192.0.2.99")
+        pingController.onFormChanged()
+        awaitUntil {
+            PresetFeature.NTP in repo.catalog.value.dirtyFeatures &&
+                PresetFeature.PING in repo.catalog.value.dirtyFeatures
+        }
+
+        // Re-apply NTP-only environment: NTP resets, uncovered Ping keeps its unsaved field edit!
+        repo.selectEnvironment(env.ref, forceReapply = true)
+        awaitUntil { currentNtpConfig.server == "ntp1.example.org" }
+        assertEquals("192.0.2.99", currentPingConfig.host)
+        assertEquals(pingMain.ref, repo.catalog.value.selectedPreset(PresetFeature.PING)?.ref)
+        assertTrue(PresetFeature.PING in repo.catalog.value.dirtyFeatures)
+        assertFalse(PresetFeature.NTP in repo.catalog.value.dirtyFeatures)
+
+        // Cancelling the Ping controller scope (simulating leaving the screen) clears its ephemeral dirty flag
+        pingScope.coroutineContext[Job]?.cancel()
+        awaitUntil { PresetFeature.PING !in repo.catalog.value.dirtyFeatures }
+        assertFalse(PresetFeature.PING in repo.catalog.value.dirtyFeatures)
+    }
+
+    @Test
+    fun `repair active environment reapplies selections, rename enforces MDM lock, and export bundles exportable MDM refs`() = runTest {
+        val dir = tempFolder.newFolder("env-repair-rename-export")
+        val (_, _, repo) = newRepo(dir)
+        repo.awaitLoaded()
+
+        val pingOld = repo.createLocalPreset(
+            name = "Old Ping",
+            feature = PresetFeature.PING,
+            configuration = PingPresetConfig("10.0.0.1"),
+            selectAfterCreate = false,
+        ).getOrThrow()
+        val pingReplacement = repo.createLocalPreset(
+            name = "Replacement Ping",
+            feature = PresetFeature.PING,
+            configuration = PingPresetConfig("10.0.0.2"),
+            selectAfterCreate = false,
+        ).getOrThrow()
+
+        repo.replaceManagedCatalog(
+            managedPresetsList = listOf(
+                Preset(
+                    id = "mdm_exportable_ntp",
+                    name = "Exportable IT NTP",
+                    feature = PresetFeature.NTP,
+                    source = PresetSource.MDM,
+                    configuration = NtpPresetConfig("time.corp.example", 123),
+                    exportable = true,
+                ),
+                Preset(
+                    id = "mdm_secret_curl",
+                    name = "Secret IT Curl",
+                    feature = PresetFeature.CURL,
+                    source = PresetSource.MDM,
+                    configuration = CurlPresetConfig("secret.internal/health"),
+                    exportable = false,
+                ),
+            ),
+            managedEnvironmentsList = listOf(
+                PresetEnvironment(
+                    id = "mdm_env_locked",
+                    name = "Locked IT Env",
+                    selections = mapOf(PresetFeature.NTP to "mdm_exportable_ntp"),
+                    source = PresetSource.MDM,
+                )
+            ),
+        )
+
+        val personalEnv = repo.createLocalEnvironment(
+            name = "Site Repairable",
+            selections = mapOf(
+                PresetFeature.PING to pingOld.id,
+                PresetFeature.NTP to "mdm_exportable_ntp",
+                PresetFeature.CURL to "mdm_secret_curl",
+            ),
+            selectAfterCreate = true,
+        ).getOrThrow()
+
+        // Delete pingOld -> missing reference
+        repo.deletePreset(pingOld.ref).getOrThrow()
+        assertEquals(mapOf(PresetFeature.PING to pingOld.id), repo.catalog.value.missingEnvironmentReferences(personalEnv))
+
+        // Export personal env referencing both exportable & non-exportable MDM presets
+        val exported = PresetJsonCodec.exportToJson(
+            allPresets = repo.catalog.value.presets,
+            includeManaged = false,
+            allEnvironments = repo.catalog.value.environments,
+            selectedEnvironments = listOf(personalEnv),
+            includeReferencedPresets = true,
+        )
+        assertEquals(1, exported.exportedEnvironmentCount)
+        assertEquals(1, exported.exportedCount) // mdm_exportable_ntp bundled!
+        assertEquals(1, exported.excludedMdmCount) // mdm_secret_curl excluded!
+        assertTrue(exported.json.contains("time.corp.example"))
+        assertFalse(exported.json.contains("secret.internal/health"))
+        assertFalse(exported.json.contains("Secret IT Curl"))
+
+        // Repair active environment with reapplyIfActive = true -> selects pingReplacement cleanly
+        repo.updateEnvironment(
+            ref = personalEnv.ref,
+            selections = mapOf(PresetFeature.PING to pingReplacement.id),
+            reapplyIfActive = true,
+        ).getOrThrow()
+        assertEquals(pingReplacement.ref, repo.catalog.value.selectedPreset(PresetFeature.PING)?.ref)
+        assertTrue(repo.catalog.value.missingEnvironmentReferences(repo.catalog.value.selectedEnvironment!!).isEmpty())
+
+        // Rename personal environment succeeds, MDM environment rename fails
+        repo.renameEnvironment(personalEnv.ref, "Site Repaired").getOrThrow()
+        assertEquals("Site Repaired", repo.catalog.value.findEnvironment(personalEnv.ref)?.name)
+        assertTrue(repo.renameEnvironment(PresetRef(PresetSource.MDM, "mdm_env_locked"), "Hacked").isFailure)
+
+        // Load sample environment creates Public Baseline inactive with 0 missing refs
+        val sampleRes = repo.loadSampleEnvironment().getOrThrow()
+        assertEquals(1, sampleRes.addedEnvironments)
+        assertEquals(4, sampleRes.addedPresets)
+        val sampleEnv = repo.catalog.value.environments.first { it.id == "sample-env-public" }
+        assertTrue(repo.catalog.value.missingEnvironmentReferences(sampleEnv).isEmpty())
+        // Active environment remains Site Repaired (sample env not auto-activated)
+        assertEquals(personalEnv.ref, repo.catalog.value.activeEnvironment)
     }
 }

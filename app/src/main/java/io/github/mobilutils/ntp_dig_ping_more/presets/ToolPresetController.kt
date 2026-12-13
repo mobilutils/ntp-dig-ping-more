@@ -4,11 +4,13 @@ import io.github.mobilutils.ntp_dig_ping_more.DnsAddressFamily
 import io.github.mobilutils.ntp_dig_ping_more.R
 import io.github.mobilutils.ntp_dig_ping_more.UiText
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 
 data class ToolPresetUiState(
@@ -52,7 +54,7 @@ class ToolPresetController(
     private var hasHydratedInitial = false
     private var lastAppliedRef: PresetRef? = null
     private var lastAppliedSnapshot: Preset? = null
-    private var lastEnvironmentReapplyVersion = 0L
+    private var lastFeatureReapplyVersion = 0L
 
     init {
         presetRepository?.let { repo ->
@@ -60,9 +62,15 @@ class ToolPresetController(
                 // Defer past synchronous construction when `scope` uses an immediate dispatcher
                 // (e.g. Dispatchers.Main.immediate) and `repo` is already loaded.
                 yield()
-                repo.awaitLoaded()
-                repo.catalog.collect { catalog ->
-                    handleCatalogUpdate(catalog)
+                try {
+                    repo.awaitLoaded()
+                    repo.catalog.collect { catalog ->
+                        handleCatalogUpdate(catalog)
+                    }
+                } finally {
+                    withContext(NonCancellable) {
+                        repo.setFeatureModified(feature, false)
+                    }
                 }
             }
         }
@@ -74,8 +82,9 @@ class ToolPresetController(
         val selected = catalog.selectedPreset(feature)
         val prevModified = _uiState.value.isModified
         var updatedByItWhileModified = _uiState.value.updatedByItWhileModified
-        val reapplyTriggered = catalog.environmentReapplyVersion != lastEnvironmentReapplyVersion
-        lastEnvironmentReapplyVersion = catalog.environmentReapplyVersion
+        val currentReapplyVersion = catalog.featureReapplyVersions[feature] ?: 0L
+        val reapplyTriggered = currentReapplyVersion != lastFeatureReapplyVersion
+        lastFeatureReapplyVersion = currentReapplyVersion
 
         if (!hasHydratedInitial) {
             hasHydratedInitial = true

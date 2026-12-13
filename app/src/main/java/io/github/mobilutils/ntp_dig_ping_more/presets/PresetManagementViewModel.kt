@@ -383,7 +383,9 @@ class PresetManagementViewModel(
         name: String,
         description: String?,
         selections: Map<PresetFeature, String>,
+        reapplyIfActive: Boolean = false,
     ) {
+        if (target.isProtected) return
         viewModelScope.launch {
             presetRepository.updateEnvironment(
                 ref = target.ref,
@@ -391,6 +393,7 @@ class PresetManagementViewModel(
                 description = description,
                 updateDescription = true,
                 selections = selections,
+                reapplyIfActive = reapplyIfActive,
             ).onSuccess { updated ->
                 _snackbarEvents.tryEmit(
                     PresetMgmtSnackbar(UiText.Res(R.string.env_msg_updated, listOf(updated.name)))
@@ -400,6 +403,23 @@ class PresetManagementViewModel(
                     PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to update environment"))
                 )
             }
+        }
+    }
+
+    fun renameEnvironment(env: PresetEnvironment, newName: String) {
+        if (env.isProtected) return
+        viewModelScope.launch {
+            presetRepository.renameEnvironment(ref = env.ref, newName = newName)
+                .onSuccess { updated ->
+                    _snackbarEvents.tryEmit(
+                        PresetMgmtSnackbar(UiText.Res(R.string.env_msg_updated, listOf(updated.name)))
+                    )
+                }
+                .onFailure { err ->
+                    _snackbarEvents.tryEmit(
+                        PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to rename environment"))
+                    )
+                }
         }
     }
 
@@ -420,11 +440,12 @@ class PresetManagementViewModel(
     }
 
     fun deleteEnvironment(env: PresetEnvironment) {
+        if (env.isProtected) return
         viewModelScope.launch {
             presetRepository.deleteEnvironment(env.ref)
                 .onSuccess {
                     _snackbarEvents.tryEmit(
-                        PresetMgmtSnackbar(UiText.Res(R.string.preset_msg_deleted, listOf(env.name)))
+                        PresetMgmtSnackbar(UiText.Res(R.string.env_msg_deleted, listOf(env.name)))
                     )
                 }
                 .onFailure { err ->
@@ -449,6 +470,25 @@ class PresetManagementViewModel(
                 .onFailure { err ->
                     _snackbarEvents.tryEmit(
                         PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to load sample pack"))
+                    )
+                }
+        }
+    }
+
+    fun loadSampleEnvironment() {
+        viewModelScope.launch {
+            presetRepository.loadSampleEnvironment()
+                .onSuccess { res ->
+                    val msg = if (res.addedEnvironments > 0) {
+                        UiText.Res(R.string.env_mgmt_msg_sample_loaded, listOf(res.addedPresets))
+                    } else {
+                        UiText.Res(R.string.env_mgmt_msg_sample_already_present)
+                    }
+                    _snackbarEvents.tryEmit(PresetMgmtSnackbar(msg))
+                }
+                .onFailure { err ->
+                    _snackbarEvents.tryEmit(
+                        PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to load sample environment"))
                     )
                 }
         }
@@ -518,12 +558,28 @@ class PresetManagementViewModel(
                     val addedTotal = summary.addedCount + summary.addedEnvironmentsCount
                     val updatedTotal = summary.updatedCount + summary.updatedEnvironmentsCount
                     val skippedTotal = summary.skippedCount + summary.skippedEnvironmentsCount
+                    val hasEnvActivity = summary.addedEnvironmentsCount > 0 ||
+                        summary.updatedEnvironmentsCount > 0 ||
+                        summary.skippedEnvironmentsCount > 0
+                    val message = if (hasEnvActivity) {
+                        UiText.Res(
+                            R.string.env_import_applied_msg,
+                            listOf(
+                                summary.addedCount,
+                                summary.addedEnvironmentsCount,
+                                updatedTotal,
+                                skippedTotal,
+                            ),
+                        )
+                    } else {
+                        UiText.Res(
+                            R.string.preset_import_applied_msg,
+                            listOf(summary.addedCount, summary.updatedCount, summary.skippedCount),
+                        )
+                    }
                     _snackbarEvents.tryEmit(
                         PresetMgmtSnackbar(
-                            message = UiText.Res(
-                                R.string.preset_import_applied_msg,
-                                listOf(addedTotal, updatedTotal, skippedTotal),
-                            ),
+                            message = message,
                             offersUndo = addedTotal > 0 ||
                                 updatedTotal > 0 ||
                                 preview.mode == PresetImportMode.REPLACE_PERSONAL,
