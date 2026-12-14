@@ -19,8 +19,9 @@
 #   -d, --real-device           Use an already connected physical device / emulator
 #   -S, --serial <id>           Target a specific adb device serial
 #   -s, --show-emulator         Launch emulator with a visible window
-#   -l, --lang <en|fr>          App UI language for captures (default: en)
+#   -l, --lang <en|fr>          App UI language (default: en; fr writes to fr/ subfolders with -fr suffix)
 #   -o, --only <filter>         Comma-separated substring filter (e.g. presets,curl)
+#   -p, --playstore-only        Capture and update only the 11 Play Store PNGs (skips docs JPEGs)
 #       --no-playstore          Skip refreshing docs/public/images/4playstore/*.png
 #   -k, --keep-emulator         Keep auto-started emulator running on exit
 #   -h, --help                  Show this help message
@@ -29,6 +30,7 @@
 #   ./scripts/CAPTURE-SCREENSHOTS.sh
 #   ./scripts/CAPTURE-SCREENSHOTS.sh -e Medium_Phone_API_35 --show-emulator
 #   ./scripts/CAPTURE-SCREENSHOTS.sh --only presets,bulk_comparison --no-playstore
+#   ./scripts/CAPTURE-SCREENSHOTS.sh --playstore-only --lang fr
 #   ./scripts/CAPTURE-SCREENSHOTS.sh --real-device --lang fr
 # ------------------------------------------------------------------
 
@@ -50,6 +52,7 @@ SHOW_EMULATOR=false
 LANG_CODE="en"
 FILTER=""
 UPDATE_PLAYSTORE=true
+PLAYSTORE_ONLY=false
 KEEP_EMULATOR=false
 
 EMULATOR_PID=""
@@ -62,7 +65,7 @@ ORIG_ANIMATOR_SCALE="1.0"
 ORIG_STAY_ON=""
 
 show_help() {
-    sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
@@ -79,6 +82,8 @@ while [[ $# -gt 0 ]]; do
             LANG_CODE="$2"; shift 2 ;;
         -o|--only)
             FILTER="$2"; shift 2 ;;
+        -p|--playstore-only)
+            PLAYSTORE_ONLY=true; shift ;;
         --no-playstore)
             UPDATE_PLAYSTORE=false; shift ;;
         -k|--keep-emulator)
@@ -96,6 +101,26 @@ if [[ "$LANG_CODE" != "en" && "$LANG_CODE" != "fr" ]]; then
     echo "Unsupported --lang '$LANG_CODE' (expected 'en' or 'fr')." >&2
     exit 1
 fi
+
+if [[ "$PLAYSTORE_ONLY" == true && "$UPDATE_PLAYSTORE" == false ]]; then
+    echo "Error: Cannot combine --playstore-only with --no-playstore." >&2
+    exit 1
+fi
+
+PLAYSTORE_FILTER="1_screencap_ntp,2_screencap_dig,3_screencap_ping,5_screencap_settings_top,6_screencap_bulkactions_comparison,7_screencap_traceroute,11_screencap_checkcert_expired,11_screencap_checkcert_chain,13_screencap_curl_good,14_screencap_applogs,15_screencap_presets_tab"
+EFFECTIVE_FILTER="$FILTER"
+if [[ "$PLAYSTORE_ONLY" == true && -z "$EFFECTIVE_FILTER" ]]; then
+    EFFECTIVE_FILTER="$PLAYSTORE_FILTER"
+fi
+
+LANG_SUFFIX=""
+LANG_SUBDIR=""
+if [[ "$LANG_CODE" == "fr" ]]; then
+    LANG_SUFFIX="-fr"
+    LANG_SUBDIR="/fr"
+fi
+DOCS_OUT_DIR="${DOCS_IMG_DIR}${LANG_SUBDIR}"
+PLAYSTORE_OUT_DIR="${PLAYSTORE_IMG_DIR}${LANG_SUBDIR}"
 
 # Locate Android SDK tools
 SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
@@ -237,15 +262,15 @@ echo "Building and installing debug + androidTest APKs..."
 "$ADB_BIN" -s "$SERIAL" shell pm clear "$APP_ID" >/dev/null 2>&1 || true
 "$ADB_BIN" -s "$SERIAL" shell "run-as ${APP_ID} rm -rf ${REMOTE_REL_DIR}" >/dev/null 2>&1 || true
 
-echo "Running ScreenshotCaptureAndroidTest (lang=$LANG_CODE, filter=${FILTER:-<all>})..."
+echo "Running ScreenshotCaptureAndroidTest (lang=$LANG_CODE, playstore_only=$PLAYSTORE_ONLY, filter=${EFFECTIVE_FILTER:-<all>})..."
 INSTR_ARGS=(
     -w
     -e class "${TEST_CLASS}"
     -e captureScreenshots true
     -e screenshotLang "${LANG_CODE}"
 )
-if [[ -n "$FILTER" ]]; then
-    INSTR_ARGS+=(-e screenshotFilter "${FILTER}")
+if [[ -n "$EFFECTIVE_FILTER" ]]; then
+    INSTR_ARGS+=(-e screenshotFilter "${EFFECTIVE_FILTER}")
 fi
 
 INSTR_OUTPUT="$("$ADB_BIN" -s "$SERIAL" shell am instrument "${INSTR_ARGS[@]}" "${APP_ID}.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r')"
@@ -257,7 +282,7 @@ fi
 
 # Pull raw PNGs from app private storage via run-as (works cleanly on API 26-37)
 rm -rf "$RAW_OUT_DIR"
-mkdir -p "$RAW_OUT_DIR" "$DOCS_IMG_DIR"
+mkdir -p "$RAW_OUT_DIR"
 REMOTE_FILES="$("$ADB_BIN" -s "$SERIAL" shell "run-as ${APP_ID} ls ${REMOTE_REL_DIR}" | tr -d '\r' || true)"
 if [[ -z "$REMOTE_FILES" ]]; then
     echo "Diagnostic listing of app data directory:" >&2
@@ -291,27 +316,33 @@ convert_to_jpg() {
     fi
 }
 
-echo "Converting ${#CAPTURED_PNGS[@]} screenshot(s) to JPEG in $DOCS_IMG_DIR..."
-for png in "${CAPTURED_PNGS[@]}"; do
-    base="$(basename "$png" .png)"
-    convert_to_jpg "$png" "${DOCS_IMG_DIR}/${base}.jpg"
-    echo "  -> docs/public/images/${base}.jpg"
-done
+if [[ "$PLAYSTORE_ONLY" == false ]]; then
+    mkdir -p "$DOCS_OUT_DIR"
+    echo "Converting ${#CAPTURED_PNGS[@]} screenshot(s) to JPEG in $DOCS_OUT_DIR..."
+    for png in "${CAPTURED_PNGS[@]}"; do
+        base="$(basename "$png" .png)"
+        out_name="${base}${LANG_SUFFIX}.jpg"
+        convert_to_jpg "$png" "${DOCS_OUT_DIR}/${out_name}"
+        echo "  -> docs/public/images${LANG_SUBDIR}/${out_name}"
+    done
+fi
 
 if [[ "$UPDATE_PLAYSTORE" == true ]]; then
-    mkdir -p "$PLAYSTORE_IMG_DIR"
+    mkdir -p "$PLAYSTORE_OUT_DIR"
     rm -f "${PLAYSTORE_IMG_DIR}/2026-06-11_06-30-46.png"
 
     copy_playstore() {
         local src_name="$1"
         local dst_name="$2"
+        local dst_base="${dst_name%.png}"
+        local out_file="${dst_base}${LANG_SUFFIX}.png"
         if [[ -f "${RAW_OUT_DIR}/${src_name}" ]]; then
-            cp "${RAW_OUT_DIR}/${src_name}" "${PLAYSTORE_IMG_DIR}/${dst_name}"
-            echo "  -> docs/public/images/4playstore/${dst_name}"
+            cp "${RAW_OUT_DIR}/${src_name}" "${PLAYSTORE_OUT_DIR}/${out_file}"
+            echo "  -> docs/public/images/4playstore${LANG_SUBDIR}/${out_file}"
         fi
     }
 
-    echo "Updating Play Store PNGs in $PLAYSTORE_IMG_DIR..."
+    echo "Updating Play Store PNGs in $PLAYSTORE_OUT_DIR..."
     copy_playstore "1_screencap_ntp.png" "1_screencap_ntp.png"
     copy_playstore "2_screencap_dig.png" "2_screencap_dig.png"
     copy_playstore "3_screencap_ping.png" "3_screencap_ping.png"

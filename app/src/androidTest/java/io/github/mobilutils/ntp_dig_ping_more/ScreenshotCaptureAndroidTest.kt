@@ -425,7 +425,10 @@ class ScreenshotCaptureAndroidTest {
             if (shouldCapture("11_screencap_checkcert_chain")) {
                 setFieldValue(str(R.string.https_cert_label_host), "google.com")
                 composeRule.onNodeWithText(fetchBtn).performClick()
-                waitForText(str(R.string.https_cert_validity_valid), substring = true, timeoutMs = 15_000L)
+                waitForAnyText(
+                    listOf("*.google.com", "Valid · ", str(R.string.https_cert_validity_valid)),
+                    timeoutMs = 15_000L,
+                )
                 waitForText(str(R.string.https_cert_btn_recheck), timeoutMs = 15_000L)
                 composeRule.onNode(verticalScrollableMatcher())
                     .performScrollToNode(hasText(str(R.string.https_cert_history_title)))
