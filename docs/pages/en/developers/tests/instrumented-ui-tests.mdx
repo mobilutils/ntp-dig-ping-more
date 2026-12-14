@@ -131,12 +131,18 @@ adb -s R52R903MDBF shell am instrument -w \
 # Full capture on default AVD (Medium_Phone_API_35, English UI)
 ./scripts/CAPTURE-SCREENSHOTS.sh
 
+# Capture and update only the 11 Play Store PNGs (skips docs JPEGs)
+./scripts/CAPTURE-SCREENSHOTS.sh --playstore-only
+
 # Re-shoot specific screens only, skipping Play Store PNG updates
 ./scripts/CAPTURE-SCREENSHOTS.sh --only presets,bulk_comparison --no-playstore
 
 # Capture on a connected physical device in French
+# Writes to docs/public/images/fr/*-fr.jpg and docs/public/images/4playstore/fr/*-fr.png
 ./scripts/CAPTURE-SCREENSHOTS.sh --real-device --lang fr
 ```
+
+Passing `--lang fr` automatically places captures under `fr/` subfolders and appends `-fr` to filenames (`1_screencap_ntp-fr.png`, `1_screencap_ntp-fr.jpg`). Combining `--playstore-only` with `--no-playstore` exits with an error.
 
 ---
 
