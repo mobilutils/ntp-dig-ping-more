@@ -377,6 +377,21 @@ qwen3.6:35b:
 - qwen3.6:35b-a3b-mlx-bf16
 - qwen3-coder-next:q4_K_M 
 
+## Releasing
+
+1. Bump `versionCode` and `versionName` in `app/build.gradle.kts` (and update version references in docs if needed).
+2. Copy [`release-notes/TEMPLATE.md`](release-notes/TEMPLATE.md) to `release-notes/<tag>.md` (for example, `release-notes/v3.89.md`) and fill it in from the commits and PRs since the previous tag:
+   ```bash
+   git describe --tags --abbrev=0 HEAD^
+   ```
+3. Open a release PR with the version bump and `release-notes/<tag>.md`, then merge it into `main`.
+4. Push the tag (`v*`):
+   ```bash
+   git tag v3.89 && git push origin v3.89
+   ```
+
+The `Android Release Build (APK + AAB)` workflow builds and signs `release-signed.apk` and `release-signed.aab`, and publishes the GitHub Release using `release-notes/<tag>.md` when present (falling back to GitHub's auto-generated notes grouped by [`.github/release.yml`](.github/release.yml)).
+
 ## License
 
 MIT
