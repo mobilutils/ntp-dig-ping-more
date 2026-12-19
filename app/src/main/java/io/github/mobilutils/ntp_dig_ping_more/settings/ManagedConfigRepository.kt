@@ -61,6 +61,8 @@ data class ManagedConfig(
     val bulkActionsAutoRun: Boolean = false,
     /** Tracks whether [bulkActionsAutoRun] was explicitly provided in the restrictions bundle. */
     val bulkActionsAutoRunSet: Boolean = false,
+    /** When true, keeps the device screen awake while Bulk Actions are running. */
+    val bulkActionsKeepScreenOn: Boolean? = null,
 
     // ── Diagnostics & App Logging ─────────────────────────────────────
     val appLoggingEnabled: Boolean? = null,
@@ -75,7 +77,7 @@ data class ManagedConfig(
     val appLanguage: String? = null,
 ) {
     /**
-     * Returns true if any of the 20 MDM configuration fields has been set.
+     * Returns true if any of the 21 MDM configuration fields has been set.
      */
     fun hasAnyConfig(): Boolean =
         !ntpServer.isNullOrBlank() ||
@@ -95,6 +97,7 @@ data class ManagedConfig(
         !bulkActionsUrl.isNullOrBlank() ||
         bulkActionsAutoRunSet ||
         bulkActionsAutoRun ||
+        bulkActionsKeepScreenOn != null ||
         appLoggingEnabled != null ||
         appVerboseLoggingEnabled != null ||
         !presetsJson.isNullOrBlank() ||
@@ -248,6 +251,8 @@ class ManagedConfigRepository(private val context: Context) {
             bulkActionsUrl      = bundle.getString("bulk_actions_url")?.takeIfNotBlank(),
             bulkActionsAutoRun  = bundle.getBoolean("bulk_actions_auto_run", false),
             bulkActionsAutoRunSet = bundle.containsKey("bulk_actions_auto_run"),
+            bulkActionsKeepScreenOn = if (bundle.containsKey("bulk_actions_keep_screen_on"))
+                                          bundle.getBoolean("bulk_actions_keep_screen_on") else null,
             // Diagnostics & App Logging
             appLoggingEnabled   = if (bundle.containsKey("app_logging_enabled"))
                                       bundle.getBoolean("app_logging_enabled") else null,

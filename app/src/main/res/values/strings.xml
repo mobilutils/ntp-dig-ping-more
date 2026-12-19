@@ -433,6 +433,7 @@
     <string name="mdm_bulk_json_title">Bulk Actions JSON Config</string>
     <string name="mdm_bulk_url_title">Bulk Actions Config URL</string>
     <string name="mdm_bulk_auto_run_title">Bulk Actions Auto-Run</string>
+    <string name="mdm_bulk_keep_screen_on_title">Bulk Actions Keep Screen On</string>
     <string name="mdm_presets_json_title">Managed Presets JSON</string>
     <string name="mdm_app_language_title">App Language</string>
     <string-array name="mdm_app_language_entries">
@@ -705,6 +706,9 @@
     <string name="more_tools_presets_title">Presets</string>
     <string name="more_tools_presets_subtitle_counts">%1$d personal · %2$d managed</string>
     <string name="more_tools_presets_subtitle_empty">No presets yet</string>
+    <string name="settings_section_bulk_actions">Bulk Actions</string>
+    <string name="settings_bulk_keep_screen_on_label">Keep screen on while running</string>
+    <string name="settings_bulk_keep_screen_on_desc">Prevents the device screen from sleeping while Bulk Actions is visible and executing.</string>
     <string name="settings_section_presets">Presets</string>
     <string name="settings_presets_desc">Manage, import, and export saved configurations for all tools.</string>
     <string name="settings_presets_manage_btn">Manage presets…</string>

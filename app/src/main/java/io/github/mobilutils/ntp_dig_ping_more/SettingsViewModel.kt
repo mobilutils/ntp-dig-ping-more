@@ -101,6 +101,8 @@ data class SettingsUiState(
     val logFileSizeBytes: Long = 0L,
     // General / Language fields
     val appLanguage: AppLanguage = AppLanguage.Default,
+    // Bulk Actions fields
+    val bulkActionsKeepScreenOn: Boolean = false,
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -194,6 +196,12 @@ class SettingsViewModel(
                     quickLogPeekMode = loggingConfig.quickPeekMode,
                     includeLogcatOnExport = loggingConfig.includeLogcatOnExport,
                 )
+            }
+        }
+
+        viewModelScope.launch {
+            settingsRepository.bulkActionsKeepScreenOnFlow.collect { persisted ->
+                _uiState.value = _uiState.value.copy(bulkActionsKeepScreenOn = persisted)
             }
         }
 
@@ -335,6 +343,13 @@ class SettingsViewModel(
                     appLogger?.verboseEnabled = mdmVerbose
                     _uiState.update { it.copy(appVerboseLoggingEnabled = mdmVerbose) }
                     settingsRepository.updateVerboseLoggingEnabled(mdmVerbose)
+                }
+            }
+
+            repo.collectKey(viewModelScope, { it.bulkActionsKeepScreenOn }) { mdmKeepScreenOn ->
+                if (mdmKeepScreenOn != _uiState.value.bulkActionsKeepScreenOn) {
+                    _uiState.update { it.copy(bulkActionsKeepScreenOn = mdmKeepScreenOn) }
+                    settingsRepository.updateBulkActionsKeepScreenOn(mdmKeepScreenOn)
                 }
             }
 
@@ -582,6 +597,18 @@ class SettingsViewModel(
         _uiState.value = _uiState.value.copy(includeLogcatOnExport = include)
         viewModelScope.launch {
             settingsRepository.updateIncludeLogcatOnExport(include)
+        }
+    }
+
+    // ── Bulk Actions actions ─────────────────────────────────────────────────
+
+    /**
+     * Toggles whether the device screen should stay awake while Bulk Actions are running.
+     */
+    fun onBulkActionsKeepScreenOnChange(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(bulkActionsKeepScreenOn = enabled)
+        viewModelScope.launch {
+            settingsRepository.updateBulkActionsKeepScreenOn(enabled)
         }
     }
 

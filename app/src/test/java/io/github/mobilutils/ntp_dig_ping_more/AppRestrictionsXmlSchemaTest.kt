@@ -50,12 +50,12 @@ class AppRestrictionsXmlSchemaTest {
             xmlTypes[key] = type!!
         }
 
-        // 20 restrictions defined in app_restrictions.xml
-        assertEquals(20, xmlKeys.size)
+        // 21 restrictions defined in app_restrictions.xml
+        assertEquals(21, xmlKeys.size)
 
         // Verify mapped fields in ViewModel
         val mappedFields = ShowMDMConfigurationsViewModel.mapConfigToFields(ManagedConfig())
-        assertEquals(20, mappedFields.size)
+        assertEquals(21, mappedFields.size)
 
         val mappedKeys = mappedFields.map { it.key }
         assertEquals("Mapped keys must match XML keys in order", xmlKeys, mappedKeys)

@@ -69,6 +69,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -85,6 +86,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -112,6 +114,18 @@ fun BulkActionsScreen(
     val uiState by viewModel.uiState.collectAsState()
     val currentUiState by rememberUpdatedState(uiState)
     val csvOutputEnabled by viewModel.csvOutputEnabled.collectAsState()
+    val view = LocalView.current
+
+    val shouldKeepScreenOn = uiState.isExecuting && uiState.keepScreenOn
+    DisposableEffect(view, shouldKeepScreenOn) {
+        val previousKeepScreenOn = view.keepScreenOn
+        if (shouldKeepScreenOn) {
+            view.keepScreenOn = true
+        }
+        onDispose {
+            view.keepScreenOn = previousKeepScreenOn
+        }
+    }
 
     // Auto-load + auto-run config if URI provided via intent (ADB automation)
     LaunchedEffect(configUri, autoRun) {

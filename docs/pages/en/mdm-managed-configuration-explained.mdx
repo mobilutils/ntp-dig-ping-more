@@ -134,6 +134,7 @@ If you also push `presets_json` in the same policy and reference those preset ID
 | `bulk_actions_json` | String | Complete Bulk Actions JSON payload (inline — no file transfer needed) |
 | `bulk_actions_url` | String | URL to fetch the JSON config from at startup |
 | `bulk_actions_auto_run` | Boolean | Auto-execute on launch without user interaction |
+| `bulk_actions_keep_screen_on` | Boolean | Keep the device screen awake while Bulk Actions is visible and running (`FLAG_KEEP_SCREEN_ON`, default `false`) |
 
 <Callout type="warning">
 `bulk_actions_json` takes precedence over `bulk_actions_url`.  

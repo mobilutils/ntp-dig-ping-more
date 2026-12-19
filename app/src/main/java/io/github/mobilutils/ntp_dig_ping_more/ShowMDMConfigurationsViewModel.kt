@@ -61,7 +61,7 @@ data class ShowMdmConfigUiState(
     val displayedFields: List<MdmRestrictionField> = emptyList(),
     val groupedFields: Map<MdmFieldCategory, List<MdmRestrictionField>> = emptyMap(),
     val configuredCount: Int = 0,
-    val totalCount: Int = 20,
+    val totalCount: Int = 21,
     val selectedFilter: ShowMdmConfigFilter = ShowMdmConfigFilter.ALL,
     val searchQuery: String = "",
 )
@@ -196,7 +196,7 @@ class ShowMDMConfigurationsViewModel(
 
     companion object {
         /**
-         * Builds the canonical list of all 17 restriction fields from app_restrictions.xml.
+         * Builds the canonical list of all 21 restriction fields from app_restrictions.xml.
          */
         fun mapConfigToFields(config: ManagedConfig): List<MdmRestrictionField> {
             return listOf(
@@ -362,6 +362,15 @@ class ShowMDMConfigurationsViewModel(
                         null
                     },
                     isSet = config.bulkActionsAutoRunSet || config.bulkActionsAutoRun,
+                ),
+                MdmRestrictionField(
+                    key = "bulk_actions_keep_screen_on",
+                    titleResId = R.string.mdm_bulk_keep_screen_on_title,
+                    type = "bool",
+                    category = MdmFieldCategory.BULK_ACTIONS,
+                    defaultValue = "false",
+                    value = config.bulkActionsKeepScreenOn?.toString(),
+                    isSet = config.bulkActionsKeepScreenOn != null,
                 ),
 
                 // 8. Diagnostics & App Logging
