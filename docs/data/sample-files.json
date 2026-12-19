@@ -48,7 +48,7 @@
     {
       "id": "https-proxy",
       "title": "HTTPS certificate & proxy",
-      "validates": "HTTPS certificate batch testing and proxy routing with a PAC URL"
+      "validates": "HTTPS certificate and cURL batch testing with PAC proxy routing"
     },
     {
       "id": "small",
@@ -243,6 +243,12 @@
       "expected": "Mostly SUCCESS"
     },
     {
+      "file": "blkacts_multi_curl_variants.json",
+      "category": "multi",
+      "scenario": "4 `curl` variants (`-IL --secure -w -m`, `-v -H -A`, `--resolve`, `-Ik`)",
+      "expected": "Mixed SUCCESS + WARNING (`-k`)"
+    },
+    {
       "file": "blkacts_multi_devinfo_portscan_csv.json",
       "category": "multi",
       "scenario": "`device-info` + 4 `port-scan` variants, config `timeout: 42`",
@@ -327,6 +333,12 @@
       "expected": "Includes `url-proxypac` field for proxy routing test"
     },
     {
+      "file": "blkacts_proxy_curl.json",
+      "category": "https-proxy",
+      "scenario": "`curl` via `url-proxypac` vs. `--resolve *:443:...` (`DIRECT` bypass)",
+      "expected": "PAC-routed `curl` + direct `--resolve` override"
+    },
+    {
       "file": "blkacts_single_checkcert_badhost.json",
       "category": "single",
       "scenario": "`checkcert -p 443 nonexistent.invalid`",
@@ -336,6 +348,18 @@
       "file": "blkacts_single_checkcert_success.json",
       "category": "single",
       "scenario": "`checkcert -p 443 google.com`",
+      "expected": "SUCCESS"
+    },
+    {
+      "file": "blkacts_single_curl_resolve.json",
+      "category": "single",
+      "scenario": "`curl -vL --resolve example.com:443:93.184.215.14 https://example.com`",
+      "expected": "SUCCESS (DNS pinned via `--resolve`)"
+    },
+    {
+      "file": "blkacts_single_curl_success.json",
+      "category": "single",
+      "scenario": "`curl -IL --secure example.com`",
       "expected": "SUCCESS"
     },
     {

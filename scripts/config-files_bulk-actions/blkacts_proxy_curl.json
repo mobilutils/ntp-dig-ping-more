@@ -1,0 +1,9 @@
+{
+  "output-file": "~/blkacts_proxy_curl.txt",
+  "url-proxypac": "http://proxy.corp.com/proxy.pac",
+  "log-proxy": true,
+  "run": {
+    "curl_via_pac": "curl -IL --secure example.com",
+    "curl_resolve_bypass_pac": "curl -IL --resolve *:443:93.184.215.14 https://example.com"
+  }
+}

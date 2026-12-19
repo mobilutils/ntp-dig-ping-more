@@ -115,6 +115,25 @@ If `output-file` is omitted, results remain in memory and can still be exported 
 
 > **Note:** `url-proxypac` and `file-proxypac` cannot appear together in the same config — remove one if you switch between a PAC URL and a local PAC file.
 
+### cURL Examples
+
+Focused batch demonstrating `curl` flags (`-I`, `-L`, `-v`, `-H`, `-A`, `-w`, `-m`, `--secure`, `--resolve`, and `-k`):
+
+```json
+{
+  "output-file": "~/curl_checks.txt",
+  "timeout": 15,
+  "run": {
+    "head_redirect_timing": "curl -IL --secure -w -m 10 example.com",
+    "custom_headers":       "curl -v -H \"Accept: application/json\" -A \"BulkActions/1.0\" https://httpbin.org/get",
+    "pinned_resolve":       "curl -IL --resolve example.com:443:93.184.215.14 https://example.com",
+    "insecure_warning":     "curl -Ik https://expired.badssl.com"
+  }
+}
+```
+
+For more `curl` sample configs (including PAC proxy routing with `--resolve` bypass), see [Sample Files & Coverage](/en/bulk-actions/sample-files-and-coverage).
+
 ---
 
 ## Validation & Errors
