@@ -63,19 +63,34 @@ jobs:
         run: |
           cp ${{ steps.sign_aab.outputs.signedReleaseFile }} app/release/release-signed.aab
 
-      - name: Upload APK and AAB as GitHub Release assets
+      - name: Check for curated release notes
+        id: release_notes
+        run: |
+          if [ -f "release-notes/${GITHUB_REF_NAME}.md" ]; then
+            echo "has_notes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_notes=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload APK and AAB as GitHub Release assets (curated notes)
+        if: steps.release_notes.outputs.has_notes == 'true'
         uses: softprops/action-gh-release@v2
         with:
           files: |
             app/release/release-signed.apk
             app/release/release-signed.aab
           name: Release ${{ github.ref_name }}
-          body: |
-            ## Release ${{ github.ref_name }}
+          body_path: release-notes/${{ github.ref_name }}.md
 
-            ### Download
-            - `release-signed.apk` — signed release APK, ready to install
-            - `release-signed.aab` — signed release AAB for Google Play Store
+      - name: Upload APK and AAB as GitHub Release assets (auto-generated notes)
+        if: steps.release_notes.outputs.has_notes != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            app/release/release-signed.apk
+            app/release/release-signed.aab
+          name: Release ${{ github.ref_name }}
+          generate_release_notes: true
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
