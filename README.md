@@ -197,6 +197,7 @@ enabling IT administrators to remotely pre-configure the application via any MDM
 | `bulk_actions_json` | string | Inline Bulk Actions JSON (zero file transfer) |
 | `bulk_actions_url` | string | URL to fetch Bulk Actions JSON from |
 | `bulk_actions_auto_run` | bool | Auto-execute Bulk Actions on launch |
+| `bulk_actions_keep_screen_on` | bool | Keep screen on while Bulk Actions is visible and running |
 | `app_logging_enabled` | bool | Enable persistent in-app diagnostic logging (`INFO`/`WARN`/`ERROR`) |
 | `app_verbose_logging_enabled` | bool | Enable `DEBUG` verbosity for diagnostics & raw payload capture |
 

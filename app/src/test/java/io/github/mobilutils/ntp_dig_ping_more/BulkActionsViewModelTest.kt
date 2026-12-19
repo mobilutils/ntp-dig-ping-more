@@ -726,4 +726,35 @@ class BulkActionsViewModelTest {
         assertTrue(report.contains("[1] ntp_v4: ntp --ipv4 pool.ntp.org ( IPv4 )"))
         assertTrue(report.contains("[2] ntp_v6: ntp --ipv6 pool.ntp.org ( IPv6 )"))
     }
+
+    @Test
+    fun `keepScreenOn reflects settings flow and MDM override`() = runTest {
+        val keepScreenOnFlow = MutableStateFlow(false)
+        val mockSettingsRepo = mockk<io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository>(relaxed = true) {
+            every { bulkActionsKeepScreenOnFlow } returns keepScreenOnFlow
+        }
+        val mdmFlow = MutableStateFlow(ManagedConfig())
+        val mockMdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns mdmFlow
+        }
+        val vm = BulkActionsViewModel(
+            context = mockk(relaxed = true),
+            repository = mockk(relaxed = true),
+            managedConfigRepository = mockMdmRepo,
+            settingsRepository = mockSettingsRepo,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.keepScreenOn)
+
+        keepScreenOnFlow.value = true
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.keepScreenOn)
+
+        mdmFlow.value = ManagedConfig(bulkActionsKeepScreenOn = false)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.keepScreenOn)
+        coVerify { mockSettingsRepo.updateBulkActionsKeepScreenOn(false) }
+
+        ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(vm)
+    }
 }

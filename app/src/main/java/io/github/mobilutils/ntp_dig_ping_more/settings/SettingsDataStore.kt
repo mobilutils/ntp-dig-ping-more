@@ -80,6 +80,11 @@ object SettingsKeys {
     /** Whether process system logcat is appended when exporting logs. Defaults to `true`. */
     val EXPORT_INCLUDE_LOGCAT = booleanPreferencesKey("export_include_logcat")
 
+    // ── Bulk Actions keys ────────────────────────────────────────────────────
+
+    /** Whether to keep the device screen awake while Bulk Actions are running. Defaults to `false`. */
+    val BULK_ACTIONS_KEEP_SCREEN_ON = booleanPreferencesKey("bulk_actions_keep_screen_on")
+
     // ── General / Appearance keys ────────────────────────────────────────────
 
     /** Persisted UI language override (`system`, `en`, `fr`). Defaults to `system`. */

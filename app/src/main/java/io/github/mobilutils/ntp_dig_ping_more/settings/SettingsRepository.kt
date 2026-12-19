@@ -180,6 +180,25 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    // ── Bulk Actions ─────────────────────────────────────────────────────────
+
+    /**
+     * Emits whether the screen should be kept awake (`FLAG_KEEP_SCREEN_ON`) while
+     * Bulk Actions are executing. Defaults to `false`.
+     */
+    val bulkActionsKeepScreenOnFlow: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[SettingsKeys.BULK_ACTIONS_KEEP_SCREEN_ON] ?: false
+    }
+
+    /**
+     * Persists [enabled] for keeping the screen awake during Bulk Actions execution.
+     */
+    suspend fun updateBulkActionsKeepScreenOn(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[SettingsKeys.BULK_ACTIONS_KEEP_SCREEN_ON] = enabled
+        }
+    }
+
     // ── General / Language ───────────────────────────────────────────────────
 
     /**

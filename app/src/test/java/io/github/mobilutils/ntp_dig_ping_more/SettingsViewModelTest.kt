@@ -67,6 +67,7 @@ class SettingsViewModelTest {
         coEvery { settingsRepository.ipv6DnsResolutionFlow } returns flowOf(false)
         coEvery { settingsRepository.proxyConfigFlow } returns flowOf(ProxyConfig())
         coEvery { settingsRepository.loggingConfigFlow } returns flowOf(LoggingConfig())
+        coEvery { settingsRepository.bulkActionsKeepScreenOnFlow } returns flowOf(false)
         every { proxyPacLogger.getLogs() } returns emptyList()
 
         viewModel = SettingsViewModel(
@@ -730,5 +731,48 @@ class SettingsViewModelTest {
 
         assertEquals(io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage.FRENCH, vm.uiState.value.appLanguage)
         coVerify { settingsRepository.updateAppLanguage(io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage.FRENCH) }
+    }
+
+    @Test
+    fun `onBulkActionsKeepScreenOnChange updates state and persists`() = runTest {
+        coEvery { settingsRepository.bulkActionsKeepScreenOnFlow } returns flowOf(false)
+        val vm = SettingsViewModel(
+            settingsRepository, proxyResolver, proxyPacLogger,
+            appContext = null,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.bulkActionsKeepScreenOn)
+
+        vm.onBulkActionsKeepScreenOnChange(true)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.bulkActionsKeepScreenOn)
+        coVerify(exactly = 1) { settingsRepository.updateBulkActionsKeepScreenOn(true) }
+
+        vm.onBulkActionsKeepScreenOnChange(false)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.bulkActionsKeepScreenOn)
+        coVerify(exactly = 1) { settingsRepository.updateBulkActionsKeepScreenOn(false) }
+    }
+
+    @Test
+    fun `MDM bulkActionsKeepScreenOn applies when pushed and ignores null`() = runTest {
+        val mdmFlow = MutableStateFlow(ManagedConfig(bulkActionsKeepScreenOn = true))
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns mdmFlow
+        }
+        val vm = SettingsViewModel(
+            settingsRepository, proxyResolver, proxyPacLogger,
+            appContext = null,
+            managedConfigRepository = mdmRepo,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.bulkActionsKeepScreenOn)
+        coVerify { settingsRepository.updateBulkActionsKeepScreenOn(true) }
+
+        mdmFlow.value = ManagedConfig(bulkActionsKeepScreenOn = false)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.bulkActionsKeepScreenOn)
+        coVerify { settingsRepository.updateBulkActionsKeepScreenOn(false) }
     }
 }

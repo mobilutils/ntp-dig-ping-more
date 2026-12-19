@@ -107,6 +107,7 @@ so the app behaves identically to before — no code path is affected.
 | `bulk_actions_json` | `string` | `""` | Inline JSON payload — parsed directly, no file transfer needed |
 | `bulk_actions_url` | `string` | `""` | URL fetched at startup if `bulk_actions_json` is absent |
 | `bulk_actions_auto_run` | `bool` | `false` | Executes the loaded config on launch without user interaction |
+| `bulk_actions_keep_screen_on` | `bool` | `false` | Keeps the screen awake via `view.keepScreenOn` (`FLAG_KEEP_SCREEN_ON`) while Bulk Actions is visible and executing; synced to DataStore `BULK_ACTIONS_KEEP_SCREEN_ON` |
 
 <Callout type="info">
 `bulk_actions_json` takes precedence over `bulk_actions_url` when both are set.

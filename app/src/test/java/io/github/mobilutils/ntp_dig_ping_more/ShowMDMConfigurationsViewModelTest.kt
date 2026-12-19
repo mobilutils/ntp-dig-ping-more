@@ -26,7 +26,7 @@ class ShowMDMConfigurationsViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
 
-    private val expected20Keys = listOf(
+    private val expected21Keys = listOf(
         "ntp_default_server",
         "ntp_default_port",
         "dig_default_server",
@@ -43,6 +43,7 @@ class ShowMDMConfigurationsViewModelTest {
         "bulk_actions_json",
         "bulk_actions_url",
         "bulk_actions_auto_run",
+        "bulk_actions_keep_screen_on",
         "app_logging_enabled",
         "app_verbose_logging_enabled",
         "presets_json",
@@ -60,15 +61,15 @@ class ShowMDMConfigurationsViewModelTest {
     }
 
     @Test
-    fun `initialState_containsExactly18FieldsFromAppRestrictions`() = runTest {
+    fun `initialState_containsExactly21FieldsFromAppRestrictions`() = runTest {
         val viewModel = ShowMDMConfigurationsViewModel(managedConfigRepository = null)
         val state = viewModel.uiState.value
 
-        assertEquals(20, state.totalCount)
-        assertEquals(20, state.allFields.size)
+        assertEquals(21, state.totalCount)
+        assertEquals(21, state.allFields.size)
 
         val actualKeys = state.allFields.map { it.key }
-        assertEquals(expected20Keys, actualKeys)
+        assertEquals(expected21Keys, actualKeys)
     }
 
     @Test
@@ -86,7 +87,7 @@ class ShowMDMConfigurationsViewModelTest {
         val state = viewModel.uiState.value
         assertFalse(state.isManaged)
         assertEquals(0, state.configuredCount)
-        assertEquals(20, state.displayedFields.size)
+        assertEquals(21, state.displayedFields.size)
         assertTrue(state.allFields.all { !it.isSet })
     }
 
@@ -153,7 +154,7 @@ class ShowMDMConfigurationsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         // Filter ALL
-        assertEquals(20, viewModel.uiState.value.displayedFields.size)
+        assertEquals(21, viewModel.uiState.value.displayedFields.size)
 
         // Filter CONFIGURED
         viewModel.setFilter(ShowMdmConfigFilter.CONFIGURED)
@@ -166,7 +167,7 @@ class ShowMDMConfigurationsViewModelTest {
         // Filter NOT_SET
         viewModel.setFilter(ShowMdmConfigFilter.NOT_SET)
         val notSetFields = viewModel.uiState.value.displayedFields
-        assertEquals(18, notSetFields.size)
+        assertEquals(19, notSetFields.size)
         assertTrue(notSetFields.all { !it.isSet })
     }
 
@@ -377,5 +378,24 @@ class ShowMDMConfigurationsViewModelTest {
         assertTrue(field.isSet)
         assertEquals(MdmFieldCategory.GENERAL, field.category)
         assertTrue(ManagedConfig(appLanguage = "fr").hasAnyConfig())
+    }
+
+    @Test
+    fun `bulk_actions_keep_screen_on field maps bool value under BULK_ACTIONS category`() = runTest {
+        val mockRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns MutableStateFlow(ManagedConfig(bulkActionsKeepScreenOn = true))
+            every { hasMdmConfig } returns true
+            every { isAppManagedFlow } returns MutableStateFlow(true)
+        }
+        val viewModel = ShowMDMConfigurationsViewModel(managedConfigRepository = mockRepo)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val field = viewModel.uiState.value.allFields.first { it.key == "bulk_actions_keep_screen_on" }
+        assertEquals("bool", field.type)
+        assertEquals("false", field.defaultValue)
+        assertEquals("true", field.value)
+        assertTrue(field.isSet)
+        assertEquals(MdmFieldCategory.BULK_ACTIONS, field.category)
+        assertTrue(ManagedConfig(bulkActionsKeepScreenOn = false).hasAnyConfig())
     }
 }

@@ -285,6 +285,9 @@ class MainActivity : ComponentActivity() {
             if (mdmConfig.appVerboseLoggingEnabled != null && mdmConfig.appVerboseLoggingEnabled != loggingConfig.verboseEnabled) {
                 settingsRepo.updateVerboseLoggingEnabled(mdmConfig.appVerboseLoggingEnabled)
             }
+            if (mdmConfig.bulkActionsKeepScreenOn != null) {
+                settingsRepo.updateBulkActionsKeepScreenOn(mdmConfig.bulkActionsKeepScreenOn)
+            }
             val mdmIpv6 = mdmConfig.ipv6DnsResolution
             val mdmIpv4 = if (mdmIpv6 == true && mdmConfig.ipv4DnsResolution == true) {
                 appLogger.w(

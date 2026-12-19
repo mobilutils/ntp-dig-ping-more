@@ -609,7 +609,32 @@ fun SettingsScreen(
             }
         }
 
-        // ── 5. Presets Management shortcut ───────────────────────────────────
+        // ── 5. Bulk Actions ──────────────────────────────────────────────────
+        SettingsSectionCard(title = stringResource(R.string.settings_section_bulk_actions)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_bulk_keep_screen_on_label),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_bulk_keep_screen_on_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = uiState.bulkActionsKeepScreenOn,
+                    onCheckedChange = viewModel::onBulkActionsKeepScreenOnChange,
+                )
+            }
+        }
+
+        // ── 6. Presets Management shortcut ───────────────────────────────────
         SettingsSectionCard(title = stringResource(R.string.settings_section_presets)) {
             Text(
                 text = stringResource(R.string.settings_presets_desc),

@@ -20,6 +20,8 @@ import io.github.mobilutils.ntp_dig_ping_more.presets.PendingBulkLaunchStore
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetCatalog
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
+import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
+import io.github.mobilutils.ntp_dig_ping_more.settings.collectKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,6 +67,7 @@ data class BulkUiState(
     val outputFilePath: String? = null,
     val loadMdmChecked: Boolean = false,
     val hasMdmBulkActions: Boolean = false,
+    val keepScreenOn: Boolean = false,
 )
 
 // ────────────────────────────────────────────────────────────────────
@@ -76,6 +79,7 @@ class BulkActionsViewModel(
     private val repository: BulkActionsRepository,
     private val managedConfigRepository: ManagedConfigRepository? = null,
     private val presetRepository: PresetRepository? = null,
+    private val settingsRepository: SettingsRepository? = null,
 ) : ViewModel() {
 
     internal val _uiState = MutableStateFlow(
@@ -113,8 +117,23 @@ class BulkActionsViewModel(
             }
         }
 
+        settingsRepository?.let { repo ->
+            viewModelScope.launch {
+                repo.bulkActionsKeepScreenOnFlow.collect { keepScreenOn ->
+                    _uiState.value = _uiState.value.copy(keepScreenOn = keepScreenOn)
+                }
+            }
+        }
+
         // Observe MDM configuration changes and handle auto-run / live updates
         managedConfigRepository?.let { repo ->
+            repo.collectKey(viewModelScope, { it.bulkActionsKeepScreenOn }) { mdmKeepScreenOn ->
+                if (mdmKeepScreenOn != _uiState.value.keepScreenOn) {
+                    _uiState.value = _uiState.value.copy(keepScreenOn = mdmKeepScreenOn)
+                    settingsRepository?.updateBulkActionsKeepScreenOn(mdmKeepScreenOn)
+                }
+            }
+
             viewModelScope.launch {
                 repo.configFlow
                     .map { it.bulkActionsJson to it.bulkActionsAutoRun }
@@ -955,6 +974,7 @@ class BulkActionsViewModel(
                         repository = BulkActionsRepository(appContext),
                         managedConfigRepository = ManagedConfigRepository(appContext),
                         presetRepository = PresetRepository.getInstance(appContext),
+                        settingsRepository = SettingsRepository(appContext),
                     ) as T
                 }
             }
