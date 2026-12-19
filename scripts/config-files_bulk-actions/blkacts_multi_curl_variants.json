@@ -1,0 +1,10 @@
+{
+  "output-file": "~/blkacts_multi_curl_variants.txt",
+  "timeout": 15,
+  "run": {
+    "curl_head_redirect": "curl -IL --secure -w -m 10 example.com",
+    "curl_verbose_header": "curl -v -H \"Accept: application/json\" -A \"BulkActions/1.0\" https://httpbin.org/get",
+    "curl_resolve_direct": "curl -IL --resolve example.com:443:93.184.215.14 https://example.com",
+    "curl_insecure_warn": "curl -Ik https://expired.badssl.com"
+  }
+}

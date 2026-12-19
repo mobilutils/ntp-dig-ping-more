@@ -1,0 +1,6 @@
+{
+  "output-file": "~/blkacts_single_curl_success.txt",
+  "run": {
+    "curl_example": "curl -IL --secure example.com"
+  }
+}

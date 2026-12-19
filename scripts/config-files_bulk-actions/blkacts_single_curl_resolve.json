@@ -1,0 +1,6 @@
+{
+  "output-file": "~/blkacts_single_curl_resolve.txt",
+  "run": {
+    "curl_resolve_pin": "curl -vL --resolve example.com:443:93.184.215.14 https://example.com"
+  }
+}
