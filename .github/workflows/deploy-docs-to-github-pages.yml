@@ -2,7 +2,7 @@ name: Deploy Docs to GitHub Pages
 
 on:
   push:
-    branches: [ghpages/*]
+    branches: ['ghpages/*', 'docs/*']
     paths:
       - 'docs/**'
       - 'scripts/config-files_bulk-actions/**'
