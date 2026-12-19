@@ -191,6 +191,7 @@ enabling IT administrators to remotely pre-configure the application via any MDM
 | `https_cert_default_host` | string | HTTPS cert host |
 | `https_cert_default_port` | string | HTTPS cert port |
 | `ipv6_dns_resolution` | bool | Force IPv6 DNS resolution (`AAAA`) |
+| `ipv4_dns_resolution` | bool | Force IPv4 DNS resolution (`A`) |
 | `proxy_enabled` | bool | Enable Proxy PAC |
 | `proxy_pac_url` | string | PAC script URL |
 | `proxy_logging_enabled` | bool | Enable PAC logging |
@@ -200,6 +201,8 @@ enabling IT administrators to remotely pre-configure the application via any MDM
 | `bulk_actions_keep_screen_on` | bool | Keep screen on while Bulk Actions is visible and running |
 | `app_logging_enabled` | bool | Enable persistent in-app diagnostic logging (`INFO`/`WARN`/`ERROR`) |
 | `app_verbose_logging_enabled` | bool | Enable `DEBUG` verbosity for diagnostics & raw payload capture |
+| `presets_json` | string | Managed Presets & Environments JSON payload |
+| `app_language` | choice | Default app UI language (`system`, `en`, `fr`) |
 
 All values are **overridable defaults** — users retain full control.
 
@@ -276,7 +279,7 @@ app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/
 ├── settings/
 │   ├── SettingsDataStore.kt     # DataStore keys: timeout, ipv6_dns_resolution, proxy_*, app_logging_*, quick_log_peek_mode, export_include_logcat
 │   ├── SettingsRepository.kt    # Reactive flows + mutations for all persisted settings
-│   ├── ManagedConfigRepository.kt # Reads RestrictionsManager, ManagedConfig (17 fields), live receiver
+│   ├── ManagedConfigRepository.kt # Reads RestrictionsManager, ManagedConfig (21 fields), live receiver
 │   └── ProxyConfig.kt           # Data class for proxy PAC configuration
 ├── logging/
 │   ├── LogModels.kt             # LogLevel, LogCategory, LogLevelFilter, QuickLogPeekMode, LogEntry, LoggingConfig
@@ -297,7 +300,7 @@ app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/
 └── ui/theme/                    # Material 3 colors, typography, theme
 ```
 
-Notice `app/src/main/res/xml/file_paths.xml` configures the `FileProvider` (`exports/` cache subdirectory) for one-tap log sharing, and `app/src/main/res/xml/app_restrictions.xml` defines all **17** MDM restriction keys across **8** categories.
+Notice `app/src/main/res/xml/file_paths.xml` configures the `FileProvider` (`exports/` cache subdirectory) for one-tap log sharing, and `app/src/main/res/xml/app_restrictions.xml` defines all **21** MDM restriction keys across **10** categories.
 
 ## Requirements
 
