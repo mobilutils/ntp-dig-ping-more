@@ -624,6 +624,10 @@ class ScreenshotCaptureAndroidTest {
                 composeRule.onNodeWithTag(PresetTestTags.MANAGEMENT_MULTI_SELECT_TOGGLE).performClick()
                 selectPresetInManagement("NTP Pool (Public)")
                 selectPresetInManagement("NTP Pool #1")
+                // Scroll past cURL to Traceroute so both cURL cards sit clear of the sticky Run-on-All bar.
+                composeRule.onNodeWithTag(PresetTestTags.MANAGEMENT_LIST)
+                    .performScrollToNode(hasText("Traceroute example.com"))
+                composeRule.waitForIdle()
                 selectPresetInManagement("HTTPS HEAD example.com")
                 selectPresetInManagement("HTTPS HEAD example.org")
                 waitForText(localizedContext.getString(R.string.preset_mgmt_btn_run_selected, 4), timeoutMs = 5_000L)
@@ -717,11 +721,9 @@ class ScreenshotCaptureAndroidTest {
     }
 
     private fun selectPresetInManagement(name: String) {
-        if (!existsWithText(name)) {
-            composeRule.onNodeWithTag(PresetTestTags.MANAGEMENT_LIST)
-                .performScrollToNode(hasText(name))
-            composeRule.waitForIdle()
-        }
+        composeRule.onNodeWithTag(PresetTestTags.MANAGEMENT_LIST)
+            .performScrollToNode(hasText(name))
+        composeRule.waitForIdle()
         composeRule.onAllNodesWithText(name).onFirst().performClick()
         composeRule.waitForIdle()
     }
