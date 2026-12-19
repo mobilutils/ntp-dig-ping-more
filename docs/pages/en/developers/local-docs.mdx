@@ -1,0 +1,70 @@
+---
+title: Local Docs
+description: How to generate, build, and preview the Nextra documentation site locally
+---
+
+# Local Documentation Site
+
+The documentation site lives in `docs/` and is built with **Nextra 2** / **Next.js 14** using static export (`output: 'export'` in `docs/next.config.mjs`).
+
+## Prerequisites
+
+Install the Node.js dependencies from the repository root (first time only, or after `docs/package-lock.json` changes):
+
+```bash
+npm --prefix docs install
+```
+
+## Live Dev Server
+
+Recommended while writing or editing documentation. This automatically runs `scripts/gen-docs-data.mjs` (via `predev`) and starts Next.js with hot reload:
+
+```bash
+npm --prefix docs run dev
+```
+
+Then open [http://localhost:3000](http://localhost:3000) in your browser.
+
+## Static Production Build & Preview
+
+Because `docs/next.config.mjs` is configured with `output: 'export'`, `next start` is not supported and will fail. Instead, build the static site to `docs/out` and serve it with `serve`:
+
+```bash
+npm --prefix docs run build
+npx serve@latest docs/out
+```
+
+Then open the local URL printed by `serve` (usually [http://localhost:3000](http://localhost:3000)).
+
+> `npm --prefix docs run build` also runs `scripts/gen-docs-data.mjs` automatically via `prebuild`.
+
+## Regenerating & Validating Docs Data
+
+Some files and MDX sections (such as `docs/locales.ts`, the Bulk Actions sample inventory, and the cheat sheet) are generated from `docs/data/*.json` and `scripts/config-files_bulk-actions/*.json`:
+
+| Command | Purpose |
+|---|---|
+| `npm --prefix docs run gen` | Regenerate derived files and generated MDX blocks |
+| `npm --prefix docs run check` | Fail if generated files are stale, `_meta.js` has dead keys, or sample configs are uncatalogued |
+
+## Previewing with GitHub Pages Base Path
+
+In production, GitHub Pages serves the site under `/ntp-dig-ping-more`. To test the exact production export locally:
+
+```bash
+BASE_PATH=/ntp-dig-ping-more npm --prefix docs run build
+mkdir -p /tmp/site && ln -sfn "$PWD/docs/out" /tmp/site/ntp-dig-ping-more
+npx serve@latest /tmp/site
+```
+
+Then open `http://localhost:3000/ntp-dig-ping-more/en/`.
+
+## Troubleshooting
+
+### New Page Missing from the Sidebar
+
+If you add a new page or update a `_meta.js` file and it appears in search but not in the sidebar on existing pages, Nextra 2 is likely reusing a stale page map from the `docs/.next/` webpack cache. Clear the cache and rebuild (or restart `dev`):
+
+```bash
+rm -rf docs/.next && npm --prefix docs run build
+```

@@ -39,6 +39,7 @@ export const routes: Record<Locale, string[]> = {
     '/developers/google-time-sync',
     '/developers/https-cert',
     '/developers/lan-scan',
+    '/developers/local-docs',
     '/developers/managed-configuration-mdm',
     '/developers/more-menu',
     '/developers/ntp-client',

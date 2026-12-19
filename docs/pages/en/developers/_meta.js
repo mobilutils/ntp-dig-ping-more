@@ -19,4 +19,5 @@ export default {
   'more-menu': '...More',
   'managed-configuration-mdm': 'Managed Config (MDM)',
   'tests': 'Tests',
+  'local-docs': 'Local Docs',
 }
