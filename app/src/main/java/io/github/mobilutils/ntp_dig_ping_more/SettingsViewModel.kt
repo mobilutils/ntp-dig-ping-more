@@ -566,6 +566,18 @@ class SettingsViewModel(
         _uiState.update { it.copy(isTestingDns = true, dnsTestResult = null) }
         dnsTestJob = viewModelScope.launch {
             val result = dnsServerTester(spec)
+            if (result.success) {
+                appLogger?.i(
+                    LogCategory.DNS,
+                    "DNS_TEST server=${spec.hostPort} result=SUCCESS rcode=${result.rcode ?: "NOERROR"} latency=${result.latencyMs}ms",
+                )
+            } else {
+                val reason = result.errorDetail ?: result.rcode ?: "Unknown error"
+                appLogger?.w(
+                    LogCategory.DNS,
+                    "DNS_TEST server=${spec.hostPort} result=FAIL latency=${result.latencyMs}ms reason=$reason",
+                )
+            }
             _uiState.update {
                 it.copy(
                     isTestingDns = false,

@@ -817,7 +817,8 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `onTestDnsServer updates state with tester result`() = runTest {
+    fun `onTestDnsServer updates state with tester result and logs to AppLogger`() = runTest {
+        var nextResult = DnsServerTestResult(success = true, latencyMs = 24L, rcode = "NOERROR")
         val vm = SettingsViewModel(
             settingsRepository = settingsRepository,
             proxyResolver = proxyResolver,
@@ -826,9 +827,10 @@ class SettingsViewModelTest {
             appLogger = appLogger,
             dnsServerTester = { spec ->
                 assertEquals("8.8.8.8", spec.host)
-                DnsServerTestResult(success = true, latencyMs = 24L, rcode = "NOERROR")
+                nextResult
             },
         )
+        testDispatcher.scheduler.advanceUntilIdle()
         vm.onDnsServerChange("8.8.8.8")
         vm.onTestDnsServer()
         testDispatcher.scheduler.advanceUntilIdle()
@@ -837,6 +839,24 @@ class SettingsViewModelTest {
         assertEquals(true, vm.uiState.value.dnsTestResult?.success)
         assertEquals(24L, vm.uiState.value.dnsTestResult?.latencyMs)
         assertEquals("NOERROR", vm.uiState.value.dnsTestResult?.rcode)
+        verify {
+            appLogger.i(
+                io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory.DNS,
+                match { it.contains("DNS_TEST") && it.contains("8.8.8.8:53") && it.contains("result=SUCCESS") && it.contains("latency=24ms") },
+            )
+        }
+
+        nextResult = DnsServerTestResult(success = false, latencyMs = 5000L, errorDetail = "Timed out after 5000ms")
+        vm.onTestDnsServer()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(false, vm.uiState.value.dnsTestResult?.success)
+        verify {
+            appLogger.w(
+                io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory.DNS,
+                match { it.contains("DNS_TEST") && it.contains("8.8.8.8:53") && it.contains("result=FAIL") && it.contains("Timed out after 5000ms") },
+            )
+        }
     }
 
     @Test
