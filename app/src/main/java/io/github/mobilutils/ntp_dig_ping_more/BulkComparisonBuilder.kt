@@ -9,6 +9,7 @@ enum class BulkComparisonStatus {
     CLOSED,
     ERROR,
     TIMEOUT,
+    CANCELLED,
 }
 
 data class BulkComparisonColumn(
@@ -113,6 +114,7 @@ object BulkComparisonBuilder {
             .getOrNull()
             ?: trimmed.split(Regex("\\s+"), limit = 2).firstOrNull()
             ?: return null
+        if (firstToken.equals("ping6", ignoreCase = true)) return PresetFeature.PING
         return PresetFeature.fromKey(firstToken)
     }
 
@@ -180,6 +182,7 @@ object BulkComparisonBuilder {
                 BulkComparisonStatus.CLOSED -> "CLOSED"
                 BulkComparisonStatus.ERROR -> "ERROR"
                 BulkComparisonStatus.TIMEOUT -> "TIMEOUT"
+                BulkComparisonStatus.CANCELLED -> "CANCELLED"
             }
             val target = extractTarget(feature, result.command)
             val outputLines = outputLinesOf(result)
@@ -224,6 +227,7 @@ object BulkComparisonBuilder {
         is BulkCommandClosed -> BulkComparisonStatus.CLOSED
         is BulkCommandError -> BulkComparisonStatus.ERROR
         is BulkCommandTimeout -> BulkComparisonStatus.TIMEOUT
+        is BulkCommandCancelled -> BulkComparisonStatus.CANCELLED
         is BulkCommandComment -> BulkComparisonStatus.SUCCESS
     }
 
@@ -232,15 +236,14 @@ object BulkComparisonBuilder {
         is BulkCommandWarning -> result.outputLines
         is BulkCommandClosed -> result.outputLines
         is BulkCommandError -> listOf(result.errorMessage)
-        is BulkCommandTimeout -> emptyList()
-        is BulkCommandComment -> emptyList()
+        is BulkCommandTimeout, is BulkCommandCancelled, is BulkCommandComment -> emptyList()
     }
 
     private fun durationMsOf(result: BulkCommandResult): Long? = when (result) {
         is BulkCommandSuccess -> result.durationMs
         is BulkCommandWarning -> result.durationMs
         is BulkCommandClosed -> result.durationMs
-        is BulkCommandError, is BulkCommandTimeout, is BulkCommandComment -> null
+        is BulkCommandError, is BulkCommandTimeout, is BulkCommandCancelled, is BulkCommandComment -> null
     }
 
     private fun extractNtpMetrics(lines: List<String>): List<String> {

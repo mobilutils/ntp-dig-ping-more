@@ -62,9 +62,11 @@ Ouvrez l'application → allez dans **Bulk Actions** (sous **Plus / More**) :
 3. Appuyez sur **Run All Commands** → les commandes s'exécutent séquentiellement avec progression en direct
 4. Les résultats sont automatiquement enregistrés dans `output-file` s'il est défini (un encart vert indique le chemin)
 
-**En option :**
-- Activez **CSV output** pour exporter au format CSV (préférence mémorisée ; ou ajoutez `"output-as-csv": true` dans l'en-tête JSON)
-- Appuyez sur **Write to File** pour enregistrer manuellement le rapport à un emplacement personnalisé
+**En option (disponible avant et après l'exécution, y compris sur les lots échoués ou annulés) :**
+- Activez/désactivez **Sortie CSV** pour basculer entre le format CSV canonique à 16 colonnes (délimiteur `;`, RFC-4180) et le rapport texte (modifiable **après** l'exécution pour exporter le même lot dans les deux formats sans écraser un `output-file` déjà enregistré)
+- Appuyez sur **Écrire CSV / Écrire TXT** pour enregistrer via le sélecteur système (`bulk-actions-yyyyMMdd-HHmmss.csv` / `.txt`, type MIME `text/csv` / `text/plain`)
+- Appuyez sur **Partager** pour envoyer le rapport via la feuille de partage Android (`FileProvider`)
+- Appuyez sur **Copier** pour copier le rapport courant dans le presse-papiers
 
 ---
 

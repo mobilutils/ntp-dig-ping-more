@@ -697,6 +697,59 @@ class BulkConfigParserTest {
         }
     }
 
+    @Test
+    fun `validateOutputFile allows re-run on existing writable file without deleting it`() {
+        val tempDir = java.nio.file.Files.createTempDirectory("bulk_validate_test").toFile()
+        try {
+            val existing = java.io.File(tempDir, "results.csv")
+            existing.writeText("previous run content")
+
+            val res1 = BulkConfigParser.validateOutputFile(existing.absolutePath)
+            assertTrue("Expected Valid for existing writable file, got $res1", res1 is BulkConfigParser.OutputFileValidationResult.Valid)
+            assertTrue("Existing file must not be deleted", existing.exists())
+            assertEquals("previous run content", existing.readText())
+
+            val fresh = java.io.File(tempDir, "fresh.csv")
+            val res2 = BulkConfigParser.validateOutputFile(fresh.absolutePath)
+            assertTrue("Expected Valid for new writable file, got $res2", res2 is BulkConfigParser.OutputFileValidationResult.Valid)
+            assertTrue("Probe file should be cleaned up", !fresh.exists())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `validateOutputFile blocks canonical path traversal into protected app directories`() {
+        val appDataDir = java.nio.file.Files.createTempDirectory("bulk_appdata_test").toFile()
+        val filesDir = java.io.File(appDataDir, "files").apply { mkdirs() }
+        val mockCtx = mockk<Context>(relaxed = true) {
+            every { applicationContext } returns this
+            every { this@mockk.filesDir } returns filesDir
+        }
+        BulkConfigParser.appContext = mockCtx
+        try {
+            listOf(
+                "~/../datastore/settings.preferences_pb",
+                "~/../shared_prefs/app.xml",
+                "~/../databases/app.db",
+                "~/../code_cache/probe.txt",
+                "~/../no_backup/state.bin",
+                "~/app-logs.log",
+                "~/proxypac-logs.txt",
+                "~/.running-tasks",
+            ).forEach { bad ->
+                val res = BulkConfigParser.validateOutputFile(bad)
+                assertTrue(
+                    "Expected Invalid for protected path '$bad', got $res",
+                    res is BulkConfigParser.OutputFileValidationResult.Invalid,
+                )
+            }
+        } finally {
+            BulkConfigParser.appContext = null
+            appDataDir.deleteRecursively()
+        }
+    }
+
        // ────────────────────────────────────────────────────────────────
        // Helper: assertThrows for JUnit 4 compatibility
        // ────────────────────────────────────────────────────────────────

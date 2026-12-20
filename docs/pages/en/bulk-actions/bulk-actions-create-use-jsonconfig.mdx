@@ -62,9 +62,11 @@ Open the app → navigate to **Bulk Actions** (under **More**):
 3. Tap **Run All Commands** → commands execute sequentially with live progress
 4. Results are auto-saved to `output-file` if defined (a green status card shows the path)
 
-**Optional:**
-- Toggle **CSV output** to export results in CSV format (persisted preference; or set `"output-as-csv": true` in the JSON header)
-- Tap **Write to File** to save results manually to a custom location via the system file picker
+**Optional (available before and after a run, including failed/cancelled runs):**
+- Toggle **CSV output** to switch between the canonical 16-column `;`-delimited RFC-4180 CSV format and the plain-text report (also toggleable **after** a run completes so the same batch can be exported in both formats without overwriting an auto-saved `output-file`)
+- Tap **Write CSV / Write TXT** to save via the system file picker (`bulk-actions-yyyyMMdd-HHmmss.csv` / `.txt` with matching `text/csv` / `text/plain` MIME type)
+- Tap **Share** to send the report through Android's share sheet (`FileProvider`)
+- Tap **Copy** to copy the current CSV or TXT report to the clipboard
 
 ---
 

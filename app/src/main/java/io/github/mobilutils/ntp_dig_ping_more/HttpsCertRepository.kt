@@ -89,11 +89,13 @@ data class CertificateInfo(
 
 sealed class HttpsCertResult {
     open val isProxyfied: Boolean = false
+    open val proxyTarget: String? = null
 
     /** TLS handshake succeeded and the cert chain is fully trusted. */
     data class Success(
         val info: CertificateInfo,
         override val isProxyfied: Boolean = false,
+        override val proxyTarget: String? = null,
     ) : HttpsCertResult()
 
     /** No active network connection. */
@@ -106,12 +108,14 @@ sealed class HttpsCertResult {
         val noAaaaRecord: Boolean = false,
         val noARecord: Boolean = false,
         val detail: String? = null,
+        override val proxyTarget: String? = null,
     ) : HttpsCertResult()
 
     /** Connection or handshake timed out. */
     data class Timeout(
         val host: String,
         override val isProxyfied: Boolean = false,
+        override val proxyTarget: String? = null,
     ) : HttpsCertResult()
 
     /**
@@ -122,6 +126,7 @@ sealed class HttpsCertResult {
         val chain: List<CertificateInfo>,
         val reason: String,
         override val isProxyfied: Boolean = false,
+        override val proxyTarget: String? = null,
     ) : HttpsCertResult()
 
     /**
@@ -133,30 +138,35 @@ sealed class HttpsCertResult {
         val chain: List<CertificateInfo>,
         val reason: String,
         override val isProxyfied: Boolean = false,
+        override val proxyTarget: String? = null,
     ) : HttpsCertResult()
 
      /** Any other error during the handshake or parsing phase. */
     data class Error(
         val message: String,
         override val isProxyfied: Boolean = false,
+        override val proxyTarget: String? = null,
     ) : HttpsCertResult()
 
     /** Proxy PAC fetch or evaluation failed — connection was not attempted. */
     data class ProxyError(
         val reason: String,
         override val isProxyfied: Boolean = true,
+        override val proxyTarget: String? = null,
     ) : HttpsCertResult()
 
     /** Device lacks a routable IPv6 address while forced IPv6 DNS resolution is enabled. */
     data class NoIpv6Network(
         val message: String,
         override val isProxyfied: Boolean = false,
+        override val proxyTarget: String? = null,
     ) : HttpsCertResult()
 
     /** Device lacks a routable IPv4 address while forced IPv4 DNS resolution is enabled. */
     data class NoIpv4Network(
         val message: String,
         override val isProxyfied: Boolean = false,
+        override val proxyTarget: String? = null,
     ) : HttpsCertResult()
 }
 
@@ -245,6 +255,7 @@ class HttpsCertRepository(
         var socket: SSLSocket? = null
         var resolvedTargetIp: String? = null
         var usedProxy = false
+        var usedProxyTarget: String? = null
 
         try {
             // Check for cancellation before connection establishment
@@ -270,6 +281,14 @@ class HttpsCertRepository(
                 null
             }
             usedProxy = proxy != null && proxy.type() != Proxy.Type.DIRECT
+            usedProxyTarget = if (usedProxy) {
+                (proxy?.address() as? InetSocketAddress)?.let { "${it.hostString}:${it.port}" }
+            } else {
+                null
+            }
+            if (usedProxy) {
+                resolvedTargetIp = "via-proxy"
+            }
 
             socket = if (proxy != null && proxy.type() == Proxy.Type.HTTP) {
                 // HTTP CONNECT tunneling for proxied SSL
@@ -336,20 +355,20 @@ class HttpsCertRepository(
             // ── Parse the trusted chain ───────────────────────────────────
             val chain = recorder.chain
                 ?: socket.session.peerCertificates.filterIsInstance<X509Certificate>().toTypedArray()
-            if (chain.isEmpty()) return@withContext HttpsCertResult.Error(ERROR_NO_CERT_IN_CHAIN, isProxyfied = usedProxy)
+            if (chain.isEmpty()) return@withContext HttpsCertResult.Error(ERROR_NO_CERT_IN_CHAIN, isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
 
             val chainInfo = TlsSupport.parseChain(host, port, chain, resolvedTargetIp)
             AppLogger.i(
                 LogCategory.HTTPS_CERT,
                 "Cert $host:$port status=${chainInfo.first().validityStatus} depth=${chainInfo.size} proxy=$usedProxy",
             )
-            HttpsCertResult.Success(chainInfo.first(), isProxyfied = usedProxy)
+            HttpsCertResult.Success(chainInfo.first(), isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
 
         } catch (e: CertificateExpiredException) {
             // Chain was recorded before PKIX expiry check — always available.
             val chainInfo = TlsSupport.parseChain(host, port, recorder.chain!!, resolvedTargetIp)
             AppLogger.w(LogCategory.HTTPS_CERT, "Cert $host:$port expired (${chainInfo.first().notAfter})")
-            HttpsCertResult.CertExpired(chainInfo, "Certificate expired ${chainInfo.first().notAfter}", isProxyfied = usedProxy)
+            HttpsCertResult.CertExpired(chainInfo, "Certificate expired ${chainInfo.first().notAfter}", isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
 
         } catch (e: SSLHandshakeException) {
             // Could be self-signed, wrong host, or other trust failure.
@@ -362,31 +381,31 @@ class HttpsCertRepository(
                 .any { it is CertificateExpiredException }
             if (causeIsExpiry) {
                 AppLogger.w(LogCategory.HTTPS_CERT, "Cert $host:$port expired (${chainInfo.first().notAfter})")
-                HttpsCertResult.CertExpired(chainInfo, "Certificate expired ${chainInfo.first().notAfter}", isProxyfied = usedProxy)
+                HttpsCertResult.CertExpired(chainInfo, "Certificate expired ${chainInfo.first().notAfter}", isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
             } else {
                 AppLogger.w(LogCategory.HTTPS_CERT, "Cert $host:$port untrusted chain: $reason")
-                HttpsCertResult.UntrustedChain(chainInfo, reason, isProxyfied = usedProxy)
+                HttpsCertResult.UntrustedChain(chainInfo, reason, isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
             }
 
         } catch (e: NoIpv6NetworkException) {
             AppLogger.e(LogCategory.HTTPS_CERT, "Cert $host:$port failed: ${e.message ?: "Device has no routable IPv6 address"}")
-            HttpsCertResult.NoIpv6Network(e.message ?: "Device has no routable IPv6 address", isProxyfied = usedProxy)
+            HttpsCertResult.NoIpv6Network(e.message ?: "Device has no routable IPv6 address", isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
 
         } catch (e: NoIpv4NetworkException) {
             AppLogger.e(LogCategory.HTTPS_CERT, "Cert $host:$port failed: ${e.message ?: "Device has no routable IPv4 address"}")
-            HttpsCertResult.NoIpv4Network(e.message ?: "Device has no routable IPv4 address", isProxyfied = usedProxy)
+            HttpsCertResult.NoIpv4Network(e.message ?: "Device has no routable IPv4 address", isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
 
         } catch (e: SocketTimeoutException) {
             AppLogger.w(LogCategory.HTTPS_CERT, "Cert $host:$port timed out")
-            HttpsCertResult.Timeout(host, isProxyfied = usedProxy)
+            HttpsCertResult.Timeout(host, isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
 
         } catch (e: NoAaaaRecordException) {
             AppLogger.e(LogCategory.HTTPS_CERT, "Cert $host:$port failed: No AAAA record found for \"${e.host}\"")
-            HttpsCertResult.HostnameUnresolved(host, isProxyfied = usedProxy, noAaaaRecord = true)
+            HttpsCertResult.HostnameUnresolved(host, isProxyfied = usedProxy, noAaaaRecord = true, proxyTarget = usedProxyTarget)
 
         } catch (e: NoARecordException) {
             AppLogger.e(LogCategory.HTTPS_CERT, "Cert $host:$port failed: No A record found for \"${e.host}\"")
-            HttpsCertResult.HostnameUnresolved(host, isProxyfied = usedProxy, noARecord = true)
+            HttpsCertResult.HostnameUnresolved(host, isProxyfied = usedProxy, noARecord = true, proxyTarget = usedProxyTarget)
 
         } catch (e: CustomDnsResolutionException) {
             val msg = e.message ?: "Cannot resolve hostname \"$host\""
@@ -397,11 +416,12 @@ class HttpsCertRepository(
                 noAaaaRecord = e.noAaaaRecord,
                 noARecord = e.noARecord,
                 detail = msg,
+                proxyTarget = usedProxyTarget,
             )
 
         } catch (e: UnknownHostException) {
             AppLogger.e(LogCategory.HTTPS_CERT, "Cert $host:$port failed: Cannot resolve hostname \"$host\"")
-            HttpsCertResult.HostnameUnresolved(host, isProxyfied = usedProxy, noAaaaRecord = false)
+            HttpsCertResult.HostnameUnresolved(host, isProxyfied = usedProxy, noAaaaRecord = false, proxyTarget = usedProxyTarget)
 
         } catch (e: java.net.ConnectException) {
             val msg = e.message.orEmpty()
@@ -412,7 +432,7 @@ class HttpsCertRepository(
                 HttpsCertResult.NoNetwork
             } else {
                 AppLogger.e(LogCategory.HTTPS_CERT, "Cert $host:$port connect failed", throwable = e)
-                HttpsCertResult.Error("Connection refused or unreachable: ${e.localizedMessage}", isProxyfied = usedProxy)
+                HttpsCertResult.Error("Connection refused or unreachable: ${e.localizedMessage}", isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
             }
 
         } catch (e: java.io.IOException) {
@@ -424,12 +444,12 @@ class HttpsCertRepository(
                 HttpsCertResult.NoNetwork
             } else {
                 AppLogger.e(LogCategory.HTTPS_CERT, "Cert $host:$port I/O error", throwable = e)
-                HttpsCertResult.Error(e.localizedMessage ?: "I/O error", isProxyfied = usedProxy)
+                HttpsCertResult.Error(e.localizedMessage ?: "I/O error", isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
             }
 
         } catch (e: Exception) {
             AppLogger.e(LogCategory.HTTPS_CERT, "Cert $host:$port failed", throwable = e)
-            HttpsCertResult.Error(e.localizedMessage ?: ERROR_UNKNOWN, isProxyfied = usedProxy)
+            HttpsCertResult.Error(e.localizedMessage ?: ERROR_UNKNOWN, isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
 
         } finally {
             runCatching { socket?.close() }

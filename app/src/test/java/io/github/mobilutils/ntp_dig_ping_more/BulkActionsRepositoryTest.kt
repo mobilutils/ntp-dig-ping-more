@@ -711,5 +711,136 @@ class BulkActionsRepositoryTest {
         val dup = BulkActionsRepository.extractDnsServerFlag(listOf("ping", "--dns-server", "1.0.0.1", "--dns-server=8.8.8.8", "example.com"))
         assertTrue(dup is BulkActionsRepository.Companion.DnsServerFlagParseResult.Error)
     }
+
+    @Test
+    fun `unknown commands fail fast with UNKNOWN_COMMAND and fuzzy hint instead of spawning shell`() = runTest {
+        val repo = BulkActionsRepository(mockk(relaxed = true))
+        val expectedHints = mapOf(
+            "portscan example.com" to "port-scan",
+            "nmap -p 80 example.com" to "port-scan",
+            "traceroute example.com" to "tracert",
+            "https-cert example.com" to "checkcert",
+            "devinfo" to "device-info",
+            "timesync" to "google-timesync",
+            "lanscan" to "lan-scan",
+            "echo hello" to "comment",
+        )
+        expectedHints.forEach { (cmd, expectedHint) ->
+            val res = repo.executeSingleCommand("unk", cmd)
+            assertTrue("Expected BulkCommandError for '$cmd', got $res", res is BulkCommandError)
+            val err = res as BulkCommandError
+            assertEquals(listOf(BulkErrorState.UNKNOWN_COMMAND.name), err.telemetry?.errorStates)
+            assertTrue(
+                "Expected hint '$expectedHint' in '${err.errorMessage}'",
+                err.errorMessage.contains("Did you mean '$expectedHint'?"),
+            )
+        }
+
+        val completelyUnknown = repo.executeSingleCommand("unk", "ls -la /") as BulkCommandError
+        assertEquals(listOf(BulkErrorState.UNKNOWN_COMMAND.name), completelyUnknown.telemetry?.errorStates)
+        assertTrue(completelyUnknown.errorMessage.contains("Supported commands:"))
+    }
+
+    @Test
+    fun `ping6 routes to ping executor and rejects conflicting ipv4 flag or leading-dash host`() = runTest {
+        val noV6Resolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean) = error("unreachable")
+            override fun hasDeviceIpv6Address() = false
+            override fun hasDeviceIpv4Address() = true
+        }
+        val repo = BulkActionsRepository(mockk(relaxed = true), hostResolver = noV6Resolver)
+
+        val p6NoV6 = repo.executeSingleCommand("p6", "ping6 example.com") as BulkCommandError
+        assertTrue(p6NoV6.isIpv6)
+        assertEquals("ping", p6NoV6.telemetry?.tool)
+        assertEquals(BulkProtocol.ICMPV6, p6NoV6.telemetry?.protocol)
+        assertEquals(listOf(BulkErrorState.NO_IPV6_NETWORK.name), p6NoV6.telemetry?.errorStates)
+
+        val p6Conflict = repo.executeSingleCommand("p6_conflict", "ping6 --ipv4 example.com") as BulkCommandError
+        assertEquals(listOf(BulkErrorState.INVALID_ARGS.name), p6Conflict.telemetry?.errorStates)
+
+        val dashHost = repo.executeSingleCommand("dash", "ping -c 1 -- -f") as BulkCommandError
+        assertEquals(listOf(BulkErrorState.INVALID_ARGS.name), dashHost.telemetry?.errorStates)
+
+        val certDash = repo.executeSingleCommand("cert_dash", "checkcert -p 443 -badhost") as BulkCommandError
+        assertEquals(listOf(BulkErrorState.INVALID_ARGS.name), certDash.telemetry?.errorStates)
+    }
+
+    @Test
+    fun `parsePingOutputMetrics detects partial loss, full loss, and RTT summary`() {
+        val partial = BulkActionsRepository.parsePingOutputMetrics(
+            listOf(
+                "PING example.com (93.184.215.14): 56 data bytes",
+                "4 packets transmitted, 3 received, 25% packet loss, time 3005ms",
+                "rtt min/avg/max/mdev = 10.1/12.4/15.8/2.1 ms",
+            )
+        )
+        assertEquals("93.184.215.14", partial.resolvedIp)
+        assertEquals(25.0, partial.packetLossPct!!, 0.001)
+        assertEquals("25%", partial.lossLabel)
+        assertEquals("10.1/12.4/15.8", partial.rttSummary)
+
+        val full = BulkActionsRepository.parsePingOutputMetrics(
+            listOf("4 packets transmitted, 0 received, 100% packet loss, time 3000ms")
+        )
+        assertEquals(100.0, full.packetLossPct!!, 0.001)
+    }
+
+    @Test
+    fun `classifyCustomDnsError maps all CustomDnsResolutionException variants to taxonomy`() {
+        val spec = DnsServerSpec.parse("1.0.0.1", DnsServerSource.APP_SETTINGS)!!
+        assertEquals(
+            BulkErrorState.NO_AAAA,
+            BulkActionsRepository.classifyCustomDnsError(
+                CustomDnsResolutionException("example.com", spec, "No AAAA record", noAaaaRecord = true)
+            ),
+        )
+        assertEquals(
+            BulkErrorState.NO_A,
+            BulkActionsRepository.classifyCustomDnsError(
+                CustomDnsResolutionException("example.com", spec, "No A record", noARecord = true)
+            ),
+        )
+        assertEquals(
+            BulkErrorState.NXDOMAIN,
+            BulkActionsRepository.classifyCustomDnsError(
+                CustomDnsResolutionException("missing.invalid", spec, "NXDOMAIN")
+            ),
+        )
+        assertEquals(
+            BulkErrorState.DNS_TIMEOUT,
+            BulkActionsRepository.classifyCustomDnsError(
+                CustomDnsResolutionException("example.com", spec, "Query timed out after 5000ms")
+            ),
+        )
+        assertEquals(
+            BulkErrorState.DNS_SERVER_ERROR,
+            BulkActionsRepository.classifyCustomDnsError(
+                CustomDnsResolutionException("example.com", spec, "DNS SERVFAIL")
+            ),
+        )
+        assertEquals(
+            BulkErrorState.DNS_FAILURE,
+            BulkActionsRepository.classifyCustomDnsError(
+                CustomDnsResolutionException("example.com", spec, "Unexpected response")
+            ),
+        )
+    }
+
+    @Test
+    fun `executeCommands records BulkCommandCancelled when cancellation token is already set`() = runTest {
+        val repo = BulkActionsRepository(mockk(relaxed = true))
+        val token = java.util.concurrent.atomic.AtomicBoolean(true)
+        val cfg = BulkConfig(
+            outputFile = null,
+            commands = linkedMapOf("s1" to "sleep 10", "s2" to "ping example.com"),
+        )
+        val results = repo.executeCommands(cfg, cancellationToken = token)
+        assertEquals(2, results.size)
+        assertTrue(results.all { it is BulkCommandCancelled })
+        assertEquals(listOf(BulkErrorState.CANCELLED.name), results[0].telemetry?.errorStates)
+        assertEquals("sleep", results[0].telemetry?.tool)
+        assertEquals("ping", results[1].telemetry?.tool)
+    }
 }
 

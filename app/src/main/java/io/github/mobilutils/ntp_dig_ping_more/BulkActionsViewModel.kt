@@ -1,7 +1,9 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -12,6 +14,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogExporter
 import io.github.mobilutils.ntp_dig_ping_more.presets.BulkPresetExpander
 import io.github.mobilutils.ntp_dig_ping_more.presets.BulkPresetExpansionResult
 import io.github.mobilutils.ntp_dig_ping_more.presets.CompiledBulkLaunch
@@ -22,20 +25,22 @@ import io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.collectKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
-import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Top-level DataStore instance for CSV output preference. */
@@ -99,15 +104,29 @@ class BulkActionsViewModel(
         File(context.filesDir, ".running-tasks")
     }
 
-    /** CSV output preference loaded from DataStore. */
+    /** CSV output preference persisted in DataStore. */
     private val csvDataStore: DataStore<Preferences> by lazy {
         context.bulkActionsCsvDataStore
     }
-    val csvOutputEnabled: StateFlow<Boolean> = csvDataStore.data.map { prefs ->
-        prefs[booleanPreferencesKey("csv_output_enabled")] ?: false
-    }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5000), false)
+
+    /** Persisted default CSV preference (distinct from per-config/post-run [BulkUiState.csvOutputEnabled]). */
+    internal val persistedCsvDefault = MutableStateFlow(false)
 
     init {
+        viewModelScope.launch {
+            runCatching {
+                csvDataStore.data
+                    .map { prefs -> prefs[CSV_OUTPUT_ENABLED_KEY] ?: false }
+                    .distinctUntilChanged()
+                    .collect { persisted ->
+                        persistedCsvDefault.value = persisted
+                        if (!_uiState.value.configLoaded) {
+                            _uiState.value = _uiState.value.copy(csvOutputEnabled = persisted)
+                        }
+                    }
+            }
+        }
+
         viewModelScope.launch {
             PendingBulkLaunchStore.pending.collect { pending ->
                 if (pending != null) {
@@ -189,6 +208,7 @@ class BulkActionsViewModel(
                     configUri = null,
                     commandCount = 0,
                     configTimeoutMs = null,
+                    csvOutputEnabled = persistedCsvDefault.value,
                     validatedOutputFile = null,
                     outputFilePath = null,
                     validationMessage = null,
@@ -213,6 +233,7 @@ class BulkActionsViewModel(
                     configUri = null,
                     commandCount = 0,
                     configTimeoutMs = null,
+                    csvOutputEnabled = persistedCsvDefault.value,
                     validatedOutputFile = null,
                     outputFilePath = null,
                     validationMessage = null,
@@ -261,7 +282,7 @@ class BulkActionsViewModel(
         sourceName: String? = null,
         configUri: String? = null,
     ) {
-        val csvFromStore = csvOutputEnabled.value
+        val csvFromStore = persistedCsvDefault.value
         val outputFilePath = config.outputFile
         val (validatedOutputFile, validationMsg) = config.outputFile?.let { rawPath ->
             val validation = BulkConfigParser.validateOutputFile(rawPath)
@@ -468,6 +489,8 @@ class BulkActionsViewModel(
 
         try {
             commands.forEachIndexed { index, (name, rawCmd) ->
+                val startedAt = System.currentTimeMillis()
+                val networkType = runCatching { LogExporter.detectActiveTransport(context) }.getOrDefault("Unknown")
                 val expansion = BulkPresetExpander.expand(rawCmd, catalogSnapshot)
                 if (expansion is BulkPresetExpansionResult.Error) {
                     val maskedOriginal = SensitiveHeaderHelper.maskCurlCommand(expansion.originalCommand)
@@ -475,7 +498,27 @@ class BulkActionsViewModel(
                         currentCommand = "$name: $maskedOriginal",
                         progress = index.toFloat() / total,
                     )
-                    allResults.add(BulkCommandError(name, maskedOriginal, expansion.errorMessage))
+                    val errState = if (expansion.errorMessage.contains("not found", ignoreCase = true)) {
+                        BulkErrorState.PRESET_NOT_FOUND
+                    } else {
+                        BulkErrorState.INVALID_ARGS
+                    }
+                    allResults.add(
+                        BulkCommandError(
+                            commandName = name,
+                            command = maskedOriginal,
+                            errorMessage = expansion.errorMessage,
+                            executedAtMs = startedAt,
+                            durationMs = 0L,
+                            telemetry = BulkCommandTelemetry(
+                                tool = BulkActionsRepository.detectCanonicalTool(maskedOriginal),
+                                networkType = networkType,
+                                errorStates = listOf(errState.name),
+                                returnedSummary = expansion.errorMessage,
+                                invokedCommand = maskedOriginal,
+                            ),
+                        )
+                    )
                     return@forEachIndexed
                 }
 
@@ -484,14 +527,33 @@ class BulkActionsViewModel(
                     is BulkPresetExpansionResult.Unchanged -> expansion.command
                     is BulkPresetExpansionResult.Error -> rawCmd
                 }
+                val expandedPresetId = (expansion as? BulkPresetExpansionResult.Expanded)?.resolvedPreset?.id
                 val originalCommandForReport = (expansion as? BulkPresetExpansionResult.Expanded)
                     ?.originalCommand
                     ?.let { SensitiveHeaderHelper.maskCurlCommand(it) }
 
                 val displayCmd = SensitiveHeaderHelper.maskCurlCommand(cmd)
+                val explicitCmdTimeoutMs = BulkConfigParser.extractCommandTimeout(cmd)
+                val commandTimeoutMs = explicitCmdTimeoutMs ?: defaultTimeoutMs
+                val outerTimeoutMs = BulkConfigParser.outerTimeoutWithGrace(cmd, commandTimeoutMs)
+                val extraGlobalParams = buildList {
+                    if (config.logProxy == true) add("log-proxy")
+                    if (explicitCmdTimeoutMs != null || config.timeoutMs != null) {
+                        add("timeout=${(commandTimeoutMs / 1000L).coerceAtLeast(1L)}s")
+                    }
+                    if (expandedPresetId != null) add("preset=$expandedPresetId")
+                }
+
                 if (cancellationToken.get()) {
                     allResults.add(
-                        BulkCommandError(name, displayCmd, "Cancelled", originalCommand = originalCommandForReport)
+                        BulkActionsRepository.buildCancelledResult(
+                            name = name,
+                            displayCmd = displayCmd,
+                            executedAtMs = startedAt,
+                            durationMs = 0L,
+                            networkType = networkType,
+                            extraGlobalParams = extraGlobalParams,
+                        ).withOriginalCommand(originalCommandForReport)
                     )
                     return@forEachIndexed
                 }
@@ -502,36 +564,73 @@ class BulkActionsViewModel(
                     progress = index.toFloat() / total,
                 )
 
-                // Per-command timeout (`-m`/`--max-time` for curl, `-t` for others) overrides config-level timeout
-                val commandTimeoutMs = BulkConfigParser.extractCommandTimeout(cmd) ?: defaultTimeoutMs
-                val outerTimeoutMs = BulkConfigParser.outerTimeoutWithGrace(cmd, commandTimeoutMs)
-
-                val result = try {
-                    withTimeout(outerTimeoutMs) {
+                val finalResult = try {
+                    val result = withTimeout(outerTimeoutMs) {
                         repository.executeSingleCommand(name, cmd, commandTimeoutMs)
                     }
+                    result.withAppendedGlobalParams(extraGlobalParams)
+                } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                    BulkActionsRepository.buildTimeoutResult(
+                        name = name,
+                        displayCmd = displayCmd,
+                        executedAtMs = startedAt,
+                        durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+                        networkType = networkType,
+                        extraGlobalParams = extraGlobalParams,
+                    )
+                } catch (e: CancellationException) {
+                    if (cancellationToken.get()) {
+                        BulkActionsRepository.buildCancelledResult(
+                            name = name,
+                            displayCmd = displayCmd,
+                            executedAtMs = startedAt,
+                            durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+                            networkType = networkType,
+                            extraGlobalParams = extraGlobalParams,
+                        )
+                    } else {
+                        throw e
+                    }
                 } catch (e: Exception) {
-                    null
-                }
-
-                val finalResult = (result ?: BulkCommandTimeout(name, displayCmd))
-                    .withOriginalCommand(originalCommandForReport)
+                    val errMsg = e.message ?: BulkActionsRepository.ERROR_UNKNOWN
+                    BulkCommandError(
+                        commandName = name,
+                        command = displayCmd,
+                        errorMessage = errMsg,
+                        executedAtMs = startedAt,
+                        durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+                        telemetry = BulkCommandTelemetry(
+                            tool = BulkActionsRepository.detectCanonicalTool(displayCmd),
+                            networkType = networkType,
+                            errorStates = listOf(BulkErrorState.EXECUTION_ERROR.name),
+                            returnedSummary = errMsg,
+                            invokedCommand = displayCmd,
+                            appliedGlobalParams = extraGlobalParams,
+                        ),
+                    )
+                }.withOriginalCommand(originalCommandForReport)
                 allResults.add(finalResult)
             }
 
-            // Auto-save if output-file is defined
+            // Auto-save if output-file is defined (use NonCancellable so partial/cancelled runs still persist cleanly)
             var autoSavedPath: String? = null
             if (config.outputFile != null) {
                 val outputPath = _uiState.value.validatedOutputFile ?: config.outputFile
-                val saved = autoSaveResults(outputPath, allResults)
+                val saved = withContext(NonCancellable) {
+                    autoSaveResults(outputPath, allResults)
+                }
                 if (saved) {
                     autoSavedPath = outputPath
                 }
             }
 
             val failures = allResults.count { it is BulkCommandError || it is BulkCommandTimeout }
-            if (failures > 0) {
-                AppLogger.w(LogCategory.BULK, "Bulk execution finished: ${total - failures}/$total succeeded, $failures failed/timed out")
+            val cancelled = allResults.count { it is BulkCommandCancelled }
+            if (failures > 0 || cancelled > 0) {
+                AppLogger.w(
+                    LogCategory.BULK,
+                    "Bulk execution finished: ${total - failures - cancelled}/$total succeeded, $failures failed/timed out, $cancelled cancelled",
+                )
             } else {
                 AppLogger.i(LogCategory.BULK, "Bulk execution finished: $total/$total succeeded")
             }
@@ -583,9 +682,8 @@ class BulkActionsViewModel(
         val timeoutCount = actionResults.count { it is BulkCommandTimeout }
         val closedCount = actionResults.count { it is BulkCommandClosed }
         val warningCount = actionResults.count { it is BulkCommandWarning }
-        val totalDurationMs = actionResults
-                .filterIsInstance<BulkCommandSuccess>().sumOf { it.durationMs }
-                .plus(actionResults.filterIsInstance<BulkCommandClosed>().sumOf { it.durationMs })
+        val cancelledCount = actionResults.count { it is BulkCommandCancelled }
+        val totalDurationMs = actionResults.sumOf { it.durationMs.coerceAtLeast(0L) }
 
         val lines = mutableListOf<String>()
 
@@ -593,7 +691,7 @@ class BulkActionsViewModel(
         lines.add("══════════════════════════════════════════════════════")
         lines.add("  BULK ACTIONS — OUTPUT REPORT")
         lines.add("══════════════════════════════════════════════════════")
-        lines.add("  Generated: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())}")
+        lines.add("  Generated: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
         lines.add("══════════════════════════════════════════════════════")
         lines.add("")
 
@@ -632,11 +730,16 @@ class BulkActionsViewModel(
                             result.outputLines.forEach { line -> lines.add("     $line") }
                         }
                         is BulkCommandError -> {
-                            lines.add("    Status: ERROR")
+                            val durSuffix = if (result.durationMs > 0L) " (${result.durationMs}ms)" else ""
+                            lines.add("    Status: ERROR$durSuffix")
                             lines.add("     ${result.errorMessage}")
                         }
                         is BulkCommandTimeout -> {
-                            lines.add("    Status: TIMEOUT")
+                            val durSuffix = if (result.durationMs > 0L) " (${result.durationMs}ms)" else ""
+                            lines.add("    Status: TIMEOUT$durSuffix")
+                        }
+                        is BulkCommandCancelled -> {
+                            lines.add("    Status: CANCELLED (${result.durationMs}ms)")
                         }
                         is BulkCommandClosed -> {
                             lines.add("    Status: CLOSED (${result.durationMs}ms)")
@@ -660,11 +763,12 @@ class BulkActionsViewModel(
         }
 
         // Summary table
-        val successPct = if (total > 0) String.format("%5.1f%%", successCount.toFloat() / total * 100) else "    0.0%"
-        val errorPct = if (total > 0) String.format("%5.1f%%", errorCount.toFloat() / total * 100) else "    0.0%"
-        val timeoutPct = if (total > 0) String.format("%5.1f%%", timeoutCount.toFloat() / total * 100) else "    0.0%"
-        val closedPct = if (total > 0) String.format("%5.1f%%", closedCount.toFloat() / total * 100) else "     0.0%"
-        val warningPct = if (total > 0) String.format("%5.1f%%", warningCount.toFloat() / total * 100) else "     0.0%"
+        val successPct = if (total > 0) String.format(Locale.US, "%5.1f%%", successCount.toFloat() / total * 100) else "    0.0%"
+        val errorPct = if (total > 0) String.format(Locale.US, "%5.1f%%", errorCount.toFloat() / total * 100) else "    0.0%"
+        val timeoutPct = if (total > 0) String.format(Locale.US, "%5.1f%%", timeoutCount.toFloat() / total * 100) else "    0.0%"
+        val closedPct = if (total > 0) String.format(Locale.US, "%5.1f%%", closedCount.toFloat() / total * 100) else "     0.0%"
+        val warningPct = if (total > 0) String.format(Locale.US, "%5.1f%%", warningCount.toFloat() / total * 100) else "     0.0%"
+        val cancelledPct = if (total > 0) String.format(Locale.US, "%5.1f%%", cancelledCount.toFloat() / total * 100) else "     0.0%"
         val successBar = "█".repeat(successCount) + "░".repeat(total - successCount)
 
         lines.add("── SUMMARY ──────────────────────────────────────────")
@@ -679,8 +783,9 @@ class BulkActionsViewModel(
         lines.add("    │ ⏱ TIMEOUT               │ ${timeoutCount.toString().padStart(6)} │ ${timeoutPct.padStart(7)} │")
         lines.add("     │ ✗ CLOSED                  │ ${closedCount.toString().padStart(6)} │ ${closedPct.padStart(7)} │")
         lines.add("    │ ⚠️ WARNING                │ ${warningCount.toString().padStart(6)} │ ${warningPct.padStart(7)} │")
+        lines.add("    │ ⊘ CANCELLED             │ ${cancelledCount.toString().padStart(6)} │ ${cancelledPct.padStart(7)} │")
         lines.add("    ├───────────────────────┼──────────┼─────────────┤")
-        lines.add("    │ Total duration          │ ${String.format("%8d", totalDurationMs)} ms    │               │")
+        lines.add("    │ Total duration          │ ${String.format(Locale.US, "%8d", totalDurationMs)} ms    │               │")
         lines.add("    └───────────────────────┴──────────┴─────────────┘")
         lines.add("")
         lines.add("  Progress: [$successBar] $successCount/$total")
@@ -690,43 +795,53 @@ class BulkActionsViewModel(
         return lines.joinToString("\n")
     }
 
-    /** Generates CSV content for export. */
-    internal fun generateCsvContent(results: List<BulkCommandResult>): String {
-        val lines = mutableListOf<String>()
-        lines.add("cmdname,command,time,result")
-        results.forEach { result ->
-            val displayCmd = SensitiveHeaderHelper.maskCurlCommand(result.command)
-            when (result) {
-                is BulkCommandSuccess -> {
-                    val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-                    val resultText = result.outputLines.joinToString("; ")
-                    lines.add("${result.commandName},${displayCmd},${time},${resultText}")
-                }
-                is BulkCommandError -> {
-                    val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-                    lines.add("${result.commandName},${displayCmd},${time},${result.errorMessage}")
-                }
-                is BulkCommandTimeout -> {
-                    val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-                    lines.add("${result.commandName},${displayCmd},${time},TIMEOUT")
-                }
-                is BulkCommandClosed -> {
-                    val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-                    val resultText = result.outputLines.joinToString("; ")
-                    lines.add("${result.commandName},${displayCmd},${time},${resultText}")
-                }
-                is BulkCommandWarning -> {
-                    val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-                    val resultText = result.outputLines.joinToString("; ")
-                    lines.add("${result.commandName},${displayCmd},${time},WARNING")
-                }
-                is BulkCommandComment -> {
-                    val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-                    lines.add("${result.commandName},${displayCmd},${time},${result.comment}")
-                }
+    /** Generates canonical 16-column semicolon-delimited CSV content for export. */
+    internal fun generateCsvContent(results: List<BulkCommandResult>): String =
+        BulkCsvExporter.export(results)
+
+    /** Builds the currently selected export payload (CSV or plain-text) from [uiState]. */
+    fun buildCurrentExportContent(): String {
+        val state = _uiState.value
+        return if (state.csvOutputEnabled) {
+            generateCsvContent(state.results)
+        } else {
+            generateOutputContent(state.results)
+        }
+    }
+
+    /**
+     * Writes the current export payload to `cacheDir/exports/bulk-actions-yyyyMMdd-HHmmss.{csv,txt}`
+     * (cleaning only stale `bulk-actions-*` files) and returns a [FileProvider] share [Intent].
+     */
+    suspend fun createShareIntent(chooserTitle: String): Intent = withContext(Dispatchers.IO) {
+        val csv = _uiState.value.csvOutputEnabled
+        val content = buildCurrentExportContent()
+        val fileName = generateExportFileName(csv)
+        val exportDir = File(context.cacheDir, EXPORT_SUBDIR)
+        exportDir.mkdirs()
+
+        // Clean stale bulk export files only (preserve ntp-dig-ping-more-logs-* sharing this dir)
+        exportDir.listFiles()?.forEach { old ->
+            if (old.isFile && old.name != fileName && old.name.startsWith(EXPORT_FILE_PREFIX)) {
+                runCatching { old.delete() }
             }
         }
-        return lines.joinToString("\n")
+
+        val exportFile = File(exportDir, fileName)
+        exportFile.writeText(content, Charsets.UTF_8)
+
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            exportFile,
+        )
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = if (csv) MIME_CSV else MIME_TXT
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, fileName)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        Intent.createChooser(sendIntent, chooserTitle)
     }
 
     /** Auto-saves results to the validated output path after execution. */
@@ -742,38 +857,6 @@ class BulkActionsViewModel(
             false
         }
     }
-
-    /** Writes results via SAF picker, letting the user choose the output location. */
-    fun onWriteOutputFile() {
-        val results = _uiState.value.results
-        if (results.isEmpty() || _uiState.value.isFileWriting) return
-
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isFileWriting = true)
-
-            val csvEnabled = csvOutputEnabled.value
-            val content = if (csvEnabled) {
-                generateCsvContent(results)
-            } else {
-                generateOutputContent(results)
-            }
-
-            // Launch SAF picker with suggested filename
-            val launcher = _outputLauncher
-            if (launcher != null) {
-                launcher.launch("bulk-output-${System.currentTimeMillis()}.txt")
-            }
-
-            _uiState.value = _uiState.value.copy(isFileWriting = false)
-        }
-    }
-
-    /** Sets the SAF launcher for output file writing. */
-    fun setOutputLauncher(launcher: androidx.activity.result.ActivityResultLauncher<String>) {
-        _outputLauncher = launcher
-    }
-
-    private var _outputLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
 
     /** Validates the currently loaded config. */
     fun validateConfig() {
@@ -852,12 +935,30 @@ class BulkActionsViewModel(
         _uiState.value = _uiState.value.copy(validationMessage = null)
     }
 
-    /** Toggles CSV output setting (persists to DataStore). */
+    /** Toggles CSV output format for the active session (and persists when appropriate). */
     fun toggleCsvOutput() {
-        viewModelScope.launch {
-            val current = csvDataStore.data.first()[booleanPreferencesKey("csv_output_enabled")] ?: false
-            csvDataStore.edit {
-                it[booleanPreferencesKey("csv_output_enabled")] = !current
+        setCsvOutputEnabled(!_uiState.value.csvOutputEnabled)
+    }
+
+    /**
+     * Sets CSV output format immediately for manual Write / Share / Copy actions.
+     *
+     * Persists to DataStore except when re-enabling `true` on a config that declared
+     * `"output-as-csv": true` while the user's persisted default is `false` (so a JSON
+     * header override never permanently locks CSV on for future non-CSV configs).
+     * Never silently overwrites an already auto-saved `output-file` on disk.
+     */
+    fun setCsvOutputEnabled(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(csvOutputEnabled = enabled)
+        val shouldPersist = !(enabled && loadedBulkConfig?.outputAsCsv == true && !persistedCsvDefault.value)
+        if (shouldPersist) {
+            persistedCsvDefault.value = enabled
+            viewModelScope.launch {
+                runCatching {
+                    csvDataStore.edit { prefs ->
+                        prefs[CSV_OUTPUT_ENABLED_KEY] = enabled
+                    }
+                }
             }
         }
     }
@@ -889,19 +990,19 @@ class BulkActionsViewModel(
         }
     }
 
-    /** Writes results via SAF to the given URI. */
+    /** Writes results via SAF to the given URI using the effective [BulkUiState.csvOutputEnabled]. */
     fun writeFileViaSAF(uri: Uri, results: List<BulkCommandResult>) {
+        val csvEnabled = _uiState.value.csvOutputEnabled
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isFileWriting = true)
             val success = withContext(Dispatchers.IO) {
                 try {
-                    val csvEnabled = csvOutputEnabled.value
                     context.contentResolver.openOutputStream(uri)?.use { outputStream ->
                         val content = if (csvEnabled) generateCsvContent(results) else generateOutputContent(results)
-                        outputStream.write(content.toByteArray())
+                        outputStream.write(content.toByteArray(Charsets.UTF_8))
                         true
                     } ?: false
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     false
                 }
             }
@@ -918,14 +1019,15 @@ class BulkActionsViewModel(
      * through to [writeDirect], which handles plain paths correctly.
      */
     private suspend fun writeViaSAF(path: String, results: List<BulkCommandResult>): Boolean {
-        val uri = android.net.Uri.parse(path)
-        // Plain file paths (not file:// URIs) skip SAF and fall through to writeDirect
-        if (uri == null) return false
-        val csvEnabled = csvOutputEnabled.value
+        // Plain file paths (not content:// or file:// URIs) skip SAF and fall through to writeDirect
+        if (!path.contains("://")) return false
+        val uri = android.net.Uri.parse(path) ?: return false
+        if (uri.scheme.isNullOrBlank()) return false
+        val csvEnabled = _uiState.value.csvOutputEnabled
         return try {
             context.contentResolver.openOutputStream(uri)?.use { outputStream ->
                 val content = if (csvEnabled) generateCsvContent(results) else generateOutputContent(results)
-                outputStream.write(content.toByteArray())
+                outputStream.write(content.toByteArray(Charsets.UTF_8))
                 true
             } ?: false
         } catch (_: Exception) {
@@ -934,22 +1036,19 @@ class BulkActionsViewModel(
     }
 
     private suspend fun writeDirect(path: String, results: List<BulkCommandResult>): Boolean {
+        val csvEnabled = _uiState.value.csvOutputEnabled
         return try {
             withContext(Dispatchers.IO) {
                 val file = File(path)
                 file.parentFile?.mkdirs()
-                val csvEnabled = csvOutputEnabled.value
                 val content = if (csvEnabled) generateCsvContent(results) else generateOutputContent(results)
-                file.writeText(content)
+                file.writeText(content, Charsets.UTF_8)
             }
             true
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         }
     }
-
-    /** Stores the URI of the currently loaded config for re-reading during execution. */
-    private var _currentConfigUri: Uri? = null
 
     override fun onCleared() {
         super.onCleared()
@@ -962,6 +1061,25 @@ class BulkActionsViewModel(
 
     companion object {
         const val MDM_SOURCE_NAME = "Bulk Actions JSON Config"
+        private const val EXPORT_SUBDIR = "exports"
+        private const val EXPORT_FILE_PREFIX = "bulk-actions-"
+        private const val EXPORT_TIMESTAMP_FMT = "yyyyMMdd-HHmmss"
+        const val MIME_CSV = "text/csv"
+        const val MIME_TXT = "text/plain"
+        private val CSV_OUTPUT_ENABLED_KEY = booleanPreferencesKey("csv_output_enabled")
+
+        /**
+         * Generates a timestamped export filename for SAF & Share
+         * (e.g. `bulk-actions-20261220-203500.csv` or `.txt`).
+         */
+        fun generateExportFileName(
+            csv: Boolean,
+            nowMs: Long = System.currentTimeMillis(),
+        ): String {
+            val stamp = SimpleDateFormat(EXPORT_TIMESTAMP_FMT, Locale.US).format(Date(nowMs))
+            val ext = if (csv) "csv" else "txt"
+            return "$EXPORT_FILE_PREFIX$stamp.$ext"
+        }
 
         fun factory(context: Context): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {

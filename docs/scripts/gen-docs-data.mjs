@@ -199,7 +199,7 @@ function renderCoverage({ cats, files }) {
     out.push(`| \`${k}\` | ${n === 0 ? '0 (no sample yet)' : n} |`)
   }
   const other = files.filter((f) => [...f.keywords].some((k) => !known.has(k))).length
-  out.push(`| other (raw shell fallback) | ${other} |`)
+  out.push(`| other (rejected: \`UNKNOWN_COMMAND\`) | ${other} |`)
   return out.join('\n')
 }
 
@@ -286,7 +286,7 @@ function renderCheatSheet() {
     '',
     `**Timeout precedence:** ${timeoutPrecedence}`,
     '',
-    '**Result statuses:** `SUCCESS`, `WARNING`, `ERROR`, `TIMEOUT`, `CLOSED`, `COMMENT` — see the [Result Status Legend](/en/bulk-actions/pseudo-commands#result-status-legend) for icons and triggers.',
+    '**Result statuses:** `SUCCESS`, `WARNING`, `ERROR`, `TIMEOUT`, `CLOSED`, `CANCELLED`, `COMMENT` — see the [Result Status Legend](/en/bulk-actions/pseudo-commands#result-status-legend) for icons and triggers.',
     '',
     '---',
     '',
@@ -315,7 +315,7 @@ function renderCheatSheet() {
     '',
     '## Canonical Details',
     '',
-    '- [Pseudo-Commands Reference](/en/bulk-actions/pseudo-commands) — full flag semantics, `--ipv6` rules, raw-fallback caveat, and status legend',
+    '- [Pseudo-Commands Reference](/en/bulk-actions/pseudo-commands) — full flag semantics, `--ipv6` rules, safe allowlist (`UNKNOWN_COMMAND`), and status legend',
     '- [Bulk File Reference](/en/bulk-actions/bulk-file-reference) — complete JSON schema, `~/` path expansion, Proxy PAC rules, and validation errors',
     '- [Bulk Actions Quickstart](/en/bulk-actions/bulk-actions-create-use-jsonconfig) — UI walkthrough, manual ADB steps, and automation script',
     '- [Sample Files & Coverage](/en/bulk-actions/sample-files-and-coverage) — bundled sample configs and test coverage',

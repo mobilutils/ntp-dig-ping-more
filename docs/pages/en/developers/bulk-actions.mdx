@@ -29,10 +29,11 @@ The feature is implemented across **four files** (the most complex feature in th
 
 | File | Role |
 |---|---|
-| `BulkActionsRepository.kt` | Command dispatch — `BulkConfigParser` (JSON parsing), `BulkActionsRepository` (10 command executors, proxy setup, port range parsing) |
-| `BulkActionsViewModel.kt` | State management — `BulkUiState`, file I/O (SAF + direct), marker file management, CSV generation |
+| `BulkActionsRepository.kt` | Command dispatch — `BulkConfigParser` (JSON parsing, non-destructive/traversal-safe `validateOutputFile()`), `BulkActionsRepository` (12 allowlisted command executors, `BulkCommandTelemetry`, `BulkErrorState`, `BulkProtocol`, `BulkCommandCancelled`) |
+| `BulkCsvExporter.kt` | Pure-Kotlin 16-column `;`-delimited RFC-4180 CSV formatter with ASCII `[REDACTED]` masking, 1-line `\n` encoding, untrusted formula-injection guard, and legacy `telemetry == null` fallback |
+| `BulkActionsViewModel.kt` | State management — `BulkUiState.csvOutputEnabled` (unified session/DataStore semantics), file I/O (SAF + direct + prefix-scoped `FileProvider` Share + Copy), marker file management, `CANCELLED` summary & `Total duration` across all outcomes |
 | `BulkActionsHistoryStore.kt` | Persistence — DataStore-backed config URI history (last 5 entries) |
-| `BulkActionsScreen.kt` | UI — Jetpack Compose screen with config loading, progress bar, result list, file writing |
+| `BulkActionsScreen.kt` | UI — Jetpack Compose screen with post-run CSV/TXT toggle, Write CSV/TXT + Share + Copy bar, `ResultItem` rendering for `WARNING`/`TIMEOUT`/`CANCELLED`, and EN/FR localization |
 
 ## Pipeline at a glance
 
@@ -72,20 +73,21 @@ BulkActionsRepository.executeCommands(config)
         │            "lan-scan"        → executeLanScan()       → LanScannerRepository (ping sweep + ARP)
         │            "sleep"           → executeSleep()         → delay() loop
         │            "comment"         → executeComment()       → BulkCommandComment (unquoted text)
-        │            else              → executeRaw()           → Runtime.exec(command split on whitespace)
+        │            else              → executeUnknownCommand() → BulkCommandError(UNKNOWN_COMMAND + fuzzy hint)
         │
         ▼
-BulkCommandResult   (sealed hierarchy — carries isProxyfied and isIpv6 flags)
-   ├── BulkCommandSuccess    — succeeded with output lines
-   ├── BulkCommandError      — failed with error message
-   ├── BulkCommandTimeout    — timed out
-   ├── BulkCommandClosed     — nothing found / manually stopped
-   ├── BulkCommandWarning    — succeeded but with a warning (e.g. expired cert)
-   └── BulkCommandComment    — comment annotation (not accounted for as action in summaries)
+BulkCommandResult   (sealed hierarchy — carries isProxyfied, isIpv6, isForcedIpv4, executedAtMs, durationMs, telemetry)
+   ├── BulkCommandSuccess    — succeeded with output lines (CSV: OK)
+   ├── BulkCommandError      — failed with error message (CSV: ERROR)
+   ├── BulkCommandTimeout    — timed out (CSV: ERROR / COMMAND_TIMEOUT)
+   ├── BulkCommandClosed     — port-scan found 0 open ports (CSV: CLOSED / ALL_PORTS_CLOSED)
+   ├── BulkCommandWarning    — degraded/security condition: expired/expiring/untrusted cert, HTTP>=400/-k, NODATA, partial ping loss, max hops unreached (CSV: WARNING)
+   ├── BulkCommandCancelled  — aborted via Stop button (CSV: CANCELLED)
+   └── BulkCommandComment    — comment annotation (not accounted for as action in summaries; CSV: INFO)
         │
-        ├──→ BulkActionsViewModel.generateOutputContent()   → text report with summary table & ( IPv6 ) / ( PROXYFIED ) tags
-        ├──→ BulkActionsViewModel.generateCsvContent()       → CSV export
-        └──→ BulkActionsScreen.ResultItem()                  → Compose UI display (icon + IPv6/PROXY badges + lines)
+        ├──→ BulkActionsViewModel.generateOutputContent()   → text report with summary table, CANCELLED row & ( IPv6 ) / ( IPv4 ) / ( PROXYFIED ) tags
+        ├──→ BulkCsvExporter.export()                       → 16-column `;`-delimited RFC-4180 CSV (ASCII [REDACTED], formula guard)
+        └──→ BulkActionsScreen.ResultItem()                 → Compose UI display (icon + IPv6/IPv4/PROXY badges + lines)
 ```
 
 ## Key classes
@@ -104,7 +106,7 @@ BulkCommandResult   (sealed hierarchy — carries isProxyfied and isIpv6 flags)
 
 These are what users see documented as caveats on the [pseudo-commands page](/en/bulk-actions/pseudo-commands); they come from the code paths above.
 
-- **Raw fallback** — `executeRaw()` always returns `BulkCommandSuccess` with the exit code printed in the output. The exit code is never interpreted, so a failing shell command still shows as `SUCCESS`.
+- **Safe allowlist (no raw shell fallback)** — `executeUnknownCommand()` rejects any prefix outside the allowlisted commands (`ping`, `ping6`, `dig`, `ntp`, `port-scan`, `checkcert`, `curl`, `device-info`, `tracert`, `google-timesync`, `lan-scan`, `sleep`, `comment`) without spawning a process, returning `BulkCommandError` with `BulkErrorState.UNKNOWN_COMMAND` and a fuzzy typo hint (`didYouMeanHint()`). Host tokens starting with `-` fail fast with `INVALID_ARGS`.
 - **`sleep` vs timeout** — `executeSleep()` runs inside the same `withTimeoutOrNull` wrapper as every other command. The wrapper budget is the config-level `timeout` (default 30 s), so `sleep 60` without a larger `timeout` ends as `BulkCommandTimeout`. Values above 3600 are clamped to 3600; values below 1 return `BulkCommandError`.
 - **`-t N` is parsed twice** — `extractCommandTimeout()` reads the last `-t N` for every non-`curl` command as the command timeout. Some executors additionally give `-t N` a command-specific meaning: `ping` (per-packet `-W`), `port-scan` (per-port connect timeout), `tracert` (legacy max hops when `-m` / `--max-hops` is omitted).
 - **`tracert` decoupled max hops** — `-m maxHops` / `--max-hops maxHops` (`1..255`) sets the TTL limit independently from `-t N` (command timeout), and omitting both defaults to `30` hops.
@@ -800,34 +802,22 @@ Key behaviors:
 2. **Quote stripping** — Single quotes (`'...'`), double quotes (`"..."`), or unclosed opening quotes (`"text`, `'text`) are stripped cleanly.
 3. **Action exclusion** — Comments are **not accounted for as actions** in the report summary table (`Total commands`, success percentage, progress bar) or action numbering `[1]`, `[2]`.
 
-#### `raw` — generic shell execution
+#### Unknown commands (`executeUnknownCommand`, replaces `executeRaw`)
 
 ```kotlin
-private suspend fun executeRaw(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
-    return withContext(Dispatchers.IO) {
-        val t0 = System.currentTimeMillis()
-        val parts = cmd.split(Regex("\\s+"))
-        val process = Runtime.getRuntime().exec(parts.toTypedArray())
-        val output = process.inputStream.bufferedReader().readLines()
-        val error = process.errorStream.bufferedReader().readLines()
-        val exitCode = process.waitFor()
-        val duration = System.currentTimeMillis() - t0
-
-        val lines = buildList {
-            add("[${timestampFmt.format(LocalDateTime.now())}] $cmd")
-            add("[${timestampFmt.format(LocalDateTime.now())}] Exit code: $exitCode (${duration}ms)")
-            addAll(output)
-            if (error.isNotEmpty()) {
-                add("--- stderr ---")
-                addAll(error)
-            }
-        }
-        BulkCommandSuccess(name, cmd, lines, duration)
-    }
+private fun executeUnknownCommand(
+    name: String,
+    cmd: String,
+    prefix: String,
+    networkType: String = "Unknown",
+): BulkCommandResult {
+    // Rejects any command prefix outside the 13-token allowlist (12 tools + ping6)
+    // without spawning a subprocess, returning BulkCommandError with UNKNOWN_COMMAND
+    // and a fuzzy didYouMeanHint(prefix) suggestion when available.
 }
 ```
 
-Splits the command on whitespace and passes each token as a separate argument to `Runtime.exec()`. Captures both stdout and stderr (separated by `--- stderr ---`). Always returns `BulkCommandSuccess` — even non-zero exit codes are treated as success (the exit code is in the output lines).
+The open-ended `executeRaw()` catch-all has been removed. Any unrecognized prefix fails fast with `BulkErrorState.UNKNOWN_COMMAND` and never spawns a shell/subprocess.
 
 ### Port range parsing
 
@@ -1169,44 +1159,16 @@ Generates a formatted text report with:
 3. **Summary table** — ASCII table with counts, percentages, total duration
 4. **Progress bar** — `█` characters for successes, `░` for failures
 
-### CSV generation
+### CSV generation (`BulkCsvExporter.kt`)
 
-```kotlin
-private fun generateCsvContent(results: List<BulkCommandResult>): String {
-    val lines = mutableListOf<String>()
-    lines.add("cmdname,command,time,result")
-    results.forEach { result ->
-        when (result) {
-            is BulkCommandSuccess -> {
-                val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-                val resultText = result.outputLines.joinToString("; ")
-                lines.add("${result.commandName},${result.command},${time},${resultText}")
-            }
-            is BulkCommandError -> {
-                val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-                lines.add("${result.commandName},${result.command},${time},${result.errorMessage}")
-            }
-            is BulkCommandTimeout -> {
-                val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-                lines.add("${result.commandName},${result.command},${time},TIMEOUT")
-            }
-            is BulkCommandClosed -> {
-                val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-                val resultText = result.outputLines.joinToString("; ")
-                lines.add("${result.commandName},${result.command},${time},${resultText}")
-            }
-            is BulkCommandWarning -> {
-                val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-                val resultText = result.outputLines.joinToString("; ")
-                lines.add("${result.commandName},${result.command},${time},WARNING")
-            }
-        }
-    }
-    return lines.joinToString("\n")
-}
-```
+`BulkActionsViewModel.generateCsvContent(results)` delegates directly to the pure-Kotlin module `BulkCsvExporter.export(results)`:
 
-Simple CSV with columns: `cmdname,command,time,result`. Output lines are joined with `; ` to avoid CSV delimiter conflicts.
+- **16-column `;`-delimited RFC-4180 schema:** `time;step_name;tool;hostname;resolved_ip;port;protocol;network_type;result;error_states;time_to_run_ms;returned_string;tool_parameters;tool_command_invocation;tool_full_output;global_params`.
+- **Single-line guarantee:** UTF-8 (no BOM), `\n` row endings; internal newlines in `tool_full_output` are encoded as literal `\n` inside quotes so 1 physical line = 1 command.
+- **ASCII redaction:** All columns pass through `redactTextAscii()`, replacing UTF-8 bullets (`••••••`) and masking `curl -H`, `curl -v` `> `/` < ` header lines, and raw `Name: value` lines with `[REDACTED]`.
+- **Formula-injection guard:** `neutralizeFormulaTrigger()` prefixes untrusted values starting with `=`, `+`, `@`, `\t`, or `\r` with `'`, leaving signed numeric offsets (`-5`) and CLI flags (`-c 4`) intact.
+- **Fallback extraction:** When a unit-test fixture passes `telemetry == null`, `inferFallbackTelemetry()` deterministically derives `tool`, `hostname`, `resolved_ip`, `port`, `protocol`, `error_states`, `tool_parameters`, and `global_params`.
+- **Custom DNS (`#195`):** Per-command `--dns-server` / `dig @server` stay in `tool_parameters`; inherited batch `"dns-server"` or App Settings overrides appear in `global_params` as `dns-server=<displayString>`.
 
 ### File I/O — three strategies
 
@@ -1280,25 +1242,14 @@ private fun deleteRunningFile() {
 
 The `.running-tasks` marker file is created when execution starts and deleted when it ends (or on stop). External ADB scripts poll this file to detect when the app is still running.
 
-### CSV output preference
+### CSV output preference & session semantics
 
-```kotlin
-private val csvDataStore: DataStore<Preferences> by lazy {
-    context.bulkActionsCsvDataStore
-}
-val csvOutputEnabled: StateFlow<Boolean> = csvDataStore.data.map { prefs ->
-    prefs[booleanPreferencesKey("csv_output_enabled")] ?: false
-}.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5000), false)
+The persisted default lives in DataStore (`bulk_actions_csv`, key `csv_output_enabled`) and is tracked in `persistedCsvDefault`. All UI controls and export paths (`autoSaveResults`, `writeViaSAF`, `writeDirect`, `writeFileViaSAF`, `createShareIntent`, `buildCurrentExportContent`) read `uiState.csvOutputEnabled`:
 
-fun toggleCsvOutput() {
-    viewModelScope.launch {
-        val current = csvDataStore.data.first()[booleanPreferencesKey("csv_output_enabled")] ?: false
-        csvDataStore.edit { it[booleanPreferencesKey("csv_output_enabled")] = !current }
-    }
-}
-```
-
-The CSV preference is stored in a **separate DataStore** (`bulk_actions_csv`) from the history (`bulk_actions_history`). It's also loaded from JSON (`output-as-csv`, with `outputAsCsv` accepted as a legacy alias) and OR'd with the persisted preference: `csvOutputEnabled = config.outputAsCsv || csvFromStore`.
+- When loading a config: `uiState.csvOutputEnabled = config.outputAsCsv || persistedCsvDefault.value` (without mutating DataStore).
+- `setCsvOutputEnabled(enabled)` / `toggleCsvOutput()` updates `uiState.csvOutputEnabled` immediately so users can switch between `.csv` and `.txt` **after** a run completes, persisting to DataStore except when re-enabling `true` on a JSON with `"output-as-csv": true` while `persistedCsvDefault` is `false`.
+- Post-run toggles never overwrite an already auto-saved `output-file` on disk.
+- Shared `cacheDir/exports/` cleanup is prefix-scoped: `BulkActionsViewModel.createShareIntent()` deletes only stale `bulk-actions-*` files, while `LogExporter` deletes only stale `ntp-dig-ping-more-logs-*` files.
 
 ### Factory delegate
 

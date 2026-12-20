@@ -3,6 +3,7 @@ package io.github.mobilutils.ntp_dig_ping_more
 import android.content.Context
 import android.os.Environment
 import io.github.mobilutils.ntp_dig_ping_more.deviceinfo.SystemInfoRepository
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogExporter
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -24,10 +25,12 @@ import java.net.Inet6Address
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.net.URI
 import java.net.UnknownHostException
 import java.nio.file.Files
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 // ────────────────────────────────────────────────────────────────────
@@ -60,6 +63,96 @@ data class BulkConfig(
 )
 
 /**
+ * Canonical transport / application protocol for CSV telemetry.
+ */
+enum class BulkProtocol(val csvLabel: String) {
+    UDP("UDP"),
+    TCP("TCP"),
+    ICMP("ICMP"),
+    ICMPV6("ICMPv6"),
+    DNS_UDP("DNS/UDP"),
+    TLS("TLS"),
+    HTTP("HTTP"),
+    HTTPS("HTTPS"),
+    ARP_ICMP("ARP/ICMP"),
+    LOCAL("LOCAL"),
+}
+
+/**
+ * Canonical `UPPER_SNAKE_CASE` condition codes emitted in the CSV `error_states` column.
+ */
+enum class BulkErrorState {
+    // Warnings / non-fatal conditions
+    CERT_EXPIRED,
+    CERT_UNTRUSTED,
+    CERT_EXPIRING_SOON,
+    TLS_BYPASSED_INSECURE,
+    SCHEME_CONFLICT_HTTP,
+    NODATA,
+    PACKET_LOSS_PARTIAL,
+    MAX_HOPS_UNREACHED,
+    ALL_PORTS_CLOSED,
+
+    // DNS errors
+    NO_AAAA,
+    NO_A,
+    NXDOMAIN,
+    DNS_SERVER_ERROR,
+    DNS_TIMEOUT,
+    DNS_FAILURE,
+
+    // Network / socket / timeout errors
+    NO_NETWORK,
+    NO_WIFI,
+    NO_IPV6_NETWORK,
+    NO_IPV4_NETWORK,
+    NETWORK_UNREACHABLE,
+    HOST_UNREACHABLE,
+    CONNECT_REFUSED,
+    CONNECT_RESET,
+    CONNECT_TIMEOUT,
+    READ_TIMEOUT,
+    COMMAND_TIMEOUT,
+    PACKET_LOSS_100,
+
+    // Proxy / TLS / HTTP errors
+    PROXY_PAC_ERROR,
+    PROXY_CONNECT_FAILED,
+    CERT_HOSTNAME_MISMATCH,
+    TLS_HANDSHAKE_FAILED,
+    TOO_MANY_REDIRECTS,
+
+    // Input / execution / control errors
+    PARSE_ERROR,
+    UNKNOWN_COMMAND,
+    INVALID_ARGS,
+    PRESET_NOT_FOUND,
+    EXECUTION_ERROR,
+    CANCELLED;
+
+    companion object {
+        fun httpCode(code: Int): String = "HTTP_$code"
+    }
+}
+
+/**
+ * Structured per-command diagnostic telemetry consumed by [BulkCsvExporter].
+ */
+data class BulkCommandTelemetry(
+    val tool: String,
+    val hostname: String = "",
+    val resolvedIp: String = "",
+    val port: String = "",
+    val protocol: BulkProtocol? = null,
+    val networkType: String = "",
+    val errorStates: List<String> = emptyList(),
+    val returnedSummary: String = "",
+    val toolParameters: String = "",
+    val invokedCommand: String = "",
+    val appliedGlobalParams: List<String> = emptyList(),
+)
+
+/**
  * Result of executing a single bulk command.
  */
 sealed class BulkCommandResult {
@@ -69,6 +162,9 @@ sealed class BulkCommandResult {
     abstract val isIpv6: Boolean
     abstract val originalCommand: String?
     open val isForcedIpv4: Boolean get() = false
+    abstract val executedAtMs: Long
+    abstract val durationMs: Long
+    abstract val telemetry: BulkCommandTelemetry?
 
     fun withOriginalCommand(original: String?): BulkCommandResult =
         if (original == null) {
@@ -81,19 +177,39 @@ sealed class BulkCommandResult {
                 is BulkCommandClosed -> copy(originalCommand = original)
                 is BulkCommandWarning -> copy(originalCommand = original)
                 is BulkCommandComment -> copy(originalCommand = original)
+                is BulkCommandCancelled -> copy(originalCommand = original)
             }
         }
+
+    fun withTelemetry(newTelemetry: BulkCommandTelemetry): BulkCommandResult = when (this) {
+        is BulkCommandSuccess -> copy(telemetry = newTelemetry)
+        is BulkCommandError -> copy(telemetry = newTelemetry)
+        is BulkCommandTimeout -> copy(telemetry = newTelemetry)
+        is BulkCommandClosed -> copy(telemetry = newTelemetry)
+        is BulkCommandWarning -> copy(telemetry = newTelemetry)
+        is BulkCommandComment -> copy(telemetry = newTelemetry)
+        is BulkCommandCancelled -> copy(telemetry = newTelemetry)
+    }
+
+    fun withAppendedGlobalParams(extra: List<String>): BulkCommandResult {
+        if (extra.isEmpty()) return this
+        val current = telemetry ?: return this
+        val merged = (current.appliedGlobalParams + extra).distinct()
+        return withTelemetry(current.copy(appliedGlobalParams = merged))
+    }
 }
 
 data class BulkCommandSuccess(
     override val commandName: String,
     override val command: String,
     val outputLines: List<String>,
-    val durationMs: Long,
+    override val durationMs: Long,
     override val isProxyfied: Boolean = false,
     override val isIpv6: Boolean = false,
     override val originalCommand: String? = null,
     override val isForcedIpv4: Boolean = false,
+    override val executedAtMs: Long = 0L,
+    override val telemetry: BulkCommandTelemetry? = null,
 ) : BulkCommandResult()
 
 data class BulkCommandError(
@@ -104,6 +220,9 @@ data class BulkCommandError(
     override val isIpv6: Boolean = false,
     override val originalCommand: String? = null,
     override val isForcedIpv4: Boolean = false,
+    override val executedAtMs: Long = 0L,
+    override val durationMs: Long = 0L,
+    override val telemetry: BulkCommandTelemetry? = null,
 ) : BulkCommandResult()
 
 data class BulkCommandTimeout(
@@ -113,33 +232,40 @@ data class BulkCommandTimeout(
     override val isIpv6: Boolean = false,
     override val originalCommand: String? = null,
     override val isForcedIpv4: Boolean = false,
+    override val executedAtMs: Long = 0L,
+    override val durationMs: Long = 0L,
+    override val telemetry: BulkCommandTelemetry? = null,
 ) : BulkCommandResult()
 
 data class BulkCommandClosed(
     override val commandName: String,
     override val command: String,
     val outputLines: List<String>,
-    val durationMs: Long,
+    override val durationMs: Long,
     override val isProxyfied: Boolean = false,
     override val isIpv6: Boolean = false,
     override val originalCommand: String? = null,
     override val isForcedIpv4: Boolean = false,
+    override val executedAtMs: Long = 0L,
+    override val telemetry: BulkCommandTelemetry? = null,
 ) : BulkCommandResult()
 
 
 /**
- * Result for commands that completed but surfaced a warning (e.g. expired or untrusted certificate).
- * The command itself succeeded — the warning is about the certificate's trust status.
+ * Result for commands that completed but surfaced a warning (e.g. expired/expiring/untrusted
+ * certificate, partial ping packet loss, max hops unreached, HTTP >= 400, or DIG NODATA).
  */
 data class BulkCommandWarning(
     override val commandName: String,
     override val command: String,
     val outputLines: List<String>,
-    val durationMs: Long,
+    override val durationMs: Long,
     override val isProxyfied: Boolean = false,
     override val isIpv6: Boolean = false,
     override val originalCommand: String? = null,
     override val isForcedIpv4: Boolean = false,
+    override val executedAtMs: Long = 0L,
+    override val telemetry: BulkCommandTelemetry? = null,
 ) : BulkCommandResult()
 
 /**
@@ -154,6 +280,24 @@ data class BulkCommandComment(
     override val isIpv6: Boolean = false,
     override val originalCommand: String? = null,
     override val isForcedIpv4: Boolean = false,
+    override val executedAtMs: Long = 0L,
+    override val durationMs: Long = 0L,
+    override val telemetry: BulkCommandTelemetry? = null,
+) : BulkCommandResult()
+
+/**
+ * Result for commands aborted when the user taps Stop.
+ */
+data class BulkCommandCancelled(
+    override val commandName: String,
+    override val command: String,
+    override val isProxyfied: Boolean = false,
+    override val isIpv6: Boolean = false,
+    override val originalCommand: String? = null,
+    override val isForcedIpv4: Boolean = false,
+    override val executedAtMs: Long = 0L,
+    override val durationMs: Long = 0L,
+    override val telemetry: BulkCommandTelemetry? = null,
 ) : BulkCommandResult()
 
 /** Progress callback emitted during bulk execution. */
@@ -341,36 +485,93 @@ object BulkConfigParser {
         return "$privateDir${path.substring(1)}"
     }
 
+    private val PROTECTED_APP_DIRS = setOf(
+        "datastore",
+        "shared_prefs",
+        "databases",
+        "code_cache",
+        "no_backup",
+    )
+
+    private val PROTECTED_APP_FILES = setOf(
+        "app-logs.log",
+        "proxypac-logs.txt",
+        ".running-tasks",
+    )
+
+    /**
+     * Returns `true` if [file] resolves inside a protected app internal directory
+     * (`datastore`, `shared_prefs`, `databases`, `code_cache`, `no_backup`) or targets
+     * a protected internal state file (`app-logs.log`, `proxypac-logs.txt`, `.running-tasks`).
+     */
+    internal fun isProtectedOutputPath(file: File): Boolean {
+        val canonical = runCatching { file.canonicalFile }.getOrElse { file.absoluteFile }
+        val normalized = canonical.path.replace('\\', '/')
+        val segments = normalized.split('/').filter { it.isNotEmpty() }
+        val fileName = segments.lastOrNull() ?: return true
+        if (fileName in PROTECTED_APP_FILES) return true
+        if (segments.dropLast(1).any { it in PROTECTED_APP_DIRS }) return true
+        val appDataDir = runCatching {
+            appContext?.applicationContext?.filesDir?.parentFile?.canonicalPath?.replace('\\', '/')
+        }.getOrNull()
+        if (appDataDir != null) {
+            val filesDirPath = "$appDataDir/files"
+            if (normalized.startsWith("$appDataDir/") && !normalized.startsWith("$filesDirPath/")) {
+                return true
+            }
+        }
+        return false
+    }
+
     /**
      * Validates whether [rawPath] can be written to. If not, suggests a fallback path.
+     *
+     * Validates already-existing files non-destructively (`exists() && isFile && canWrite()`)
+     * and blocks canonical path traversal into protected app directories.
      *
      * @return `OutputFileValid(path)` if writable, or `OutputFileInvalid(original, suggested)` if not.
      */
     fun validateOutputFile(rawPath: String): OutputFileValidationResult {
         val expanded = expandTilde(rawPath)
+        val targetFile = File(expanded)
 
-        // Try to create parent dirs and a test file
-        val parent = File(expanded).parentFile
-        val canCreateDirs = parent?.mkdirs() == true || parent?.exists() == true
-        if (!canCreateDirs) {
-            val suggested = suggestFallbackPath(rawPath)
-            return OutputFileValidationResult.Invalid(rawPath, suggested)
+        if (isProtectedOutputPath(targetFile)) {
+            return OutputFileValidationResult.Invalid(rawPath, suggestFallbackPath(rawPath))
         }
 
-        val testFile = File(expanded)
+        // If the target file already exists (e.g. re-running the same config), validate
+        // non-destructively without calling createNewFile() or deleting the existing file.
+        if (targetFile.exists()) {
+            val canOverwrite = runCatching { targetFile.isFile && targetFile.canWrite() }.getOrDefault(false)
+            return if (canOverwrite) {
+                OutputFileValidationResult.Valid(expanded)
+            } else {
+                OutputFileValidationResult.Invalid(rawPath, suggestFallbackPath(rawPath))
+            }
+        }
+
+        // Try to create parent dirs and probe writability for a new file
+        val parent = targetFile.parentFile
+        val canCreateDirs = parent == null || parent.exists() || parent.mkdirs()
+        if (!canCreateDirs) {
+            return OutputFileValidationResult.Invalid(rawPath, suggestFallbackPath(rawPath))
+        }
+
         val canWrite = try {
-            testFile.createNewFile() && testFile.canWrite()
+            val created = targetFile.createNewFile()
+            val writable = created && targetFile.canWrite()
+            if (created) {
+                runCatching { targetFile.delete() }
+            }
+            writable
         } catch (_: Exception) {
             false
         }
 
         return if (canWrite) {
-            // Clean up the test file
-            runCatching { testFile.delete() }
             OutputFileValidationResult.Valid(expanded)
         } else {
-            val suggested = suggestFallbackPath(rawPath)
-            OutputFileValidationResult.Invalid(rawPath, suggested)
+            OutputFileValidationResult.Invalid(rawPath, suggestFallbackPath(rawPath))
         }
     }
 
@@ -379,8 +580,13 @@ object BulkConfigParser {
         val privateDir = appContext?.applicationContext?.filesDir?.absolutePath
              ?: Environment.getExternalStorageDirectory().absolutePath
         val bulkDir = "$privateDir/BulkActions"
-        val fileName = rawPath.substringAfterLast("/")
-        return "$bulkDir/$fileName"
+        val rawName = rawPath.replace('\\', '/').substringAfterLast('/').trim()
+        val safeName = if (rawName.isEmpty() || rawName == "." || rawName == ".." || rawName in PROTECTED_APP_FILES) {
+            "bulk-output.txt"
+        } else {
+            rawName
+        }
+        return "$bulkDir/$safeName"
     }
 
     /** Result of output file validation. */
@@ -447,6 +653,13 @@ class BulkActionsRepository(
      */
     @Volatile
     private var bulkDnsServer: DnsServerSpec? = null
+
+    /** Batch-scoped `"log-proxy": true` flag for CSV `global_params` telemetry. */
+    @Volatile
+    private var bulkLogProxy: Boolean = false
+
+    private fun currentNetworkType(): String =
+        runCatching { LogExporter.detectActiveTransport(context) }.getOrDefault("Unknown")
 
     fun setupDnsServer(rawSpec: String?) {
         bulkDnsServer = rawSpec?.trim()?.takeIf { it.isNotEmpty() }?.let {
@@ -521,6 +734,7 @@ class BulkActionsRepository(
      * @param forceLogging  When `true`, proxy events are logged for this batch.
      */
     fun setupProxyResolver(pacUrl: String?, forceLogging: Boolean = false) {
+        bulkLogProxy = forceLogging
         bulkProxyResolver = pacUrl?.let { buildProxyResolver(it, forceLogging) }
     }
 
@@ -529,6 +743,7 @@ class BulkActionsRepository(
      */
     fun clearProxyResolver() {
         bulkProxyResolver = null
+        bulkLogProxy = false
     }
 
     /**
@@ -543,6 +758,7 @@ class BulkActionsRepository(
         setupDnsServer(config.dnsServer)
         // Set up proxy resolver from whichever PAC source is available (url or file)
         val pacSource = config.urlProxyPac ?: config.fileProxyPac
+        bulkLogProxy = config.logProxy == true
         bulkProxyResolver = pacSource?.let {
             buildProxyResolver(it, forceLogging = config.logProxy == true)
         }
@@ -555,26 +771,67 @@ class BulkActionsRepository(
         try {
             commands.forEachIndexed { index, (name, cmd) ->
                 val displayCmd = SensitiveHeaderHelper.maskCurlCommand(cmd)
+                val startedAt = System.currentTimeMillis()
                 if (cancellationToken.get()) {
-                    results.add(BulkCommandTimeout(name, displayCmd))
+                    results.add(
+                        buildCancelledResult(
+                            name = name,
+                            displayCmd = displayCmd,
+                            executedAtMs = startedAt,
+                            durationMs = 0L,
+                            networkType = currentNetworkType(),
+                        )
+                    )
                     return@forEachIndexed
                 }
 
                 onProgress?.invoke(BulkProgress(index, total, name, displayCmd))
 
                 // Per-command timeout overrides config-level timeout
-                val commandTimeoutMs = BulkConfigParser.extractCommandTimeout(cmd) ?: defaultTimeoutMs
+                val explicitCmdTimeoutMs = BulkConfigParser.extractCommandTimeout(cmd)
+                val commandTimeoutMs = explicitCmdTimeoutMs ?: defaultTimeoutMs
                 val outerTimeoutMs = BulkConfigParser.outerTimeoutWithGrace(cmd, commandTimeoutMs)
-
-                val result = withTimeoutOrNull(outerTimeoutMs) {
-                    executeSingleCommand(name, cmd, commandTimeoutMs)
+                val extraGlobalParams = buildList {
+                    if (config.logProxy == true) add("log-proxy")
+                    if (explicitCmdTimeoutMs != null || config.timeoutMs != null) {
+                        add("timeout=${(commandTimeoutMs / 1000L).coerceAtLeast(1L)}s")
+                    }
                 }
 
-                val finalResult = result ?: BulkCommandTimeout(name, displayCmd)
+                val finalResult = try {
+                    val result = withTimeoutOrNull(outerTimeoutMs) {
+                        executeSingleCommand(name, cmd, commandTimeoutMs)
+                    }
+                    if (result != null) {
+                        result.withAppendedGlobalParams(extraGlobalParams)
+                    } else {
+                        buildTimeoutResult(
+                            name = name,
+                            displayCmd = displayCmd,
+                            executedAtMs = startedAt,
+                            durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+                            networkType = currentNetworkType(),
+                            extraGlobalParams = extraGlobalParams,
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    if (cancellationToken.get()) {
+                        buildCancelledResult(
+                            name = name,
+                            displayCmd = displayCmd,
+                            executedAtMs = startedAt,
+                            durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+                            networkType = currentNetworkType(),
+                            extraGlobalParams = extraGlobalParams,
+                        )
+                    } else {
+                        throw e
+                    }
+                }
                 results.add(finalResult)
             }
         } finally {
-            bulkProxyResolver = null
+            clearProxyResolver()
             clearDnsServer()
         }
 
@@ -583,24 +840,26 @@ class BulkActionsRepository(
 
     suspend fun executeSingleCommand(name: String, cmd: String, timeoutMs: Long? = null): BulkCommandResult {
         val trimmed = cmd.trim()
-        val parts = trimmed.split(Regex("\\s+"))
-        val prefix = parts.firstOrNull()?.lowercase() ?: ""
+        val parts = trimmed.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val prefix = parts.firstOrNull()?.lowercase(Locale.US) ?: ""
+        val networkType = currentNetworkType()
 
         val dispatch: suspend () -> BulkCommandResult = {
-            when {
-                prefix == "ping"            -> executePing(name, trimmed, parts, timeoutMs)
-                prefix == "dig"             -> executeDig(name, trimmed, timeoutMs)
-                prefix == "ntp"             -> executeNtp(name, trimmed, timeoutMs)
-                prefix == "port-scan"       -> executePortScan(name, trimmed, timeoutMs)
-                prefix == "checkcert"       -> executeCheckcert(name, trimmed, timeoutMs)
-                prefix == "curl"            -> executeCurl(name, trimmed, timeoutMs)
-                prefix == "device-info"     -> executeDeviceInfo(name, trimmed)
-                prefix == "tracert"         -> executeTracert(name, trimmed, timeoutMs)
-                prefix == "google-timesync" -> executeGoogleTimeSync(name, trimmed, timeoutMs)
-                prefix == "lan-scan"        -> executeLanScan(name, trimmed, timeoutMs)
-                prefix == "sleep"           -> executeSleep(name, trimmed, timeoutMs)
-                prefix == "comment"         -> executeComment(name, trimmed)
-                else                        -> executeRaw(name, trimmed, timeoutMs)
+            when (prefix) {
+                "ping"            -> executePing(name, trimmed, parts, timeoutMs, impliedIpv6 = false, networkType = networkType)
+                "ping6"           -> executePing(name, trimmed, parts, timeoutMs, impliedIpv6 = true, networkType = networkType)
+                "dig"             -> executeDig(name, trimmed, timeoutMs, networkType = networkType)
+                "ntp"             -> executeNtp(name, trimmed, timeoutMs, networkType = networkType)
+                "port-scan"       -> executePortScan(name, trimmed, timeoutMs, networkType = networkType)
+                "checkcert"       -> executeCheckcert(name, trimmed, timeoutMs, networkType = networkType)
+                "curl"            -> executeCurl(name, trimmed, timeoutMs, networkType = networkType)
+                "device-info"     -> executeDeviceInfo(name, trimmed, networkType = networkType)
+                "tracert"         -> executeTracert(name, trimmed, timeoutMs, networkType = networkType)
+                "google-timesync" -> executeGoogleTimeSync(name, trimmed, timeoutMs, networkType = networkType)
+                "lan-scan"        -> executeLanScan(name, trimmed, timeoutMs, networkType = networkType)
+                "sleep"           -> executeSleep(name, trimmed, timeoutMs, networkType = networkType)
+                "comment"         -> executeComment(name, trimmed, networkType = networkType)
+                else              -> executeUnknownCommand(name, trimmed, prefix, networkType = networkType)
             }
         }
         return if (timeoutMs != null) {
@@ -610,25 +869,68 @@ class BulkActionsRepository(
         }
     }
 
-    // ── ping ───────────────────────────────────────────────────────
+    // ── ping / ping6 ───────────────────────────────────────────────────────
 
-    private suspend fun executePing(name: String, cmd: String, rawParts: List<String>, timeoutMs: Long?): BulkCommandResult {
+    private suspend fun executePing(
+        name: String,
+        cmd: String,
+        rawParts: List<String>,
+        timeoutMs: Long?,
+        impliedIpv6: Boolean = false,
+        networkType: String = "Unknown",
+    ): BulkCommandResult {
         return withContext(Dispatchers.IO) {
+            val startedAt = System.currentTimeMillis()
             val dnsParsed = when (val d = extractDnsServerFlag(rawParts)) {
                 is DnsServerFlagParseResult.Success -> d
-                is DnsServerFlagParseResult.Error -> return@withContext BulkCommandError(name, cmd, d.message)
+                is DnsServerFlagParseResult.Error -> return@withContext BulkCommandError(
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = d.message,
+                    executedAtMs = startedAt,
+                    durationMs = 0L,
+                    telemetry = BulkCommandTelemetry(
+                        tool = "ping",
+                        protocol = if (impliedIpv6) BulkProtocol.ICMPV6 else BulkProtocol.ICMP,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                        returnedSummary = d.message,
+                        toolParameters = extractRawFlags(rawParts),
+                        invokedCommand = cmd,
+                    ),
+                )
             }
-            val (addressFamily, parts) = extractAddressFamilyFlags(dnsParsed.cleanParts)
+            val (parsedFamily, parts) = extractAddressFamilyFlags(dnsParsed.cleanParts)
+            val addressFamily = when {
+                parsedFamily == null -> null
+                impliedIpv6 && parsedFamily == DnsAddressFamily.IPV4_ONLY -> null
+                impliedIpv6 -> DnsAddressFamily.IPV6_ONLY
+                else -> parsedFamily
+            }
             if (addressFamily == null) {
-                return@withContext BulkCommandError(name, cmd, ERROR_CONFLICTING_IP_FAMILY)
+                return@withContext BulkCommandError(
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = ERROR_CONFLICTING_IP_FAMILY,
+                    executedAtMs = startedAt,
+                    durationMs = 0L,
+                    telemetry = BulkCommandTelemetry(
+                        tool = "ping",
+                        protocol = if (impliedIpv6) BulkProtocol.ICMPV6 else BulkProtocol.ICMP,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                        returnedSummary = ERROR_CONFLICTING_IP_FAMILY,
+                        toolParameters = extractRawFlags(rawParts),
+                        invokedCommand = cmd,
+                    ),
+                )
             }
             val hasIpv6 = addressFamily == DnsAddressFamily.IPV6_ONLY
             var forcedIpv4 = false
+            var host = ""
+            var toolParams = ""
+            val baseProtocol = if (hasIpv6) BulkProtocol.ICMPV6 else BulkProtocol.ICMP
             try {
-                checkDeviceAddressFamily(name, cmd, addressFamily)?.let { return@withContext it }
-
-                val t0 = System.currentTimeMillis()
-
                 // Parse -c count (default 4)
                 val countIdx = parts.indexOf("-c")
                 val count = if (countIdx >= 0 && countIdx < parts.size - 1) {
@@ -645,36 +947,129 @@ class BulkActionsRepository(
                     0
                 }
 
-                // Host = first non-flag argument after skipping flag-value pairs (works regardless of -t position)
-                val host = run {
+                // Host = first non-flag argument after skipping flag-value pairs
+                val extractedHost = run {
                     var i = 1
                     val flags = setOf("-c", "-t", "-W", "-i", "-I", "-D", "-S", "-p", "-f", "-q", "-C", "-N", "-R", "-r", "-l", "-L", "-M", "-n", "-O", "-s", "-T", "-v")
                     while (i < parts.size) {
-                        if (parts[i] in flags && i + 1 < parts.size) i += 2
-                        else if (parts[i].startsWith("-")) i++
+                        val tok = parts[i]
+                        if (tok == "--") {
+                            i++
+                            break
+                        }
+                        if (tok in flags && i + 1 < parts.size) i += 2
+                        else if (tok.startsWith("-")) i++
                         else break
                     }
-                    parts.getOrNull(i) ?: parts.last()
+                    parts.getOrNull(i)
                 }
 
+                if (extractedHost.isNullOrBlank() || isFlagLikeHost(extractedHost)) {
+                    val msg = if (extractedHost != null && isFlagLikeHost(extractedHost)) {
+                        "Invalid host '$extractedHost': host must not start with '-'"
+                    } else {
+                        "Missing target host for ping"
+                    }
+                    return@withContext BulkCommandError(
+                        commandName = name,
+                        command = cmd,
+                        errorMessage = msg,
+                        isIpv6 = hasIpv6,
+                        executedAtMs = startedAt,
+                        durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+                        telemetry = BulkCommandTelemetry(
+                            tool = "ping",
+                            protocol = baseProtocol,
+                            networkType = networkType,
+                            errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                            returnedSummary = msg,
+                            toolParameters = extractToolParametersForPing(rawParts, null),
+                            invokedCommand = cmd,
+                            appliedGlobalParams = buildGlobalParamsList(isIpv6 = hasIpv6),
+                        ),
+                    )
+                }
+                host = extractedHost
+                toolParams = extractToolParametersForPing(rawParts, host)
                 forcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(host, addressFamily)
+
+                checkDeviceAddressFamily(
+                    name = name,
+                    cmd = cmd,
+                    addressFamily = addressFamily,
+                    tool = "ping",
+                    hostname = host,
+                    port = "",
+                    protocol = baseProtocol,
+                    networkType = networkType,
+                    toolParameters = toolParams,
+                    executedAtMs = startedAt,
+                )?.let { return@withContext it }
+
+                val t0 = System.currentTimeMillis()
                 val scopedResolver = scopedHostResolver(dnsParsed.spec, timeoutMs)
                 val activeDns = scopedResolver.safeActiveDnsServer()
                 val literalAddr = DnsResolutionHelper.parseLiteralAddress(host)
+                val inheritedDns = if (dnsParsed.spec == null && literalAddr == null) activeDns else null
+                val globalParams = buildGlobalParamsList(
+                    isIpv6 = hasIpv6,
+                    isForcedIpv4 = forcedIpv4,
+                    inheritedDns = inheritedDns,
+                )
+
                 val resolvedTarget = if (addressFamily != DnsAddressFamily.SYSTEM || literalAddr != null || activeDns != null) {
                     try {
                         scopedResolver.resolve(host, addressFamily)
                     } catch (e: NoIpv4NetworkException) {
-                        return@withContext deviceAddressFamilyMissingError(name, cmd, DnsAddressFamily.IPV4_ONLY)
+                        return@withContext deviceAddressFamilyMissingError(
+                            name = name,
+                            cmd = cmd,
+                            addressFamily = DnsAddressFamily.IPV4_ONLY,
+                            tool = "ping",
+                            hostname = host,
+                            port = "",
+                            protocol = BulkProtocol.ICMP,
+                            networkType = networkType,
+                            toolParameters = toolParams,
+                            executedAtMs = startedAt,
+                            durationMs = (System.currentTimeMillis() - t0).coerceAtLeast(0L),
+                        )
                     } catch (e: NoIpv6NetworkException) {
-                        return@withContext deviceAddressFamilyMissingError(name, cmd, DnsAddressFamily.IPV6_ONLY)
+                        return@withContext deviceAddressFamilyMissingError(
+                            name = name,
+                            cmd = cmd,
+                            addressFamily = DnsAddressFamily.IPV6_ONLY,
+                            tool = "ping",
+                            hostname = host,
+                            port = "",
+                            protocol = BulkProtocol.ICMPV6,
+                            networkType = networkType,
+                            toolParameters = toolParams,
+                            executedAtMs = startedAt,
+                            durationMs = (System.currentTimeMillis() - t0).coerceAtLeast(0L),
+                        )
                     } catch (e: UnknownHostException) {
+                        val errState = classifyUnknownHostException(e)
+                        val errMsg = e.message ?: ERROR_UNKNOWN_HOST
                         return@withContext BulkCommandError(
                             commandName = name,
                             command = cmd,
-                            errorMessage = e.message ?: ERROR_UNKNOWN_HOST,
+                            errorMessage = errMsg,
                             isIpv6 = hasIpv6,
                             isForcedIpv4 = forcedIpv4,
+                            executedAtMs = startedAt,
+                            durationMs = (System.currentTimeMillis() - t0).coerceAtLeast(0L),
+                            telemetry = BulkCommandTelemetry(
+                                tool = "ping",
+                                hostname = host,
+                                protocol = baseProtocol,
+                                networkType = networkType,
+                                errorStates = listOf(errState.name),
+                                returnedSummary = errMsg,
+                                toolParameters = toolParams,
+                                invokedCommand = cmd,
+                                appliedGlobalParams = globalParams,
+                            ),
                         )
                     }
                 } else {
@@ -682,6 +1077,7 @@ class BulkActionsRepository(
                 }
                 val pingTarget = resolvedTarget?.hostAddress ?: host
                 val isIpv6Target = resolvedTarget is Inet6Address
+                val effectiveProtocol = if (isIpv6Target || hasIpv6) BulkProtocol.ICMPV6 else BulkProtocol.ICMP
 
                 val pingArgs = mutableListOf(if (isIpv6Target) "ping6" else "ping", "-c", count.toString())
                 if (timeout > 0) {
@@ -702,36 +1098,169 @@ class BulkActionsRepository(
                 }
                 val output = process.inputStream.bufferedReader().readLines()
                 val exitCode = process.waitFor()
-                val duration = System.currentTimeMillis() - t0
+                val duration = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
 
+                val metrics = parsePingOutputMetrics(output)
+                val resolvedIp = resolvedTarget?.hostAddress ?: metrics.resolvedIp.orEmpty()
+                val isPartialLoss = metrics.packetLossPct != null &&
+                    metrics.packetLossPct > 0.0 &&
+                    metrics.packetLossPct < 100.0
+                val isFullLoss = metrics.packetLossPct != null && metrics.packetLossPct >= 100.0
+
+                val statusLabel = when {
+                    isPartialLoss -> "WARNING - PARTIAL PACKET LOSS (${metrics.lossLabel})"
+                    exitCode == 0 -> "SUCCESS"
+                    else -> "FAILED"
+                }
                 val lines = buildList {
                     add("[${timestampFmt.format(LocalDateTime.now())}] $cmd")
-                    add("[${timestampFmt.format(LocalDateTime.now())}] Status: ${if (exitCode == 0) "SUCCESS" else "FAILED"} (${duration}ms)")
+                    add("[${timestampFmt.format(LocalDateTime.now())}] Status: $statusLabel (${duration}ms)")
                     if (activeDns != null && literalAddr == null && resolvedTarget?.hostAddress != null) {
                         add("Resolved $host -> ${resolvedTarget.hostAddress} via ${activeDns.formatTrace()}")
                     }
                     addAll(output)
                 }
 
-                when (exitCode) {
-                    0 -> BulkCommandSuccess(name, cmd, lines, duration, isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4)
-                    else -> BulkCommandError(name, cmd, lines.lastOrNull() ?: ERROR_UNKNOWN, isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4)
-                 }
+                when {
+                    isPartialLoss -> {
+                        val summary = buildString {
+                            append("${metrics.lossLabel} packet loss")
+                            metrics.rttSummary?.let { append(", rtt=$it ms") }
+                        }
+                        BulkCommandWarning(
+                            commandName = name,
+                            command = cmd,
+                            outputLines = lines,
+                            durationMs = duration,
+                            isIpv6 = hasIpv6,
+                            isForcedIpv4 = forcedIpv4,
+                            executedAtMs = startedAt,
+                            telemetry = BulkCommandTelemetry(
+                                tool = "ping",
+                                hostname = host,
+                                resolvedIp = resolvedIp,
+                                protocol = effectiveProtocol,
+                                networkType = networkType,
+                                errorStates = listOf(BulkErrorState.PACKET_LOSS_PARTIAL.name),
+                                returnedSummary = summary,
+                                toolParameters = toolParams,
+                                invokedCommand = cmd,
+                                appliedGlobalParams = globalParams,
+                            ),
+                        )
+                    }
+                    exitCode == 0 && !isFullLoss -> {
+                        val summary = buildString {
+                            append(metrics.lossLabel?.let { "$it packet loss" } ?: "0% packet loss")
+                            metrics.rttSummary?.let { append(", rtt=$it ms") }
+                        }
+                        BulkCommandSuccess(
+                            commandName = name,
+                            command = cmd,
+                            outputLines = lines,
+                            durationMs = duration,
+                            isIpv6 = hasIpv6,
+                            isForcedIpv4 = forcedIpv4,
+                            executedAtMs = startedAt,
+                            telemetry = BulkCommandTelemetry(
+                                tool = "ping",
+                                hostname = host,
+                                resolvedIp = resolvedIp,
+                                protocol = effectiveProtocol,
+                                networkType = networkType,
+                                errorStates = emptyList(),
+                                returnedSummary = summary,
+                                toolParameters = toolParams,
+                                invokedCommand = cmd,
+                                appliedGlobalParams = globalParams,
+                            ),
+                        )
+                    }
+                    else -> {
+                        val combinedOut = output.joinToString("\n")
+                        val errState = classifyPingFailure(combinedOut, isFullLoss)
+                        val errLine = lines.lastOrNull() ?: ERROR_UNKNOWN
+                        BulkCommandError(
+                            commandName = name,
+                            command = cmd,
+                            errorMessage = errLine,
+                            isIpv6 = hasIpv6,
+                            isForcedIpv4 = forcedIpv4,
+                            executedAtMs = startedAt,
+                            durationMs = duration,
+                            telemetry = BulkCommandTelemetry(
+                                tool = "ping",
+                                hostname = host,
+                                resolvedIp = resolvedIp,
+                                protocol = effectiveProtocol,
+                                networkType = networkType,
+                                errorStates = listOf(errState.name),
+                                returnedSummary = errLine,
+                                toolParameters = toolParams,
+                                invokedCommand = cmd,
+                                appliedGlobalParams = globalParams,
+                            ),
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN, isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4)
+                val errMsg = e.message ?: ERROR_UNKNOWN
+                BulkCommandError(
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = errMsg,
+                    isIpv6 = hasIpv6,
+                    isForcedIpv4 = forcedIpv4,
+                    executedAtMs = startedAt,
+                    durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+                    telemetry = BulkCommandTelemetry(
+                        tool = "ping",
+                        hostname = host,
+                        protocol = baseProtocol,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.EXECUTION_ERROR.name),
+                        returnedSummary = errMsg,
+                        toolParameters = toolParams,
+                        invokedCommand = cmd,
+                        appliedGlobalParams = buildGlobalParamsList(isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4),
+                    ),
+                )
             }
         }
     }
 
     // ── dig ───────────────────────────────────────────────────────────────
 
-    private suspend fun executeDig(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
+    private suspend fun executeDig(
+        name: String,
+        cmd: String,
+        timeoutMs: Long?,
+        networkType: String = "Unknown",
+    ): BulkCommandResult {
         return withContext(Dispatchers.IO) {
+            val startedAt = System.currentTimeMillis()
             try {
                 val t0 = System.currentTimeMillis()
                 val parsed = when (val p = parseDigCommandFull(cmd)) {
                     is DigCommandParseResult.Success -> p
-                    is DigCommandParseResult.Error -> return@withContext BulkCommandError(name, cmd, p.message)
+                    is DigCommandParseResult.Error -> return@withContext BulkCommandError(
+                        commandName = name,
+                        command = cmd,
+                        errorMessage = p.message,
+                        executedAtMs = startedAt,
+                        durationMs = 0L,
+                        telemetry = BulkCommandTelemetry(
+                            tool = "dig",
+                            protocol = BulkProtocol.DNS_UDP,
+                            networkType = networkType,
+                            errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                            returnedSummary = p.message,
+                            toolParameters = extractRawFlags(cmd.split(Regex("\\s+"))),
+                            invokedCommand = cmd,
+                        ),
+                    )
                 }
 
                 val fallbackSpec = if (!parsed.hasExplicitServer) {
@@ -745,6 +1274,11 @@ class BulkActionsRepository(
                     else -> parsed.server
                 }
                 val effectiveSource = parsed.dnsServerSpec?.source ?: fallbackSpec?.source
+                val (serverHost, serverPort) = parseDnsServerHostPort(effectiveServer)
+                val toolParams = extractToolParametersForDig(cmd, parsed.fqdn)
+                val globalParams = buildGlobalParamsList(
+                    inheritedDns = if (!parsed.hasExplicitServer) fallbackSpec else null,
+                )
 
                 val result = if (effectiveSource != null) {
                     digRepo.resolve(effectiveServer, parsed.fqdn, parsed.recordTypes, effectiveSource)
@@ -753,7 +1287,7 @@ class BulkActionsRepository(
                 } else {
                     digRepo.resolve(effectiveServer, parsed.fqdn, parsed.recordTypes)
                 }
-                val duration = System.currentTimeMillis() - t0
+                val duration = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
 
                 val lines = buildList {
                     add("[${timestampFmt.format(LocalDateTime.now())}] $cmd")
@@ -784,12 +1318,171 @@ class BulkActionsRepository(
                 }
 
                 when (result) {
-                    is DigResult.Success -> BulkCommandSuccess(name, cmd, lines, duration)
-                    is DigResult.NoMatchingRecords -> BulkCommandWarning(name, cmd, lines, duration)
-                    else -> BulkCommandError(name, cmd, lines.lastOrNull() ?: ERROR_UNKNOWN)
+                    is DigResult.Success -> {
+                        val (resHost, resPort) = parseDnsServerHostPort(result.dnsServer.ifBlank { effectiveServer })
+                        val firstAnswer = result.records.firstOrNull()?.replace(Regex("\\s+"), " ")
+                        val summary = if (firstAnswer != null) {
+                            "${result.records.size} record(s): $firstAnswer"
+                        } else {
+                            "${result.records.size} record(s)"
+                        }
+                        BulkCommandSuccess(
+                            commandName = name,
+                            command = cmd,
+                            outputLines = lines,
+                            durationMs = duration,
+                            executedAtMs = startedAt,
+                            telemetry = BulkCommandTelemetry(
+                                tool = "dig",
+                                hostname = parsed.fqdn,
+                                resolvedIp = resHost,
+                                port = resPort,
+                                protocol = BulkProtocol.DNS_UDP,
+                                networkType = networkType,
+                                errorStates = emptyList(),
+                                returnedSummary = summary,
+                                toolParameters = toolParams,
+                                invokedCommand = cmd,
+                                appliedGlobalParams = globalParams,
+                            ),
+                        )
+                    }
+                    is DigResult.NoMatchingRecords -> {
+                        val (resHost, resPort) = parseDnsServerHostPort(result.dnsServer.ifBlank { effectiveServer })
+                        val typesLabel = result.queriedTypes.joinToString("/") { it.displayName }
+                        BulkCommandWarning(
+                            commandName = name,
+                            command = cmd,
+                            outputLines = lines,
+                            durationMs = duration,
+                            executedAtMs = startedAt,
+                            telemetry = BulkCommandTelemetry(
+                                tool = "dig",
+                                hostname = parsed.fqdn,
+                                resolvedIp = resHost,
+                                port = resPort,
+                                protocol = BulkProtocol.DNS_UDP,
+                                networkType = networkType,
+                                errorStates = listOf(BulkErrorState.NODATA.name),
+                                returnedSummary = "NOERROR (0 $typesLabel records)",
+                                toolParameters = toolParams,
+                                invokedCommand = cmd,
+                                appliedGlobalParams = globalParams,
+                            ),
+                        )
+                    }
+                    is DigResult.NxDomain -> BulkCommandError(
+                        commandName = name,
+                        command = cmd,
+                        errorMessage = lines.lastOrNull() ?: ERROR_UNKNOWN,
+                        executedAtMs = startedAt,
+                        durationMs = duration,
+                        telemetry = BulkCommandTelemetry(
+                            tool = "dig",
+                            hostname = parsed.fqdn,
+                            resolvedIp = serverHost,
+                            port = serverPort,
+                            protocol = BulkProtocol.DNS_UDP,
+                            networkType = networkType,
+                            errorStates = listOf(BulkErrorState.NXDOMAIN.name),
+                            returnedSummary = "NXDOMAIN: ${result.fqdn}",
+                            toolParameters = toolParams,
+                            invokedCommand = cmd,
+                            appliedGlobalParams = globalParams,
+                        ),
+                    )
+                    is DigResult.DnsServerError -> {
+                        val errState = if (result.detail.contains("timed out", ignoreCase = true) ||
+                            result.detail.contains("timeout", ignoreCase = true)
+                        ) {
+                            BulkErrorState.DNS_TIMEOUT
+                        } else {
+                            BulkErrorState.DNS_SERVER_ERROR
+                        }
+                        BulkCommandError(
+                            commandName = name,
+                            command = cmd,
+                            errorMessage = lines.lastOrNull() ?: result.detail,
+                            executedAtMs = startedAt,
+                            durationMs = duration,
+                            telemetry = BulkCommandTelemetry(
+                                tool = "dig",
+                                hostname = parsed.fqdn,
+                                resolvedIp = serverHost,
+                                port = serverPort,
+                                protocol = BulkProtocol.DNS_UDP,
+                                networkType = networkType,
+                                errorStates = listOf(errState.name),
+                                returnedSummary = result.detail,
+                                toolParameters = toolParams,
+                                invokedCommand = cmd,
+                                appliedGlobalParams = globalParams,
+                            ),
+                        )
+                    }
+                    is DigResult.NoNetwork -> BulkCommandError(
+                        commandName = name,
+                        command = cmd,
+                        errorMessage = lines.lastOrNull() ?: "NO NETWORK",
+                        executedAtMs = startedAt,
+                        durationMs = duration,
+                        telemetry = BulkCommandTelemetry(
+                            tool = "dig",
+                            hostname = parsed.fqdn,
+                            resolvedIp = serverHost,
+                            port = serverPort,
+                            protocol = BulkProtocol.DNS_UDP,
+                            networkType = networkType,
+                            errorStates = listOf(BulkErrorState.NO_NETWORK.name),
+                            returnedSummary = "NO NETWORK",
+                            toolParameters = toolParams,
+                            invokedCommand = cmd,
+                            appliedGlobalParams = globalParams,
+                        ),
+                    )
+                    is DigResult.Error -> {
+                        val errState = classifyDnsMessageError(result.message)
+                        BulkCommandError(
+                            commandName = name,
+                            command = cmd,
+                            errorMessage = lines.lastOrNull() ?: result.message,
+                            executedAtMs = startedAt,
+                            durationMs = duration,
+                            telemetry = BulkCommandTelemetry(
+                                tool = "dig",
+                                hostname = parsed.fqdn,
+                                resolvedIp = serverHost,
+                                port = serverPort,
+                                protocol = BulkProtocol.DNS_UDP,
+                                networkType = networkType,
+                                errorStates = listOf(errState.name),
+                                returnedSummary = result.message,
+                                toolParameters = toolParams,
+                                invokedCommand = cmd,
+                                appliedGlobalParams = globalParams,
+                            ),
+                        )
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN)
+                val errMsg = e.message ?: ERROR_UNKNOWN
+                BulkCommandError(
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = errMsg,
+                    executedAtMs = startedAt,
+                    durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+                    telemetry = BulkCommandTelemetry(
+                        tool = "dig",
+                        protocol = BulkProtocol.DNS_UDP,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.EXECUTION_ERROR.name),
+                        returnedSummary = errMsg,
+                        invokedCommand = cmd,
+                    ),
+                )
             }
         }
     }
@@ -800,11 +1493,47 @@ class BulkActionsRepository(
         name: String,
         cmd: String,
         addressFamily: DnsAddressFamily,
+        tool: String = "",
+        hostname: String = "",
+        port: String = "",
+        protocol: BulkProtocol? = null,
+        networkType: String = "Unknown",
+        toolParameters: String = "",
+        executedAtMs: Long = System.currentTimeMillis(),
+        isProxyfied: Boolean = false,
     ): BulkCommandError? = when (addressFamily) {
         DnsAddressFamily.IPV6_ONLY ->
-            if (!hostResolver.hasDeviceIpv6Address()) deviceAddressFamilyMissingError(name, cmd, addressFamily) else null
+            if (!hostResolver.hasDeviceIpv6Address()) {
+                deviceAddressFamilyMissingError(
+                    name = name,
+                    cmd = cmd,
+                    addressFamily = addressFamily,
+                    tool = tool,
+                    hostname = hostname,
+                    port = port,
+                    protocol = protocol,
+                    networkType = networkType,
+                    toolParameters = toolParameters,
+                    executedAtMs = executedAtMs,
+                    isProxyfied = isProxyfied,
+                )
+            } else null
         DnsAddressFamily.IPV4_ONLY ->
-            if (!hostResolver.hasDeviceIpv4Address()) deviceAddressFamilyMissingError(name, cmd, addressFamily) else null
+            if (!hostResolver.hasDeviceIpv4Address()) {
+                deviceAddressFamilyMissingError(
+                    name = name,
+                    cmd = cmd,
+                    addressFamily = addressFamily,
+                    tool = tool,
+                    hostname = hostname,
+                    port = port,
+                    protocol = protocol,
+                    networkType = networkType,
+                    toolParameters = toolParameters,
+                    executedAtMs = executedAtMs,
+                    isProxyfied = isProxyfied,
+                )
+            } else null
         DnsAddressFamily.SYSTEM -> null
     }
 
@@ -812,24 +1541,82 @@ class BulkActionsRepository(
         name: String,
         cmd: String,
         addressFamily: DnsAddressFamily,
+        tool: String = "",
+        hostname: String = "",
+        port: String = "",
+        protocol: BulkProtocol? = null,
+        networkType: String = "Unknown",
+        toolParameters: String = "",
+        executedAtMs: Long = System.currentTimeMillis(),
+        durationMs: Long = 0L,
+        isProxyfied: Boolean = false,
     ): BulkCommandError = when (addressFamily) {
-        DnsAddressFamily.IPV6_ONLY -> BulkCommandError(
+        DnsAddressFamily.IPV6_ONLY -> {
+            val msg = "Device has no routable IPv6 address (only has an IPv4 address)"
+            BulkCommandError(
+                commandName = name,
+                command = cmd,
+                errorMessage = msg,
+                isProxyfied = isProxyfied,
+                isIpv6 = true,
+                executedAtMs = executedAtMs,
+                durationMs = durationMs,
+                telemetry = BulkCommandTelemetry(
+                    tool = tool.ifEmpty { detectCanonicalTool(cmd) },
+                    hostname = hostname,
+                    port = port,
+                    protocol = protocol,
+                    networkType = networkType,
+                    errorStates = listOf(BulkErrorState.NO_IPV6_NETWORK.name),
+                    returnedSummary = msg,
+                    toolParameters = toolParameters,
+                    invokedCommand = cmd,
+                    appliedGlobalParams = buildGlobalParamsList(isIpv6 = true),
+                ),
+            )
+        }
+        DnsAddressFamily.IPV4_ONLY -> {
+            val msg = "Device has no routable IPv4 address (only has an IPv6 address)"
+            BulkCommandError(
+                commandName = name,
+                command = cmd,
+                errorMessage = msg,
+                isProxyfied = isProxyfied,
+                isForcedIpv4 = true,
+                executedAtMs = executedAtMs,
+                durationMs = durationMs,
+                telemetry = BulkCommandTelemetry(
+                    tool = tool.ifEmpty { detectCanonicalTool(cmd) },
+                    hostname = hostname,
+                    port = port,
+                    protocol = protocol,
+                    networkType = networkType,
+                    errorStates = listOf(BulkErrorState.NO_IPV4_NETWORK.name),
+                    returnedSummary = msg,
+                    toolParameters = toolParameters,
+                    invokedCommand = cmd,
+                    appliedGlobalParams = buildGlobalParamsList(isForcedIpv4 = true),
+                ),
+            )
+        }
+        DnsAddressFamily.SYSTEM -> BulkCommandError(
             commandName = name,
             command = cmd,
-            errorMessage = "Device has no routable IPv6 address (only has an IPv4 address)",
-            isIpv6 = true,
+            errorMessage = ERROR_UNKNOWN,
+            isProxyfied = isProxyfied,
+            executedAtMs = executedAtMs,
+            durationMs = durationMs,
         )
-        DnsAddressFamily.IPV4_ONLY -> BulkCommandError(
-            commandName = name,
-            command = cmd,
-            errorMessage = "Device has no routable IPv4 address (only has an IPv6 address)",
-            isForcedIpv4 = true,
-        )
-        DnsAddressFamily.SYSTEM -> BulkCommandError(name, cmd, ERROR_UNKNOWN)
     }
 
-    private suspend fun executeNtp(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
+    private suspend fun executeNtp(
+        name: String,
+        cmd: String,
+        timeoutMs: Long?,
+        networkType: String = "Unknown",
+    ): BulkCommandResult {
         return withContext(Dispatchers.IO) {
+            val startedAt = System.currentTimeMillis()
             val parsed = when (val p = parseNtpCommand(cmd)) {
                 is NtpCommandParseResult.Error ->
                     return@withContext BulkCommandError(
@@ -838,17 +1625,50 @@ class BulkActionsRepository(
                         errorMessage = p.message,
                         isIpv6 = p.isIpv6,
                         isForcedIpv4 = p.isForcedIpv4,
+                        executedAtMs = startedAt,
+                        durationMs = 0L,
+                        telemetry = BulkCommandTelemetry(
+                            tool = "ntp",
+                            port = "123",
+                            protocol = BulkProtocol.UDP,
+                            networkType = networkType,
+                            errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                            returnedSummary = p.message,
+                            toolParameters = extractRawFlags(cmd.split(Regex("\\s+"))),
+                            invokedCommand = cmd,
+                            appliedGlobalParams = buildGlobalParamsList(isIpv6 = p.isIpv6, isForcedIpv4 = p.isForcedIpv4),
+                        ),
                     )
                 is NtpCommandParseResult.Success -> p
             }
             val addressFamily = parsed.addressFamily
             val hasIpv6 = parsed.isIpv6
             val forcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(parsed.server, addressFamily)
+            val toolParams = extractToolParametersExcludingHost(cmd, parsed.server)
             try {
-                checkDeviceAddressFamily(name, cmd, addressFamily)?.let { return@withContext it }
+                checkDeviceAddressFamily(
+                    name = name,
+                    cmd = cmd,
+                    addressFamily = addressFamily,
+                    tool = "ntp",
+                    hostname = parsed.server,
+                    port = parsed.port.toString(),
+                    protocol = BulkProtocol.UDP,
+                    networkType = networkType,
+                    toolParameters = toolParams,
+                    executedAtMs = startedAt,
+                )?.let { return@withContext it }
 
                 val t0 = System.currentTimeMillis()
                 val scopedResolver = scopedHostResolver(parsed.dnsServerSpec, timeoutMs)
+                val activeDns = scopedResolver.safeActiveDnsServer()
+                val literalAddr = DnsResolutionHelper.parseLiteralAddress(parsed.server)
+                val inheritedDns = if (parsed.dnsServerSpec == null && literalAddr == null) activeDns else null
+                val globalParams = buildGlobalParamsList(
+                    isIpv6 = hasIpv6,
+                    isForcedIpv4 = forcedIpv4,
+                    inheritedDns = inheritedDns,
+                )
                 val repo = if (ntpRepo != null && parsed.dnsServerSpec == null && bulkDnsServer == null) {
                     ntpRepo
                 } else {
@@ -859,13 +1679,14 @@ class BulkActionsRepository(
                     DnsAddressFamily.IPV4_ONLY -> repo.query(parsed.server, parsed.port, DnsAddressFamily.IPV4_ONLY)
                     DnsAddressFamily.SYSTEM -> repo.query(parsed.server, parsed.port, false)
                 }
-                val duration = System.currentTimeMillis() - t0
+                val duration = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
 
                 val lines = buildList {
                     add("[${timestampFmt.format(LocalDateTime.now())}] $cmd")
                     when (result) {
                         is NtpResult.Success -> {
                             add("[${timestampFmt.format(LocalDateTime.now())}] Status: SUCCESS (${duration}ms)")
+                            result.resolvedIp?.takeIf { it.isNotBlank() }?.let { add("  Resolved IP:  $it") }
                             add("  Server Time:  ${result.serverTime}")
                             add("  Clock Offset: ${result.offsetMs} ms")
                             add("  Round-Trip:   ${result.delayMs} ms")
@@ -891,19 +1712,159 @@ class BulkActionsRepository(
                 }
 
                 when (result) {
-                    is NtpResult.Success -> BulkCommandSuccess(name, cmd, lines, duration, isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4)
-                    else -> BulkCommandError(name, cmd, lines.lastOrNull() ?: ERROR_UNKNOWN, isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4)
-                 }
+                    is NtpResult.Success -> BulkCommandSuccess(
+                        commandName = name,
+                        command = cmd,
+                        outputLines = lines,
+                        durationMs = duration,
+                        isIpv6 = hasIpv6,
+                        isForcedIpv4 = forcedIpv4,
+                        executedAtMs = startedAt,
+                        telemetry = BulkCommandTelemetry(
+                            tool = "ntp",
+                            hostname = parsed.server,
+                            resolvedIp = result.resolvedIp.orEmpty(),
+                            port = parsed.port.toString(),
+                            protocol = BulkProtocol.UDP,
+                            networkType = networkType,
+                            errorStates = emptyList(),
+                            returnedSummary = "offset=${result.offsetMs}ms rtt=${result.delayMs}ms",
+                            toolParameters = toolParams,
+                            invokedCommand = cmd,
+                            appliedGlobalParams = globalParams,
+                        ),
+                    )
+                    is NtpResult.DnsFailure -> {
+                        val errState = classifyDnsMessageError(result.detail, result.noAaaaRecord, result.noARecord)
+                        val errMsg = lines.lastOrNull() ?: ERROR_UNKNOWN
+                        BulkCommandError(
+                            commandName = name,
+                            command = cmd,
+                            errorMessage = errMsg,
+                            isIpv6 = hasIpv6,
+                            isForcedIpv4 = forcedIpv4,
+                            executedAtMs = startedAt,
+                            durationMs = duration,
+                            telemetry = BulkCommandTelemetry(
+                                tool = "ntp",
+                                hostname = parsed.server,
+                                port = parsed.port.toString(),
+                                protocol = BulkProtocol.UDP,
+                                networkType = networkType,
+                                errorStates = listOf(errState.name),
+                                returnedSummary = result.detail ?: errMsg,
+                                toolParameters = toolParams,
+                                invokedCommand = cmd,
+                                appliedGlobalParams = globalParams,
+                            ),
+                        )
+                    }
+                    is NtpResult.Timeout -> BulkCommandError(
+                        commandName = name,
+                        command = cmd,
+                        errorMessage = lines.lastOrNull() ?: "TIMEOUT",
+                        isIpv6 = hasIpv6,
+                        isForcedIpv4 = forcedIpv4,
+                        executedAtMs = startedAt,
+                        durationMs = duration,
+                        telemetry = BulkCommandTelemetry(
+                            tool = "ntp",
+                            hostname = parsed.server,
+                            port = parsed.port.toString(),
+                            protocol = BulkProtocol.UDP,
+                            networkType = networkType,
+                            errorStates = listOf(BulkErrorState.READ_TIMEOUT.name),
+                            returnedSummary = "TIMEOUT - ${result.host}",
+                            toolParameters = toolParams,
+                            invokedCommand = cmd,
+                            appliedGlobalParams = globalParams,
+                        ),
+                    )
+                    is NtpResult.NoNetwork -> BulkCommandError(
+                        commandName = name,
+                        command = cmd,
+                        errorMessage = lines.lastOrNull() ?: "NO NETWORK",
+                        isIpv6 = hasIpv6,
+                        isForcedIpv4 = forcedIpv4,
+                        executedAtMs = startedAt,
+                        durationMs = duration,
+                        telemetry = BulkCommandTelemetry(
+                            tool = "ntp",
+                            hostname = parsed.server,
+                            port = parsed.port.toString(),
+                            protocol = BulkProtocol.UDP,
+                            networkType = networkType,
+                            errorStates = listOf(BulkErrorState.NO_NETWORK.name),
+                            returnedSummary = "NO NETWORK",
+                            toolParameters = toolParams,
+                            invokedCommand = cmd,
+                            appliedGlobalParams = globalParams,
+                        ),
+                    )
+                    is NtpResult.Error -> {
+                        val errState = classifyGenericNetworkError(result.message)
+                        BulkCommandError(
+                            commandName = name,
+                            command = cmd,
+                            errorMessage = lines.lastOrNull() ?: result.message,
+                            isIpv6 = hasIpv6,
+                            isForcedIpv4 = forcedIpv4,
+                            executedAtMs = startedAt,
+                            durationMs = duration,
+                            telemetry = BulkCommandTelemetry(
+                                tool = "ntp",
+                                hostname = parsed.server,
+                                port = parsed.port.toString(),
+                                protocol = BulkProtocol.UDP,
+                                networkType = networkType,
+                                errorStates = listOf(errState.name),
+                                returnedSummary = result.message,
+                                toolParameters = toolParams,
+                                invokedCommand = cmd,
+                                appliedGlobalParams = globalParams,
+                            ),
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN, isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4)
+                val errMsg = e.message ?: ERROR_UNKNOWN
+                BulkCommandError(
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = errMsg,
+                    isIpv6 = hasIpv6,
+                    isForcedIpv4 = forcedIpv4,
+                    executedAtMs = startedAt,
+                    durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+                    telemetry = BulkCommandTelemetry(
+                        tool = "ntp",
+                        hostname = parsed.server,
+                        port = parsed.port.toString(),
+                        protocol = BulkProtocol.UDP,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.EXECUTION_ERROR.name),
+                        returnedSummary = errMsg,
+                        toolParameters = toolParams,
+                        invokedCommand = cmd,
+                        appliedGlobalParams = buildGlobalParamsList(isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4),
+                    ),
+                )
             }
         }
     }
 
     // ── port-scan (formerly nmap) ───────────────────────────────────────
 
-    private suspend fun executePortScan(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
+    private suspend fun executePortScan(
+        name: String,
+        cmd: String,
+        timeoutMs: Long?,
+        networkType: String = "Unknown",
+    ): BulkCommandResult {
         return withContext(Dispatchers.IO) {
+            val startedAt = System.currentTimeMillis()
             val parsed = when (val p = parsePortScanCommand(cmd)) {
                 is PortScanCommandParseResult.Error ->
                     return@withContext BulkCommandError(
@@ -912,6 +1873,18 @@ class BulkActionsRepository(
                         errorMessage = p.message,
                         isIpv6 = p.isIpv6,
                         isForcedIpv4 = p.isForcedIpv4,
+                        executedAtMs = startedAt,
+                        durationMs = 0L,
+                        telemetry = BulkCommandTelemetry(
+                            tool = "port-scan",
+                            protocol = BulkProtocol.TCP,
+                            networkType = networkType,
+                            errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                            returnedSummary = p.message,
+                            toolParameters = extractRawFlags(cmd.split(Regex("\\s+"))),
+                            invokedCommand = cmd,
+                            appliedGlobalParams = buildGlobalParamsList(isIpv6 = p.isIpv6, isForcedIpv4 = p.isForcedIpv4),
+                        ),
                     )
                 is PortScanCommandParseResult.Success -> p
             }
@@ -921,27 +1894,88 @@ class BulkActionsRepository(
             val forcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(host, addressFamily)
             val ports = parsed.ports
             val protocol = parsed.protocol
+            val bulkProtocol = if (protocol == PortScannerProtocol.UDP) BulkProtocol.UDP else BulkProtocol.TCP
             val connectTimeout = parsed.connectTimeoutMs
+            val toolParams = extractToolParametersExcludingHost(cmd, host)
             try {
-                checkDeviceAddressFamily(name, cmd, addressFamily)?.let { return@withContext it }
+                checkDeviceAddressFamily(
+                    name = name,
+                    cmd = cmd,
+                    addressFamily = addressFamily,
+                    tool = "port-scan",
+                    hostname = host,
+                    port = parsed.canonicalPortsSpec,
+                    protocol = bulkProtocol,
+                    networkType = networkType,
+                    toolParameters = toolParams,
+                    executedAtMs = startedAt,
+                )?.let { return@withContext it }
 
                 val t0 = System.currentTimeMillis()
                 val scopedResolver = scopedHostResolver(parsed.dnsServerSpec, timeoutMs)
+                val activeDns = scopedResolver.safeActiveDnsServer()
+                val literalAddr = DnsResolutionHelper.parseLiteralAddress(host)
+                val inheritedDns = if (parsed.dnsServerSpec == null && literalAddr == null) activeDns else null
+                val globalParams = buildGlobalParamsList(
+                    isIpv6 = hasIpv6,
+                    isForcedIpv4 = forcedIpv4,
+                    inheritedDns = inheritedDns,
+                )
 
                 // Resolve host before scanning (explicitly AAAA-only when --ipv6, A-only when --ipv4)
                 val resolvedAddr = try {
                     scopedResolver.resolve(host, addressFamily)
                 } catch (e: NoIpv4NetworkException) {
-                    return@withContext deviceAddressFamilyMissingError(name, cmd, DnsAddressFamily.IPV4_ONLY)
+                    return@withContext deviceAddressFamilyMissingError(
+                        name = name,
+                        cmd = cmd,
+                        addressFamily = DnsAddressFamily.IPV4_ONLY,
+                        tool = "port-scan",
+                        hostname = host,
+                        port = parsed.canonicalPortsSpec,
+                        protocol = bulkProtocol,
+                        networkType = networkType,
+                        toolParameters = toolParams,
+                        executedAtMs = startedAt,
+                        durationMs = (System.currentTimeMillis() - t0).coerceAtLeast(0L),
+                    )
                 } catch (e: NoIpv6NetworkException) {
-                    return@withContext deviceAddressFamilyMissingError(name, cmd, DnsAddressFamily.IPV6_ONLY)
+                    return@withContext deviceAddressFamilyMissingError(
+                        name = name,
+                        cmd = cmd,
+                        addressFamily = DnsAddressFamily.IPV6_ONLY,
+                        tool = "port-scan",
+                        hostname = host,
+                        port = parsed.canonicalPortsSpec,
+                        protocol = bulkProtocol,
+                        networkType = networkType,
+                        toolParameters = toolParams,
+                        executedAtMs = startedAt,
+                        durationMs = (System.currentTimeMillis() - t0).coerceAtLeast(0L),
+                    )
                 } catch (e: UnknownHostException) {
+                    val errState = classifyUnknownHostException(e)
+                    val errMsg = e.message ?: ERROR_UNKNOWN_HOST
                     return@withContext BulkCommandError(
                         commandName = name,
                         command = cmd,
-                        errorMessage = e.message ?: ERROR_UNKNOWN_HOST,
+                        errorMessage = errMsg,
                         isIpv6 = hasIpv6,
                         isForcedIpv4 = forcedIpv4,
+                        executedAtMs = startedAt,
+                        durationMs = (System.currentTimeMillis() - t0).coerceAtLeast(0L),
+                        telemetry = BulkCommandTelemetry(
+                            tool = "port-scan",
+                            hostname = host,
+                            port = parsed.canonicalPortsSpec,
+                            protocol = bulkProtocol,
+                            networkType = networkType,
+                            errorStates = listOf(errState.name),
+                            returnedSummary = errMsg,
+                            toolParameters = toolParams,
+                            invokedCommand = cmd,
+                            appliedGlobalParams = globalParams,
+                        ),
                     )
                 }
 
@@ -953,6 +1987,7 @@ class BulkActionsRepository(
                 val chunks = ports.chunked(concurrencyLimit)
 
                 for (chunk in chunks) {
+                    ensureActive()
                     val deferreds = chunk.map { port ->
                         async {
                             val isOpen = if (protocol == PortScannerProtocol.TCP) {
@@ -992,51 +2027,156 @@ class BulkActionsRepository(
                 }
                 openPorts.sort()
 
-                val duration = System.currentTimeMillis() - t0
+                val duration = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
                 val lines = buildList {
                     add("[${timestampFmt.format(LocalDateTime.now())}] $cmd")
                     if (openPorts.isEmpty()) {
                         add("[${timestampFmt.format(LocalDateTime.now())}] Status: CLOSED (${duration}ms)")
                         add("  No open ports found.")
-                     } else {
+                    } else {
                         add("[${timestampFmt.format(LocalDateTime.now())}] Status: SUCCESS (${duration}ms)")
                         add("  Open ports: ${openPorts.joinToString(", ")}")
-                     }
-                 }
-                if (openPorts.isEmpty()) {
-                    BulkCommandClosed(name, cmd, lines, duration, isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4)
-                } else {
-                    BulkCommandSuccess(name, cmd, lines, duration, isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4)
+                    }
                 }
+                val resolvedIp = resolvedAddr.hostAddress.orEmpty()
+                if (openPorts.isEmpty()) {
+                    BulkCommandClosed(
+                        commandName = name,
+                        command = cmd,
+                        outputLines = lines,
+                        durationMs = duration,
+                        isIpv6 = hasIpv6,
+                        isForcedIpv4 = forcedIpv4,
+                        executedAtMs = startedAt,
+                        telemetry = BulkCommandTelemetry(
+                            tool = "port-scan",
+                            hostname = host,
+                            resolvedIp = resolvedIp,
+                            port = parsed.canonicalPortsSpec,
+                            protocol = bulkProtocol,
+                            networkType = networkType,
+                            errorStates = listOf(BulkErrorState.ALL_PORTS_CLOSED.name),
+                            returnedSummary = "No open ports (${parsed.canonicalPortsSpec})",
+                            toolParameters = toolParams,
+                            invokedCommand = cmd,
+                            appliedGlobalParams = globalParams,
+                        ),
+                    )
+                } else {
+                    BulkCommandSuccess(
+                        commandName = name,
+                        command = cmd,
+                        outputLines = lines,
+                        durationMs = duration,
+                        isIpv6 = hasIpv6,
+                        isForcedIpv4 = forcedIpv4,
+                        executedAtMs = startedAt,
+                        telemetry = BulkCommandTelemetry(
+                            tool = "port-scan",
+                            hostname = host,
+                            resolvedIp = resolvedIp,
+                            port = parsed.canonicalPortsSpec,
+                            protocol = bulkProtocol,
+                            networkType = networkType,
+                            errorStates = emptyList(),
+                            returnedSummary = "Open ports: ${openPorts.joinToString(", ")}",
+                            toolParameters = toolParams,
+                            invokedCommand = cmd,
+                            appliedGlobalParams = globalParams,
+                        ),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN, isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4)
+                val errMsg = e.message ?: ERROR_UNKNOWN
+                BulkCommandError(
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = errMsg,
+                    isIpv6 = hasIpv6,
+                    isForcedIpv4 = forcedIpv4,
+                    executedAtMs = startedAt,
+                    durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+                    telemetry = BulkCommandTelemetry(
+                        tool = "port-scan",
+                        hostname = host,
+                        port = parsed.canonicalPortsSpec,
+                        protocol = bulkProtocol,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.EXECUTION_ERROR.name),
+                        returnedSummary = errMsg,
+                        toolParameters = toolParams,
+                        invokedCommand = cmd,
+                        appliedGlobalParams = buildGlobalParamsList(isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4),
+                    ),
+                )
             }
         }
     }
 
     // ── checkcert ────────────────────────────────────────────────────────
 
-    private suspend fun executeCheckcert(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
+    private suspend fun executeCheckcert(
+        name: String,
+        cmd: String,
+        timeoutMs: Long?,
+        networkType: String = "Unknown",
+    ): BulkCommandResult {
         return withContext(Dispatchers.IO) {
-            val rawParts = cmd.split(Regex("\\s+"))
+            val startedAt = System.currentTimeMillis()
+            val rawParts = cmd.split(Regex("\\s+")).filter { it.isNotEmpty() }
             val dnsParsed = when (val d = extractDnsServerFlag(rawParts)) {
                 is DnsServerFlagParseResult.Success -> d
-                is DnsServerFlagParseResult.Error -> return@withContext BulkCommandError(name, cmd, d.message, isProxyfied = bulkProxyResolver != null)
+                is DnsServerFlagParseResult.Error -> return@withContext BulkCommandError(
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = d.message,
+                    isProxyfied = bulkProxyResolver != null,
+                    executedAtMs = startedAt,
+                    durationMs = 0L,
+                    telemetry = BulkCommandTelemetry(
+                        tool = "checkcert",
+                        port = "443",
+                        protocol = BulkProtocol.TLS,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                        returnedSummary = d.message,
+                        toolParameters = extractRawFlags(rawParts),
+                        invokedCommand = cmd,
+                    ),
+                )
             }
             val (addressFamily, parts) = extractAddressFamilyFlags(dnsParsed.cleanParts)
             if (addressFamily == null) {
-                return@withContext BulkCommandError(name, cmd, ERROR_CONFLICTING_IP_FAMILY)
+                return@withContext BulkCommandError(
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = ERROR_CONFLICTING_IP_FAMILY,
+                    executedAtMs = startedAt,
+                    durationMs = 0L,
+                    telemetry = BulkCommandTelemetry(
+                        tool = "checkcert",
+                        port = "443",
+                        protocol = BulkProtocol.TLS,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                        returnedSummary = ERROR_CONFLICTING_IP_FAMILY,
+                        toolParameters = extractRawFlags(rawParts),
+                        invokedCommand = cmd,
+                    ),
+                )
             }
             val hasIpv6 = addressFamily == DnsAddressFamily.IPV6_ONLY
             var forcedIpv4 = false
+            var host = ""
+            var port = 443
+            var toolParams = ""
             try {
-                checkDeviceAddressFamily(name, cmd, addressFamily)?.let { return@withContext it }
-
-                val t0 = System.currentTimeMillis()
-                // Parse: checkcert -p port [-t timeout] host
+                // Parse: checkcert [-p port] [-t timeout] [--ipv4|--ipv6] [--dns-server ip[:port]] host
                 val portIdx = parts.indexOfFirst { it == "-p" }
-                val port = if (portIdx >= 0) parts.getOrNull(portIdx + 1)?.toIntOrNull() ?: 443 else 443
-                val host = run {
+                port = if (portIdx >= 0) parts.getOrNull(portIdx + 1)?.toIntOrNull() ?: 443 else 443
+                val extractedHost = run {
                     var i = 1
                     val valueFlags = setOf("-p", "-t")
                     while (i < parts.size) {
@@ -1044,11 +2184,56 @@ class BulkActionsRepository(
                         else if (parts[i].startsWith("-")) i++
                         else break
                     }
-                    parts.getOrNull(i) ?: parts.last()
+                    parts.getOrNull(i)
                 }
+                if (extractedHost.isNullOrBlank() || isFlagLikeHost(extractedHost)) {
+                    val msg = if (extractedHost != null && isFlagLikeHost(extractedHost)) {
+                        "Invalid host '$extractedHost': host must not start with '-'"
+                    } else {
+                        "Missing target host for checkcert"
+                    }
+                    return@withContext BulkCommandError(
+                        commandName = name,
+                        command = cmd,
+                        errorMessage = msg,
+                        isProxyfied = bulkProxyResolver != null,
+                        isIpv6 = hasIpv6,
+                        executedAtMs = startedAt,
+                        durationMs = 0L,
+                        telemetry = BulkCommandTelemetry(
+                            tool = "checkcert",
+                            port = port.toString(),
+                            protocol = BulkProtocol.TLS,
+                            networkType = networkType,
+                            errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                            returnedSummary = msg,
+                            toolParameters = extractRawFlags(rawParts),
+                            invokedCommand = cmd,
+                        ),
+                    )
+                }
+                host = extractedHost
+                toolParams = extractToolParametersExcludingHost(cmd, host)
                 forcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(host, addressFamily)
 
+                checkDeviceAddressFamily(
+                    name = name,
+                    cmd = cmd,
+                    addressFamily = addressFamily,
+                    tool = "checkcert",
+                    hostname = host,
+                    port = port.toString(),
+                    protocol = BulkProtocol.TLS,
+                    networkType = networkType,
+                    toolParameters = toolParams,
+                    executedAtMs = startedAt,
+                    isProxyfied = bulkProxyResolver != null,
+                )?.let { return@withContext it }
+
+                val t0 = System.currentTimeMillis()
                 val scopedResolver = scopedHostResolver(dnsParsed.spec, timeoutMs)
+                val activeDns = scopedResolver.safeActiveDnsServer()
+                val literalAddr = DnsResolutionHelper.parseLiteralAddress(host)
                 val effectiveProxy = scopedProxyResolver(dnsParsed.spec, scopedResolver)
                 val repo = if (certRepo != null && dnsParsed.spec == null && bulkDnsServer == null && effectiveProxy == null) {
                     certRepo
@@ -1056,24 +2241,57 @@ class BulkActionsRepository(
                     HttpsCertRepository(proxyResolver = effectiveProxy, hostResolver = scopedResolver)
                 }
                 val result = repo.fetchCertificate(host, port, addressFamily)
-                val duration = System.currentTimeMillis() - t0
+                val duration = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
+
+                val isProxyfied = (bulkProxyResolver != null) || result.isProxyfied
+                val inheritedDns = if (dnsParsed.spec == null && literalAddr == null && !isProxyfied) activeDns else null
+                val globalParams = buildGlobalParamsList(
+                    isIpv6 = hasIpv6,
+                    isForcedIpv4 = forcedIpv4,
+                    inheritedDns = inheritedDns,
+                    isProxyfied = isProxyfied,
+                    proxyTarget = result.proxyTarget,
+                    logProxy = bulkLogProxy && isProxyfied,
+                )
 
                 val lines = mutableListOf<String>()
                 var warningResult: BulkCommandWarning? = null
+                var resolvedIp = if (isProxyfied) "via-proxy" else ""
+                var errorStates: List<String> = emptyList()
+                var returnedSummary = ""
+
                 lines.add("[${timestampFmt.format(LocalDateTime.now())}] $cmd")
                 when (result) {
                     is HttpsCertResult.Success -> {
-                        lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: SUCCESS (${duration}ms)")
-                        lines.add("  Subject: CN=${result.info.subject.cn}")
-                        lines.add("  Issuer: CN=${result.info.issuer.cn}")
-                        lines.add("  Valid: ${result.info.notBefore} to ${result.info.notAfter}")
-                        lines.add("  Days until expiry: ${result.info.daysUntilExpiry}")
-                        lines.add("  Serial: ${result.info.serialNumber}")
-                        lines.add("  SHA256: ${result.info.sha256Fingerprint}")
+                        val info = result.info
+                        resolvedIp = info.resolvedIp?.takeIf { it.isNotBlank() } ?: resolvedIp
+                        val isExpiringSoon = info.validityStatus == CertValidityStatus.EXPIRING_SOON ||
+                            info.daysUntilExpiry in 0..30
+                        if (isExpiringSoon) {
+                            lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: WARNING - EXPIRING SOON (${info.daysUntilExpiry}d left) (${duration}ms)")
+                            errorStates = listOf(BulkErrorState.CERT_EXPIRING_SOON.name)
+                            returnedSummary = "CN=${info.subject.cn ?: "(none)"} expiring soon (${info.daysUntilExpiry}d)"
+                        } else {
+                            lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: SUCCESS (${duration}ms)")
+                            returnedSummary = "CN=${info.subject.cn ?: "(none)"} valid (${info.daysUntilExpiry}d)"
                         }
-                    is HttpsCertResult.NoNetwork ->
+                        if (resolvedIp.isNotBlank()) lines.add("  Resolved IP: $resolvedIp")
+                        lines.add("  Subject: CN=${info.subject.cn}")
+                        lines.add("  Issuer: CN=${info.issuer.cn}")
+                        lines.add("  Valid: ${info.notBefore} to ${info.notAfter}")
+                        lines.add("  Days until expiry: ${info.daysUntilExpiry}")
+                        lines.add("  Serial: ${info.serialNumber}")
+                        lines.add("  SHA256: ${info.sha256Fingerprint}")
+                        if (isExpiringSoon) {
+                            warningResult = BulkCommandWarning(name, cmd, lines, duration)
+                        }
+                    }
+                    is HttpsCertResult.NoNetwork -> {
                         lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: NO NETWORK (${duration}ms)")
-                    is HttpsCertResult.HostnameUnresolved ->
+                        errorStates = listOf(BulkErrorState.NO_NETWORK.name)
+                        returnedSummary = "NO NETWORK"
+                    }
+                    is HttpsCertResult.HostnameUnresolved -> {
                         when {
                             result.detail != null ->
                                 lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: HOST UNRESOLVED - ${result.detail} (${duration}ms)")
@@ -1084,61 +2302,164 @@ class BulkActionsRepository(
                             else ->
                                 lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: HOST UNRESOLVED - ${result.host} (${duration}ms)")
                         }
-                    is HttpsCertResult.Timeout ->
+                        errorStates = listOf(classifyDnsMessageError(result.detail, result.noAaaaRecord, result.noARecord).name)
+                        returnedSummary = result.detail ?: "Host unresolved: ${result.host}"
+                    }
+                    is HttpsCertResult.Timeout -> {
                         lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: TIMEOUT - ${result.host} (${duration}ms)")
+                        errorStates = listOf(BulkErrorState.CONNECT_TIMEOUT.name)
+                        returnedSummary = "TIMEOUT - ${result.host}"
+                    }
                     is HttpsCertResult.CertExpired -> {
                         lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: CERT EXPIRED (${duration}ms)")
-                        result.chain.firstOrNull()?.let {
-                            lines.add("  Subject: CN=${it.subject.cn}")
-                            lines.add("  Expired: ${it.notAfter}")
-                            lines.add("  Days until expiry: ${it.daysUntilExpiry}")
-                            }
-                        warningResult = BulkCommandWarning(name, cmd, lines, duration)
+                        result.chain.firstOrNull()?.let { leaf ->
+                            resolvedIp = leaf.resolvedIp?.takeIf { it.isNotBlank() } ?: resolvedIp
+                            if (resolvedIp.isNotBlank()) lines.add("  Resolved IP: $resolvedIp")
+                            lines.add("  Subject: CN=${leaf.subject.cn}")
+                            lines.add("  Expired: ${leaf.notAfter}")
+                            lines.add("  Days until expiry: ${leaf.daysUntilExpiry}")
                         }
+                        errorStates = listOf(BulkErrorState.CERT_EXPIRED.name)
+                        returnedSummary = result.reason.ifBlank { "Certificate expired" }
+                        warningResult = BulkCommandWarning(name, cmd, lines, duration)
+                    }
                     is HttpsCertResult.UntrustedChain -> {
                         lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: UNTRUSTED - ${result.reason} (${duration}ms)")
+                        result.chain.firstOrNull()?.resolvedIp?.takeIf { it.isNotBlank() }?.let { ip ->
+                            resolvedIp = ip
+                            lines.add("  Resolved IP: $resolvedIp")
+                        }
                         result.chain.forEachIndexed { index, ci ->
                             val tag = when {
                                 index == 0 -> "[Leaf]"
                                 index == result.chain.size - 1 -> "[Root]"
                                 else -> "[Intermediate $index]"
-                               }
+                            }
                             lines.add("         $tag Subject: CN=${ci.subject.cn ?: "(none)"}")
                             lines.add("          Issuer:  CN=${ci.issuer.cn ?: "(none)"}")
                             lines.add("          Valid:          ${ci.notBefore} to ${ci.notAfter}")
                             lines.add("          SHA256:         ${ci.sha256Fingerprint}")
                             if (index < result.chain.size - 1) lines.add("               ---")
-                           }
-                        result.chain.firstOrNull()?.let { leaf ->
-                            lines.add("  Days until expiry: ${leaf.daysUntilExpiry}")
                         }
+                        val leaf = result.chain.firstOrNull()
+                        leaf?.let { lines.add("  Days until expiry: ${it.daysUntilExpiry}") }
+                        errorStates = buildList {
+                            add(BulkErrorState.CERT_UNTRUSTED.name)
+                            if (leaf != null && (leaf.validityStatus == CertValidityStatus.EXPIRED || leaf.daysUntilExpiry < 0)) {
+                                add(BulkErrorState.CERT_EXPIRED.name)
+                            } else if (leaf != null && (leaf.validityStatus == CertValidityStatus.EXPIRING_SOON || leaf.daysUntilExpiry in 0..30)) {
+                                add(BulkErrorState.CERT_EXPIRING_SOON.name)
+                            }
+                        }
+                        returnedSummary = "UNTRUSTED: ${result.reason}"
                         warningResult = BulkCommandWarning(name, cmd, lines, duration)
-                         }
-                    is HttpsCertResult.Error ->
-                        lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: ERROR - ${result.message} (${duration}ms)")
-                    is HttpsCertResult.ProxyError ->
-                        lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: PROXY ERROR - ${result.reason} (${duration}ms)")
-                    is HttpsCertResult.NoIpv6Network ->
-                        lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: ERROR - ${result.message} (${duration}ms)")
-                    is HttpsCertResult.NoIpv4Network ->
-                        lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: ERROR - ${result.message} (${duration}ms)")
                     }
+                    is HttpsCertResult.Error -> {
+                        lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: ERROR - ${result.message} (${duration}ms)")
+                        errorStates = listOf(classifyTlsOrNetworkError(result.message).name)
+                        returnedSummary = result.message
+                    }
+                    is HttpsCertResult.ProxyError -> {
+                        lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: PROXY ERROR - ${result.reason} (${duration}ms)")
+                        errorStates = listOf(BulkErrorState.PROXY_PAC_ERROR.name)
+                        returnedSummary = "PROXY ERROR: ${result.reason}"
+                    }
+                    is HttpsCertResult.NoIpv6Network -> {
+                        lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: ERROR - ${result.message} (${duration}ms)")
+                        errorStates = listOf(BulkErrorState.NO_IPV6_NETWORK.name)
+                        returnedSummary = result.message
+                    }
+                    is HttpsCertResult.NoIpv4Network -> {
+                        lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: ERROR - ${result.message} (${duration}ms)")
+                        errorStates = listOf(BulkErrorState.NO_IPV4_NETWORK.name)
+                        returnedSummary = result.message
+                    }
+                }
 
-                val isProxyfied = bulkProxyResolver != null
+                val telemetry = BulkCommandTelemetry(
+                    tool = "checkcert",
+                    hostname = host,
+                    resolvedIp = resolvedIp,
+                    port = port.toString(),
+                    protocol = BulkProtocol.TLS,
+                    networkType = networkType,
+                    errorStates = errorStates,
+                    returnedSummary = returnedSummary,
+                    toolParameters = toolParams,
+                    invokedCommand = cmd,
+                    appliedGlobalParams = globalParams,
+                )
+
                 when {
-                    warningResult != null -> warningResult.copy(isProxyfied = isProxyfied, isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4)
-                    result is HttpsCertResult.Success -> BulkCommandSuccess(name, cmd, lines, duration, isProxyfied = isProxyfied, isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4)
-                    else -> BulkCommandError(name, cmd, lines.lastOrNull() ?: ERROR_UNKNOWN, isProxyfied = isProxyfied, isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4)
-                 }
-             } catch (e: Exception) {
-                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN, isProxyfied = bulkProxyResolver != null, isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4)
+                    warningResult != null -> warningResult.copy(
+                        isProxyfied = isProxyfied,
+                        isIpv6 = hasIpv6,
+                        isForcedIpv4 = forcedIpv4,
+                        executedAtMs = startedAt,
+                        telemetry = telemetry,
+                    )
+                    result is HttpsCertResult.Success -> BulkCommandSuccess(
+                        commandName = name,
+                        command = cmd,
+                        outputLines = lines,
+                        durationMs = duration,
+                        isProxyfied = isProxyfied,
+                        isIpv6 = hasIpv6,
+                        isForcedIpv4 = forcedIpv4,
+                        executedAtMs = startedAt,
+                        telemetry = telemetry,
+                    )
+                    else -> BulkCommandError(
+                        commandName = name,
+                        command = cmd,
+                        errorMessage = lines.lastOrNull() ?: ERROR_UNKNOWN,
+                        isProxyfied = isProxyfied,
+                        isIpv6 = hasIpv6,
+                        isForcedIpv4 = forcedIpv4,
+                        executedAtMs = startedAt,
+                        durationMs = duration,
+                        telemetry = telemetry,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val errMsg = e.message ?: ERROR_UNKNOWN
+                BulkCommandError(
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = errMsg,
+                    isProxyfied = bulkProxyResolver != null,
+                    isIpv6 = hasIpv6,
+                    isForcedIpv4 = forcedIpv4,
+                    executedAtMs = startedAt,
+                    durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+                    telemetry = BulkCommandTelemetry(
+                        tool = "checkcert",
+                        hostname = host,
+                        port = port.toString(),
+                        protocol = BulkProtocol.TLS,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.EXECUTION_ERROR.name),
+                        returnedSummary = errMsg,
+                        toolParameters = toolParams,
+                        invokedCommand = cmd,
+                        appliedGlobalParams = buildGlobalParamsList(isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4),
+                    ),
+                )
             }
         }
     }
 
     // ── curl ────────────────────────────────────────────────────────────
 
-    private suspend fun executeCurl(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
+    private suspend fun executeCurl(
+        name: String,
+        cmd: String,
+        timeoutMs: Long?,
+        networkType: String = "Unknown",
+    ): BulkCommandResult {
+        val startedAt = System.currentTimeMillis()
         val displayCmd = SensitiveHeaderHelper.maskCurlCommand(cmd)
         val defaultMaxSec = ((timeoutMs ?: 30_000L) / 1000L).toInt().coerceAtLeast(1)
         val parsed = when (val p = BulkCurlCommandParser.parse(cmd, defaultMaxSec)) {
@@ -1148,18 +2469,46 @@ class BulkActionsRepository(
                     command = displayCmd,
                     errorMessage = p.message,
                     isProxyfied = bulkProxyResolver != null,
+                    executedAtMs = startedAt,
+                    durationMs = 0L,
+                    telemetry = BulkCommandTelemetry(
+                        tool = "curl",
+                        protocol = BulkProtocol.HTTPS,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                        returnedSummary = p.message,
+                        toolParameters = extractToolParametersForCurl(displayCmd),
+                        invokedCommand = displayCmd,
+                    ),
                 )
             is BulkCurlParseResult.Success -> p
         }
 
         val request = parsed.request
+        val effectivePort = request.port ?: if (request.https) 443 else 80
+        val effectiveProtocol = if (request.https) BulkProtocol.HTTPS else BulkProtocol.HTTP
+        val toolParams = extractToolParametersForCurl(displayCmd, request.path)
         val fallbackForcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(request.host, request.effectiveDnsFamily)
         return withContext(Dispatchers.IO) {
             try {
-                checkDeviceAddressFamily(name, displayCmd, request.effectiveDnsFamily)?.let { return@withContext it }
+                checkDeviceAddressFamily(
+                    name = name,
+                    cmd = displayCmd,
+                    addressFamily = request.effectiveDnsFamily,
+                    tool = "curl",
+                    hostname = request.host,
+                    port = effectivePort.toString(),
+                    protocol = effectiveProtocol,
+                    networkType = networkType,
+                    toolParameters = toolParams,
+                    executedAtMs = startedAt,
+                    isProxyfied = bulkProxyResolver != null,
+                )?.let { return@withContext it }
 
                 val cmdFlagSpec = request.dnsServer?.let { DnsServerSpec.parse(it, DnsServerSource.COMMAND_FLAG) }
                 val scopedResolver = scopedHostResolver(cmdFlagSpec, timeoutMs)
+                val activeDns = scopedResolver.safeActiveDnsServer()
+                val literalAddr = DnsResolutionHelper.parseLiteralAddress(request.host)
                 val effectiveProxy = scopedProxyResolver(cmdFlagSpec, scopedResolver)
                 val repo = if (curlRepo != null && cmdFlagSpec == null && bulkDnsServer == null && effectiveProxy == null) {
                     curlRepo
@@ -1173,6 +2522,8 @@ class BulkActionsRepository(
                 } else {
                     (bulkProxyResolver != null) || result.proxyUsed
                 }
+                val proxyBypassed = result.proxyBypassedByResolve ||
+                    (bulkProxyResolver != null && request.resolveRules.isNotEmpty() && !result.proxyUsed)
                 val isIpv6 = if (request.resolveRules.isNotEmpty()) {
                     result.isIpv6
                 } else {
@@ -1183,6 +2534,28 @@ class BulkActionsRepository(
                 } else {
                     fallbackForcedIpv4
                 }
+                val inheritedDns = if (
+                    cmdFlagSpec == null &&
+                    literalAddr == null &&
+                    !isProxyfied &&
+                    request.resolveRules.isEmpty()
+                ) {
+                    activeDns
+                } else {
+                    null
+                }
+                val globalParams = buildGlobalParamsList(
+                    isIpv6 = isIpv6,
+                    isForcedIpv4 = isForcedIpv4,
+                    inheritedDns = inheritedDns,
+                    isProxyfied = isProxyfied,
+                    proxyTarget = result.proxyTarget,
+                    proxyBypassedByResolve = proxyBypassed,
+                    logProxy = bulkLogProxy && (isProxyfied || bulkProxyResolver != null),
+                )
+                val resolvedIp = result.resolvedIp
+                    ?: result.resolveOverrideIp
+                    ?: if (isProxyfied) "via-proxy" else ""
                 val formattedLines = BulkCurlCommandParser.formatLinesForBulk(result)
 
                 if (result.curlExitCode != 0) {
@@ -1191,6 +2564,9 @@ class BulkActionsRepository(
                     } else {
                         "curl (${result.curlExitCode}) failed"
                     }
+                    val firstErrorLine = result.lines.lastOrNull { it.kind == CurlLineKind.ERROR }?.text
+                        ?: formattedLines.lastOrNull()
+                        ?: errText
                     return@withContext BulkCommandError(
                         commandName = name,
                         command = displayCmd,
@@ -1198,18 +2574,37 @@ class BulkActionsRepository(
                         isProxyfied = isProxyfied,
                         isIpv6 = isIpv6,
                         isForcedIpv4 = isForcedIpv4,
+                        executedAtMs = startedAt,
+                        durationMs = result.durationMs,
+                        telemetry = BulkCommandTelemetry(
+                            tool = "curl",
+                            hostname = request.host,
+                            resolvedIp = resolvedIp,
+                            port = effectivePort.toString(),
+                            protocol = effectiveProtocol,
+                            networkType = networkType,
+                            errorStates = classifyCurlError(result),
+                            returnedSummary = firstErrorLine,
+                            toolParameters = toolParams,
+                            invokedCommand = displayCmd,
+                            appliedGlobalParams = globalParams,
+                        ),
                     )
                 }
 
-                val hasWarning = (result.httpStatus ?: 0) >= 400 ||
-                    result.tlsBypassedWarning ||
-                    parsed.secureConflictWarning != null
+                val httpStatus = result.httpStatus ?: 0
+                val warningErrorStates = buildList {
+                    if (parsed.secureConflictWarning != null) add(BulkErrorState.SCHEME_CONFLICT_HTTP.name)
+                    if (result.tlsBypassedWarning) add(BulkErrorState.TLS_BYPASSED_INSECURE.name)
+                    if (httpStatus >= 400) add(BulkErrorState.httpCode(httpStatus))
+                }
+                val hasWarning = warningErrorStates.isNotEmpty()
 
                 val statusText = when {
                     parsed.secureConflictWarning != null -> "WARNING (${result.durationMs}ms)"
                     result.tlsBypassedWarning -> "WARNING - TLS bypassed with -k (${result.durationMs}ms)"
-                    (result.httpStatus ?: 0) >= 400 -> "WARNING - HTTP ${result.httpStatus} (${result.durationMs}ms)"
-                    else -> "SUCCESS - HTTP ${result.httpStatus ?: 0} (${result.durationMs}ms)"
+                    httpStatus >= 400 -> "WARNING - HTTP $httpStatus (${result.durationMs}ms)"
+                    else -> "SUCCESS - HTTP $httpStatus (${result.durationMs}ms)"
                 }
 
                 val lines = buildList {
@@ -1222,6 +2617,25 @@ class BulkActionsRepository(
                     addAll(formattedLines)
                 }
 
+                val summary = buildString {
+                    append("HTTP $httpStatus")
+                    if (result.tlsBypassedWarning) append(" (TLS bypassed -k)")
+                    if (parsed.secureConflictWarning != null) append(" (--secure on http://)")
+                }
+                val telemetry = BulkCommandTelemetry(
+                    tool = "curl",
+                    hostname = request.host,
+                    resolvedIp = resolvedIp,
+                    port = effectivePort.toString(),
+                    protocol = effectiveProtocol,
+                    networkType = networkType,
+                    errorStates = warningErrorStates,
+                    returnedSummary = summary,
+                    toolParameters = toolParams,
+                    invokedCommand = displayCmd,
+                    appliedGlobalParams = globalParams,
+                )
+
                 if (hasWarning) {
                     BulkCommandWarning(
                         commandName = name,
@@ -1231,6 +2645,8 @@ class BulkActionsRepository(
                         isProxyfied = isProxyfied,
                         isIpv6 = isIpv6,
                         isForcedIpv4 = isForcedIpv4,
+                        executedAtMs = startedAt,
+                        telemetry = telemetry,
                     )
                 } else {
                     BulkCommandSuccess(
@@ -1241,18 +2657,38 @@ class BulkActionsRepository(
                         isProxyfied = isProxyfied,
                         isIpv6 = isIpv6,
                         isForcedIpv4 = isForcedIpv4,
+                        executedAtMs = startedAt,
+                        telemetry = telemetry,
                     )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                val errMsg = e.message ?: ERROR_UNKNOWN
                 BulkCommandError(
                     commandName = name,
                     command = displayCmd,
-                    errorMessage = e.message ?: ERROR_UNKNOWN,
+                    errorMessage = errMsg,
                     isProxyfied = bulkProxyResolver != null,
                     isIpv6 = request.forceIpv6,
                     isForcedIpv4 = fallbackForcedIpv4,
+                    executedAtMs = startedAt,
+                    durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+                    telemetry = BulkCommandTelemetry(
+                        tool = "curl",
+                        hostname = request.host,
+                        port = effectivePort.toString(),
+                        protocol = effectiveProtocol,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.EXECUTION_ERROR.name),
+                        returnedSummary = errMsg,
+                        toolParameters = toolParams,
+                        invokedCommand = displayCmd,
+                        appliedGlobalParams = buildGlobalParamsList(
+                            isIpv6 = request.forceIpv6,
+                            isForcedIpv4 = fallbackForcedIpv4,
+                        ),
+                    ),
                 )
             }
         }
@@ -1260,14 +2696,31 @@ class BulkActionsRepository(
 
     // ── device-info ─────────────────────────────────────────────────────
 
-    private suspend fun executeDeviceInfo(name: String, cmd: String): BulkCommandResult {
+    private suspend fun executeDeviceInfo(
+        name: String,
+        cmd: String,
+        networkType: String = "Unknown",
+    ): BulkCommandResult {
         return withContext(Dispatchers.IO) {
-            val parts = cmd.trim().split(Regex("\\s+"))
+            val startedAt = System.currentTimeMillis()
+            val parts = cmd.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
             if (parts.any { it == "--dns-server" || it.startsWith("--dns-server=") }) {
+                val msg = "--dns-server is not supported for 'device-info'"
                 return@withContext BulkCommandError(
-                    name,
-                    cmd,
-                    "--dns-server is not supported for 'device-info'",
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = msg,
+                    executedAtMs = startedAt,
+                    durationMs = 0L,
+                    telemetry = BulkCommandTelemetry(
+                        tool = "device-info",
+                        protocol = BulkProtocol.LOCAL,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                        returnedSummary = msg,
+                        toolParameters = extractRawFlags(parts),
+                        invokedCommand = cmd,
+                    ),
                 )
             }
             try {
@@ -1275,7 +2728,7 @@ class BulkActionsRepository(
                 val repo = SystemInfoRepository(context)
                 val di = repo.getDeviceInfo()
                 val activeDnsOverride = bulkDnsServer ?: hostResolver.safeActiveDnsServer()
-                val dur = System.currentTimeMillis() - t0
+                val dur = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
 
                 val lines = buildList {
                     add("[${timestampFmt.format(LocalDateTime.now())}] $cmd")
@@ -1314,17 +2767,56 @@ class BulkActionsRepository(
                     add("  CPU ABI: ${di.cpuAbi?.joinToString(", ") ?: "N/A"}")
                     add("  Active Network: ${di.activeNetworkType ?: "N/A"}")
                 }
-                BulkCommandSuccess(name, cmd, lines, dur)
+                val summary = "${di.deviceName} / Android ${di.androidVersion} (API ${di.apiLevel}) / ${di.activeNetworkType ?: "N/A"}"
+                BulkCommandSuccess(
+                    commandName = name,
+                    command = cmd,
+                    outputLines = lines,
+                    durationMs = dur,
+                    executedAtMs = startedAt,
+                    telemetry = BulkCommandTelemetry(
+                        tool = "device-info",
+                        protocol = BulkProtocol.LOCAL,
+                        networkType = networkType,
+                        errorStates = emptyList(),
+                        returnedSummary = summary,
+                        toolParameters = extractRawFlags(parts),
+                        invokedCommand = cmd,
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN)
+                val errMsg = e.message ?: ERROR_UNKNOWN
+                BulkCommandError(
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = errMsg,
+                    executedAtMs = startedAt,
+                    durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+                    telemetry = BulkCommandTelemetry(
+                        tool = "device-info",
+                        protocol = BulkProtocol.LOCAL,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.EXECUTION_ERROR.name),
+                        returnedSummary = errMsg,
+                        invokedCommand = cmd,
+                    ),
+                )
             }
         }
     }
 
     // ── tracert ─────────────────────────────────────────────────────────
 
-    private suspend fun executeTracert(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
+    private suspend fun executeTracert(
+        name: String,
+        cmd: String,
+        timeoutMs: Long?,
+        networkType: String = "Unknown",
+    ): BulkCommandResult {
         return withContext(Dispatchers.IO) {
+            val startedAt = System.currentTimeMillis()
             val parsed = when (val p = parseTracertCommand(cmd)) {
                 is TracertCommandParseResult.Error ->
                     return@withContext BulkCommandError(
@@ -1333,6 +2825,18 @@ class BulkActionsRepository(
                         errorMessage = p.message,
                         isIpv6 = p.isIpv6,
                         isForcedIpv4 = p.isForcedIpv4,
+                        executedAtMs = startedAt,
+                        durationMs = 0L,
+                        telemetry = BulkCommandTelemetry(
+                            tool = "tracert",
+                            protocol = if (p.isIpv6) BulkProtocol.ICMPV6 else BulkProtocol.ICMP,
+                            networkType = networkType,
+                            errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                            returnedSummary = p.message,
+                            toolParameters = extractRawFlags(cmd.split(Regex("\\s+"))),
+                            invokedCommand = cmd,
+                            appliedGlobalParams = buildGlobalParamsList(isIpv6 = p.isIpv6, isForcedIpv4 = p.isForcedIpv4),
+                        ),
                     )
                 is TracertCommandParseResult.Success -> p
             }
@@ -1341,26 +2845,86 @@ class BulkActionsRepository(
             val maxHops = parsed.maxHops
             val host = parsed.host
             val forcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(host, addressFamily)
+            val toolParams = extractToolParametersExcludingHost(cmd, host)
+            val baseProtocol = if (hasIpv6) BulkProtocol.ICMPV6 else BulkProtocol.ICMP
             try {
-                checkDeviceAddressFamily(name, cmd, addressFamily)?.let { return@withContext it }
+                checkDeviceAddressFamily(
+                    name = name,
+                    cmd = cmd,
+                    addressFamily = addressFamily,
+                    tool = "tracert",
+                    hostname = host,
+                    port = "",
+                    protocol = baseProtocol,
+                    networkType = networkType,
+                    toolParameters = toolParams,
+                    executedAtMs = startedAt,
+                )?.let { return@withContext it }
 
+                val t0 = System.currentTimeMillis()
                 val scopedResolver = scopedHostResolver(parsed.dnsServerSpec, timeoutMs)
                 val activeDns = scopedResolver.safeActiveDnsServer()
                 val literalAddr = DnsResolutionHelper.parseLiteralAddress(host)
+                val inheritedDns = if (parsed.dnsServerSpec == null && literalAddr == null) activeDns else null
+                val globalParams = buildGlobalParamsList(
+                    isIpv6 = hasIpv6,
+                    isForcedIpv4 = forcedIpv4,
+                    inheritedDns = inheritedDns,
+                )
+
                 val resolvedTarget = if (addressFamily != DnsAddressFamily.SYSTEM || literalAddr != null || activeDns != null) {
                     try {
                         scopedResolver.resolve(host, addressFamily)
                     } catch (e: NoIpv4NetworkException) {
-                        return@withContext deviceAddressFamilyMissingError(name, cmd, DnsAddressFamily.IPV4_ONLY)
+                        return@withContext deviceAddressFamilyMissingError(
+                            name = name,
+                            cmd = cmd,
+                            addressFamily = DnsAddressFamily.IPV4_ONLY,
+                            tool = "tracert",
+                            hostname = host,
+                            port = "",
+                            protocol = BulkProtocol.ICMP,
+                            networkType = networkType,
+                            toolParameters = toolParams,
+                            executedAtMs = startedAt,
+                            durationMs = (System.currentTimeMillis() - t0).coerceAtLeast(0L),
+                        )
                     } catch (e: NoIpv6NetworkException) {
-                        return@withContext deviceAddressFamilyMissingError(name, cmd, DnsAddressFamily.IPV6_ONLY)
+                        return@withContext deviceAddressFamilyMissingError(
+                            name = name,
+                            cmd = cmd,
+                            addressFamily = DnsAddressFamily.IPV6_ONLY,
+                            tool = "tracert",
+                            hostname = host,
+                            port = "",
+                            protocol = BulkProtocol.ICMPV6,
+                            networkType = networkType,
+                            toolParameters = toolParams,
+                            executedAtMs = startedAt,
+                            durationMs = (System.currentTimeMillis() - t0).coerceAtLeast(0L),
+                        )
                     } catch (e: UnknownHostException) {
+                        val errState = classifyUnknownHostException(e)
+                        val errMsg = e.message ?: ERROR_UNKNOWN_HOST
                         return@withContext BulkCommandError(
                             commandName = name,
                             command = cmd,
-                            errorMessage = e.message ?: ERROR_UNKNOWN_HOST,
+                            errorMessage = errMsg,
                             isIpv6 = hasIpv6,
                             isForcedIpv4 = forcedIpv4,
+                            executedAtMs = startedAt,
+                            durationMs = (System.currentTimeMillis() - t0).coerceAtLeast(0L),
+                            telemetry = BulkCommandTelemetry(
+                                tool = "tracert",
+                                hostname = host,
+                                protocol = baseProtocol,
+                                networkType = networkType,
+                                errorStates = listOf(errState.name),
+                                returnedSummary = errMsg,
+                                toolParameters = toolParams,
+                                invokedCommand = cmd,
+                                appliedGlobalParams = globalParams,
+                            ),
                         )
                     }
                 } else {
@@ -1368,10 +2932,11 @@ class BulkActionsRepository(
                 }
                 val pingTarget = resolvedTarget?.hostAddress ?: host
                 val isIpv6Target = resolvedTarget is Inet6Address
+                val effectiveProtocol = if (isIpv6Target || hasIpv6) BulkProtocol.ICMPV6 else BulkProtocol.ICMP
 
-                val t0 = System.currentTimeMillis()
                 val out = mutableListOf<String>()
                 var dstReached = false
+                var reachedIp: String? = null
                 var hops = 0
 
                 out.add("[${timestampFmt.format(LocalDateTime.now())}] $cmd")
@@ -1386,28 +2951,27 @@ class BulkActionsRepository(
                 val ttlAltRegex = Regex("""From (\S+):.*ttl""", RegexOption.IGNORE_CASE)
 
                 for (ttl in 1..maxHops) {
+                    ensureActive()
                     val num = ttl.toString().padStart(2)
                     try {
                         val proc = if (isIpv6Target) {
                             try {
-                                Runtime.getRuntime().exec(
-                                    arrayOf("ping6", "-c", "1", "-t", ttl.toString(), "-W", "2", pingTarget)
-                                )
+                                ProcessBuilder(
+                                    listOf("ping6", "-c", "1", "-t", ttl.toString(), "-W", "2", pingTarget)
+                                ).redirectErrorStream(true).start()
                             } catch (_: IOException) {
-                                Runtime.getRuntime().exec(
-                                    arrayOf("ping", "-6", "-c", "1", "-t", ttl.toString(), "-W", "2", pingTarget)
-                                )
+                                ProcessBuilder(
+                                    listOf("ping", "-6", "-c", "1", "-t", ttl.toString(), "-W", "2", pingTarget)
+                                ).redirectErrorStream(true).start()
                             }
                         } else {
-                            Runtime.getRuntime().exec(
-                                arrayOf("ping", "-c", "1", "-t", ttl.toString(), "-W", "2", pingTarget)
-                            )
+                            ProcessBuilder(
+                                listOf("ping", "-c", "1", "-t", ttl.toString(), "-W", "2", pingTarget)
+                            ).redirectErrorStream(true).start()
                         }
-                        val stdout = proc.inputStream.bufferedReader().readText()
-                        val stderr = proc.errorStream.bufferedReader().readText()
+                        val combined = proc.inputStream.bufferedReader().readText()
                         proc.waitFor()
-                        val elapsed = System.currentTimeMillis() - t0
-                        val combined = stdout + "\n" + stderr
+                        val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
 
                         when {
                             ttlIpRegex.containsMatchIn(combined) -> {
@@ -1427,6 +2991,7 @@ class BulkActionsRepository(
                                 out.add("$num  $ip  $rtt")
                                 hops++
                                 dstReached = true
+                                reachedIp = ip
                                 break
                             }
                             ttlAltRegex.containsMatchIn(combined) -> {
@@ -1436,104 +3001,360 @@ class BulkActionsRepository(
                             }
                             else -> out.add("$num  * * *")
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (_: Exception) {
                         out.add("$num  * * *")
                     }
                 }
 
-                val dur = System.currentTimeMillis() - t0
-                out.add("[${timestampFmt.format(LocalDateTime.now())}] Status: COMPLETE (${dur}ms)")
-                out.add("  Reachable hops: $hops, Destination reached: $dstReached")
-                BulkCommandSuccess(name, cmd, out, dur, isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4)
+                val dur = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
+                val resolvedIp = resolvedTarget?.hostAddress ?: reachedIp.orEmpty()
+                if (dstReached) {
+                    out.add("[${timestampFmt.format(LocalDateTime.now())}] Status: COMPLETE (${dur}ms)")
+                    out.add("  Reachable hops: $hops, Destination reached: true")
+                    BulkCommandSuccess(
+                        commandName = name,
+                        command = cmd,
+                        outputLines = out,
+                        durationMs = dur,
+                        isIpv6 = hasIpv6,
+                        isForcedIpv4 = forcedIpv4,
+                        executedAtMs = startedAt,
+                        telemetry = BulkCommandTelemetry(
+                            tool = "tracert",
+                            hostname = host,
+                            resolvedIp = resolvedIp,
+                            protocol = effectiveProtocol,
+                            networkType = networkType,
+                            errorStates = emptyList(),
+                            returnedSummary = "$hops hop(s), destination reached",
+                            toolParameters = toolParams,
+                            invokedCommand = cmd,
+                            appliedGlobalParams = globalParams,
+                        ),
+                    )
+                } else {
+                    out.add("[${timestampFmt.format(LocalDateTime.now())}] Status: WARNING - MAX HOPS UNREACHED (${dur}ms)")
+                    out.add("  Reachable hops: $hops, Destination reached: false")
+                    BulkCommandWarning(
+                        commandName = name,
+                        command = cmd,
+                        outputLines = out,
+                        durationMs = dur,
+                        isIpv6 = hasIpv6,
+                        isForcedIpv4 = forcedIpv4,
+                        executedAtMs = startedAt,
+                        telemetry = BulkCommandTelemetry(
+                            tool = "tracert",
+                            hostname = host,
+                            resolvedIp = resolvedIp,
+                            protocol = effectiveProtocol,
+                            networkType = networkType,
+                            errorStates = listOf(BulkErrorState.MAX_HOPS_UNREACHED.name),
+                            returnedSummary = "$hops hop(s), destination not reached within $maxHops hops",
+                            toolParameters = toolParams,
+                            invokedCommand = cmd,
+                            appliedGlobalParams = globalParams,
+                        ),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN, isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4)
+                val errMsg = e.message ?: ERROR_UNKNOWN
+                BulkCommandError(
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = errMsg,
+                    isIpv6 = hasIpv6,
+                    isForcedIpv4 = forcedIpv4,
+                    executedAtMs = startedAt,
+                    durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+                    telemetry = BulkCommandTelemetry(
+                        tool = "tracert",
+                        hostname = host,
+                        protocol = baseProtocol,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.EXECUTION_ERROR.name),
+                        returnedSummary = errMsg,
+                        toolParameters = toolParams,
+                        invokedCommand = cmd,
+                        appliedGlobalParams = buildGlobalParamsList(isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4),
+                    ),
+                )
             }
         }
     }
 
     // ── google-timesync ─────────────────────────────────────────────────
 
-    private suspend fun executeGoogleTimeSync(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
+    private suspend fun executeGoogleTimeSync(
+        name: String,
+        cmd: String,
+        timeoutMs: Long?,
+        networkType: String = "Unknown",
+    ): BulkCommandResult {
         return withContext(Dispatchers.IO) {
-            val rawParts = cmd.split(Regex("\\s+"))
+            val startedAt = System.currentTimeMillis()
+            val rawParts = cmd.split(Regex("\\s+")).filter { it.isNotEmpty() }
             val dnsParsed = when (val d = extractDnsServerFlag(rawParts)) {
                 is DnsServerFlagParseResult.Success -> d
-                is DnsServerFlagParseResult.Error -> return@withContext BulkCommandError(name, cmd, d.message, isProxyfied = bulkProxyResolver != null)
+                is DnsServerFlagParseResult.Error -> return@withContext BulkCommandError(
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = d.message,
+                    isProxyfied = bulkProxyResolver != null,
+                    executedAtMs = startedAt,
+                    durationMs = 0L,
+                    telemetry = BulkCommandTelemetry(
+                        tool = "google-timesync",
+                        protocol = BulkProtocol.HTTP,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                        returnedSummary = d.message,
+                        toolParameters = extractRawFlags(rawParts),
+                        invokedCommand = cmd,
+                    ),
+                )
             }
             val (addressFamily, cleanParts) = extractAddressFamilyFlags(dnsParsed.cleanParts)
             if (addressFamily == null) {
-                return@withContext BulkCommandError(name, cmd, ERROR_CONFLICTING_IP_FAMILY, isProxyfied = bulkProxyResolver != null)
+                return@withContext BulkCommandError(
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = ERROR_CONFLICTING_IP_FAMILY,
+                    isProxyfied = bulkProxyResolver != null,
+                    executedAtMs = startedAt,
+                    durationMs = 0L,
+                    telemetry = BulkCommandTelemetry(
+                        tool = "google-timesync",
+                        protocol = BulkProtocol.HTTP,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                        returnedSummary = ERROR_CONFLICTING_IP_FAMILY,
+                        toolParameters = extractRawFlags(rawParts),
+                        invokedCommand = cmd,
+                    ),
+                )
             }
             val hasIpv6 = addressFamily == DnsAddressFamily.IPV6_ONLY
             var forcedIpv4 = false
+            val targetUrl = cleanParts.getOrNull(1)?.takeIf {
+                it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
+            } ?: GoogleTimeSyncRepository.DEFAULT_URL
+            val uriParts = parseUrlEndpoint(targetUrl)
+            val toolParams = extractToolParametersExcludingHost(cmd, targetUrl)
             try {
-                checkDeviceAddressFamily(name, cmd, addressFamily)?.let { return@withContext it }
+                forcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(targetUrl, addressFamily)
+                checkDeviceAddressFamily(
+                    name = name,
+                    cmd = cmd,
+                    addressFamily = addressFamily,
+                    tool = "google-timesync",
+                    hostname = uriParts.host,
+                    port = uriParts.port.toString(),
+                    protocol = uriParts.protocol,
+                    networkType = networkType,
+                    toolParameters = toolParams,
+                    executedAtMs = startedAt,
+                    isProxyfied = bulkProxyResolver != null,
+                )?.let { return@withContext it }
 
                 val t0 = System.currentTimeMillis()
-                val targetUrl = cleanParts.getOrNull(1)?.takeIf {
-                    it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
-                } ?: GoogleTimeSyncRepository.DEFAULT_URL
-                forcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(targetUrl, addressFamily)
-
                 // Use proxy-aware + custom-DNS-scoped repo
                 val scopedResolver = scopedHostResolver(dnsParsed.spec, timeoutMs)
+                val activeDns = scopedResolver.safeActiveDnsServer()
+                val literalAddr = DnsResolutionHelper.parseLiteralAddress(uriParts.host)
                 val effectiveProxy = scopedProxyResolver(dnsParsed.spec, scopedResolver)
                 val repo = GoogleTimeSyncRepository(proxyResolver = effectiveProxy, hostResolver = scopedResolver)
                 val result = repo.fetchGoogleTime(targetUrl, addressFamily)
-                val dur = System.currentTimeMillis() - t0
+                val dur = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
+
+                val isProxyfied = (bulkProxyResolver != null) || result.isProxyfied
+                val inheritedDns = if (dnsParsed.spec == null && literalAddr == null && !isProxyfied) activeDns else null
+                val globalParams = buildGlobalParamsList(
+                    isIpv6 = hasIpv6,
+                    isForcedIpv4 = forcedIpv4,
+                    inheritedDns = inheritedDns,
+                    isProxyfied = isProxyfied,
+                    proxyTarget = result.proxyTarget,
+                    logProxy = bulkLogProxy && isProxyfied,
+                )
+
+                var resolvedIp = if (isProxyfied) "via-proxy" else ""
+                var errorStates: List<String> = emptyList()
+                var returnedSummary = ""
 
                 val lines = buildList {
                     add("[${timestampFmt.format(LocalDateTime.now())}] $cmd")
                     when (result) {
                         is GoogleTimeSyncResult.Success -> {
+                            resolvedIp = result.data.resolvedIp?.takeIf { it.isNotBlank() } ?: resolvedIp
                             add("[${timestampFmt.format(LocalDateTime.now())}] Status: SUCCESS (${dur}ms)")
+                            if (resolvedIp.isNotBlank()) add("  Resolved IP:  $resolvedIp")
                             add("  Server Time:  ${java.util.Date(result.data.serverTimeMillis)}")
                             add("  RTT:          ${result.data.rttMillis} ms")
                             add("  Offset:       ${result.data.offsetMillis} ms")
                             add("  Corrected:    ${java.util.Date(result.data.correctedServerTimeMillis)}")
+                            returnedSummary = "offset=${result.data.offsetMillis}ms rtt=${result.data.rttMillis}ms"
                         }
-                        is GoogleTimeSyncResult.NoNetwork ->
+                        is GoogleTimeSyncResult.NoNetwork -> {
                             add("[${timestampFmt.format(LocalDateTime.now())}] Status: NO NETWORK (${dur}ms)")
-                        is GoogleTimeSyncResult.Timeout ->
+                            errorStates = listOf(BulkErrorState.NO_NETWORK.name)
+                            returnedSummary = "NO NETWORK"
+                        }
+                        is GoogleTimeSyncResult.Timeout -> {
                             add("[${timestampFmt.format(LocalDateTime.now())}] Status: TIMEOUT (${dur}ms)")
-                        is GoogleTimeSyncResult.HttpError ->
+                            errorStates = listOf(BulkErrorState.READ_TIMEOUT.name)
+                            returnedSummary = "TIMEOUT"
+                        }
+                        is GoogleTimeSyncResult.HttpError -> {
                             add("[${timestampFmt.format(LocalDateTime.now())}] Status: HTTP ${result.code} (${dur}ms)")
-                        is GoogleTimeSyncResult.ParseError ->
+                            errorStates = listOf(BulkErrorState.httpCode(result.code))
+                            returnedSummary = "HTTP ${result.code}"
+                        }
+                        is GoogleTimeSyncResult.ParseError -> {
                             add("[${timestampFmt.format(LocalDateTime.now())}] Status: PARSE ERROR - ${result.message} (${dur}ms)")
-                        is GoogleTimeSyncResult.Error ->
+                            errorStates = listOf(BulkErrorState.PARSE_ERROR.name)
+                            returnedSummary = result.message
+                        }
+                        is GoogleTimeSyncResult.Error -> {
                             add("[${timestampFmt.format(LocalDateTime.now())}] Status: ERROR - ${result.message} (${dur}ms)")
-                        is GoogleTimeSyncResult.ProxyError ->
+                            errorStates = listOf(classifyGenericNetworkError(result.message).name)
+                            returnedSummary = result.message
+                        }
+                        is GoogleTimeSyncResult.ProxyError -> {
                             add("[${timestampFmt.format(LocalDateTime.now())}] Status: PROXY ERROR - ${result.reason} (${dur}ms)")
+                            errorStates = listOf(BulkErrorState.PROXY_PAC_ERROR.name)
+                            returnedSummary = "PROXY ERROR: ${result.reason}"
+                        }
                     }
                 }
 
-                val isProxyfied = bulkProxyResolver != null
+                val telemetry = BulkCommandTelemetry(
+                    tool = "google-timesync",
+                    hostname = uriParts.host,
+                    resolvedIp = resolvedIp,
+                    port = uriParts.port.toString(),
+                    protocol = uriParts.protocol,
+                    networkType = networkType,
+                    errorStates = errorStates,
+                    returnedSummary = returnedSummary,
+                    toolParameters = toolParams,
+                    invokedCommand = cmd,
+                    appliedGlobalParams = globalParams,
+                )
+
                 when (result) {
-                    is GoogleTimeSyncResult.Success -> BulkCommandSuccess(name, cmd, lines, dur, isProxyfied = isProxyfied, isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4)
-                    else -> BulkCommandError(name, cmd, lines.lastOrNull() ?: ERROR_UNKNOWN, isProxyfied = isProxyfied, isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4)
-                 }
+                    is GoogleTimeSyncResult.Success -> BulkCommandSuccess(
+                        commandName = name,
+                        command = cmd,
+                        outputLines = lines,
+                        durationMs = dur,
+                        isProxyfied = isProxyfied,
+                        isIpv6 = hasIpv6,
+                        isForcedIpv4 = forcedIpv4,
+                        executedAtMs = startedAt,
+                        telemetry = telemetry,
+                    )
+                    else -> BulkCommandError(
+                        commandName = name,
+                        command = cmd,
+                        errorMessage = lines.lastOrNull() ?: ERROR_UNKNOWN,
+                        isProxyfied = isProxyfied,
+                        isIpv6 = hasIpv6,
+                        isForcedIpv4 = forcedIpv4,
+                        executedAtMs = startedAt,
+                        durationMs = dur,
+                        telemetry = telemetry,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN, isProxyfied = bulkProxyResolver != null, isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4)
+                val errMsg = e.message ?: ERROR_UNKNOWN
+                BulkCommandError(
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = errMsg,
+                    isProxyfied = bulkProxyResolver != null,
+                    isIpv6 = hasIpv6,
+                    isForcedIpv4 = forcedIpv4,
+                    executedAtMs = startedAt,
+                    durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+                    telemetry = BulkCommandTelemetry(
+                        tool = "google-timesync",
+                        hostname = uriParts.host,
+                        port = uriParts.port.toString(),
+                        protocol = uriParts.protocol,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.EXECUTION_ERROR.name),
+                        returnedSummary = errMsg,
+                        toolParameters = toolParams,
+                        invokedCommand = cmd,
+                        appliedGlobalParams = buildGlobalParamsList(isIpv6 = hasIpv6, isForcedIpv4 = forcedIpv4),
+                    ),
+                )
             }
         }
     }
 
     // ── lan-scan ────────────────────────────────────────────────────────
 
-    private suspend fun executeLanScan(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
+    private suspend fun executeLanScan(
+        name: String,
+        cmd: String,
+        timeoutMs: Long?,
+        networkType: String = "Unknown",
+    ): BulkCommandResult {
         return withContext(Dispatchers.IO) {
-            val rawParts = cmd.trim().split(Regex("\\s+"))
+            val startedAt = System.currentTimeMillis()
+            val rawParts = cmd.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
             val dnsParsed = when (val d = extractDnsServerFlag(rawParts)) {
                 is DnsServerFlagParseResult.Success -> d
-                is DnsServerFlagParseResult.Error -> return@withContext BulkCommandError(name, cmd, d.message)
+                is DnsServerFlagParseResult.Error -> return@withContext BulkCommandError(
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = d.message,
+                    executedAtMs = startedAt,
+                    durationMs = 0L,
+                    telemetry = BulkCommandTelemetry(
+                        tool = "lan-scan",
+                        protocol = BulkProtocol.ARP_ICMP,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                        returnedSummary = d.message,
+                        toolParameters = extractRawFlags(rawParts),
+                        invokedCommand = cmd,
+                    ),
+                )
             }
+            val toolParams = extractRawFlags(rawParts)
             try {
                 val t0 = System.currentTimeMillis()
                 val repo = LanScannerRepository(context)
                 val subnet = repo.getLocalSubnetInfo()
-                    ?: return@withContext BulkCommandError(name, cmd, ERROR_NO_WIFI)
+                    ?: return@withContext BulkCommandError(
+                        commandName = name,
+                        command = cmd,
+                        errorMessage = ERROR_NO_WIFI,
+                        executedAtMs = startedAt,
+                        durationMs = (System.currentTimeMillis() - t0).coerceAtLeast(0L),
+                        telemetry = BulkCommandTelemetry(
+                            tool = "lan-scan",
+                            protocol = BulkProtocol.ARP_ICMP,
+                            networkType = networkType,
+                            errorStates = listOf(BulkErrorState.NO_WIFI.name),
+                            returnedSummary = ERROR_NO_WIFI,
+                            toolParameters = toolParams,
+                            invokedCommand = cmd,
+                        ),
+                    )
 
                 val effectiveDns = effectiveDnsSpec(dnsParsed.spec) ?: hostResolver.safeActiveDnsServer()
+                val inheritedDns = if (dnsParsed.spec == null) effectiveDns else null
+                val globalParams = buildGlobalParamsList(inheritedDns = inheritedDns)
                 var ptrFailed = false
 
                 val out = mutableListOf<String>()
@@ -1544,6 +3365,7 @@ class BulkActionsRepository(
                 val devices = mutableListOf<String>()
                 val limit = minOf(subnet.numHosts, 256L).toInt()
                 for (i in 0 until limit) {
+                    ensureActive()
                     val ip = repo.longToIp(subnet.baseIp + i.toLong() + 1)
                     val rtt = repo.ping(ip)
                     if (rtt == null) continue
@@ -1575,73 +3397,217 @@ class BulkActionsRepository(
                     devices.add(info)
                 }
 
-                val dur = System.currentTimeMillis() - t0
+                val dur = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
                 out.add("[${timestampFmt.format(LocalDateTime.now())}] Status: COMPLETE (${dur}ms)")
                 out.add("  Devices found: ${devices.size}")
                 devices.forEach { out.add("  $it") }
-                BulkCommandSuccess(name, cmd, out, dur)
+                BulkCommandSuccess(
+                    commandName = name,
+                    command = cmd,
+                    outputLines = out,
+                    durationMs = dur,
+                    executedAtMs = startedAt,
+                    telemetry = BulkCommandTelemetry(
+                        tool = "lan-scan",
+                        hostname = subnet.cidr,
+                        resolvedIp = subnet.ipAddress,
+                        protocol = BulkProtocol.ARP_ICMP,
+                        networkType = networkType,
+                        errorStates = emptyList(),
+                        returnedSummary = "${devices.size} device(s) found in ${subnet.cidr}",
+                        toolParameters = toolParams,
+                        invokedCommand = cmd,
+                        appliedGlobalParams = globalParams,
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN)
+                val errMsg = e.message ?: ERROR_UNKNOWN
+                BulkCommandError(
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = errMsg,
+                    executedAtMs = startedAt,
+                    durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+                    telemetry = BulkCommandTelemetry(
+                        tool = "lan-scan",
+                        protocol = BulkProtocol.ARP_ICMP,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.EXECUTION_ERROR.name),
+                        returnedSummary = errMsg,
+                        toolParameters = toolParams,
+                        invokedCommand = cmd,
+                    ),
+                )
             }
         }
     }
 
-      // ── sleep ───────────────────────────────────────────────────────
+    // ── sleep ───────────────────────────────────────────────────────
 
-    private suspend fun executeSleep(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
+    private suspend fun executeSleep(
+        name: String,
+        cmd: String,
+        timeoutMs: Long?,
+        networkType: String = "Unknown",
+    ): BulkCommandResult {
         return withContext(Dispatchers.IO) {
             val t0 = System.currentTimeMillis()
+            val parts = cmd.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            val toolParams = parts.drop(1).joinToString(" ")
             try {
-                val parts = cmd.trim().split(Regex("\\s+"))
                 if (parts.any { it == "--dns-server" || it.startsWith("--dns-server=") }) {
+                    val msg = "--dns-server is not supported for 'sleep'"
                     return@withContext BulkCommandError(
-                        name,
-                        cmd,
-                        "--dns-server is not supported for 'sleep'",
+                        commandName = name,
+                        command = cmd,
+                        errorMessage = msg,
+                        executedAtMs = t0,
+                        durationMs = 0L,
+                        telemetry = BulkCommandTelemetry(
+                            tool = "sleep",
+                            protocol = BulkProtocol.LOCAL,
+                            networkType = networkType,
+                            errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                            returnedSummary = msg,
+                            toolParameters = toolParams,
+                            invokedCommand = cmd,
+                        ),
                     )
                 }
                 if (parts.size < 2 || parts[1].toIntOrNull() == null) {
-                    return@withContext BulkCommandError(name, cmd, "Invalid sleep argument. Expected: sleep N (integer)")
-                 }
+                    val msg = "Invalid sleep argument. Expected: sleep N (integer)"
+                    return@withContext BulkCommandError(
+                        commandName = name,
+                        command = cmd,
+                        errorMessage = msg,
+                        executedAtMs = t0,
+                        durationMs = 0L,
+                        telemetry = BulkCommandTelemetry(
+                            tool = "sleep",
+                            protocol = BulkProtocol.LOCAL,
+                            networkType = networkType,
+                            errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                            returnedSummary = msg,
+                            toolParameters = toolParams,
+                            invokedCommand = cmd,
+                        ),
+                    )
+                }
 
-                var n = parts[1].toInt()
+                val n = parts[1].toInt()
                 val actualSeconds = if (n > 3600) 3600 else if (n < 1) {
-                    return@withContext BulkCommandError(name, cmd, "Sleep duration must be between 1 and 3600 seconds")
-                 } else n
+                    val msg = "Sleep duration must be between 1 and 3600 seconds"
+                    return@withContext BulkCommandError(
+                        commandName = name,
+                        command = cmd,
+                        errorMessage = msg,
+                        executedAtMs = t0,
+                        durationMs = 0L,
+                        telemetry = BulkCommandTelemetry(
+                            tool = "sleep",
+                            protocol = BulkProtocol.LOCAL,
+                            networkType = networkType,
+                            errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                            returnedSummary = msg,
+                            toolParameters = toolParams,
+                            invokedCommand = cmd,
+                        ),
+                    )
+                } else n
 
                 var remaining = actualSeconds.toLong()
 
                 while (remaining > 0) {
                     ensureActive()
-                    delay(minOf(remaining, 1L))
+                    delay(minOf(remaining, 1L) * 1000L)
                     remaining--
-                 }
+                }
 
-                val durationMs = System.currentTimeMillis() - t0
+                val durationMs = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
+                val summary = "Slept for $actualSeconds seconds (${durationMs}ms)"
                 BulkCommandSuccess(
                     commandName = name,
                     command = cmd,
-                    outputLines = listOf("Slept for $actualSeconds seconds (${durationMs}ms)"),
+                    outputLines = listOf(summary),
                     durationMs = durationMs,
-                 )
-             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-                BulkCommandTimeout(name, cmd)
-             } catch (e: CancellationException) {
-                BulkCommandClosed(name, cmd, emptyList(), System.currentTimeMillis() - t0)
-             } catch (e: Exception) {
-                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN)
-             }
-         }
-     }
+                    executedAtMs = t0,
+                    telemetry = BulkCommandTelemetry(
+                        tool = "sleep",
+                        protocol = BulkProtocol.LOCAL,
+                        networkType = networkType,
+                        errorStates = emptyList(),
+                        returnedSummary = summary,
+                        toolParameters = toolParams,
+                        invokedCommand = cmd,
+                    ),
+                )
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                val dur = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
+                BulkCommandTimeout(
+                    commandName = name,
+                    command = cmd,
+                    executedAtMs = t0,
+                    durationMs = dur,
+                    telemetry = BulkCommandTelemetry(
+                        tool = "sleep",
+                        protocol = BulkProtocol.LOCAL,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.COMMAND_TIMEOUT.name),
+                        returnedSummary = "Command timed out",
+                        toolParameters = toolParams,
+                        invokedCommand = cmd,
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val errMsg = e.message ?: ERROR_UNKNOWN
+                BulkCommandError(
+                    commandName = name,
+                    command = cmd,
+                    errorMessage = errMsg,
+                    executedAtMs = t0,
+                    durationMs = (System.currentTimeMillis() - t0).coerceAtLeast(0L),
+                    telemetry = BulkCommandTelemetry(
+                        tool = "sleep",
+                        protocol = BulkProtocol.LOCAL,
+                        networkType = networkType,
+                        errorStates = listOf(BulkErrorState.EXECUTION_ERROR.name),
+                        returnedSummary = errMsg,
+                        toolParameters = toolParams,
+                        invokedCommand = cmd,
+                    ),
+                )
+            }
+        }
+    }
 
     // ── comment ─────────────────────────────────────────────────────
 
-    private fun executeComment(name: String, cmd: String): BulkCommandResult {
+    private fun executeComment(
+        name: String,
+        cmd: String,
+        networkType: String = "Unknown",
+    ): BulkCommandResult {
+        val startedAt = System.currentTimeMillis()
         if (hasUnquotedDnsServerFlag(cmd)) {
+            val msg = "--dns-server is not supported for 'comment'"
             return BulkCommandError(
-                name,
-                cmd,
-                "--dns-server is not supported for 'comment'",
+                commandName = name,
+                command = cmd,
+                errorMessage = msg,
+                executedAtMs = startedAt,
+                durationMs = 0L,
+                telemetry = BulkCommandTelemetry(
+                    tool = "comment",
+                    protocol = BulkProtocol.LOCAL,
+                    networkType = networkType,
+                    errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                    returnedSummary = msg,
+                    invokedCommand = cmd,
+                ),
             )
         }
         val commentRaw = cmd.replaceFirst(Regex("""(?i)^\s*comment\b\s*"""), "")
@@ -1650,36 +3616,54 @@ class BulkActionsRepository(
             commandName = name,
             command = cmd,
             comment = commentText,
+            executedAtMs = startedAt,
+            durationMs = 0L,
+            telemetry = BulkCommandTelemetry(
+                tool = "comment",
+                protocol = BulkProtocol.LOCAL,
+                networkType = networkType,
+                errorStates = emptyList(),
+                returnedSummary = commentText,
+                invokedCommand = cmd,
+            ),
         )
     }
 
-    // ── raw ────────────────────────────────────────────────────────────────
+    // ── unknown command (safe allowlist policy, replaces executeRaw) ────────
 
-    private suspend fun executeRaw(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
-        return withContext(Dispatchers.IO) {
-            try {
-                val t0 = System.currentTimeMillis()
-                val parts = cmd.split(Regex("\\s+"))
-                val process = Runtime.getRuntime().exec(parts.toTypedArray())
-                val output = process.inputStream.bufferedReader().readLines()
-                val error = process.errorStream.bufferedReader().readLines()
-                val exitCode = process.waitFor()
-                val duration = System.currentTimeMillis() - t0
-
-                val lines = buildList {
-                    add("[${timestampFmt.format(LocalDateTime.now())}] $cmd")
-                    add("[${timestampFmt.format(LocalDateTime.now())}] Exit code: $exitCode (${duration}ms)")
-                    addAll(output)
-                    if (error.isNotEmpty()) {
-                        add("--- stderr ---")
-                        addAll(error)
-                    }
-                }
-                BulkCommandSuccess(name, cmd, lines, duration)
-            } catch (e: Exception) {
-                BulkCommandError(name, cmd, e.message ?: ERROR_UNKNOWN)
+    private fun executeUnknownCommand(
+        name: String,
+        cmd: String,
+        prefix: String,
+        networkType: String = "Unknown",
+    ): BulkCommandResult {
+        val startedAt = System.currentTimeMillis()
+        val token = prefix.ifBlank { "(empty)" }
+        val hint = didYouMeanHint(prefix)
+        val message = buildString {
+            append("Unknown command '$token'.")
+            if (hint != null) {
+                append(" Did you mean '$hint'?")
+            } else {
+                append(" Supported commands: ${SUPPORTED_COMMAND_LIST}.")
             }
         }
+        return BulkCommandError(
+            commandName = name,
+            command = cmd,
+            errorMessage = message,
+            executedAtMs = startedAt,
+            durationMs = 0L,
+            telemetry = BulkCommandTelemetry(
+                tool = token,
+                protocol = BulkProtocol.LOCAL,
+                networkType = networkType,
+                errorStates = listOf(BulkErrorState.UNKNOWN_COMMAND.name),
+                returnedSummary = message,
+                toolParameters = cmd.trim().split(Regex("\\s+")).drop(1).joinToString(" "),
+                invokedCommand = cmd,
+            ),
+        )
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────
@@ -1701,6 +3685,457 @@ class BulkActionsRepository(
         const val ERROR_NO_WIFI = "No active WiFi network found"
         const val ERROR_HOST_NOT_FOUND = "HOST NOT FOUND"
         const val ERROR_CONFLICTING_IP_FAMILY = "Cannot combine --ipv4 and --ipv6 flags on the same command"
+
+        private val SUPPORTED_COMMANDS = listOf(
+            "ping", "ping6", "dig", "ntp", "port-scan", "checkcert",
+            "curl", "device-info", "tracert", "google-timesync",
+            "lan-scan", "sleep", "comment",
+        )
+        private val SUPPORTED_COMMAND_LIST = SUPPORTED_COMMANDS.joinToString(", ")
+
+        private val COMMAND_HINT_ALIASES = mapOf(
+            "portscan" to "port-scan",
+            "port_scan" to "port-scan",
+            "nmap" to "port-scan",
+            "scan" to "port-scan",
+            "traceroute" to "tracert",
+            "traceroute6" to "tracert",
+            "trace" to "tracert",
+            "mtr" to "tracert",
+            "https-cert" to "checkcert",
+            "httpscert" to "checkcert",
+            "check-cert" to "checkcert",
+            "cert" to "checkcert",
+            "ssl" to "checkcert",
+            "tls" to "checkcert",
+            "devinfo" to "device-info",
+            "deviceinfo" to "device-info",
+            "device_info" to "device-info",
+            "sysinfo" to "device-info",
+            "timesync" to "google-timesync",
+            "google-time" to "google-timesync",
+            "googletimesync" to "google-timesync",
+            "google_timesync" to "google-timesync",
+            "lanscan" to "lan-scan",
+            "lan_scan" to "lan-scan",
+            "arp" to "lan-scan",
+            "http" to "curl",
+            "https" to "curl",
+            "wget" to "curl",
+            "fetch" to "curl",
+            "nslookup" to "dig",
+            "host" to "dig",
+            "dns" to "dig",
+            "ntpdate" to "ntp",
+            "sntp" to "ntp",
+            "wait" to "sleep",
+            "pause" to "sleep",
+            "note" to "comment",
+            "echo" to "comment",
+        )
+
+        private val PING_VALUE_FLAGS = setOf(
+            "-c", "-t", "-W", "-i", "-I", "-D", "-S", "-p", "-f",
+            "-q", "-C", "-N", "-R", "-r", "-l", "-L", "-M", "-n", "-O", "-s", "-T", "-v",
+        )
+
+        private val PING_HEADER_IP_REGEX = Regex("""PING\s+\S+\s*\(([^)\s]+)\)""")
+        private val PING_LOSS_REGEX = Regex("""(\d+(?:\.\d+)?)%\s+packet loss""")
+        private val PING_RTT_REGEX =
+            Regex("""(?:rtt|round-trip)\s+min/avg/max(?:/[a-z]+)?\s*=\s*([\d.]+/[\d.]+/[\d.]+)""")
+        private val PING_SINGLE_RTT_REGEX = Regex("""time[=<]([\d.]+)\s*ms""")
+
+        internal data class PingOutputMetrics(
+            val resolvedIp: String?,
+            val packetLossPct: Double?,
+            val lossLabel: String?,
+            val rttSummary: String?,
+        )
+
+        internal data class UrlEndpoint(
+            val host: String,
+            val port: Int,
+            val protocol: BulkProtocol,
+        )
+
+        internal fun isFlagLikeHost(host: String): Boolean = host.trim().startsWith("-")
+
+        internal fun detectCanonicalTool(cmd: String): String {
+            val first = cmd.trim().split(Regex("\\s+"), limit = 2).firstOrNull()?.lowercase(Locale.US).orEmpty()
+            return if (first == "ping6") "ping" else first
+        }
+
+        internal fun didYouMeanHint(rawPrefix: String): String? {
+            val lower = rawPrefix.trim().lowercase(Locale.US)
+            if (lower.isEmpty()) return null
+            COMMAND_HINT_ALIASES[lower]?.let { return it }
+            return SUPPORTED_COMMANDS
+                .map { candidate -> candidate to levenshteinDistance(lower, candidate) }
+                .filter { (_, dist) -> dist in 1..2 }
+                .minByOrNull { (_, dist) -> dist }
+                ?.first
+        }
+
+        private fun levenshteinDistance(a: String, b: String): Int {
+            if (a == b) return 0
+            if (a.isEmpty()) return b.length
+            if (b.isEmpty()) return a.length
+            var prev = IntArray(b.length + 1) { it }
+            var curr = IntArray(b.length + 1)
+            for (i in 1..a.length) {
+                curr[0] = i
+                for (j in 1..b.length) {
+                    val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                    curr[j] = minOf(
+                        curr[j - 1] + 1,
+                        prev[j] + 1,
+                        prev[j - 1] + cost,
+                    )
+                }
+                val tmp = prev
+                prev = curr
+                curr = tmp
+            }
+            return prev[b.length]
+        }
+
+        internal fun parsePingOutputMetrics(output: List<String>): PingOutputMetrics {
+            val resolvedIp = output.firstNotNullOfOrNull { line ->
+                PING_HEADER_IP_REGEX.find(line)?.groupValues?.get(1)?.trim()
+            }
+            val lossMatch = output.firstNotNullOfOrNull { PING_LOSS_REGEX.find(it) }
+            val lossStr = lossMatch?.groupValues?.get(1)
+            val lossPct = lossStr?.toDoubleOrNull()
+            val rttSummary = output.firstNotNullOfOrNull { line ->
+                PING_RTT_REGEX.find(line)?.groupValues?.get(1)
+            } ?: output.firstNotNullOfOrNull { line ->
+                PING_SINGLE_RTT_REGEX.find(line)?.groupValues?.get(1)
+            }
+            return PingOutputMetrics(
+                resolvedIp = resolvedIp,
+                packetLossPct = lossPct,
+                lossLabel = lossStr?.let { "$it%" },
+                rttSummary = rttSummary,
+            )
+        }
+
+        internal fun parseDnsServerHostPort(rawServer: String): Pair<String, String> {
+            val trimmed = rawServer.trim().removePrefix("@")
+            if (trimmed.isEmpty()) return "" to "53"
+            DnsServerSpec.parse(trimmed, DnsServerSource.COMMAND_FLAG)?.let { spec ->
+                return spec.host to spec.port.toString()
+            }
+            if (trimmed.startsWith("[")) {
+                val closeIdx = trimmed.indexOf(']')
+                if (closeIdx > 1) {
+                    val host = trimmed.substring(1, closeIdx)
+                    val suffix = trimmed.substring(closeIdx + 1)
+                    val port = if (suffix.startsWith(":")) suffix.substring(1).ifBlank { "53" } else "53"
+                    return host to port
+                }
+            }
+            val colonCount = trimmed.count { it == ':' }
+            if (colonCount == 1) {
+                val idx = trimmed.indexOf(':')
+                val host = trimmed.substring(0, idx)
+                val port = trimmed.substring(idx + 1).toIntOrNull()?.toString() ?: "53"
+                return host to port
+            }
+            return trimmed to "53"
+        }
+
+        internal fun parseUrlEndpoint(url: String): UrlEndpoint {
+            return runCatching {
+                val uri = URI(url)
+                val isHttps = uri.scheme.equals("https", ignoreCase = true)
+                val host = (uri.host ?: "").removePrefix("[").removeSuffix("]")
+                val port = if (uri.port in 1..65535) uri.port else if (isHttps) 443 else 80
+                UrlEndpoint(host, port, if (isHttps) BulkProtocol.HTTPS else BulkProtocol.HTTP)
+            }.getOrElse {
+                UrlEndpoint("clients2.google.com", 80, BulkProtocol.HTTP)
+            }
+        }
+
+        internal fun buildGlobalParamsList(
+            isIpv6: Boolean = false,
+            isForcedIpv4: Boolean = false,
+            inheritedDns: DnsServerSpec? = null,
+            isProxyfied: Boolean = false,
+            proxyTarget: String? = null,
+            proxyBypassedByResolve: Boolean = false,
+            logProxy: Boolean = false,
+        ): List<String> = buildList {
+            if (isIpv6) add("ipv6")
+            if (isForcedIpv4) add("ipv4")
+            if (inheritedDns != null) add("dns-server=${inheritedDns.displayString}")
+            if (isProxyfied) {
+                if (!proxyTarget.isNullOrBlank()) add("proxy=$proxyTarget") else add("proxy")
+            }
+            if (proxyBypassedByResolve) add("proxy-bypassed(--resolve)")
+            if (logProxy) add("log-proxy")
+        }
+
+        internal fun buildCancelledResult(
+            name: String,
+            displayCmd: String,
+            executedAtMs: Long,
+            durationMs: Long,
+            networkType: String = "Unknown",
+            extraGlobalParams: List<String> = emptyList(),
+        ): BulkCommandCancelled {
+            val tool = detectCanonicalTool(displayCmd)
+            return BulkCommandCancelled(
+                commandName = name,
+                command = displayCmd,
+                executedAtMs = executedAtMs,
+                durationMs = durationMs,
+                telemetry = BulkCommandTelemetry(
+                    tool = tool,
+                    networkType = networkType,
+                    errorStates = listOf(BulkErrorState.CANCELLED.name),
+                    returnedSummary = "Cancelled by user",
+                    invokedCommand = displayCmd,
+                    appliedGlobalParams = extraGlobalParams,
+                ),
+            )
+        }
+
+        internal fun buildTimeoutResult(
+            name: String,
+            displayCmd: String,
+            executedAtMs: Long,
+            durationMs: Long,
+            networkType: String = "Unknown",
+            extraGlobalParams: List<String> = emptyList(),
+        ): BulkCommandTimeout {
+            val tool = detectCanonicalTool(displayCmd)
+            return BulkCommandTimeout(
+                commandName = name,
+                command = displayCmd,
+                executedAtMs = executedAtMs,
+                durationMs = durationMs,
+                telemetry = BulkCommandTelemetry(
+                    tool = tool,
+                    networkType = networkType,
+                    errorStates = listOf(BulkErrorState.COMMAND_TIMEOUT.name),
+                    returnedSummary = "Command timed out after ${durationMs}ms",
+                    invokedCommand = displayCmd,
+                    appliedGlobalParams = extraGlobalParams,
+                ),
+            )
+        }
+
+        internal fun extractRawFlags(parts: List<String>): String =
+            parts.drop(1).filterNot { it == "--ipv6" || it == "--ipv4" }.joinToString(" ")
+
+        internal fun extractToolParametersForPing(rawParts: List<String>, host: String?): String {
+            var skippedHost = false
+            return rawParts.drop(1).filter { tok ->
+                when {
+                    tok == "--ipv6" || tok == "--ipv4" -> false
+                    host != null && !skippedHost && tok == host -> {
+                        skippedHost = true
+                        false
+                    }
+                    else -> true
+                }
+            }.joinToString(" ")
+        }
+
+        internal fun extractToolParametersExcludingHost(cmd: String, host: String): String {
+            val parts = cmd.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            var skippedHost = false
+            return parts.drop(1).filter { tok ->
+                when {
+                    tok == "--ipv6" || tok == "--ipv4" -> false
+                    !skippedHost && tok == host -> {
+                        skippedHost = true
+                        false
+                    }
+                    else -> true
+                }
+            }.joinToString(" ")
+        }
+
+        internal fun extractToolParametersForDig(cmd: String, fqdn: String): String {
+            val parts = cmd.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            var skippedFqdn = false
+            return parts.drop(1).filter { tok ->
+                if (!skippedFqdn && tok == fqdn) {
+                    skippedFqdn = true
+                    false
+                } else {
+                    true
+                }
+            }.joinToString(" ")
+        }
+
+        internal fun extractToolParametersForCurl(rawCmd: String, path: String = "/"): String {
+            val maskedCmd = SensitiveHeaderHelper.maskCurlCommand(
+                rawCmd,
+                mask = SensitiveHeaderHelper.JSON_MASK,
+            )
+            val tokens = runCatching { BulkCurlCommandParser.tokenize(maskedCmd.trim()) }
+                .getOrElse { maskedCmd.trim().split(Regex("\\s+")) }
+            if (tokens.size <= 1) return ""
+            val valueFlags = setOf(
+                "-m", "--max-time", "-X", "--request", "-H", "--header",
+                "-A", "--user-agent", "--resolve", "--dns-server",
+            )
+            val kept = mutableListOf<String>()
+            var i = 1
+            while (i < tokens.size) {
+                val tok = tokens[i]
+                when {
+                    tok == "--ipv6" || tok == "--ipv4" || tok == "-4" || tok == "-6" -> i++
+                    tok in valueFlags && i + 1 < tokens.size -> {
+                        val v = tokens[i + 1]
+                        val formattedVal = if (v.any { it.isWhitespace() }) "\"$v\"" else v
+                        kept.add("$tok $formattedVal")
+                        i += 2
+                    }
+                    tok.startsWith("-") -> {
+                        kept.add(tok)
+                        i++
+                    }
+                    else -> {
+                        // Target URL/host omitted from tool_parameters; append non-root path below
+                        i++
+                    }
+                }
+            }
+            if (path.isNotBlank() && path != "/") {
+                kept.add("path=$path")
+            }
+            return kept.joinToString(" ")
+        }
+
+        internal fun classifyCustomDnsError(e: CustomDnsResolutionException): BulkErrorState = when {
+            e.noAaaaRecord -> BulkErrorState.NO_AAAA
+            e.noARecord -> BulkErrorState.NO_A
+            e.reason.contains("NXDOMAIN", ignoreCase = true) -> BulkErrorState.NXDOMAIN
+            e.reason.contains("timed out", ignoreCase = true) ||
+                e.reason.contains("timeout", ignoreCase = true) ||
+                e.cause is SocketTimeoutException -> BulkErrorState.DNS_TIMEOUT
+            e.reason.startsWith("DNS ", ignoreCase = true) ||
+                e.reason.contains("SERVFAIL", ignoreCase = true) ||
+                e.reason.contains("REFUSED", ignoreCase = true) ||
+                e.reason.contains("I/O error", ignoreCase = true) ||
+                e.reason.contains("unreachable", ignoreCase = true) -> BulkErrorState.DNS_SERVER_ERROR
+            else -> BulkErrorState.DNS_FAILURE
+        }
+
+        internal fun classifyUnknownHostException(e: UnknownHostException): BulkErrorState = when (e) {
+            is CustomDnsResolutionException -> classifyCustomDnsError(e)
+            is NoAaaaRecordException -> BulkErrorState.NO_AAAA
+            is NoARecordException -> BulkErrorState.NO_A
+            else -> classifyDnsMessageError(e.message)
+        }
+
+        internal fun classifyDnsMessageError(
+            detail: String?,
+            noAaaa: Boolean = false,
+            noA: Boolean = false,
+        ): BulkErrorState {
+            if (noAaaa) return BulkErrorState.NO_AAAA
+            if (noA) return BulkErrorState.NO_A
+            val msg = detail.orEmpty()
+            return when {
+                msg.contains("No AAAA record", ignoreCase = true) -> BulkErrorState.NO_AAAA
+                msg.contains("No A record", ignoreCase = true) -> BulkErrorState.NO_A
+                msg.contains("NXDOMAIN", ignoreCase = true) -> BulkErrorState.NXDOMAIN
+                msg.contains("timed out", ignoreCase = true) || msg.contains("timeout", ignoreCase = true) ->
+                    BulkErrorState.DNS_TIMEOUT
+                msg.contains("SERVFAIL", ignoreCase = true) ||
+                    msg.contains("REFUSED", ignoreCase = true) ||
+                    msg.contains("DNS server", ignoreCase = true) ||
+                    msg.contains("Socket error", ignoreCase = true) -> BulkErrorState.DNS_SERVER_ERROR
+                else -> BulkErrorState.DNS_FAILURE
+            }
+        }
+
+        internal fun classifyPingFailure(combinedOut: String, isFullLoss: Boolean): BulkErrorState = when {
+            combinedOut.contains("Network is unreachable", ignoreCase = true) -> BulkErrorState.NETWORK_UNREACHABLE
+            combinedOut.contains("Destination Host Unreachable", ignoreCase = true) ||
+                combinedOut.contains("Host Unreachable", ignoreCase = true) -> BulkErrorState.HOST_UNREACHABLE
+            combinedOut.contains("unknown host", ignoreCase = true) ||
+                combinedOut.contains("bad address", ignoreCase = true) ||
+                combinedOut.contains("Name or service not known", ignoreCase = true) -> BulkErrorState.DNS_FAILURE
+            isFullLoss -> BulkErrorState.PACKET_LOSS_100
+            else -> BulkErrorState.PACKET_LOSS_100
+        }
+
+        internal fun classifyGenericNetworkError(message: String): BulkErrorState = when {
+            message.contains("routable IPv6", ignoreCase = true) -> BulkErrorState.NO_IPV6_NETWORK
+            message.contains("routable IPv4", ignoreCase = true) -> BulkErrorState.NO_IPV4_NETWORK
+            message.contains("No AAAA record", ignoreCase = true) -> BulkErrorState.NO_AAAA
+            message.contains("No A record", ignoreCase = true) -> BulkErrorState.NO_A
+            message.contains("NXDOMAIN", ignoreCase = true) -> BulkErrorState.NXDOMAIN
+            message.contains("DNS lookup", ignoreCase = true) -> classifyDnsMessageError(message)
+            message.contains("Cannot resolve", ignoreCase = true) -> BulkErrorState.DNS_FAILURE
+            message.contains("Connection refused", ignoreCase = true) -> BulkErrorState.CONNECT_REFUSED
+            message.contains("Connection reset", ignoreCase = true) -> BulkErrorState.CONNECT_RESET
+            message.contains("Network is unreachable", ignoreCase = true) -> BulkErrorState.NETWORK_UNREACHABLE
+            message.contains("Host unreachable", ignoreCase = true) ||
+                message.contains("No route to host", ignoreCase = true) -> BulkErrorState.HOST_UNREACHABLE
+            message.contains("timed out", ignoreCase = true) || message.contains("timeout", ignoreCase = true) ->
+                BulkErrorState.READ_TIMEOUT
+            else -> BulkErrorState.EXECUTION_ERROR
+        }
+
+        internal fun classifyTlsOrNetworkError(message: String): BulkErrorState = when {
+            message.contains("hostname", ignoreCase = true) && message.contains("mismatch", ignoreCase = true) ->
+                BulkErrorState.CERT_HOSTNAME_MISMATCH
+            message.contains("TLS", ignoreCase = true) || message.contains("SSL", ignoreCase = true) ||
+                message.contains("handshake", ignoreCase = true) -> BulkErrorState.TLS_HANDSHAKE_FAILED
+            else -> classifyGenericNetworkError(message)
+        }
+
+        internal fun classifyCurlError(result: CurlResult): List<String> {
+            val errMsg = result.lines.lastOrNull { it.kind == CurlLineKind.ERROR }?.text
+                ?: result.lines.lastOrNull()?.text.orEmpty()
+            val code = when (result.curlExitCode) {
+                2, 3 -> BulkErrorState.INVALID_ARGS
+                5 -> if (errMsg.contains("PAC", ignoreCase = true)) {
+                    BulkErrorState.PROXY_PAC_ERROR
+                } else {
+                    BulkErrorState.PROXY_CONNECT_FAILED
+                }
+                6 -> classifyDnsMessageError(errMsg)
+                7 -> when {
+                    errMsg.contains("routable IPv6", ignoreCase = true) -> BulkErrorState.NO_IPV6_NETWORK
+                    errMsg.contains("routable IPv4", ignoreCase = true) -> BulkErrorState.NO_IPV4_NETWORK
+                    errMsg.contains("proxy", ignoreCase = true) -> BulkErrorState.PROXY_CONNECT_FAILED
+                    errMsg.contains("refused", ignoreCase = true) -> BulkErrorState.CONNECT_REFUSED
+                    errMsg.contains("reset", ignoreCase = true) -> BulkErrorState.CONNECT_RESET
+                    errMsg.contains("Network is unreachable", ignoreCase = true) -> BulkErrorState.NETWORK_UNREACHABLE
+                    errMsg.contains("No route", ignoreCase = true) ||
+                        errMsg.contains("Host unreachable", ignoreCase = true) -> BulkErrorState.HOST_UNREACHABLE
+                    else -> BulkErrorState.CONNECT_REFUSED
+                }
+                28 -> if (errMsg.contains("connect", ignoreCase = true)) {
+                    BulkErrorState.CONNECT_TIMEOUT
+                } else {
+                    BulkErrorState.READ_TIMEOUT
+                }
+                35 -> BulkErrorState.TLS_HANDSHAKE_FAILED
+                47 -> BulkErrorState.TOO_MANY_REDIRECTS
+                51, 60 -> if (errMsg.contains("hostname", ignoreCase = true) ||
+                    errMsg.contains("subject", ignoreCase = true)
+                ) {
+                    BulkErrorState.CERT_HOSTNAME_MISMATCH
+                } else {
+                    BulkErrorState.TLS_HANDSHAKE_FAILED
+                }
+                56 -> if (errMsg.contains("reset", ignoreCase = true)) {
+                    BulkErrorState.CONNECT_RESET
+                } else {
+                    BulkErrorState.EXECUTION_ERROR
+                }
+                else -> classifyGenericNetworkError(errMsg)
+            }
+            return listOf(code.name)
+        }
 
         internal fun extractAddressFamilyFlags(parts: List<String>): Pair<DnsAddressFamily?, List<String>> {
             var hasIpv6 = false

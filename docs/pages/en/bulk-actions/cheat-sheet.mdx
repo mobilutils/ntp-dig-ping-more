@@ -23,7 +23,7 @@ Dense, print-friendly summary generated from the canonical command set. For full
 ```
 
 - `output-file` — Auto-save path (`~/` expands to app private dir)
-- `output-as-csv` — Boolean (`false` default; `"true"` / `true` for CSV; alias: `outputAsCsv`)
+- `output-as-csv` — Boolean (`false` default; `"true"` / `true` for 16-column `;`-delimited RFC-4180 CSV; alias: `outputAsCsv`)
 - `timeout` — Default per-command timeout in seconds (`30` if absent or `<= 0`)
 - `dns-server` — Custom DNS server IP literal with optional `:port` (brackets required for IPv6 port; rejects hostnames/FQDNs)
 - `url-proxypac` — PAC script HTTP/HTTPS URL for `checkcert`, `curl`, `google-timesync` (exclusive with `file-proxypac`)
@@ -52,7 +52,7 @@ Dense, print-friendly summary generated from the canonical command set. For full
 
 **Timeout precedence:** Inline `-t N` (or `curl` `-m N` / `--max-time N`, +1.5 s grace) > config `"timeout"` > default **30 s**.
 
-**Result statuses:** `SUCCESS`, `WARNING`, `ERROR`, `TIMEOUT`, `CLOSED`, `COMMENT` — see the [Result Status Legend](/en/bulk-actions/pseudo-commands#result-status-legend) for icons and triggers.
+**Result statuses:** `SUCCESS`, `WARNING`, `ERROR`, `TIMEOUT`, `CLOSED`, `CANCELLED`, `COMMENT` — see the [Result Status Legend](/en/bulk-actions/pseudo-commands#result-status-legend) for icons and triggers.
 
 ---
 
@@ -106,7 +106,7 @@ adb shell "run-as $APP_ID cat $PRIVATE_DIR/results.txt" > ./results.txt
 
 ## Canonical Details
 
-- [Pseudo-Commands Reference](/en/bulk-actions/pseudo-commands) — full flag semantics, `--ipv6` rules, raw-fallback caveat, and status legend
+- [Pseudo-Commands Reference](/en/bulk-actions/pseudo-commands) — full flag semantics, `--ipv6` rules, safe allowlist (`UNKNOWN_COMMAND`), and status legend
 - [Bulk File Reference](/en/bulk-actions/bulk-file-reference) — complete JSON schema, `~/` path expansion, Proxy PAC rules, and validation errors
 - [Bulk Actions Quickstart](/en/bulk-actions/bulk-actions-create-use-jsonconfig) — UI walkthrough, manual ADB steps, and automation script
 - [Sample Files & Coverage](/en/bulk-actions/sample-files-and-coverage) — bundled sample configs and test coverage

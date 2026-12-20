@@ -232,9 +232,9 @@ object LogExporter {
         val exportDir = File(context.cacheDir, EXPORT_SUBDIR)
         exportDir.mkdirs()
 
-        // Clean stale export files so cache remains bounded
+        // Clean stale log export files only (preserve bulk-actions-* exports sharing this dir)
         exportDir.listFiles()?.forEach { old ->
-            if (old.isFile && old.name != fileName) {
+            if (old.isFile && old.name != fileName && old.name.startsWith("ntp-dig-ping-more-logs-")) {
                 runCatching { old.delete() }
             }
         }
@@ -301,7 +301,7 @@ object LogExporter {
         }
     }
 
-    private fun detectActiveTransport(context: Context): String {
+    internal fun detectActiveTransport(context: Context): String {
         return runCatching {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
                 ?: return@runCatching "Unknown"

@@ -56,10 +56,10 @@ The 9 DNS-using commands (**`ping`**, **`dig`**, **`ntp`**, **`port-scan`**, **`
 - **Traces:** `ping`/`tracert` emit `Resolved <host> -> <ip> via <server[:port]> (<source>)`; `curl -v` emits `* DNS server: <server[:port]> (<source>)` before `* Host ... was resolved.`.
 - **Non-DNS commands:** passing `--dns-server` to `device-info`, `sleep`, or `comment` fails fast with `ERROR`. (Quoted `--dns-server` text inside a `comment` body is preserved.)
 
-### Raw Shell Fallback
+### Safe Command Allowlist (`UNKNOWN_COMMAND`)
 
 <Callout type="warning">
-Unrecognized command prefixes fall through to a raw system shell command. The exit code is printed in the output, **not** interpreted — a failing shell command still reports `SUCCESS` unless it throws an error or times out. Always double-check keyword spelling (for example `port-scan`, not `portscan`).
+Unrecognized command prefixes are **rejected immediately** without spawning a system shell process. They return `ERROR` with code `UNKNOWN_COMMAND` and a fuzzy typo hint when applicable (for example `portscan` / `nmap` → `port-scan`, `traceroute` → `tracert`, `https-cert` → `checkcert`, `devinfo` → `device-info`, `timesync` → `google-timesync`, `lanscan` → `lan-scan`, `echo` → `comment`). Host tokens starting with `-` are also rejected with `INVALID_ARGS` to prevent flag injection.
 </Callout>
 
 ---
@@ -78,7 +78,7 @@ Send ICMP (or ICMPv6 with `--ipv6`) echo requests using the device's `ping` / `p
   - `--ipv6` — force `AAAA` resolution / ICMPv6
   - Other standard `ping` flags (such as `-s`, `-i`, `-W`) placed before `<host>` are accepted.
 - **Example:** `ping -c 4 -t 10 --ipv6 google.com`
-- **Statuses:** `SUCCESS` (exit code 0), `ERROR` (non-zero exit code, unknown host, or missing IPv6), `TIMEOUT` (exceeded command timeout).
+- **Statuses:** `SUCCESS` (exit code 0, 0% loss), `WARNING` (partial packet loss `0% < loss < 100%`, `PACKET_LOSS_PARTIAL`), `ERROR` (100% loss, unreachable, unknown host, invalid host starting with `-`, or missing IPv6/IPv4), `TIMEOUT` (exceeded command timeout). The alias `ping6` routes here and implies `--ipv6`.
 
 ### `dig`
 
@@ -144,7 +144,7 @@ Connect over TLS and inspect the server certificate chain (subject, issuer, vali
   - `-t N` — per-command timeout override in seconds
   - `--ipv4` / `--ipv6` — force `A` / `AAAA` resolution
 - **Example:** `checkcert -p 443 --ipv6 google.com`
-- **Statuses:** `SUCCESS` (valid, trusted chain), `WARNING` (expired certificate or untrusted chain), `ERROR` (no network, unresolved host, timeout, proxy error, or missing IPv6), `TIMEOUT`.
+- **Statuses:** `SUCCESS` (valid, trusted chain expiring > 30 days), `WARNING` (expired certificate, untrusted chain, or expiring in ≤ 30 days `CERT_EXPIRING_SOON`), `ERROR` (no network, unresolved host, timeout, proxy error, or missing IPv6/IPv4), `TIMEOUT`.
 
 ### `curl`
 
@@ -196,7 +196,7 @@ Probe the network path to a host using ICMP pings with incrementing TTL from `1`
   - `-t N` — per-command timeout override in seconds (also acts as legacy `maxHops` if `-m` is omitted)
   - `--ipv4` / `--ipv6` — force `A` / `AAAA` resolution
 - **Example:** `tracert -m 20 -t 30 google.com`
-- **Statuses:** `SUCCESS` (`COMPLETE`), `ERROR` (missing host, invalid `-m`, unknown host, or error), `TIMEOUT`.
+- **Statuses:** `SUCCESS` (`COMPLETE`, destination reached), `WARNING` (`MAX_HOPS_UNREACHED` when destination is not reached within `maxHops`), `ERROR` (missing host, invalid `-m`, unknown host, or error), `TIMEOUT`.
 
 ### `google-timesync`
 
@@ -232,7 +232,7 @@ Pause batch execution for a given number of seconds before moving to the next co
   - Accepts integers from `1` to `3600` seconds. Values above `3600` are clamped to `3600`; values `< 1` or non-integers fail with `ERROR`.
   - Runs under the config-level `"timeout"` budget (default **30 s**): if you sleep longer than 30 s, set `"timeout"` in the JSON header above the sleep duration or the command will time out.
 - **Example:** `sleep 5`
-- **Statuses:** `SUCCESS`, `TIMEOUT`, `CLOSED` (if manually stopped), `ERROR` (invalid duration).
+- **Statuses:** `SUCCESS`, `TIMEOUT`, `CANCELLED` (if manually stopped), `ERROR` (invalid duration).
 
 ### `comment`
 
@@ -276,16 +276,17 @@ Examples:
 ## Result Status Legend
 
 {/* CANONICAL: link here, do not copy */}
-Every command in a batch ends with one of six statuses, displayed with matching icons in the UI and recorded in plain-text and CSV reports:
+Every command in a batch ends with one of seven statuses, displayed with matching icons in the UI and recorded in plain-text and CSV reports:
 
 | Status | UI Icon & Color | Meaning |
 |---|---|---|
-| `SUCCESS` | Green check circle | Command completed with a healthy result (or raw shell fallback exited — see caveat above). |
-| `WARNING` | Amber warning triangle | Completed, but flagged a condition (`checkcert` expired or untrusted chain; `curl` HTTP `≥ 400`, `-k` TLS bypass, or `--secure` + `http://` conflict). |
-| `ERROR` | Red error circle | Failed due to bad arguments, DNS failure, unreachable host, unsupported flag, proxy error, or missing IPv6 connectivity. |
-| `TIMEOUT` | Amber close (`×`) | Exceeded the command's timeout budget (inline `-t`/`-m`, config `timeout`, or default 30 s) or was aborted on batch stop. |
-| `CLOSED` | Red warning triangle | `port-scan` finished with no open ports, or `sleep` was cancelled mid-wait. |
-| `COMMENT` | Neutral comment bubble | Annotation added via `comment`; not counted in action totals. |
+| `SUCCESS` | Green check circle | Command completed with a healthy result (CSV verdict: `OK`). |
+| `WARNING` | Amber warning triangle | Completed, but flagged a condition (`checkcert` expired, untrusted chain, or expiring ≤ 30 days; `curl` HTTP `≥ 400`, `-k` TLS bypass, or `--secure` + `http://` conflict; `dig` `NODATA`; `ping` partial packet loss; `tracert` max hops unreached). |
+| `ERROR` | Red error circle | Failed due to bad arguments, `UNKNOWN_COMMAND`, DNS failure, unreachable host, unsupported flag, proxy error, or missing IPv6/IPv4 connectivity. |
+| `TIMEOUT` | Amber close (`×`) | Exceeded the command's timeout budget (inline `-t`/`-m`, config `timeout`, or default 30 s). |
+| `CLOSED` | Red warning triangle | `port-scan` finished with no open ports (`ALL_PORTS_CLOSED`). |
+| `CANCELLED` | Neutral close (`×`) | Aborted when the user tapped **Stop** (CSV verdict & code: `CANCELLED`). |
+| `COMMENT` | Neutral comment bubble | Annotation added via `comment`; not counted in action totals (CSV verdict: `INFO`). |
 
 In addition, results carry an **`IPv6`** or **`IPv4`** badge (reported as `( IPv6 )` or `( IPv4 )` in text output) when `--ipv6` or `--ipv4` forced DNS resolution on an FQDN, and a **`PROXY`** badge (`( PROXYFIED )` in text output) when routed through a PAC proxy.
 

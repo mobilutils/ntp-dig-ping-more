@@ -306,6 +306,7 @@
     <string name="bulk_label_load_mdm">Load bulk actions sent by MDM</string>
     <string name="bulk_help_load_mdm">This will show bulk actions added to mdm configuration, if any. If you don\'t see any bulk actions payload then MDM admin didn\'t configured any, or missconfigured</string>
     <string name="bulk_config_loaded_title">Config loaded</string>
+    <string name="bulk_config_loaded_with_name">Config loaded (%1$s)</string>
     <string name="bulk_config_commands_count">%1$d command(s)</string>
     <string name="bulk_config_output_file_valid">output-file: %1$s</string>
     <string name="bulk_config_output_file_invalid">output-file: invalid (select one after run)</string>
@@ -314,6 +315,14 @@
     <string name="bulk_btn_stop">Stop</string>
     <string name="bulk_cd_run">Run</string>
     <string name="bulk_btn_write_to_file">Write to File</string>
+    <string name="bulk_btn_write_csv">Write CSV</string>
+    <string name="bulk_btn_write_txt">Write TXT</string>
+    <string name="bulk_btn_share">Share</string>
+    <string name="bulk_btn_copy">Copy</string>
+    <string name="bulk_share_chooser_title">Share bulk actions report</string>
+    <string name="bulk_copied_csv">CSV report copied to clipboard</string>
+    <string name="bulk_copied_txt">Text report copied to clipboard</string>
+    <string name="bulk_share_failed">Failed to prepare report for sharing</string>
     <string name="bulk_btn_writing">Writing…</string>
     <string name="bulk_file_saved">File saved to: %1$s</string>
     <string name="bulk_config_error_title">Config error</string>
@@ -324,9 +333,11 @@
     <string name="bulk_status_closed">CLOSED</string>
     <string name="bulk_status_warning">WARNING</string>
     <string name="bulk_status_comment">COMMENT</string>
+    <string name="bulk_status_cancelled">CANCELLED</string>
     <string name="bulk_btn_clear">Clear</string>
     <string name="bulk_results_header">Results (%1$d/%2$d)</string>
     <string name="bulk_cmd_timed_out">Command timed out after %1$s</string>
+    <string name="bulk_cmd_cancelled">Command cancelled by user</string>
     <string name="bulk_cd_expand_results">Expand results</string>
     <string name="bulk_cd_collapse_results">Collapse results</string>
     <string name="bulk_btn_expand">Expand</string>

@@ -201,6 +201,9 @@ data class CurlResult(
     val truncated: Boolean = false,
     val resolveOverrideIp: String? = null,
     val isForcedIpv4: Boolean = false,
+    val resolvedIp: String? = null,
+    val proxyTarget: String? = null,
+    val proxyBypassedByResolve: Boolean = false,
 ) {
     fun toPlainText(): String = lines.joinToString("\n") { it.text }
 }
@@ -699,11 +702,14 @@ class CurlRepository(
         var currentHeaders = request.headers
         var redirectCount = 0
         var proxyUsed = false
+        var proxyTarget: String? = null
+        var proxyBypassedByResolve = false
         val targetDnsFamily = request.effectiveDnsFamily
         var effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(currentHost, targetDnsFamily)
         var effectiveForcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(currentHost, targetDnsFamily)
         var tlsBypassedWarning = false
         var lastRemoteIp: String? = null
+        var lastTargetIp: String? = null
         var resolveOverrideIp: String? = null
         var lastHttpStatus: Int? = null
         var lastBodySize = 0L
@@ -735,6 +741,9 @@ class CurlRepository(
 
                 // 2. Proxy resolution (evaluated per hop BEFORE target DNS; bypassed when --resolve matches)
                 val proxy: Proxy? = if (matchedResolveRule != null) {
+                    if (proxyResolver != null) {
+                        proxyBypassedByResolve = true
+                    }
                     null
                 } else if (proxyResolver != null) {
                     val resolution = when (targetDnsFamily) {
@@ -759,6 +768,12 @@ class CurlRepository(
                 val isProxied = isHttpProxy || isSocksProxy
                 if (isProxied) {
                     proxyUsed = true
+                    (proxy?.address() as? InetSocketAddress)?.let {
+                        proxyTarget = "${it.hostString}:${it.port}"
+                    }
+                    lastTargetIp = "via-proxy"
+                } else {
+                    lastTargetIp = null
                 }
 
                 // 3. Resolve target addresses (--resolve cache hit > DIRECT DNS > proxied)
@@ -1307,6 +1322,9 @@ class CurlRepository(
                 truncated = lastTruncated,
                 resolveOverrideIp = resolveOverrideIp,
                 isForcedIpv4 = effectiveForcedIpv4,
+                resolvedIp = resolveOverrideIp ?: lastTargetIp ?: lastRemoteIp,
+                proxyTarget = proxyTarget,
+                proxyBypassedByResolve = proxyBypassedByResolve,
             )
         } catch (e: CancellationException) {
             throw e
@@ -1330,6 +1348,9 @@ class CurlRepository(
                 truncated = lastTruncated,
                 resolveOverrideIp = resolveOverrideIp,
                 isForcedIpv4 = effectiveForcedIpv4,
+                resolvedIp = resolveOverrideIp ?: lastTargetIp ?: lastRemoteIp,
+                proxyTarget = proxyTarget,
+                proxyBypassedByResolve = proxyBypassedByResolve,
             )
         } finally {
             completionHandle.dispose()
