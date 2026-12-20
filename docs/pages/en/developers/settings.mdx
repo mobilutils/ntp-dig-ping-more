@@ -12,8 +12,9 @@ The Settings screen is the **global configuration hub** for the app. It provides
 
 1. **Operation Timeout** — a numeric field (1–60 s, default 30 s) applied to all network-based tools
 2. **IPv6 dns resolution / IPv4 dns resolution** — mutually exclusive checkboxes under Network Configuration (`ipv6_dns_resolution`, `ipv4_dns_resolution`) that force FQDN resolution via explicit `AAAA` or `A` DNS records (leaving both unchecked uses standard system DNS via `InetAddress.getByName`) across NTP, Ping, Port Scan, Google Time Sync, HTTPS Cert, Curl, Traceroute, and Proxy PAC, with inline warnings when the active network lacks a routable address of that family
-3. **Proxy / PAC Configuration** — enable/disable proxy routing, choose PAC source (URL or local file), validate PAC syntax, toggle high-level PAC event logging (`proxy_logging_enabled`), jump to **App Logs** pre-filtered to `PROXY`, and test connectivity
-4. **Diagnostics & Logging** — toggle persistent in-app logging (`app_logging_enabled`, default `true`), `DEBUG` verbosity (`app_verbose_logging_enabled`, default `false`), **Quick Log Peek** TopAppBar sheet mode (`Smart` / `Always` / `Off`), and same-PID `logcat` inclusion on export (`export_include_logcat`, default `true`), plus an **Open App Logs** button
+3. **Custom DNS Server** — optional single IPv4/IPv6 literal with optional port (`dns_server`, validated by `DnsServerSpec.parse`) that overrides system DNS across all commands via `dnsjava` `SimpleResolver.sendAsync` with strict failure and no system-DNS fallback, Quick-Pick chips (`1.0.0.1`, `8.8.8.8`, `45.11.45.11`), Clear (`×`), **Test DNS Server**, and a tappable TopAppBar `DNS` badge across all 10 DNS-using screens
+4. **Proxy / PAC Configuration** — enable/disable proxy routing, choose PAC source (URL or local file), validate PAC syntax, toggle high-level PAC event logging (`proxy_logging_enabled`), jump to **App Logs** pre-filtered to `PROXY`, and test connectivity
+5. **Diagnostics & Logging** — toggle persistent in-app logging (`app_logging_enabled`, default `true`), `DEBUG` verbosity (`app_verbose_logging_enabled`, default `false`), **Quick Log Peek** TopAppBar sheet mode (`Smart` / `Always` / `Off`), and same-PID `logcat` inclusion on export (`export_include_logcat`, default `true`), plus an **Open App Logs** button
 
 Supporting files across Settings, Logging, and Proxy:
 
@@ -54,6 +55,7 @@ object SettingsKeys {
     // IPv6 / IPv4 DNS resolution (mutually exclusive)
     val IPV6_DNS_RESOLUTION      = booleanPreferencesKey("ipv6_dns_resolution")
     val IPV4_DNS_RESOLUTION      = booleanPreferencesKey("ipv4_dns_resolution")
+    val DNS_SERVER               = stringPreferencesKey("dns_server")
 
     // Proxy / PAC
     val PROXY_ENABLED            = booleanPreferencesKey("proxy_enabled")

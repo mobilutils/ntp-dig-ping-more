@@ -240,4 +240,20 @@ class BulkActionsCurlTest {
         val conflictRes = repo.executeSingleCommand("conflict", "curl --ipv4 --ipv6 https://example.com")
         assertTrue(conflictRes is BulkCommandError)
     }
+
+    @Test
+    fun `parser supports --dns-server flag and extractMaxTimeMs skips its argument`() {
+        val parsed1 = BulkCurlCommandParser.parse("curl --dns-server 1.0.0.1:5353 -m 9 https://example.com")
+            as BulkCurlParseResult.Success
+        assertEquals("1.0.0.1:5353", parsed1.request.dnsServer)
+        assertEquals(9, parsed1.request.maxTimeSec)
+        assertEquals(9_000L, BulkCurlCommandParser.extractMaxTimeMs("curl --dns-server 1.0.0.1:5353 -m 9 https://example.com"))
+
+        val parsed2 = BulkCurlCommandParser.parse("curl --dns-server=[2001:4860:4860::8888]:5353 https://example.com")
+            as BulkCurlParseResult.Success
+        assertEquals("[2001:4860:4860::8888]:5353", parsed2.request.dnsServer)
+
+        assertTrue(BulkCurlCommandParser.parse("curl --dns-server dns.google https://example.com") is BulkCurlParseResult.Error)
+        assertTrue(BulkCurlCommandParser.parse("curl --dns-server 1.0.0.1 --dns-server 8.8.8.8 https://example.com") is BulkCurlParseResult.Error)
+    }
 }

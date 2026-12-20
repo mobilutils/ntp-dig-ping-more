@@ -48,6 +48,7 @@ data class ManagedConfig(
     // ── Settings / Network & Proxy PAC ────────────────────────────────
     val ipv6DnsResolution: Boolean? = null,
     val ipv4DnsResolution: Boolean? = null,
+    val dnsServer: String? = null,
     val proxyEnabled: Boolean? = null,
     val proxyPacUrl: String? = null,
     val proxyLoggingEnabled: Boolean? = null,
@@ -77,7 +78,7 @@ data class ManagedConfig(
     val appLanguage: String? = null,
 ) {
     /**
-     * Returns true if any of the 21 MDM configuration fields has been set.
+     * Returns true if any of the 22 MDM configuration fields has been set.
      */
     fun hasAnyConfig(): Boolean =
         !ntpServer.isNullOrBlank() ||
@@ -90,6 +91,7 @@ data class ManagedConfig(
         !httpsCertPort.isNullOrBlank() ||
         ipv6DnsResolution != null ||
         ipv4DnsResolution != null ||
+        !dnsServer.isNullOrBlank() ||
         proxyEnabled != null ||
         !proxyPacUrl.isNullOrBlank() ||
         proxyLoggingEnabled != null ||
@@ -241,6 +243,7 @@ class ManagedConfigRepository(private val context: Context) {
                                       bundle.getBoolean("ipv6_dns_resolution") else null,
             ipv4DnsResolution   = if (bundle.containsKey("ipv4_dns_resolution"))
                                       bundle.getBoolean("ipv4_dns_resolution") else null,
+            dnsServer           = bundle.getString("dns_server")?.takeIfNotBlank(),
             proxyEnabled        = if (bundle.containsKey("proxy_enabled"))
                                       bundle.getBoolean("proxy_enabled") else null,
             proxyPacUrl         = bundle.getString("proxy_pac_url")?.takeIfNotBlank(),

@@ -4,7 +4,7 @@
   <img src="docs/public/images/icon_ntp-dig-ping-more_macgiver.png" alt="App Icon" width="128" height="128">
 </p>
 
-A modern Android app for network diagnostics (**v3.89**, `versionCode 76`): **NTP reachability testing**, **DNS lookup (DIG)** (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY`), **Ping**, **Traceroute**, **Port Scanner**, **LAN Scanner**, **Google Time Sync**, **HTTPS Certificate Inspector**, **Curl (HTTP/1.1 & HTTPS)**, **Device Info**, **App Logs**, and **Bulk Actions** (batch execute commands from a JSON config with `--preset <id>` expansion), with a central **Presets** manager (per-tool quick chips, **Cross-Tool Environments / Site Profiles** for one-tap switching across tools, enterprise MDM managed presets & environments, versioned JSON import/export with conflict preview & undo, bundled sample pack, and published `presets.schema.json`). Includes a global **Settings** screen with configurable operation timeouts, optional **IPv6 dns resolution** (explicit AAAA DNS lookup) or mutually exclusive **IPv4 dns resolution** (explicit A-record lookup), optional **Proxy PAC** routing, **Diagnostics & Logging** (live log viewer, Quick-Peek TopAppBar sheet, and sanitized log/logcat export), and an in-app **General / Language** selector (`System default`, `English`, `Français`).
+A modern Android app for network diagnostics (**v3.90**, `versionCode 77`): **NTP reachability testing**, **DNS lookup (DIG)** (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY`), **Ping**, **Traceroute**, **Port Scanner**, **LAN Scanner**, **Google Time Sync**, **HTTPS Certificate Inspector**, **Curl (HTTP/1.1 & HTTPS)**, **Device Info**, **App Logs**, and **Bulk Actions** (batch execute commands from a JSON config with `--preset <id>` expansion), with a central **Presets** manager (per-tool quick chips, **Cross-Tool Environments / Site Profiles** for one-tap switching across tools, enterprise MDM managed presets & environments, versioned JSON import/export with conflict preview & undo, bundled sample pack, and published `presets.schema.json`). Includes a global **Settings** screen with configurable operation timeouts, optional **IPv6 dns resolution** (explicit AAAA DNS lookup) or mutually exclusive **IPv4 dns resolution** (explicit A-record lookup), optional **Custom DNS Server** override (`IP[:port]` or `[IPv6]:port`), optional **Proxy PAC** routing, **Diagnostics & Logging** (live log viewer, Quick-Peek TopAppBar sheet, and sanitized log/logcat export), and an in-app **General / Language** selector (`System default`, `English`, `Français`).
 
 Available on the playstore: https://play.google.com/store/apps/details?id=io.github.mobilutils.ntp_dig_ping_more
 Github pages: [https://mobilutils.github.io/ntp-dig-ping-more/](https://mobilutils.github.io/ntp-dig-ping-more/)
@@ -30,16 +30,16 @@ More to Github pages : [Github Pages](https://mobilutils.github.io/ntp-dig-ping-
 
 | Command | Syntax | Description |
 |---|---|---|
-| `ping` | `ping -c N [-t W] [--ipv6] host` | ICMP / ICMPv6 ping (`ping6` / `ping -6` when `--ipv6`; N packets, -t W = per-packet wait in seconds + coroutine timeout) |
-| `dig` | `dig [@server] [-t T] [--type TYPES] fqdn` | DNS lookup (`A,AAAA` default; supports `A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY`; `-t T` = timeout in seconds) |
-| `ntp` | `ntp [-p port] [-t T] [--ipv6] [pool]` | NTP query (`-p` UDP port, default 123; `-t T` command timeout in seconds) |
-| `port-scan` | `port-scan [-p ports] [-u] [-t S] [--ipv6] host` | TCP/UDP port scan (`-u` / `--udp` for UDP; `-p` list/ranges, default 22; `-t S` per-port timeout in seconds) |
-| `checkcert` | `checkcert -p port [-t T] [--ipv6] host` | HTTPS certificate check (-t T = coroutine timeout in seconds) |
-| `curl` | `curl [flags] [--ipv6] [--secure] [--resolve host:port:ip[,ip2]] host_or_url` | HTTP/1.1 & HTTPS diagnostic request (supports Proxy PAC, `--ipv6`, and `--resolve`) |
-| `device-info` | `device-info` | Device identity, network, battery, storage (no -t) |
-| `tracert` | `tracert [-m maxHops] [-t T] [--ipv6] host` | TTL-probing traceroute (`-m` max hops, default 30; `-t T` command timeout) |
-| `google-timesync` | `google-timesync [--ipv6]` | Google time sync (no -t) |
-| `lan-scan` | `lan-scan` | LAN subnet device discovery (no -t) |
+| `ping` | `ping -c N [-t W] [--ipv4\|--ipv6] [--dns-server ip[:port]] host` | ICMP / ICMPv6 ping (`ping6` / `ping -6` when `--ipv6`; N packets, -t W = per-packet wait in seconds + coroutine timeout) |
+| `dig` | `dig [@server] [--dns-server ip[:port]] [-t T] [--type TYPES] fqdn` | DNS lookup (`A,AAAA` default; supports `A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY`; `-t T` = timeout in seconds) |
+| `ntp` | `ntp [-p port] [-t T] [--ipv4\|--ipv6] [--dns-server ip[:port]] [pool]` | NTP query (`-p` UDP port, default 123; `-t T` command timeout in seconds) |
+| `port-scan` | `port-scan [-p ports] [-u] [-t S] [--ipv4\|--ipv6] [--dns-server ip[:port]] host` | TCP/UDP port scan (`-u` / `--udp` for UDP; `-p` list/ranges, default 22; `-t S` per-port timeout in seconds) |
+| `checkcert` | `checkcert -p port [-t T] [--ipv4\|--ipv6] [--dns-server ip[:port]] host` | HTTPS certificate check (-t T = coroutine timeout in seconds) |
+| `curl` | `curl [flags] [--ipv4\|--ipv6] [--dns-server ip[:port]] [--secure] [--resolve host:port:ip[,ip2]] host_or_url` | HTTP/1.1 & HTTPS diagnostic request (supports Proxy PAC, `--dns-server`, `--ipv6`, and `--resolve`) |
+| `device-info` | `device-info` | Device identity, network, battery, storage (no -t; shows `App DNS Override` when active) |
+| `tracert` | `tracert [-m maxHops] [-t T] [--ipv4\|--ipv6] [--dns-server ip[:port]] host` | TTL-probing traceroute (`-m` max hops, default 30; `-t T` command timeout) |
+| `google-timesync` | `google-timesync [--ipv4\|--ipv6] [--dns-server ip[:port]]` | Google time sync |
+| `lan-scan` | `lan-scan [--dns-server ip[:port]]` | LAN subnet device discovery (PTR lookups via custom DNS when set) |
 | `sleep` | `sleep N` | Pause execution for N seconds (1–3600s) |
 | `comment` | `comment 'text'` | Report annotation / comment (not counted as an action) |
 
@@ -52,6 +52,8 @@ More to Github pages : [Github Pages](https://mobilutils.github.io/ntp-dig-ping-
 - Matching UI result cards show an `IPv6` badge, and text output headers append `( IPv6 )`.
 
 **Settings `"IPv6 dns resolution"` (interactive tools):** Enabling the **IPv6 dns resolution** checkbox under **Settings** applies the same explicit AAAA-only resolution (with literal-IP bypass and active-network routable IPv6 check) across **NTP**, **Ping**, **Port Scan**, **Google Time Sync**, **HTTPS Cert**, **Curl**, **Traceroute**, and **Proxy PAC** (PAC fetch, proxy hostname resolution, `dnsResolve()` inside PAC evaluation, and **Test Proxy/PAC**). When enabled, a top-right `IPv6` badge appears in the app bar on those tool screens, and Settings shows a warning if the active network currently has no routable IPv6 address.
+
+**Custom DNS Server (`Settings`, Bulk `"dns-server"`, `--dns-server`):** Define a single IPv4 or IPv6 literal with optional `:port` (`1–65535`, default `53`; brackets required for IPv6 port, e.g. `[2001:4860:4860::8888]:5353`) to override system DNS across every DNS-using command via `dnsjava` with strict failure and no fallback to system DNS. Precedence: `--dns-server` > bulk JSON `"dns-server"` > App Settings `dns_server` > system DNS (`curl --resolve` stays highest). When active, a tappable `DNS` badge appears in the top app bar on all 10 DNS-using screens, **DIG** pre-fills/falls back to it, **Device Info** shows **App DNS Override**, and **Settings** provides Quick-Pick chips (`1.0.0.1`, `8.8.8.8`, `45.11.45.11`), Clear (`×`), and **Test DNS Server**. Also manageable via MDM key `dns_server`.
 
 **Proxy PAC override (`url-proxypac`):** An optional global field that specifies a PAC script URL for proxy routing. When set, the HTTP-based pseudo-commands `checkcert` and `google-timesync` route traffic through the proxy resolved by the PAC script. This is independent of the app's Settings proxy configuration and does not modify persisted settings.
 

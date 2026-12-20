@@ -553,4 +553,45 @@ class BulkPresetExpanderTest {
             as BulkPresetExpansionResult.Expanded
         assertEquals("tracert --max-hops=9 other.example", cliLongEqOverride.expandedCommand)
     }
+
+    @Test
+    fun `expand_preservesDnsServerAndOverridesDigPresetServer`() {
+        val catalog = PresetCatalog(
+            presets = listOf(
+                Preset(
+                    id = "dig-saved",
+                    name = "Saved DIG",
+                    feature = PresetFeature.DIG,
+                    source = PresetSource.LOCAL,
+                    configuration = DigPresetConfig(server = "8.8.8.8", fqdn = "example.com"),
+                ),
+                Preset(
+                    id = "ping-saved",
+                    name = "Saved Ping",
+                    feature = PresetFeature.PING,
+                    source = PresetSource.LOCAL,
+                    configuration = PingPresetConfig(host = "example.com"),
+                ),
+                Preset(
+                    id = "curl-saved",
+                    name = "Saved cURL",
+                    feature = PresetFeature.CURL,
+                    source = PresetSource.LOCAL,
+                    configuration = CurlPresetConfig(target = "example.com", https = true),
+                ),
+            )
+        )
+
+        val digOverride = BulkPresetExpander.expand("dig --preset dig-saved --dns-server 1.0.0.1", catalog)
+            as BulkPresetExpansionResult.Expanded
+        assertEquals("dig --dns-server 1.0.0.1 example.com", digOverride.expandedCommand)
+
+        val pingDns = BulkPresetExpander.expand("ping --preset ping-saved --dns-server 1.0.0.1", catalog)
+            as BulkPresetExpansionResult.Expanded
+        assertEquals("ping --dns-server 1.0.0.1 example.com", pingDns.expandedCommand)
+
+        val curlDns = BulkPresetExpander.expand("curl --preset curl-saved --dns-server=1.0.0.1:5353", catalog)
+            as BulkPresetExpansionResult.Expanded
+        assertEquals("curl --dns-server=1.0.0.1:5353 https://example.com", curlDns.expandedCommand)
+    }
 }

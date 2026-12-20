@@ -589,4 +589,54 @@ class DigViewModelTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `global dnsServer pre-fills DIG server, supports override and reset, and passes APP_SETTINGS source`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val settingsRepo = fakeSettingsRepository()
+        val globalDnsFlow = MutableStateFlow("1.0.0.1")
+        every { settingsRepo.dnsServerFlow } returns globalDnsFlow
+
+        val historyStore = mockk<DigHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+            coEvery { it.save(any()) } coAnswers { }
+        }
+        val repository = mockk<DigRepository>(relaxed = true)
+        coEvery {
+            repository.resolve("1.0.0.1", "example.com", DigRecordType.DEFAULT_SELECTION, DnsServerSource.APP_SETTINGS)
+        } returns DigResult.Success(";example.com. IN A", listOf("example.com. 60 IN A 93.184.216.34"), "1.0.0.1")
+
+        val vm = DigViewModel(
+            repository = repository,
+            historyStore = historyStore,
+            settingsRepository = settingsRepo,
+        )
+        advanceUntilIdle()
+
+        // Pre-filled from App Settings
+        assertEquals("1.0.0.1", vm.uiState.value.globalDnsServer)
+        assertEquals("1.0.0.1", vm.uiState.value.dnsServer)
+
+        vm.onFqdnChange("example.com")
+        vm.runDigQuery()
+        advanceUntilIdle()
+        coVerify {
+            repository.resolve("1.0.0.1", "example.com", DigRecordType.DEFAULT_SELECTION, DnsServerSource.APP_SETTINGS)
+        }
+
+        // Manual override is preserved when global setting updates
+        vm.onDnsServerChange("9.9.9.9")
+        globalDnsFlow.value = "8.8.8.8"
+        advanceUntilIdle()
+        assertEquals("9.9.9.9", vm.uiState.value.dnsServer)
+        assertEquals("8.8.8.8", vm.uiState.value.globalDnsServer)
+
+        // Reset restores App Settings value first, then clears to blank on second tap
+        vm.onResetDnsServer()
+        assertEquals("8.8.8.8", vm.uiState.value.dnsServer)
+        vm.onResetDnsServer()
+        assertEquals("", vm.uiState.value.dnsServer)
+    }
 }

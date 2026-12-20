@@ -51,6 +51,8 @@ data class TracerouteUiState(
     val isForcedIpv4: Boolean = false,
     /** Header line resolved by the UI so it can be localised. */
     val headerLine: UiText? = null,
+    /** Set when a custom DNS server resolved the FQDN before probing hops. */
+    val dnsTraceLine: UiText? = null,
     /** Set when the run timed out; resolved to a string by the UI layer. */
     val timeoutMessage: UiText? = null,
     /** Set when DNS / IPv6 pre-resolution fails before probing hops; rendered in error red. */
@@ -202,6 +204,7 @@ class TracerouteViewModel(
             isIpv6      = activeRunIpv6,
             isForcedIpv4 = activeRunForcedIpv4,
             headerLine  = null,
+            dnsTraceLine = null,
             timeoutMessage = null,
             errorMessage = null,
         )
@@ -238,9 +241,12 @@ class TracerouteViewModel(
             )
 
             val literalAddr = DnsResolutionHelper.parseLiteralAddress(host)
-            val resolvedTarget: InetAddress? = if (targetFamily != DnsAddressFamily.SYSTEM || literalAddr != null) {
+            val activeDnsServer = hostResolver.safeActiveDnsServer()
+            val resolvedTarget: InetAddress? = if (targetFamily != DnsAddressFamily.SYSTEM || literalAddr != null || activeDnsServer != null) {
                 try {
-                    withContext(ioDispatcher) { hostResolver.resolve(host, targetFamily) }
+                    withContext(ioDispatcher + DnsTimeoutBudget(timeoutMs)) {
+                        hostResolver.resolve(host, targetFamily)
+                    }
                 } catch (e: NoIpv6NetworkException) {
                     val msg = e.message ?: "Device has no routable IPv6 address"
                     AppLogger.e(LogCategory.TRACEROUTE, "Traceroute $host failed: $msg")
@@ -281,6 +287,16 @@ class TracerouteViewModel(
                     )
                     saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6, effectiveForcedIpv4, effectiveMaxHops)
                     return@launch
+                } catch (e: CustomDnsResolutionException) {
+                    val msg = e.message ?: "Cannot resolve \"$host\""
+                    AppLogger.e(LogCategory.TRACEROUTE, "Traceroute $host failed: $msg")
+                    appendLine(msg)
+                    _uiState.value = _uiState.value.copy(
+                        isRunning = false,
+                        errorMessage = UiText.Plain(msg),
+                    )
+                    saveHistory(host, TracerouteStatus.ALL_FAILED, effectiveIpv6, effectiveForcedIpv4, effectiveMaxHops)
+                    return@launch
                 } catch (e: UnknownHostException) {
                     AppLogger.e(LogCategory.TRACEROUTE, "Traceroute $host failed: Cannot resolve \"$host\"")
                     appendLine(e.message ?: "Cannot resolve \"$host\"")
@@ -299,6 +315,14 @@ class TracerouteViewModel(
             if (resolvedTarget?.hostAddress != null && resolvedTarget.hostAddress != host) {
                 _uiState.value = _uiState.value.copy(
                     headerLine = UiText.Res(R.string.traceroute_header_line, listOf("$host (${resolvedTarget.hostAddress})", effectiveMaxHops)),
+                    dnsTraceLine = if (activeDnsServer != null && literalAddr == null) {
+                        UiText.Res(
+                            R.string.dns_trace_resolved_via,
+                            listOf(host, resolvedTarget.hostAddress!!, activeDnsServer.formatTrace()),
+                        )
+                    } else {
+                        null
+                    },
                 )
             }
 
@@ -498,13 +522,19 @@ class TracerouteViewModel(
         fun factory(context: Context): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    TracerouteViewModel(
-                        historyStore = TracerouteHistoryStore(context.applicationContext),
-                        settingsRepository = SettingsRepository(context.applicationContext),
-                        hostResolver = AndroidHostResolver(context.applicationContext),
-                        presetRepository = PresetRepository.getInstance(context.applicationContext),
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    val appContext = context.applicationContext
+                    val settingsRepo = SettingsRepository(appContext)
+                    return TracerouteViewModel(
+                        historyStore = TracerouteHistoryStore(appContext),
+                        settingsRepository = settingsRepo,
+                        hostResolver = AndroidHostResolver(
+                            context = appContext,
+                            dnsServerProvider = { SettingsRepository.resolveDnsServerSpec(settingsRepo) },
+                        ),
+                        presetRepository = PresetRepository.getInstance(appContext),
                     ) as T
+                }
             }
     }
 }

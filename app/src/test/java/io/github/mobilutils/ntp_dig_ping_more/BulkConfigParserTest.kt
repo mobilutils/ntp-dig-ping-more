@@ -679,6 +679,24 @@ class BulkConfigParserTest {
         assertEquals(false, BulkConfigParser.resolveOutputAsCsv { null })
     }
 
+    @Test
+    fun `parse supports valid top-level dns-server and rejects FQDNs or unsafe IPs`() {
+        val cfgV4 = parseBulkConfig("""{"dns-server": "1.0.0.1:5353", "run": {"c1": "ping example.com"}}""")
+        assertEquals("1.0.0.1:5353", cfgV4.dnsServer)
+
+        val cfgV6 = parseBulkConfig("""{"dns-server": "[2001:4860:4860::8888]:5353", "run": {"c1": "ping example.com"}}""")
+        assertEquals("[2001:4860:4860::8888]:5353", cfgV6.dnsServer)
+
+        val cfgBlank = parseBulkConfig("""{"dns-server": "   ", "run": {"c1": "ping example.com"}}""")
+        assertNull(cfgBlank.dnsServer)
+
+        listOf("dns.google", "0.0.0.0", "2001:4860:4860:0:0:0:0:8888:5353", "1.0.0.1:70000").forEach { bad ->
+            assertThrows<IllegalArgumentException> {
+                parseBulkConfig("""{"dns-server": "$bad", "run": {"c1": "ping example.com"}}""")
+            }
+        }
+    }
+
        // ────────────────────────────────────────────────────────────────
        // Helper: assertThrows for JUnit 4 compatibility
        // ────────────────────────────────────────────────────────────────

@@ -142,6 +142,7 @@ object PresetBulkCompiler {
         return JSONObject().apply {
             config.timeoutMs?.let { put("timeout", (it / 1000L).coerceAtLeast(1L)) }
             if (config.outputAsCsv) put("output-as-csv", true)
+            config.dnsServer?.takeIf { it.isNotBlank() }?.let { put("dns-server", it) }
             put("run", runObj)
         }.toString(2)
     }

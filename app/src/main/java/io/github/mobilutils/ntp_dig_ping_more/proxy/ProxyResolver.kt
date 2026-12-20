@@ -2,11 +2,13 @@ package io.github.mobilutils.ntp_dig_ping_more.proxy
 
 import android.content.Context
 import io.github.mobilutils.ntp_dig_ping_more.AndroidHostResolver
+import io.github.mobilutils.ntp_dig_ping_more.CustomDnsResolutionException
 import io.github.mobilutils.ntp_dig_ping_more.DnsAddressFamily
 import io.github.mobilutils.ntp_dig_ping_more.DnsResolutionHelper
 import io.github.mobilutils.ntp_dig_ping_more.HostResolver
 import io.github.mobilutils.ntp_dig_ping_more.NoIpv4NetworkException
 import io.github.mobilutils.ntp_dig_ping_more.NoIpv6NetworkException
+import io.github.mobilutils.ntp_dig_ping_more.safeActiveDnsServer
 import io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
@@ -154,16 +156,18 @@ class ProxyResolver(
         fun forStaticPacUrl(
             pacUrl: String,
             context: Context,
-            jsEngine: JsEngine = AndroidXJsEngine(context),
+            jsEngine: JsEngine? = null,
             logger: ProxyPacLogger? = null,
             forceLogging: Boolean = false,
+            hostResolver: HostResolver = AndroidHostResolver(context),
         ): ProxyResolver = ProxyResolver(
             settingsRepository = SettingsRepository(context),
-            jsEngine = jsEngine,
+            jsEngine = jsEngine ?: AndroidXJsEngine(context, hostResolver = hostResolver),
             staticPacUrl = pacUrl,
             logger = logger,
             forceLogging = forceLogging,
             appContext = context,
+            hostResolver = hostResolver,
         )
 
         /**
@@ -200,7 +204,29 @@ class ProxyResolver(
 
     @Volatile private var cachedPacScript: String? = null
     @Volatile private var cachedPacUrl: String? = null
+    @Volatile private var cachedPacDnsTag: String? = null
     @Volatile private var pacFetchedAt: Long = 0L
+
+    /**
+     * Creates a scoped copy of this [ProxyResolver] backed by [scopedHostResolver]
+     * (e.g. for per-command `--dns-server` overrides in Bulk Actions) with isolated caches.
+     */
+    fun withHostResolver(scopedHostResolver: HostResolver): ProxyResolver {
+        val scopedJsEngine = if (jsEngine is AndroidXJsEngine && appContext != null) {
+            AndroidXJsEngine(appContext, hostResolver = scopedHostResolver)
+        } else {
+            jsEngine
+        }
+        return ProxyResolver(
+            settingsRepository = settingsRepository,
+            jsEngine = scopedJsEngine,
+            staticPacUrl = staticPacUrl,
+            logger = logger,
+            forceLogging = forceLogging,
+            appContext = appContext,
+            hostResolver = scopedHostResolver,
+        )
+    }
 
     // ── Per-host proxy cache ─────────────────────────────────────────────────
 
@@ -268,7 +294,9 @@ class ProxyResolver(
 
             val host = extractHost(targetUrl) ?: return@withContext null
             val addressFamily = resolveAddressFamily(addressFamilyOverride)
-            val cacheKey = "$host|family=${addressFamily.name}"
+            val activeDns = hostResolver.safeActiveDnsServer()
+            val dnsCacheTag = activeDns?.hostPort ?: "system"
+            val cacheKey = "$host|family=${addressFamily.name}|dns=$dnsCacheTag"
 
             // Check per-host cache
             val now = System.currentTimeMillis()
@@ -284,11 +312,14 @@ class ProxyResolver(
             val pacScript = when {
                 effectivePacUrl.startsWith("http://") || effectivePacUrl.startsWith("https://") ->
                     try {
-                        fetchPacScript(effectivePacUrl, addressFamily)
+                        fetchPacScript(effectivePacUrl, addressFamily, dnsCacheTag)
                     } catch (e: NoIpv6NetworkException) {
                         logIfEnabled("PROXY_ERROR step=fetchPacScript reason=${e.message}")
                         return@withContext null
                     } catch (e: NoIpv4NetworkException) {
+                        logIfEnabled("PROXY_ERROR step=fetchPacScript reason=${e.message}")
+                        return@withContext null
+                    } catch (e: CustomDnsResolutionException) {
                         logIfEnabled("PROXY_ERROR step=fetchPacScript reason=${e.message}")
                         return@withContext null
                     }
@@ -319,7 +350,7 @@ class ProxyResolver(
             // connection (bypassing the system ProxySelector) via
             // URL.openConnection(Proxy.NO_PROXY).
             val parsedProxy = parsePacResult(pacResult) ?: Proxy.NO_PROXY
-            val proxy = if (addressFamily != DnsAddressFamily.SYSTEM && parsedProxy.type() != Proxy.Type.DIRECT) {
+            val proxy = if ((addressFamily != DnsAddressFamily.SYSTEM || activeDns != null) && parsedProxy.type() != Proxy.Type.DIRECT) {
                 resolveProxyAddress(parsedProxy, addressFamily)
             } else {
                 parsedProxy
@@ -381,7 +412,9 @@ class ProxyResolver(
             val host = extractHost(targetUrl)
                 ?: return@withContext ProxyResolutionResult.PacFetchFailed("Cannot extract host from URL: $targetUrl")
             val addressFamily = resolveAddressFamily(addressFamilyOverride)
-            val cacheKey = "$host|family=${addressFamily.name}"
+            val activeDns = hostResolver.safeActiveDnsServer()
+            val dnsCacheTag = activeDns?.hostPort ?: "system"
+            val cacheKey = "$host|family=${addressFamily.name}|dns=$dnsCacheTag"
 
             // Check per-host cache
             val now = System.currentTimeMillis()
@@ -397,7 +430,7 @@ class ProxyResolver(
             val pacScript = when {
                 effectivePacUrl.startsWith("http://") || effectivePacUrl.startsWith("https://") ->
                     try {
-                        fetchPacScript(effectivePacUrl, addressFamily)
+                        fetchPacScript(effectivePacUrl, addressFamily, dnsCacheTag)
                     } catch (e: NoIpv6NetworkException) {
                         return@withContext ProxyResolutionResult.PacFetchFailed(
                             e.message ?: "Device has no routable IPv6 address"
@@ -405,6 +438,10 @@ class ProxyResolver(
                     } catch (e: NoIpv4NetworkException) {
                         return@withContext ProxyResolutionResult.PacFetchFailed(
                             e.message ?: "Device has no routable IPv4 address"
+                        )
+                    } catch (e: CustomDnsResolutionException) {
+                        return@withContext ProxyResolutionResult.PacFetchFailed(
+                            e.message ?: "Custom DNS lookup failed for PAC URL"
                         )
                     }
                 else ->
@@ -438,7 +475,7 @@ class ProxyResolver(
 
             // Parse PAC result into a Proxy
             val parsedProxy = parsePacResult(pacResult) ?: Proxy.NO_PROXY
-            val proxy = if (addressFamily != DnsAddressFamily.SYSTEM && parsedProxy.type() != Proxy.Type.DIRECT) {
+            val proxy = if ((addressFamily != DnsAddressFamily.SYSTEM || activeDns != null) && parsedProxy.type() != Proxy.Type.DIRECT) {
                 try {
                     resolveProxyAddress(parsedProxy, addressFamily)
                 } catch (e: NoIpv6NetworkException) {
@@ -546,6 +583,7 @@ class ProxyResolver(
     fun clearCache() {
         cachedPacScript = null
         cachedPacUrl = null
+        cachedPacDnsTag = null
         pacFetchedAt = 0L
         synchronized(proxyCache) { proxyCache.clear() }
     }
@@ -572,10 +610,12 @@ class ProxyResolver(
     private suspend fun fetchPacScript(
         pacUrl: String,
         addressFamily: DnsAddressFamily = DnsAddressFamily.SYSTEM,
+        dnsCacheTag: String = "system",
     ): String? {
         val now = System.currentTimeMillis()
         if (cachedPacScript != null &&
             cachedPacUrl == pacUrl &&
+            cachedPacDnsTag == dnsCacheTag &&
             now - pacFetchedAt < PAC_CACHE_TTL_MS
         ) {
             return cachedPacScript
@@ -602,6 +642,7 @@ class ProxyResolver(
             val script = connection.inputStream.bufferedReader(Charsets.UTF_8).readText()
             cachedPacScript = script
             cachedPacUrl = pacUrl
+            cachedPacDnsTag = dnsCacheTag
             pacFetchedAt = now
             logIfEnabled("PAC_FETCH_SUCCESS url=$pacUrl")
             script
@@ -609,6 +650,9 @@ class ProxyResolver(
             logIfEnabled("PAC_FETCH_FAIL url=$pacUrl reason=${e.message}")
             throw e
         } catch (e: NoIpv4NetworkException) {
+            logIfEnabled("PAC_FETCH_FAIL url=$pacUrl reason=${e.message}")
+            throw e
+        } catch (e: CustomDnsResolutionException) {
             logIfEnabled("PAC_FETCH_FAIL url=$pacUrl reason=${e.message}")
             throw e
         } catch (e: Exception) {

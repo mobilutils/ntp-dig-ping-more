@@ -646,5 +646,70 @@ class BulkActionsRepositoryTest {
             assertTrue("Expected conflict error on '$cmd', got $conflict", conflict is BulkCommandError)
         }
     }
+
+    @Test
+    fun `dns-server flag parsed across supported commands and rejected fail-fast on non-DNS commands`() = runTest {
+        val ntpDns = BulkActionsRepository.parseNtpCommand("ntp --dns-server 1.0.0.1 time.google.com")
+            as BulkActionsRepository.Companion.NtpCommandParseResult.Success
+        assertEquals("1.0.0.1", ntpDns.dnsServerSpec?.host)
+        assertEquals(DnsServerSource.COMMAND_FLAG, ntpDns.dnsServerSpec?.source)
+
+        val scanDns = BulkActionsRepository.parsePortScanCommand("port-scan --dns-server=8.8.8.8:5353 -p 80 example.com")
+            as BulkActionsRepository.Companion.PortScanCommandParseResult.Success
+        assertEquals("8.8.8.8", scanDns.dnsServerSpec?.host)
+        assertEquals(5353, scanDns.dnsServerSpec?.port)
+
+        val traceDns = BulkActionsRepository.parseTracertCommand("tracert --dns-server [2001:4860:4860::8888]:5353 example.com")
+            as BulkActionsRepository.Companion.TracertCommandParseResult.Success
+        assertEquals("2001:4860:4860::8888", traceDns.dnsServerSpec?.host)
+        assertEquals(5353, traceDns.dnsServerSpec?.port)
+
+        val repo = BulkActionsRepository(mockk(relaxed = true))
+        listOf(
+            "device-info --dns-server 1.0.0.1",
+            "sleep --dns-server=1.0.0.1 1",
+            "comment --dns-server 1.0.0.1 \"hello\"",
+        ).forEach { cmd ->
+            val res = repo.executeSingleCommand("bad", cmd)
+            assertTrue("Expected fail-fast error for '$cmd', got $res", res is BulkCommandError)
+            assertTrue((res as BulkCommandError).errorMessage.contains("--dns-server"))
+        }
+
+        // Quoted --dns-server inside a comment body is NOT rejected as a flag
+        val commentOk = repo.executeSingleCommand("ok_note", "comment \"compare --dns-server 1.0.0.1 vs 8.8.8.8\"")
+        assertTrue(commentOk is BulkCommandComment)
+
+        // Invalid --dns-server value fails fast across supported commands
+        listOf(
+            "ping --dns-server dns.google example.com",
+            "dig --dns-server 0.0.0.0 example.com",
+            "ntp --dns-server 1.0.0.1:70000 time.google.com",
+            "port-scan --dns-server dns.google example.com",
+            "checkcert --dns-server dns.google example.com",
+            "curl --dns-server dns.google https://example.com",
+            "tracert --dns-server dns.google example.com",
+            "google-timesync --dns-server dns.google",
+            "lan-scan --dns-server dns.google",
+        ).forEach { cmd ->
+            val res = repo.executeSingleCommand("invalid_dns", cmd)
+            assertTrue("Expected invalid dns-server error for '$cmd', got $res", res is BulkCommandError)
+        }
+    }
+
+    @Test
+    fun `extractDnsServerFlag supports both space and equals forms and rejects duplicates`() {
+        val sp = BulkActionsRepository.extractDnsServerFlag(listOf("ping", "--dns-server", "1.0.0.1", "example.com"))
+            as BulkActionsRepository.Companion.DnsServerFlagParseResult.Success
+        assertEquals("1.0.0.1", sp.spec?.host)
+        assertEquals(listOf("ping", "example.com"), sp.cleanParts)
+
+        val eq = BulkActionsRepository.extractDnsServerFlag(listOf("ping", "--dns-server=8.8.8.8:5353", "example.com"))
+            as BulkActionsRepository.Companion.DnsServerFlagParseResult.Success
+        assertEquals("8.8.8.8:5353", eq.spec?.displayString)
+        assertEquals(listOf("ping", "example.com"), eq.cleanParts)
+
+        val dup = BulkActionsRepository.extractDnsServerFlag(listOf("ping", "--dns-server", "1.0.0.1", "--dns-server=8.8.8.8", "example.com"))
+        assertTrue(dup is BulkActionsRepository.Companion.DnsServerFlagParseResult.Error)
+    }
 }
 

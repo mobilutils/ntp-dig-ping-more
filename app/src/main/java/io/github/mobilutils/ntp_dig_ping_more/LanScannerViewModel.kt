@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 data class LanScannerUiState(
@@ -45,6 +46,8 @@ data class LanScannerUiState(
     val history: List<LanScannerHistoryEntry> = emptyList(),
     /** Last error message, if any. */
     val errorMsg: String? = null,
+    /** Non-fatal warning when custom DNS PTR lookups fail during a scan. */
+    val dnsWarning: UiText? = null,
 )
 
 class LanScannerViewModel(
@@ -128,11 +131,14 @@ class LanScannerViewModel(
             progress = 0f,
             ipsChecked = 0,
             totalIpsToCheck = ipsToScan.size,
-            activeDevices = emptyList()
+            activeDevices = emptyList(),
+            dnsWarning = null,
         )
 
         scanJob = viewModelScope.launch(ioDispatcher) {
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
+            val customDns = SettingsRepository.resolveDnsServerSpec(settingsRepository)
+            val ptrFailed = AtomicBoolean(false)
             val checkedCount = AtomicInteger(0)
             val total = ipsToScan.size
 
@@ -151,7 +157,31 @@ class LanScannerViewModel(
                                 if (pingTime != null) {
                                     // Device is alive. Fetch MAC and Hostname.
                                     val mac = repository.getMacFromArpTable(ip)
-                                    val fqdn = repository.resolveHostname(ip)
+                                    val fqdn = if (customDns != null) {
+                                        if (ptrFailed.get()) {
+                                            null
+                                        } else {
+                                            try {
+                                                repository.resolveHostname(ip, customDns, timeoutMs)
+                                            } catch (e: CustomDnsResolutionException) {
+                                                if (ptrFailed.compareAndSet(false, true)) {
+                                                    val warningMsg = e.message ?: e.reason
+                                                    AppLogger.w(LogCategory.LAN_SCAN, "LAN scan PTR failed: $warningMsg")
+                                                    withContext(Dispatchers.Main) {
+                                                        _uiState.value = _uiState.value.copy(
+                                                            dnsWarning = UiText.Res(
+                                                                R.string.lan_scanner_custom_dns_ptr_warning,
+                                                                listOf(customDns.formatFailureSource(), e.reason),
+                                                            ),
+                                                        )
+                                                    }
+                                                }
+                                                null
+                                            }
+                                        }
+                                    } else {
+                                        repository.resolveHostname(ip)
+                                    }
 
                                     // Assume standard .1 is typically the router
                                     val routerIp = subnetInfo?.let { repository.longToIp(it.baseIp + 1) }

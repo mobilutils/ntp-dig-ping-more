@@ -102,14 +102,30 @@ class LanScannerRepository(private val context: Context) {
 
     /**
      * Resolves the hostname by doing a reverse DNS lookup.
+     *
+     * When [dnsServer] is non-null, sends a `Type.PTR` query strictly to [dnsServer]
+     * via [DnsResolutionHelper.resolvePtr] (propagating [CustomDnsResolutionException]
+     * on server timeout/error, while returning `null` on normal `NXDOMAIN`).
      */
-    suspend fun resolveHostname(ip: String): String? = withContext(Dispatchers.IO) {
-        try {
-            val inet = InetAddress.getByName(ip)
-            val hostname = inet.hostName
-            if (hostname != ip) hostname else null
-        } catch (e: Exception) {
-            null
+    suspend fun resolveHostname(ip: String): String? =
+        resolveHostname(ip = ip, dnsServer = null, timeoutMs = null)
+
+    suspend fun resolveHostname(
+        ip: String,
+        dnsServer: DnsServerSpec?,
+        timeoutMs: Long? = null,
+    ): String? {
+        if (dnsServer != null) {
+            return DnsResolutionHelper.resolvePtr(ip, dnsServer, timeoutMs)
+        }
+        return withContext(Dispatchers.IO) {
+            try {
+                val inet = InetAddress.getByName(ip)
+                val hostname = inet.hostName
+                if (hostname != ip) hostname else null
+            } catch (e: Exception) {
+                null
+            }
         }
     }
 

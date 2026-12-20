@@ -806,4 +806,84 @@ class CurlRepositoryTest {
         )
         assertEquals(6, strictV4Fail.curlExitCode)
     }
+
+    @Test
+    fun `verbose curl emits DNS server line before Host was resolved and --resolve takes precedence`() = withServer(
+        handler = { server ->
+            repeat(2) {
+                server.accept().use { c ->
+                    readHttpRequestHeaders(c)
+                    c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".toByteArray(Charsets.US_ASCII))
+                }
+            }
+        }
+    ) { port ->
+        val customDns = DnsServerSpec.parse("1.0.0.1:5353", DnsServerSource.APP_SETTINGS)!!
+        var resolveCalls = 0
+        val hostResolver = object : HostResolver {
+            override suspend fun activeDnsServer(): DnsServerSpec = customDns
+            override suspend fun resolve(host: String, forceIpv6: Boolean): InetAddress =
+                InetAddress.getByName("127.0.0.1")
+            override suspend fun resolveAll(host: String, addressFamily: DnsAddressFamily): List<InetAddress> {
+                resolveCalls++
+                return listOf(InetAddress.getByName("127.0.0.1"))
+            }
+            override fun hasDeviceIpv6Address(): Boolean = true
+            override fun hasDeviceIpv4Address(): Boolean = true
+        }
+        val repo = CurlRepository(hostResolver = hostResolver)
+
+        // 1. Normal FQDN lookup emits "* DNS server: ..." before "* Host ... was resolved."
+        val dnsRes = repo.execute(
+            CurlRequest(host = "customdns.local", port = port, https = false, verbose = true)
+        )
+        assertEquals(0, dnsRes.curlExitCode)
+        assertEquals(1, resolveCalls)
+        val dnsIdx = dnsRes.lines.indexOfFirst { it.text.contains("* DNS server: 1.0.0.1:5353 (App Settings)") }
+        val resolvedIdx = dnsRes.lines.indexOfFirst { it.text.contains("* Host customdns.local:$port was resolved.") }
+        assertTrue("Expected * DNS server line in ${dnsRes.toPlainText()}", dnsIdx >= 0)
+        assertTrue("Expected * Host resolved line after * DNS server", resolvedIdx > dnsIdx)
+
+        // 2. --resolve wins over custom DNS and skips DNS resolution
+        val pinRes = repo.execute(
+            CurlRequest(
+                host = "pinned.local",
+                port = port,
+                https = false,
+                verbose = true,
+                resolveRules = listOf(CurlResolveRule("pinned.local", port, listOf("127.0.0.1"))),
+            )
+        )
+        assertEquals(0, pinRes.curlExitCode)
+        assertEquals(1, resolveCalls) // unchanged
+        assertTrue(pinRes.toPlainText().contains("found in DNS cache"))
+        assertFalse(pinRes.toPlainText().contains("* DNS server:"))
+    }
+
+    @Test
+    fun `custom DNS resolves HTTP proxy hostname while skipping target DNS lookup`() = runTest {
+        val customDns = DnsServerSpec.parse("1.0.0.1", DnsServerSource.COMMAND_FLAG)!!
+        val lookedUp = mutableListOf<String>()
+        val hostResolver = object : HostResolver {
+            override suspend fun activeDnsServer(): DnsServerSpec = customDns
+            override suspend fun resolve(host: String, forceIpv6: Boolean): InetAddress =
+                resolve(host, DnsAddressFamily.SYSTEM)
+            override suspend fun resolve(host: String, addressFamily: DnsAddressFamily): InetAddress {
+                lookedUp.add(host)
+                throw CustomDnsResolutionException(host, customDns, "unreachable")
+            }
+            override fun hasDeviceIpv6Address(): Boolean = true
+            override fun hasDeviceIpv4Address(): Boolean = true
+        }
+        val httpProxy = Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("proxy.corp.internal", 8080))
+        val proxyResolver = mockk<ProxyResolver> {
+            coEvery { resolveProxyStrict("http://remote.target.internal/api", any<Boolean>()) } returns
+                ProxyResolutionResult.Resolved(httpProxy)
+        }
+        val repo = CurlRepository(proxyResolver = proxyResolver, hostResolver = hostResolver)
+        val res = repo.execute(CurlRequest(host = "remote.target.internal", path = "/api", https = false))
+        assertEquals(5, res.curlExitCode) // CurlProxyException
+        assertEquals(listOf("proxy.corp.internal"), lookedUp)
+        assertTrue(res.toPlainText().contains("--dns-server 1.0.0.1:53"))
+    }
 }

@@ -61,7 +61,7 @@ data class ShowMdmConfigUiState(
     val displayedFields: List<MdmRestrictionField> = emptyList(),
     val groupedFields: Map<MdmFieldCategory, List<MdmRestrictionField>> = emptyMap(),
     val configuredCount: Int = 0,
-    val totalCount: Int = 21,
+    val totalCount: Int = 22,
     val selectedFilter: ShowMdmConfigFilter = ShowMdmConfigFilter.ALL,
     val searchQuery: String = "",
 )
@@ -196,7 +196,7 @@ class ShowMDMConfigurationsViewModel(
 
     companion object {
         /**
-         * Builds the canonical list of all 21 restriction fields from app_restrictions.xml.
+         * Builds the canonical list of all 22 restriction fields from app_restrictions.xml.
          */
         fun mapConfigToFields(config: ManagedConfig): List<MdmRestrictionField> {
             return listOf(
@@ -300,6 +300,15 @@ class ShowMDMConfigurationsViewModel(
                     defaultValue = "false",
                     value = config.ipv4DnsResolution?.toString(),
                     isSet = config.ipv4DnsResolution != null,
+                ),
+                MdmRestrictionField(
+                    key = "dns_server",
+                    titleResId = R.string.mdm_dns_server_title,
+                    type = "string",
+                    category = MdmFieldCategory.NETWORK,
+                    defaultValue = "",
+                    value = config.dnsServer,
+                    isSet = config.dnsServer != null,
                 ),
                 MdmRestrictionField(
                     key = "proxy_enabled",

@@ -28,10 +28,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,6 +44,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -110,11 +113,20 @@ fun DigScreen(
         )
 
         // ── DNS Server field ──────────────────────────────────────────────────
+        val trimmedServer = uiState.dnsServer.trim()
+        val globalDns = uiState.globalDnsServer.trim()
+        val isOverridingGlobal = globalDns.isNotEmpty() && trimmedServer.isNotEmpty() && trimmedServer != globalDns
+        val showResetAction = uiState.dnsServer.isNotEmpty() || globalDns.isNotEmpty()
         OutlinedTextField(
             value = uiState.dnsServer,
             onValueChange = viewModel::onDnsServerChange,
             label = { Text(stringResource(R.string.dig_label_dns_server)) },
-            placeholder = { Text(stringResource(R.string.dig_placeholder_dns_server)) },
+            placeholder = {
+                Text(
+                    if (globalDns.isNotEmpty()) globalDns
+                    else stringResource(R.string.dig_placeholder_dns_server)
+                )
+            },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             leadingIcon = {
@@ -123,6 +135,37 @@ fun DigScreen(
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
                 )
+            },
+            trailingIcon = if (showResetAction) {
+                {
+                    val useResetIcon = globalDns.isNotEmpty() && trimmedServer != globalDns
+                    IconButton(onClick = viewModel::onResetDnsServer) {
+                        Icon(
+                            imageVector = if (useResetIcon) Icons.Filled.Refresh else Icons.Filled.Clear,
+                            contentDescription = stringResource(R.string.dig_dns_server_cd_reset),
+                        )
+                    }
+                }
+            } else {
+                null
+            },
+            supportingText = if (globalDns.isNotEmpty()) {
+                {
+                    Text(
+                        text = when {
+                            trimmedServer.isEmpty() -> stringResource(R.string.dig_dns_server_hint_default_fallback, globalDns)
+                            isOverridingGlobal -> stringResource(R.string.dig_dns_server_hint_override_settings, globalDns)
+                            else -> stringResource(R.string.dig_dns_server_hint_from_settings, globalDns)
+                        },
+                        color = if (isOverridingGlobal) {
+                            MaterialTheme.colorScheme.tertiary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            } else {
+                null
             },
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Uri,

@@ -363,7 +363,7 @@ fun PingScreen(
 
         // ── Output terminal card (weight(1f) = fills all remaining space)
         AnimatedVisibility(
-            visible = uiState.outputLines.isNotEmpty() || uiState.errorMessage != null,
+            visible = uiState.outputLines.isNotEmpty() || uiState.errorMessage != null || uiState.dnsTraceLine != null,
             modifier = Modifier.weight(1f),
             enter = fadeIn(tween(300)),
             exit = fadeOut(tween(200)),
@@ -405,6 +405,17 @@ fun PingScreen(
                                 color = MaterialTheme.colorScheme.error,
                             )
                         } else {
+                            uiState.dnsTraceLine?.let { trace ->
+                                Text(
+                                    text = trace.resolve(),
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 12.sp,
+                                        lineHeight = 18.sp,
+                                    ),
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                             uiState.outputLines.forEach { line ->
                                 Text(
                                     text = line,

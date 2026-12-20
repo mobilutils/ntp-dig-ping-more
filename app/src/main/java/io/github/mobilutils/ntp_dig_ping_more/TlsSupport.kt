@@ -162,8 +162,11 @@ internal object TlsSupport {
         onSocketCreated: ((Socket) -> Unit)? = null,
     ): SSLSocket {
         val proxyAddr = proxy.address() as InetSocketAddress
+        val proxyHostIsLiteral = DnsResolutionHelper.parseLiteralAddress(proxyAddr.hostString) != null
+        val activeDns = if (!proxyHostIsLiteral) hostResolver.safeActiveDnsServer() else null
         val resolvedProxyAddr = if (
             proxyAddr.isUnresolved ||
+            (activeDns != null && !proxyHostIsLiteral) ||
             (addressFamily == DnsAddressFamily.IPV6_ONLY && proxyAddr.address !is Inet6Address) ||
             (addressFamily == DnsAddressFamily.IPV4_ONLY && proxyAddr.address !is Inet4Address)
         ) {

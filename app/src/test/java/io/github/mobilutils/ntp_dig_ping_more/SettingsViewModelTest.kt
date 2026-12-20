@@ -65,6 +65,7 @@ class SettingsViewModelTest {
 
         coEvery { settingsRepository.timeoutSecondsFlow } returns flowOf(30)
         coEvery { settingsRepository.ipv6DnsResolutionFlow } returns flowOf(false)
+        coEvery { settingsRepository.dnsServerFlow } returns flowOf("")
         coEvery { settingsRepository.proxyConfigFlow } returns flowOf(ProxyConfig())
         coEvery { settingsRepository.loggingConfigFlow } returns flowOf(LoggingConfig())
         coEvery { settingsRepository.bulkActionsKeepScreenOnFlow } returns flowOf(false)
@@ -774,5 +775,92 @@ class SettingsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
         assertFalse(vm.uiState.value.bulkActionsKeepScreenOn)
         coVerify { settingsRepository.updateBulkActionsKeepScreenOn(false) }
+    }
+
+    // ── Custom DNS Server ────────────────────────────────────────────────────
+
+    @Test
+    fun `onDnsServerQuickPick accepts 1_0_0_1, 8_8_8_8, and 45_11_45_11 and clears proxy cache`() = runTest {
+        for (ip in listOf("1.0.0.1", "8.8.8.8", "45.11.45.11")) {
+            viewModel.onDnsServerQuickPick(ip)
+            testDispatcher.scheduler.advanceUntilIdle()
+            assertEquals(ip, viewModel.uiState.value.dnsServerInput)
+            assertEquals(ip, viewModel.uiState.value.savedDnsServer)
+            assertNull(viewModel.uiState.value.dnsServerError)
+            coVerify { settingsRepository.updateDnsServer(ip) }
+        }
+        verify(atLeast = 3) { proxyResolver.clearCache() }
+    }
+
+    @Test
+    fun `onDnsServerChange rejects invalid input, reverts on blur, and clears cleanly`() = runTest {
+        viewModel.onDnsServerQuickPick("1.0.0.1")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.onDnsServerChange("dns.google")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("dns.google", viewModel.uiState.value.dnsServerInput)
+        assertEquals("1.0.0.1", viewModel.uiState.value.savedDnsServer)
+        assertEquals(R.string.settings_dns_server_error, viewModel.uiState.value.dnsServerError)
+        coVerify(exactly = 0) { settingsRepository.updateDnsServer("dns.google") }
+
+        viewModel.revertDnsServer()
+        assertEquals("1.0.0.1", viewModel.uiState.value.dnsServerInput)
+        assertNull(viewModel.uiState.value.dnsServerError)
+
+        viewModel.onClearDnsServer()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("", viewModel.uiState.value.dnsServerInput)
+        assertEquals("", viewModel.uiState.value.savedDnsServer)
+        assertNull(viewModel.uiState.value.dnsServerError)
+        coVerify { settingsRepository.updateDnsServer("") }
+    }
+
+    @Test
+    fun `onTestDnsServer updates state with tester result`() = runTest {
+        val vm = SettingsViewModel(
+            settingsRepository = settingsRepository,
+            proxyResolver = proxyResolver,
+            proxyPacLogger = proxyPacLogger,
+            appContext = null,
+            appLogger = appLogger,
+            dnsServerTester = { spec ->
+                assertEquals("8.8.8.8", spec.host)
+                DnsServerTestResult(success = true, latencyMs = 24L, rcode = "NOERROR")
+            },
+        )
+        vm.onDnsServerChange("8.8.8.8")
+        vm.onTestDnsServer()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isTestingDns)
+        assertEquals(true, vm.uiState.value.dnsTestResult?.success)
+        assertEquals(24L, vm.uiState.value.dnsTestResult?.latencyMs)
+        assertEquals("NOERROR", vm.uiState.value.dnsTestResult?.rcode)
+    }
+
+    @Test
+    fun `MDM dns_server applies valid value and ignores invalid value with warning log`() = runTest {
+        val mdmFlow = MutableStateFlow(ManagedConfig(dnsServer = "1.0.0.1:5353"))
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns mdmFlow
+        }
+        val vm = SettingsViewModel(
+            settingsRepository = settingsRepository,
+            proxyResolver = proxyResolver,
+            proxyPacLogger = proxyPacLogger,
+            appContext = null,
+            managedConfigRepository = mdmRepo,
+            appLogger = appLogger,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("1.0.0.1:5353", vm.uiState.value.savedDnsServer)
+        coVerify { settingsRepository.updateDnsServer("1.0.0.1:5353") }
+
+        mdmFlow.value = ManagedConfig(dnsServer = "invalid.hostname")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("1.0.0.1:5353", vm.uiState.value.savedDnsServer)
+        coVerify(exactly = 0) { settingsRepository.updateDnsServer("invalid.hostname") }
+        verify { appLogger.w(io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory.MDM, match { it.contains("dns_server") }) }
     }
 }

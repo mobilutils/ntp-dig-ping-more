@@ -3,6 +3,8 @@ package io.github.mobilutils.ntp_dig_ping_more.settings
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import io.github.mobilutils.ntp_dig_ping_more.DnsAddressFamily
+import io.github.mobilutils.ntp_dig_ping_more.DnsServerSource
+import io.github.mobilutils.ntp_dig_ping_more.DnsServerSpec
 import io.github.mobilutils.ntp_dig_ping_more.logging.LoggingConfig
 import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogPeekMode
 import kotlinx.coroutines.flow.Flow
@@ -107,6 +109,41 @@ class SettingsRepository(private val context: Context) {
             }
         }
     }
+
+    // ── Custom DNS Server ────────────────────────────────────────────────────
+
+    /**
+     * Emits the configured custom DNS server (`ip[:port]` or `[ipv6]:port`),
+     * or `""` when using system default DNS.
+     */
+    val dnsServerFlow: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[SettingsKeys.DNS_SERVER]?.trim() ?: ""
+    }
+
+    /**
+     * Persists [value] as the global custom DNS server override.
+     * Blank strings clear the setting (restoring system DNS). Non-blank invalid
+     * values are ignored so the store never holds an invalid endpoint.
+     */
+    suspend fun updateDnsServer(value: String) {
+        val trimmed = value.trim()
+        if (trimmed.isNotEmpty() && DnsServerSpec.parse(trimmed, DnsServerSource.APP_SETTINGS) == null) {
+            return
+        }
+        context.settingsDataStore.edit { prefs ->
+            if (trimmed.isEmpty()) {
+                prefs.remove(SettingsKeys.DNS_SERVER)
+            } else {
+                prefs[SettingsKeys.DNS_SERVER] = trimmed
+            }
+        }
+    }
+
+    /**
+     * Reads and parses the configured custom DNS server as a [DnsServerSpec],
+     * or `null` when blank/invalid (system DNS).
+     */
+    suspend fun readDnsServerSpec(): DnsServerSpec? = resolveDnsServerSpec(this)
 
     // ── Proxy / PAC ──────────────────────────────────────────────────────────
 
@@ -228,6 +265,16 @@ class SettingsRepository(private val context: Context) {
             if (ipv6) return DnsAddressFamily.IPV6_ONLY
             val ipv4 = runCatching { repository.ipv4DnsResolutionFlow.first() }.getOrDefault(false)
             return if (ipv4) DnsAddressFamily.IPV4_ONLY else DnsAddressFamily.SYSTEM
+        }
+
+        /**
+         * Safely reads and parses the configured App Settings custom DNS server into a
+         * [DnsServerSpec], returning `null` if blank, invalid, or unstubbed in tests.
+         */
+        suspend fun resolveDnsServerSpec(repository: SettingsRepository?): DnsServerSpec? {
+            if (repository == null) return null
+            val raw = runCatching { repository.dnsServerFlow.first() }.getOrDefault("")
+            return DnsServerSpec.parse(raw, DnsServerSource.APP_SETTINGS)
         }
     }
 }

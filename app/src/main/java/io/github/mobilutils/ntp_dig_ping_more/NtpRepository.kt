@@ -40,6 +40,7 @@ sealed class NtpResult {
         val host: String,
         val noAaaaRecord: Boolean = false,
         val noARecord: Boolean = false,
+        val detail: String? = null,
     ) : NtpResult()
 
     /**
@@ -123,6 +124,15 @@ class NtpRepository(
             } catch (e: NoARecordException) {
                 AppLogger.e(LogCategory.NTP, "NTP $host:$port failed: No A record found for \"${e.host}\"")
                 return@withContext NtpResult.DnsFailure(host, noARecord = true)
+            } catch (e: CustomDnsResolutionException) {
+                val msg = e.message ?: "Cannot resolve \"$host\""
+                AppLogger.e(LogCategory.NTP, "NTP $host:$port failed: $msg")
+                return@withContext NtpResult.DnsFailure(
+                    host = host,
+                    noAaaaRecord = e.noAaaaRecord,
+                    noARecord = e.noARecord,
+                    detail = msg,
+                )
             } catch (e: UnknownHostException) {
                 AppLogger.e(LogCategory.NTP, "NTP $host:$port failed: Cannot resolve \"$host\"")
                 return@withContext NtpResult.DnsFailure(host)

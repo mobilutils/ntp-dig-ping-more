@@ -180,6 +180,7 @@ data class CurlRequest(
     val userAgent: String? = null,
     val maxTimeSec: Int = 30,
     val resolveRules: List<CurlResolveRule> = emptyList(),
+    val dnsServer: String? = null,
 ) {
     internal val effectiveDnsFamily: DnsAddressFamily
         get() = when {
@@ -786,8 +787,17 @@ class CurlRepository(
                 } else if (!isProxied) {
                     effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(currentHost, targetDnsFamily)
                     effectiveForcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(currentHost, targetDnsFamily)
+                    val activeDns = hostResolver.safeActiveDnsServer()
+                    val isLiteralTarget = DnsResolutionHelper.parseLiteralAddress(currentHost) != null
+                    if (request.verbose && activeDns != null && !isLiteralTarget) {
+                        outputLines.add(
+                            CurlLine(CurlLineKind.INFO, "* DNS server: ${activeDns.formatTrace()}")
+                        )
+                    }
                     val addrs = try {
-                        hostResolver.resolveAll(currentHost, targetDnsFamily)
+                        withContext(DnsTimeoutBudget(remainingMs().coerceAtLeast(1L))) {
+                            hostResolver.resolveAll(currentHost, targetDnsFamily)
+                        }
                     } catch (e: Throwable) {
                         if (request.verbose) {
                             outputLines.add(
@@ -880,13 +890,18 @@ class CurlRepository(
 
                     isHttpProxy && !currentHttps -> {
                         val proxyAddr = proxy!!.address() as InetSocketAddress
+                        val proxyHostIsLiteral = DnsResolutionHelper.parseLiteralAddress(proxyAddr.hostString) != null
+                        val activeDns = if (!proxyHostIsLiteral) hostResolver.safeActiveDnsServer() else null
                         val resolvedProxyAddr = if (
                             proxyAddr.isUnresolved ||
+                            (activeDns != null && !proxyHostIsLiteral) ||
                             (targetDnsFamily == DnsAddressFamily.IPV6_ONLY && proxyAddr.address !is Inet6Address) ||
                             (targetDnsFamily == DnsAddressFamily.IPV4_ONLY && proxyAddr.address !is Inet4Address)
                         ) {
                             try {
-                                hostResolver.resolve(proxyAddr.hostString, targetDnsFamily)
+                                withContext(DnsTimeoutBudget(remainingMs().coerceAtLeast(1L))) {
+                                    hostResolver.resolve(proxyAddr.hostString, targetDnsFamily)
+                                }
                             } catch (e: UnknownHostException) {
                                 throw CurlProxyException("Could not resolve proxy host ${proxyAddr.hostString}: ${e.message ?: "unknown host"}")
                             }
@@ -917,6 +932,25 @@ class CurlRepository(
 
                     isSocksProxy -> {
                         val proxySockAddr = proxy!!.address() as InetSocketAddress
+                        val proxyHostIsLiteral = DnsResolutionHelper.parseLiteralAddress(proxySockAddr.hostString) != null
+                        val activeDns = if (!proxyHostIsLiteral) hostResolver.safeActiveDnsServer() else null
+                        val effectiveSocksProxy = if (
+                            proxySockAddr.isUnresolved ||
+                            (activeDns != null && !proxyHostIsLiteral) ||
+                            (targetDnsFamily == DnsAddressFamily.IPV6_ONLY && proxySockAddr.address !is Inet6Address) ||
+                            (targetDnsFamily == DnsAddressFamily.IPV4_ONLY && proxySockAddr.address !is Inet4Address)
+                        ) {
+                            val resolvedProxyAddr = try {
+                                withContext(DnsTimeoutBudget(remainingMs().coerceAtLeast(1L))) {
+                                    hostResolver.resolve(proxySockAddr.hostString, targetDnsFamily)
+                                }
+                            } catch (e: UnknownHostException) {
+                                throw CurlProxyException("Could not resolve proxy host ${proxySockAddr.hostString}: ${e.message ?: "unknown host"}")
+                            }
+                            Proxy(Proxy.Type.SOCKS, InetSocketAddress(resolvedProxyAddr, proxySockAddr.port))
+                        } else {
+                            proxy
+                        }
                         if (request.verbose) {
                             outputLines.add(
                                 CurlLine(
@@ -925,7 +959,7 @@ class CurlRepository(
                                 )
                             )
                         }
-                        val socksSocket = Socket(proxy)
+                        val socksSocket = Socket(effectiveSocksProxy)
                         activeSocketRef.set(socksSocket)
                         val connectTimeout = minOf(MAX_CONNECT_TIMEOUT_MS, remainingMs()).coerceAtLeast(1L).toInt()
                         socksSocket.connect(InetSocketAddress.createUnresolved(currentHost, currentPort), connectTimeout)
@@ -1769,6 +1803,8 @@ class CurlRepository(
             6 to "curl: (6) ${error.message ?: "No AAAA record found for \"$host\""}"
         is NoARecordException ->
             6 to "curl: (6) ${error.message ?: "No A record found for \"$host\""}"
+        is CustomDnsResolutionException ->
+            6 to "curl: (6) ${error.message ?: "Could not resolve host: $host"}"
         is UnknownHostException -> {
             val detail = error.message?.takeIf { it.isNotBlank() && !it.equals(host, ignoreCase = true) }
             val msg = if (detail != null) {

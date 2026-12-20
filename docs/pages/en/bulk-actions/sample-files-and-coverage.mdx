@@ -43,7 +43,7 @@ scripts/config-files_bulk-actions/
 ├── blkacts_https_cert_adbpath.json          ← 1 file
 ├── blkacts_invalid_*.json                   ← 6 files
 ├── blkacts_legacy_*.json                    ← 2 files
-├── blkacts_multi_*.json                     ← 15 files
+├── blkacts_multi_*.json                     ← 16 files
 ├── blkacts_no_output_file.json              ← 1 file
 ├── blkacts_proxy_*.json                     ← 2 files
 ├── blkacts_single_*.json                    ← 24 files
@@ -63,7 +63,7 @@ scripts/config-files_bulk-actions/
 | Category | Files | What it validates |
 |---|---|---|
 | **Single-command smoke tests** | 24 | Each tool command on its own, plus success, error, closed and warning states |
-| **Multi-command combos** | 14 | Sequential execution, mixed outcomes, parameter order variants |
+| **Multi-command combos** | 15 | Sequential execution, mixed outcomes, parameter order variants |
 | **Timeout scenarios** | 6 | Config-level vs. command-level timeout, mixed success/timeout |
 | **CSV output** | 5 | CSV report generation for single, multi, mixed, full and HTTPS-cert suites |
 | **Edge cases** | 11 | Empty run, missing output file, tilde/absolute/SAF paths, zero/negative timeout, blank commands, whitespace trimming, single command, large maps |
@@ -74,7 +74,7 @@ scripts/config-files_bulk-actions/
 | **HTTPS certificate & proxy** | 3 | HTTPS certificate and cURL batch testing with PAC proxy routing |
 | **Small configs** | 2 | Minimal valid configs with and without an output file |
 | **Legacy** | 2 | Early configs kept as regression samples (first Bulk Actions format, former `nmap` naming) |
-| **Total** | **78** | |
+| **Total** | **79** | |
 
 ### By command keyword
 
@@ -82,18 +82,18 @@ Number of sample files that use each keyword at least once (malformed files coun
 
 | Keyword | Files using it |
 |---|---|
-| `ping` | 36 |
-| `dig` | 21 |
-| `ntp` | 15 |
+| `ping` | 37 |
+| `dig` | 22 |
+| `ntp` | 16 |
 | `port-scan` | 25 |
-| `checkcert` | 15 |
-| `curl` | 4 |
-| `device-info` | 10 |
+| `checkcert` | 16 |
+| `curl` | 5 |
+| `device-info` | 11 |
 | `tracert` | 10 |
 | `google-timesync` | 8 |
 | `lan-scan` | 6 |
 | `sleep` | 3 |
-| `comment` | 1 |
+| `comment` | 2 |
 | other (raw shell fallback) | 0 |
 {/* END GENERATED: coverage */}
 
@@ -135,7 +135,7 @@ Each file name links to its source in the repository.
 | [`blkacts_single_tracert_badhost.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_tracert_badhost.json) | `tracert -t 5 nonexistent.invalid` | ERROR |
 | [`blkacts_single_tracert_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_single_tracert_success.json) | `tracert -t 5 google.com` | SUCCESS |
 
-### Multi-command combos (14 files)
+### Multi-command combos (15 files)
 
 | File | Scenario | Expected outcome |
 |---|---|---|
@@ -147,6 +147,7 @@ Each file name links to its source in the repository.
 | [`blkacts_multi_dig_ntp_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_dig_ntp_success.json) | dig + ntp | Both SUCCESS |
 | [`blkacts_multi_dig_param-inverted_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_dig_param-inverted_success.json) | `dig @8.8.8.8 google.com` + `dig google.com @8.8.8.8` | Both SUCCESS (parameter order variants) |
 | [`blkacts_multi_dig_portscan_mixed.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_dig_portscan_mixed.json) | dig (success) + port-scan (bad host) | Mixed success/error |
+| [`blkacts_multi_dns_server.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_dns_server.json) | Top-level `"dns-server": "1.0.0.1"` with side-by-side `--dns-server` overrides across `dig`, `ping`, `curl`, `ntp`, `checkcert`, and `device-info` | Batch default resolves via `1.0.0.1`; per-command flags override with `8.8.8.8` / `9.9.9.9`; `device-info` reports `App DNS Override`; DIG comparison table shows `@server` |
 | [`blkacts_multi_ping_checkcert_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_ping_checkcert_success.json) | ping + checkcert | Both SUCCESS |
 | [`blkacts_multi_ping_dig_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_ping_dig_success.json) | ping + dig | Both SUCCESS |
 | [`blkacts_multi_ping_ntp_success.json`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/scripts/config-files_bulk-actions/blkacts_multi_ping_ntp_success.json) | ping + ntp | Both SUCCESS |

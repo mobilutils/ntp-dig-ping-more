@@ -56,6 +56,7 @@ data class BulkConfig(
     val urlProxyPac: String? = null,
     val fileProxyPac: String? = null,
     val logProxy: Boolean? = null,
+    val dnsServer: String? = null,
 )
 
 /**
@@ -291,6 +292,22 @@ object BulkConfigParser {
             null
         }
 
+        val dnsServer: String? = if (root.has("dns-server") && !root.isNull("dns-server")) {
+            val rawDns = root.optString("dns-server", "").trim()
+            if (rawDns.isEmpty()) {
+                null
+            } else {
+                if (DnsServerSpec.parse(rawDns, DnsServerSource.BULK_CONFIG) == null) {
+                    throw IllegalArgumentException(
+                        "Invalid 'dns-server' value: \"$rawDns\". Expected an IPv4 or IPv6 literal with optional :port (brackets required for IPv6 port)."
+                    )
+                }
+                rawDns
+            }
+        } else {
+            null
+        }
+
         val runObj = root.optJSONObject("run")
             ?: throw IllegalArgumentException("Missing required 'run' object in configuration")
 
@@ -304,7 +321,7 @@ object BulkConfigParser {
             }
         }
 
-        return BulkConfig(outputFile, commands, timeoutMs, outputAsCsv, urlProxyPac, fileProxyPac, logProxy)
+        return BulkConfig(outputFile, commands, timeoutMs, outputAsCsv, urlProxyPac, fileProxyPac, logProxy, dnsServer)
     }
 
     /**
@@ -425,6 +442,43 @@ class BulkActionsRepository(
     private var bulkProxyResolver: ProxyResolver? = null
 
     /**
+     * Batch-scoped custom DNS server parsed from [BulkConfig.dnsServer].
+     * Takes precedence over App Settings and is overridden by per-command `--dns-server`.
+     */
+    @Volatile
+    private var bulkDnsServer: DnsServerSpec? = null
+
+    fun setupDnsServer(rawSpec: String?) {
+        bulkDnsServer = rawSpec?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            DnsServerSpec.parse(it, DnsServerSource.BULK_CONFIG)
+        }
+    }
+
+    fun clearDnsServer() {
+        bulkDnsServer = null
+    }
+
+    private fun effectiveDnsSpec(cmdFlagSpec: DnsServerSpec?): DnsServerSpec? =
+        cmdFlagSpec ?: bulkDnsServer
+
+    private fun scopedHostResolver(cmdFlagSpec: DnsServerSpec?, timeoutMs: Long?): HostResolver {
+        val spec = effectiveDnsSpec(cmdFlagSpec)
+        return if (spec != null) {
+            hostResolver.withDnsServer(spec, timeoutMs)
+        } else {
+            hostResolver
+        }
+    }
+
+    private fun scopedProxyResolver(
+        cmdFlagSpec: DnsServerSpec?,
+        scopedResolver: HostResolver,
+    ): ProxyResolver? {
+        val base = bulkProxyResolver ?: return null
+        return if (cmdFlagSpec != null) base.withHostResolver(scopedResolver) else base
+    }
+
+    /**
      * Creates a [ProxyResolver] backed by the given PAC URL.
      *
      * Uses [ProxyResolver.forStaticPacUrl] to create a resolver that evaluates
@@ -439,14 +493,19 @@ class BulkActionsRepository(
         val logger = io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyPacLogger.getInstance(
             logFile = context.filesDir.resolve("proxypac-logs.txt")
         )
+        val batchHostResolver = if (bulkDnsServer != null) {
+            hostResolver.withDnsServer(bulkDnsServer)
+        } else {
+            hostResolver
+        }
         return ProxyResolver(
             settingsRepository = io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository(context),
-            jsEngine = io.github.mobilutils.ntp_dig_ping_more.proxy.AndroidXJsEngine(context, hostResolver = hostResolver),
+            jsEngine = io.github.mobilutils.ntp_dig_ping_more.proxy.AndroidXJsEngine(context, hostResolver = batchHostResolver),
             staticPacUrl = pacUrl,
             logger = logger,
             forceLogging = forceLogging,
             appContext = context,
-            hostResolver = hostResolver,
+            hostResolver = batchHostResolver,
         )
     }
 
@@ -480,6 +539,8 @@ class BulkActionsRepository(
         cancellationToken: AtomicBoolean = AtomicBoolean(false),
         onProgress: ((BulkProgress) -> Unit)? = null,
     ): List<BulkCommandResult> {
+        // Set up batch-scoped DNS server first so PAC resolver inherits it
+        setupDnsServer(config.dnsServer)
         // Set up proxy resolver from whichever PAC source is available (url or file)
         val pacSource = config.urlProxyPac ?: config.fileProxyPac
         bulkProxyResolver = pacSource?.let {
@@ -514,6 +575,7 @@ class BulkActionsRepository(
             }
         } finally {
             bulkProxyResolver = null
+            clearDnsServer()
         }
 
         return results
@@ -524,20 +586,27 @@ class BulkActionsRepository(
         val parts = trimmed.split(Regex("\\s+"))
         val prefix = parts.firstOrNull()?.lowercase() ?: ""
 
-        return when {
-            prefix == "ping"            -> executePing(name, trimmed, parts, timeoutMs)
-            prefix == "dig"             -> executeDig(name, trimmed, timeoutMs)
-            prefix == "ntp"             -> executeNtp(name, trimmed, timeoutMs)
-            prefix == "port-scan"       -> executePortScan(name, trimmed, timeoutMs)
-            prefix == "checkcert"       -> executeCheckcert(name, trimmed, timeoutMs)
-            prefix == "curl"            -> executeCurl(name, trimmed, timeoutMs)
-            prefix == "device-info"     -> executeDeviceInfo(name, trimmed)
-            prefix == "tracert"         -> executeTracert(name, trimmed, timeoutMs)
-            prefix == "google-timesync" -> executeGoogleTimeSync(name, trimmed, timeoutMs)
-            prefix == "lan-scan"        -> executeLanScan(name, trimmed, timeoutMs)
-            prefix == "sleep"              -> executeSleep(name, trimmed, timeoutMs)
-            prefix == "comment"            -> executeComment(name, trimmed)
-            else                        -> executeRaw(name, trimmed, timeoutMs)
+        val dispatch: suspend () -> BulkCommandResult = {
+            when {
+                prefix == "ping"            -> executePing(name, trimmed, parts, timeoutMs)
+                prefix == "dig"             -> executeDig(name, trimmed, timeoutMs)
+                prefix == "ntp"             -> executeNtp(name, trimmed, timeoutMs)
+                prefix == "port-scan"       -> executePortScan(name, trimmed, timeoutMs)
+                prefix == "checkcert"       -> executeCheckcert(name, trimmed, timeoutMs)
+                prefix == "curl"            -> executeCurl(name, trimmed, timeoutMs)
+                prefix == "device-info"     -> executeDeviceInfo(name, trimmed)
+                prefix == "tracert"         -> executeTracert(name, trimmed, timeoutMs)
+                prefix == "google-timesync" -> executeGoogleTimeSync(name, trimmed, timeoutMs)
+                prefix == "lan-scan"        -> executeLanScan(name, trimmed, timeoutMs)
+                prefix == "sleep"           -> executeSleep(name, trimmed, timeoutMs)
+                prefix == "comment"         -> executeComment(name, trimmed)
+                else                        -> executeRaw(name, trimmed, timeoutMs)
+            }
+        }
+        return if (timeoutMs != null) {
+            withContext(DnsTimeoutBudget(timeoutMs)) { dispatch() }
+        } else {
+            dispatch()
         }
     }
 
@@ -545,7 +614,11 @@ class BulkActionsRepository(
 
     private suspend fun executePing(name: String, cmd: String, rawParts: List<String>, timeoutMs: Long?): BulkCommandResult {
         return withContext(Dispatchers.IO) {
-            val (addressFamily, parts) = extractAddressFamilyFlags(rawParts)
+            val dnsParsed = when (val d = extractDnsServerFlag(rawParts)) {
+                is DnsServerFlagParseResult.Success -> d
+                is DnsServerFlagParseResult.Error -> return@withContext BulkCommandError(name, cmd, d.message)
+            }
+            val (addressFamily, parts) = extractAddressFamilyFlags(dnsParsed.cleanParts)
             if (addressFamily == null) {
                 return@withContext BulkCommandError(name, cmd, ERROR_CONFLICTING_IP_FAMILY)
             }
@@ -585,10 +658,12 @@ class BulkActionsRepository(
                 }
 
                 forcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(host, addressFamily)
+                val scopedResolver = scopedHostResolver(dnsParsed.spec, timeoutMs)
+                val activeDns = scopedResolver.safeActiveDnsServer()
                 val literalAddr = DnsResolutionHelper.parseLiteralAddress(host)
-                val resolvedTarget = if (addressFamily != DnsAddressFamily.SYSTEM || literalAddr != null) {
+                val resolvedTarget = if (addressFamily != DnsAddressFamily.SYSTEM || literalAddr != null || activeDns != null) {
                     try {
-                        hostResolver.resolve(host, addressFamily)
+                        scopedResolver.resolve(host, addressFamily)
                     } catch (e: NoIpv4NetworkException) {
                         return@withContext deviceAddressFamilyMissingError(name, cmd, DnsAddressFamily.IPV4_ONLY)
                     } catch (e: NoIpv6NetworkException) {
@@ -632,6 +707,9 @@ class BulkActionsRepository(
                 val lines = buildList {
                     add("[${timestampFmt.format(LocalDateTime.now())}] $cmd")
                     add("[${timestampFmt.format(LocalDateTime.now())}] Status: ${if (exitCode == 0) "SUCCESS" else "FAILED"} (${duration}ms)")
+                    if (activeDns != null && literalAddr == null && resolvedTarget?.hostAddress != null) {
+                        add("Resolved $host -> ${resolvedTarget.hostAddress} via ${activeDns.formatTrace()}")
+                    }
                     addAll(output)
                 }
 
@@ -656,10 +734,24 @@ class BulkActionsRepository(
                     is DigCommandParseResult.Error -> return@withContext BulkCommandError(name, cmd, p.message)
                 }
 
-                val result = if (parsed.recordTypes == DigRecordType.DEFAULT_SELECTION) {
-                    digRepo.resolve(parsed.server, parsed.fqdn)
+                val fallbackSpec = if (!parsed.hasExplicitServer) {
+                    bulkDnsServer ?: hostResolver.safeActiveDnsServer()
                 } else {
-                    digRepo.resolve(parsed.server, parsed.fqdn, parsed.recordTypes)
+                    null
+                }
+                val effectiveServer = when {
+                    parsed.hasExplicitServer -> parsed.server
+                    fallbackSpec != null -> fallbackSpec.displayString
+                    else -> parsed.server
+                }
+                val effectiveSource = parsed.dnsServerSpec?.source ?: fallbackSpec?.source
+
+                val result = if (effectiveSource != null) {
+                    digRepo.resolve(effectiveServer, parsed.fqdn, parsed.recordTypes, effectiveSource)
+                } else if (parsed.recordTypes == DigRecordType.DEFAULT_SELECTION) {
+                    digRepo.resolve(effectiveServer, parsed.fqdn)
+                } else {
+                    digRepo.resolve(effectiveServer, parsed.fqdn, parsed.recordTypes)
                 }
                 val duration = System.currentTimeMillis() - t0
 
@@ -756,10 +848,16 @@ class BulkActionsRepository(
                 checkDeviceAddressFamily(name, cmd, addressFamily)?.let { return@withContext it }
 
                 val t0 = System.currentTimeMillis()
+                val scopedResolver = scopedHostResolver(parsed.dnsServerSpec, timeoutMs)
+                val repo = if (ntpRepo != null && parsed.dnsServerSpec == null && bulkDnsServer == null) {
+                    ntpRepo
+                } else {
+                    NtpRepository(scopedResolver)
+                }
                 val result = when (addressFamily) {
-                    DnsAddressFamily.IPV6_ONLY -> effectiveNtpRepo.query(parsed.server, parsed.port, true)
-                    DnsAddressFamily.IPV4_ONLY -> effectiveNtpRepo.query(parsed.server, parsed.port, DnsAddressFamily.IPV4_ONLY)
-                    DnsAddressFamily.SYSTEM -> effectiveNtpRepo.query(parsed.server, parsed.port, false)
+                    DnsAddressFamily.IPV6_ONLY -> repo.query(parsed.server, parsed.port, true)
+                    DnsAddressFamily.IPV4_ONLY -> repo.query(parsed.server, parsed.port, DnsAddressFamily.IPV4_ONLY)
+                    DnsAddressFamily.SYSTEM -> repo.query(parsed.server, parsed.port, false)
                 }
                 val duration = System.currentTimeMillis() - t0
 
@@ -774,6 +872,8 @@ class BulkActionsRepository(
                         }
                         is NtpResult.DnsFailure ->
                             when {
+                                result.detail != null ->
+                                    add("[${timestampFmt.format(LocalDateTime.now())}] Status: DNS FAILURE - ${result.detail} (${duration}ms)")
                                 result.noAaaaRecord ->
                                     add("[${timestampFmt.format(LocalDateTime.now())}] Status: DNS FAILURE (AAAA) - No AAAA record found for \"${result.host}\" (${duration}ms)")
                                 result.noARecord ->
@@ -826,10 +926,11 @@ class BulkActionsRepository(
                 checkDeviceAddressFamily(name, cmd, addressFamily)?.let { return@withContext it }
 
                 val t0 = System.currentTimeMillis()
+                val scopedResolver = scopedHostResolver(parsed.dnsServerSpec, timeoutMs)
 
                 // Resolve host before scanning (explicitly AAAA-only when --ipv6, A-only when --ipv4)
                 val resolvedAddr = try {
-                    hostResolver.resolve(host, addressFamily)
+                    scopedResolver.resolve(host, addressFamily)
                 } catch (e: NoIpv4NetworkException) {
                     return@withContext deviceAddressFamilyMissingError(name, cmd, DnsAddressFamily.IPV4_ONLY)
                 } catch (e: NoIpv6NetworkException) {
@@ -918,7 +1019,11 @@ class BulkActionsRepository(
     private suspend fun executeCheckcert(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
         return withContext(Dispatchers.IO) {
             val rawParts = cmd.split(Regex("\\s+"))
-            val (addressFamily, parts) = extractAddressFamilyFlags(rawParts)
+            val dnsParsed = when (val d = extractDnsServerFlag(rawParts)) {
+                is DnsServerFlagParseResult.Success -> d
+                is DnsServerFlagParseResult.Error -> return@withContext BulkCommandError(name, cmd, d.message, isProxyfied = bulkProxyResolver != null)
+            }
+            val (addressFamily, parts) = extractAddressFamilyFlags(dnsParsed.cleanParts)
             if (addressFamily == null) {
                 return@withContext BulkCommandError(name, cmd, ERROR_CONFLICTING_IP_FAMILY)
             }
@@ -943,10 +1048,13 @@ class BulkActionsRepository(
                 }
                 forcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(host, addressFamily)
 
-                // Use proxy-aware repo if bulk config provides a PAC URL
-                val repo = bulkProxyResolver?.let {
-                    HttpsCertRepository(proxyResolver = it, hostResolver = hostResolver)
-                } ?: effectiveCertRepo
+                val scopedResolver = scopedHostResolver(dnsParsed.spec, timeoutMs)
+                val effectiveProxy = scopedProxyResolver(dnsParsed.spec, scopedResolver)
+                val repo = if (certRepo != null && dnsParsed.spec == null && bulkDnsServer == null && effectiveProxy == null) {
+                    certRepo
+                } else {
+                    HttpsCertRepository(proxyResolver = effectiveProxy, hostResolver = scopedResolver)
+                }
                 val result = repo.fetchCertificate(host, port, addressFamily)
                 val duration = System.currentTimeMillis() - t0
 
@@ -967,6 +1075,8 @@ class BulkActionsRepository(
                         lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: NO NETWORK (${duration}ms)")
                     is HttpsCertResult.HostnameUnresolved ->
                         when {
+                            result.detail != null ->
+                                lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: HOST UNRESOLVED - ${result.detail} (${duration}ms)")
                             result.noAaaaRecord ->
                                 lines.add("[${timestampFmt.format(LocalDateTime.now())}] Status: HOST UNRESOLVED (AAAA) - No AAAA record found for \"${result.host}\" (${duration}ms)")
                             result.noARecord ->
@@ -1048,9 +1158,14 @@ class BulkActionsRepository(
             try {
                 checkDeviceAddressFamily(name, displayCmd, request.effectiveDnsFamily)?.let { return@withContext it }
 
-                val repo = curlRepo ?: bulkProxyResolver?.let {
-                    CurlRepository(proxyResolver = it, hostResolver = hostResolver, defaultUserAgent = bulkUserAgent)
-                } ?: effectiveCurlRepo
+                val cmdFlagSpec = request.dnsServer?.let { DnsServerSpec.parse(it, DnsServerSource.COMMAND_FLAG) }
+                val scopedResolver = scopedHostResolver(cmdFlagSpec, timeoutMs)
+                val effectiveProxy = scopedProxyResolver(cmdFlagSpec, scopedResolver)
+                val repo = if (curlRepo != null && cmdFlagSpec == null && bulkDnsServer == null && effectiveProxy == null) {
+                    curlRepo
+                } else {
+                    CurlRepository(proxyResolver = effectiveProxy, hostResolver = scopedResolver, defaultUserAgent = bulkUserAgent)
+                }
 
                 val result = repo.execute(request)
                 val isProxyfied = if (request.resolveRules.isNotEmpty()) {
@@ -1147,10 +1262,19 @@ class BulkActionsRepository(
 
     private suspend fun executeDeviceInfo(name: String, cmd: String): BulkCommandResult {
         return withContext(Dispatchers.IO) {
+            val parts = cmd.trim().split(Regex("\\s+"))
+            if (parts.any { it == "--dns-server" || it.startsWith("--dns-server=") }) {
+                return@withContext BulkCommandError(
+                    name,
+                    cmd,
+                    "--dns-server is not supported for 'device-info'",
+                )
+            }
             try {
                 val t0 = System.currentTimeMillis()
                 val repo = SystemInfoRepository(context)
                 val di = repo.getDeviceInfo()
+                val activeDnsOverride = bulkDnsServer ?: hostResolver.safeActiveDnsServer()
                 val dur = System.currentTimeMillis() - t0
 
                 val lines = buildList {
@@ -1165,6 +1289,9 @@ class BulkActionsRepository(
                     add("  Default Gateway: ${di.defaultGateway ?: "N/A"}")
                     add("  NTP Server: ${di.ntpServer ?: "N/A"}")
                     add("  DNS Servers: ${di.dnsServers?.joinToString(", ") ?: "N/A"}")
+                    if (activeDnsOverride != null) {
+                        add("  App DNS Override: ${activeDnsOverride.formatTrace()}")
+                    }
                     add("  Carrier: ${di.carrierName ?: "N/A"}")
                     add("  Wi-Fi SSID: ${di.wifiSSID ?: "N/A"}")
                     add("  Battery Level: ${di.batteryLevel ?: "N/A"}%")
@@ -1217,10 +1344,12 @@ class BulkActionsRepository(
             try {
                 checkDeviceAddressFamily(name, cmd, addressFamily)?.let { return@withContext it }
 
+                val scopedResolver = scopedHostResolver(parsed.dnsServerSpec, timeoutMs)
+                val activeDns = scopedResolver.safeActiveDnsServer()
                 val literalAddr = DnsResolutionHelper.parseLiteralAddress(host)
-                val resolvedTarget = if (addressFamily != DnsAddressFamily.SYSTEM || literalAddr != null) {
+                val resolvedTarget = if (addressFamily != DnsAddressFamily.SYSTEM || literalAddr != null || activeDns != null) {
                     try {
-                        hostResolver.resolve(host, addressFamily)
+                        scopedResolver.resolve(host, addressFamily)
                     } catch (e: NoIpv4NetworkException) {
                         return@withContext deviceAddressFamilyMissingError(name, cmd, DnsAddressFamily.IPV4_ONLY)
                     } catch (e: NoIpv6NetworkException) {
@@ -1246,6 +1375,9 @@ class BulkActionsRepository(
                 var hops = 0
 
                 out.add("[${timestampFmt.format(LocalDateTime.now())}] $cmd")
+                if (activeDns != null && literalAddr == null && resolvedTarget?.hostAddress != null) {
+                    out.add("Resolved $host -> ${resolvedTarget.hostAddress} via ${activeDns.formatTrace()}")
+                }
                 out.add("traceroute to $host, $maxHops hops max")
 
                 val ttlIpRegex = Regex("""From (\S+).*[Tt]ime to live exceeded""")
@@ -1324,7 +1456,11 @@ class BulkActionsRepository(
     private suspend fun executeGoogleTimeSync(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
         return withContext(Dispatchers.IO) {
             val rawParts = cmd.split(Regex("\\s+"))
-            val (addressFamily, cleanParts) = extractAddressFamilyFlags(rawParts)
+            val dnsParsed = when (val d = extractDnsServerFlag(rawParts)) {
+                is DnsServerFlagParseResult.Success -> d
+                is DnsServerFlagParseResult.Error -> return@withContext BulkCommandError(name, cmd, d.message, isProxyfied = bulkProxyResolver != null)
+            }
+            val (addressFamily, cleanParts) = extractAddressFamilyFlags(dnsParsed.cleanParts)
             if (addressFamily == null) {
                 return@withContext BulkCommandError(name, cmd, ERROR_CONFLICTING_IP_FAMILY, isProxyfied = bulkProxyResolver != null)
             }
@@ -1339,8 +1475,10 @@ class BulkActionsRepository(
                 } ?: GoogleTimeSyncRepository.DEFAULT_URL
                 forcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(targetUrl, addressFamily)
 
-                // Use proxy-aware repo if bulk config provides a PAC URL
-                val repo = GoogleTimeSyncRepository(proxyResolver = bulkProxyResolver, hostResolver = hostResolver)
+                // Use proxy-aware + custom-DNS-scoped repo
+                val scopedResolver = scopedHostResolver(dnsParsed.spec, timeoutMs)
+                val effectiveProxy = scopedProxyResolver(dnsParsed.spec, scopedResolver)
+                val repo = GoogleTimeSyncRepository(proxyResolver = effectiveProxy, hostResolver = scopedResolver)
                 val result = repo.fetchGoogleTime(targetUrl, addressFamily)
                 val dur = System.currentTimeMillis() - t0
 
@@ -1384,11 +1522,19 @@ class BulkActionsRepository(
 
     private suspend fun executeLanScan(name: String, cmd: String, timeoutMs: Long?): BulkCommandResult {
         return withContext(Dispatchers.IO) {
+            val rawParts = cmd.trim().split(Regex("\\s+"))
+            val dnsParsed = when (val d = extractDnsServerFlag(rawParts)) {
+                is DnsServerFlagParseResult.Success -> d
+                is DnsServerFlagParseResult.Error -> return@withContext BulkCommandError(name, cmd, d.message)
+            }
             try {
                 val t0 = System.currentTimeMillis()
                 val repo = LanScannerRepository(context)
                 val subnet = repo.getLocalSubnetInfo()
                     ?: return@withContext BulkCommandError(name, cmd, ERROR_NO_WIFI)
+
+                val effectiveDns = effectiveDnsSpec(dnsParsed.spec) ?: hostResolver.safeActiveDnsServer()
+                var ptrFailed = false
 
                 val out = mutableListOf<String>()
                 out.add("[${timestampFmt.format(LocalDateTime.now())}] $cmd")
@@ -1402,7 +1548,21 @@ class BulkActionsRepository(
                     val rtt = repo.ping(ip)
                     if (rtt == null) continue
                     val mac = repo.getMacFromArpTable(ip)
-                    val host = repo.resolveHostname(ip)
+                    val host = if (effectiveDns != null) {
+                        if (ptrFailed) {
+                            null
+                        } else {
+                            try {
+                                repo.resolveHostname(ip, effectiveDns, timeoutMs)
+                            } catch (e: CustomDnsResolutionException) {
+                                ptrFailed = true
+                                out.add("Warning: ${e.message}; skipping further PTR lookups")
+                                null
+                            }
+                        }
+                    } else {
+                        repo.resolveHostname(ip)
+                    }
                     val isRouter = (i == 0)
 
                     val info = buildString {
@@ -1433,6 +1593,13 @@ class BulkActionsRepository(
             val t0 = System.currentTimeMillis()
             try {
                 val parts = cmd.trim().split(Regex("\\s+"))
+                if (parts.any { it == "--dns-server" || it.startsWith("--dns-server=") }) {
+                    return@withContext BulkCommandError(
+                        name,
+                        cmd,
+                        "--dns-server is not supported for 'sleep'",
+                    )
+                }
                 if (parts.size < 2 || parts[1].toIntOrNull() == null) {
                     return@withContext BulkCommandError(name, cmd, "Invalid sleep argument. Expected: sleep N (integer)")
                  }
@@ -1470,6 +1637,13 @@ class BulkActionsRepository(
     // ── comment ─────────────────────────────────────────────────────
 
     private fun executeComment(name: String, cmd: String): BulkCommandResult {
+        if (hasUnquotedDnsServerFlag(cmd)) {
+            return BulkCommandError(
+                name,
+                cmd,
+                "--dns-server is not supported for 'comment'",
+            )
+        }
         val commentRaw = cmd.replaceFirst(Regex("""(?i)^\s*comment\b\s*"""), "")
         val commentText = stripCommentQuotes(commentRaw)
         return BulkCommandComment(
@@ -1548,6 +1722,97 @@ class BulkActionsRepository(
             return family to cleanParts
         }
 
+        internal sealed class DnsServerFlagParseResult {
+            data class Success(
+                val spec: DnsServerSpec?,
+                val cleanParts: List<String>,
+            ) : DnsServerFlagParseResult()
+
+            data class Error(val message: String) : DnsServerFlagParseResult()
+        }
+
+        /**
+         * Extracts `--dns-server <spec>` or `--dns-server=<spec>` from [parts],
+         * validating the IP literal + optional port via [DnsServerSpec.parse].
+         */
+        internal fun extractDnsServerFlag(parts: List<String>): DnsServerFlagParseResult {
+            var parsedSpec: DnsServerSpec? = null
+            val clean = ArrayList<String>(parts.size)
+            var i = 0
+            while (i < parts.size) {
+                val tok = parts[i]
+                when {
+                    tok == "--dns-server" -> {
+                        if (parsedSpec != null) {
+                            return DnsServerFlagParseResult.Error("Multiple --dns-server flags are not allowed")
+                        }
+                        val raw = parts.getOrNull(++i)?.trim()
+                        if (raw.isNullOrEmpty()) {
+                            return DnsServerFlagParseResult.Error("Missing argument for --dns-server")
+                        }
+                        val spec = DnsServerSpec.parse(raw, DnsServerSource.COMMAND_FLAG)
+                            ?: return DnsServerFlagParseResult.Error(
+                                "Invalid --dns-server value: \"$raw\" (expected IPv4 or IPv6 literal with optional :port)"
+                            )
+                        parsedSpec = spec
+                    }
+                    tok.startsWith("--dns-server=") -> {
+                        if (parsedSpec != null) {
+                            return DnsServerFlagParseResult.Error("Multiple --dns-server flags are not allowed")
+                        }
+                        val raw = tok.substringAfter('=').trim()
+                        if (raw.isEmpty()) {
+                            return DnsServerFlagParseResult.Error("Missing argument for --dns-server=")
+                        }
+                        val spec = DnsServerSpec.parse(raw, DnsServerSource.COMMAND_FLAG)
+                            ?: return DnsServerFlagParseResult.Error(
+                                "Invalid --dns-server value: \"$raw\" (expected IPv4 or IPv6 literal with optional :port)"
+                            )
+                        parsedSpec = spec
+                    }
+                    else -> clean.add(tok)
+                }
+                i++
+            }
+            return DnsServerFlagParseResult.Success(spec = parsedSpec, cleanParts = clean)
+        }
+
+        /**
+         * Returns `true` if `cmd` contains an unquoted `--dns-server` flag token
+         * (ignoring `--dns-server` appearing inside a quoted comment body).
+         */
+        internal fun hasUnquotedDnsServerFlag(cmd: String): Boolean {
+            val rest = cmd.replaceFirst(Regex("""(?i)^\s*comment\b\s*"""), "")
+            var inSingle = false
+            var inDouble = false
+            val token = StringBuilder()
+            fun tokenMatchesFlag(t: String): Boolean =
+                t == "--dns-server" || t.startsWith("--dns-server=")
+            var i = 0
+            while (i < rest.length) {
+                val c = rest[i]
+                when {
+                    c == '\'' && !inDouble -> {
+                        inSingle = !inSingle
+                        token.clear()
+                    }
+                    c == '"' && !inSingle -> {
+                        inDouble = !inDouble
+                        token.clear()
+                    }
+                    !inSingle && !inDouble && c.isWhitespace() -> {
+                        if (tokenMatchesFlag(token.toString())) return true
+                        token.clear()
+                    }
+                    !inSingle && !inDouble -> {
+                        token.append(c)
+                    }
+                }
+                i++
+            }
+            return tokenMatchesFlag(token.toString())
+        }
+
         internal sealed class PortScanCommandParseResult {
             data class Success(
                 val host: String,
@@ -1557,6 +1822,7 @@ class BulkActionsRepository(
                 val connectTimeoutMs: Int,
                 val isIpv6: Boolean,
                 val isForcedIpv4: Boolean = false,
+                val dnsServerSpec: DnsServerSpec? = null,
             ) : PortScanCommandParseResult() {
                 internal val addressFamily: DnsAddressFamily
                     get() = when {
@@ -1574,7 +1840,7 @@ class BulkActionsRepository(
         }
 
         /**
-         * Parses `port-scan [-p ports] [-u|--udp] [-t timeout] [--ipv4|--ipv6] <host>`
+         * Parses `port-scan [-p ports] [-u|--udp] [-t timeout] [--ipv4|--ipv6] [--dns-server ip[:port]] <host>`
          * or positional `port-scan [ports] <host>`.
          *
          * When `-p` is omitted:
@@ -1583,7 +1849,12 @@ class BulkActionsRepository(
          */
         internal fun parsePortScanCommand(cmd: String): PortScanCommandParseResult {
             val rawParts = cmd.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-            val (addressFamily, parts) = extractAddressFamilyFlags(rawParts)
+            val dnsParsed = when (val d = extractDnsServerFlag(rawParts)) {
+                is DnsServerFlagParseResult.Success -> d
+                is DnsServerFlagParseResult.Error ->
+                    return PortScanCommandParseResult.Error(d.message, isIpv6 = false)
+            }
+            val (addressFamily, parts) = extractAddressFamilyFlags(dnsParsed.cleanParts)
             if (addressFamily == null) {
                 return PortScanCommandParseResult.Error(ERROR_CONFLICTING_IP_FAMILY, isIpv6 = false)
             }
@@ -1665,6 +1936,7 @@ class BulkActionsRepository(
                 connectTimeoutMs = connectTimeoutMs,
                 isIpv6 = hasIpv6,
                 isForcedIpv4 = hasIpv4,
+                dnsServerSpec = dnsParsed.spec,
             )
         }
 
@@ -1674,6 +1946,7 @@ class BulkActionsRepository(
                 val port: Int,
                 val isIpv6: Boolean,
                 val isForcedIpv4: Boolean = false,
+                val dnsServerSpec: DnsServerSpec? = null,
             ) : NtpCommandParseResult() {
                 internal val addressFamily: DnsAddressFamily
                     get() = when {
@@ -1696,6 +1969,7 @@ class BulkActionsRepository(
                 val maxHops: Int,
                 val isIpv6: Boolean,
                 val isForcedIpv4: Boolean = false,
+                val dnsServerSpec: DnsServerSpec? = null,
             ) : TracertCommandParseResult() {
                 internal val addressFamily: DnsAddressFamily
                     get() = when {
@@ -1717,19 +1991,31 @@ class BulkActionsRepository(
                 val server: String,
                 val fqdn: String,
                 val recordTypes: List<DigRecordType> = DigRecordType.DEFAULT_SELECTION,
+                val hasExplicitServer: Boolean = false,
+                val dnsServerSpec: DnsServerSpec? = null,
             ) : DigCommandParseResult()
 
             data class Error(val message: String) : DigCommandParseResult()
         }
 
         /**
-         * Parses `dig [@server] [-t N] [--type MX,TXT] <fqdn> [TYPE...]` in any flag order.
+         * Parses `dig [@server] [--dns-server ip[:port]] [-t N] [--type MX,TXT] <fqdn> [TYPE...]` in any flag order.
          * Keeps `-t N` strictly for timeout seconds (failing fast if given a record type like `-t MX`)
          * and defaults to [DigRecordType.DEFAULT_SELECTION] (`A + AAAA`) when omitted.
+         *
+         * Co-occurring `@server` and `--dns-server` are normalized via [DnsServerSpec.parse]:
+         * allowed if they resolve to the exact same `(address, port)`; fails fast on mismatch or FQDN `@server`.
          */
         internal fun parseDigCommandFull(cmd: String): DigCommandParseResult {
-            val parts = cmd.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-            if (parts.isEmpty()) return DigCommandParseResult.Error("Missing target FQDN for dig")
+            val rawParts = cmd.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            if (rawParts.isEmpty()) return DigCommandParseResult.Error("Missing target FQDN for dig")
+
+            val dnsParsed = when (val d = extractDnsServerFlag(rawParts)) {
+                is DnsServerFlagParseResult.Success -> d
+                is DnsServerFlagParseResult.Error -> return DigCommandParseResult.Error(d.message)
+            }
+            val parts = dnsParsed.cleanParts
+            val flagDnsSpec = dnsParsed.spec
 
             var server: String? = null
             val positional = mutableListOf<String>()
@@ -1812,15 +2098,27 @@ class BulkActionsRepository(
                 explicitTypes.add(mapped)
             }
 
+            if (server != null && flagDnsSpec != null) {
+                val atSpec = DnsServerSpec.parse(server, DnsServerSource.COMMAND_FLAG)
+                if (atSpec == null || !atSpec.sameEndpointAs(flagDnsSpec)) {
+                    return DigCommandParseResult.Error(
+                        "Conflicting DNS servers in dig command: @$server and --dns-server ${flagDnsSpec.displayString}"
+                    )
+                }
+            }
+
             val finalTypes = if (explicitTypes.isEmpty()) {
                 DigRecordType.DEFAULT_SELECTION
             } else {
                 DigRecordType.canonicalOrder(explicitTypes)
             }
+            val effectiveServer = server ?: flagDnsSpec?.displayString ?: "8.8.8.8"
             return DigCommandParseResult.Success(
-                server = server ?: "8.8.8.8",
+                server = effectiveServer,
                 fqdn = fqdn,
                 recordTypes = finalTypes,
+                hasExplicitServer = server != null || flagDnsSpec != null,
+                dnsServerSpec = flagDnsSpec,
             )
         }
 
@@ -1859,7 +2157,12 @@ class BulkActionsRepository(
          */
         internal fun parseNtpCommand(cmd: String): NtpCommandParseResult {
             val rawParts = cmd.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-            val (addressFamily, parts) = extractAddressFamilyFlags(rawParts)
+            val dnsParsed = when (val d = extractDnsServerFlag(rawParts)) {
+                is DnsServerFlagParseResult.Success -> d
+                is DnsServerFlagParseResult.Error ->
+                    return NtpCommandParseResult.Error(d.message, isIpv6 = false)
+            }
+            val (addressFamily, parts) = extractAddressFamilyFlags(dnsParsed.cleanParts)
             if (addressFamily == null) {
                 return NtpCommandParseResult.Error(ERROR_CONFLICTING_IP_FAMILY, isIpv6 = false)
             }
@@ -1911,11 +2214,12 @@ class BulkActionsRepository(
                 port = port,
                 isIpv6 = hasIpv6,
                 isForcedIpv4 = hasIpv4,
+                dnsServerSpec = dnsParsed.spec,
             )
         }
 
         /**
-         * Parses `tracert [-m maxHops] [-t timeout] [--ipv4|--ipv6] <host>`.
+         * Parses `tracert [-m maxHops] [-t timeout] [--ipv4|--ipv6] [--dns-server ip[:port]] <host>`.
          *
          * Precedence for `maxHops`:
          * 1. Explicit `-m` / `--max-hops` (`1..255`, fail-fast on invalid/missing value).
@@ -1924,7 +2228,12 @@ class BulkActionsRepository(
          */
         internal fun parseTracertCommand(cmd: String): TracertCommandParseResult {
             val rawParts = cmd.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-            val (addressFamily, parts) = extractAddressFamilyFlags(rawParts)
+            val dnsParsed = when (val d = extractDnsServerFlag(rawParts)) {
+                is DnsServerFlagParseResult.Success -> d
+                is DnsServerFlagParseResult.Error ->
+                    return TracertCommandParseResult.Error(d.message, isIpv6 = false)
+            }
+            val (addressFamily, parts) = extractAddressFamilyFlags(dnsParsed.cleanParts)
             if (addressFamily == null) {
                 return TracertCommandParseResult.Error(ERROR_CONFLICTING_IP_FAMILY, isIpv6 = false)
             }
@@ -1985,6 +2294,7 @@ class BulkActionsRepository(
                 maxHops = maxHops,
                 isIpv6 = hasIpv6,
                 isForcedIpv4 = hasIpv4,
+                dnsServerSpec = dnsParsed.spec,
             )
         }
 

@@ -139,4 +139,36 @@ class DigRepositoryTest {
             assertTrue(true)
         }
     }
+
+    @Test
+    fun `createDefaultResolver supports ip_port and bracketed ipv6_port endpoints`() {
+        val v4Resolver = DigRepository.createDefaultResolver("1.0.0.1:5353") as org.xbill.DNS.SimpleResolver
+        org.junit.Assert.assertEquals(5353, v4Resolver.address.port)
+        org.junit.Assert.assertEquals("1.0.0.1", v4Resolver.address.address.hostAddress)
+
+        val v6Resolver = DigRepository.createDefaultResolver("[2001:4860:4860::8888]:5353") as org.xbill.DNS.SimpleResolver
+        org.junit.Assert.assertEquals(5353, v6Resolver.address.port)
+        org.junit.Assert.assertTrue(v6Resolver.address.address is java.net.Inet6Address)
+
+        // FQDN server remains supported
+        val fqdnResolver = DigRepository.createDefaultResolver("dns.google")
+        org.junit.Assert.assertNotNull(fqdnResolver)
+    }
+
+    @Test
+    fun `resolve includes source reminder on DNS server error when source is specified`() = runTest {
+        val failingResolver = io.mockk.mockk<org.xbill.DNS.Resolver>(relaxed = true) {
+            io.mockk.every { send(any()) } throws java.net.SocketTimeoutException("timed out")
+        }
+        val repo = DigRepository(resolverFactory = { failingResolver })
+        val result = repo.resolve(
+            dnsServerHost = "1.0.0.1:5353",
+            fqdn = "example.com",
+            recordTypes = listOf(DigRecordType.A),
+            source = DnsServerSource.BULK_CONFIG,
+        )
+        assertTrue(result is DigResult.DnsServerError)
+        val detail = (result as DigResult.DnsServerError).detail
+        assertTrue(detail.contains("bulk \"dns-server\" 1.0.0.1:5353"))
+    }
 }

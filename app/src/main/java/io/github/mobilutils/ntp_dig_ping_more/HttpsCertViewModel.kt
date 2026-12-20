@@ -266,7 +266,7 @@ class HttpsCertViewModel(
 
                 is HttpsCertResult.HostnameUnresolved ->
                     HttpsCertUiState.Error(
-                        UiText.Res(
+                        result.detail?.let { UiText.Plain(it) } ?: UiText.Res(
                             when {
                                 result.noAaaaRecord -> R.string.error_no_aaaa_record
                                 result.noARecord -> R.string.error_no_a_record
@@ -424,14 +424,21 @@ class HttpsCertViewModel(
                     val logger = io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyPacLogger.getInstance(
                         logFile = java.io.File(appContext.filesDir, "proxypac-logs.txt"),
                     )
+                    val hostResolver = AndroidHostResolver(
+                        context = appContext,
+                        dnsServerProvider = {
+                            io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository.resolveDnsServerSpec(settingsRepo)
+                        },
+                    )
                     val proxyResolver = io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver(
                         settingsRepo,
-                        io.github.mobilutils.ntp_dig_ping_more.proxy.AndroidXJsEngine(appContext),
+                        io.github.mobilutils.ntp_dig_ping_more.proxy.AndroidXJsEngine(appContext, hostResolver = hostResolver),
                         logger = logger,
                         appContext = appContext,
+                        hostResolver = hostResolver,
                     )
                     return HttpsCertViewModel(
-                        repository   = HttpsCertRepository(proxyResolver, AndroidHostResolver(appContext)),
+                        repository   = HttpsCertRepository(proxyResolver, hostResolver),
                         historyStore = HttpsCertHistoryStore(appContext),
                         managedConfigRepository = ManagedConfigRepository(appContext),
                         settingsRepository = settingsRepo,

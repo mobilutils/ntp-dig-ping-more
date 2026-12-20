@@ -33,6 +33,7 @@ import java.time.format.DateTimeFormatter
  */
 data class DigUiState(
     val dnsServer: String  = "",
+    val globalDnsServer: String = "",
     val fqdn: String       = "",
     val selectedRecordTypes: Set<DigRecordType> = DigRecordType.DEFAULT_SELECTION.toSet(),
     val isLoading: Boolean = false,
@@ -62,6 +63,8 @@ class DigViewModel(
     val anyTipEvents: SharedFlow<UiText> = _anyTipEvents.asSharedFlow()
 
     private var queryJob: Job? = null
+    private var hasUserEditedServer: Boolean = false
+    private var hasMdmDigServer: Boolean = false
 
     val presetController: ToolPresetController = ToolPresetController(
         feature = PresetFeature.DIG,
@@ -78,11 +81,28 @@ class DigViewModel(
             val saved = historyStore.historyFlow.first()
             _uiState.update { it.copy(history = saved) }
         }
+        viewModelScope.launch {
+            runCatching {
+                settingsRepository.dnsServerFlow.collect { rawGlobal ->
+                    val global = rawGlobal.trim()
+                    _uiState.update { current ->
+                        val shouldPrefill = !hasUserEditedServer &&
+                            !hasMdmDigServer &&
+                            !presetController.hasActiveSelection
+                        current.copy(
+                            globalDnsServer = global,
+                            dnsServer = if (shouldPrefill) global else current.dnsServer,
+                        )
+                    }
+                }
+            }
+        }
         // Apply MDM defaults (overridable — user can still change these fields), without overriding active presets.
         managedConfigRepository?.let { repo ->
             viewModelScope.launch {
                 presetRepository?.awaitReadyForMdmDefaults()
                 repo.collectKey(viewModelScope, { it.digServer }) { newServer ->
+                    hasMdmDigServer = true
                     if (!presetController.hasActiveSelection) {
                         _uiState.update { current ->
                             if (newServer != current.dnsServer) current.copy(dnsServer = newServer) else current
@@ -109,6 +129,7 @@ class DigViewModel(
 
     private fun applyPresetConfig(config: PresetConfiguration) {
         if (config !is DigPresetConfig) return
+        hasUserEditedServer = false
         _uiState.update {
             it.copy(
                 dnsServer = config.server,
@@ -125,7 +146,21 @@ class DigViewModel(
     }
 
     fun onDnsServerChange(value: String) {
+        hasUserEditedServer = true
         _uiState.value = _uiState.value.copy(dnsServer = value, result = null)
+        presetController.onFormChanged()
+    }
+
+    fun onResetDnsServer() {
+        val global = _uiState.value.globalDnsServer
+        val current = _uiState.value.dnsServer.trim()
+        if (global.isNotBlank() && current != global) {
+            hasUserEditedServer = false
+            _uiState.value = _uiState.value.copy(dnsServer = global, result = null)
+        } else {
+            hasUserEditedServer = true
+            _uiState.value = _uiState.value.copy(dnsServer = "", result = null)
+        }
         presetController.onFormChanged()
     }
 
@@ -155,7 +190,7 @@ class DigViewModel(
      * [DigUiState.dnsServer].  Cancels any in-flight query first.
      */
     fun runDigQuery() {
-        val server = _uiState.value.dnsServer.trim()
+        val typedServer = _uiState.value.dnsServer.trim()
         val fqdn   = _uiState.value.fqdn.trim()
         if (fqdn.isBlank()) return
         val recordTypes = DigRecordType.canonicalOrder(_uiState.value.selectedRecordTypes)
@@ -165,24 +200,35 @@ class DigViewModel(
 
         queryJob = viewModelScope.launch {
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
+            val globalDns = _uiState.value.globalDnsServer.trim().ifEmpty {
+                runCatching { settingsRepository.dnsServerFlow.first().trim() }.getOrDefault("")
+            }
+            val effectiveServer = typedServer.ifBlank { globalDns.ifBlank { "8.8.8.8" } }
+            val usedGlobalSettings = globalDns.isNotEmpty() &&
+                effectiveServer == globalDns &&
+                DnsServerSpec.parse(globalDns, DnsServerSource.APP_SETTINGS) != null
+            val source = if (usedGlobalSettings) DnsServerSource.APP_SETTINGS else null
             val result = try {
                 withTimeout(timeoutMs) {
-                    if (recordTypes == DigRecordType.DEFAULT_SELECTION) {
-                        repository.resolve(server, fqdn)
+                    if (source != null) {
+                        repository.resolve(effectiveServer, fqdn, recordTypes, source)
+                    } else if (recordTypes == DigRecordType.DEFAULT_SELECTION) {
+                        repository.resolve(typedServer, fqdn)
                     } else {
-                        repository.resolve(server, fqdn, recordTypes)
+                        repository.resolve(typedServer, fqdn, recordTypes)
                     }
                 }
             } catch (_: TimeoutCancellationException) {
                 DigResult.Error("Operation timed out")
             }
             _uiState.value = _uiState.value.copy(isLoading = false, result = result)
-            saveHistory(server, fqdn, recordTypes, result)
+            saveHistory(typedServer.ifBlank { globalDns }, fqdn, recordTypes, result)
         }
     }
 
     /** Populates the dns server, fqdn, and record types from a history entry and immediately runs a query. */
     fun selectHistoryEntry(entry: DigHistoryEntry) {
+        hasUserEditedServer = true
         _uiState.value = _uiState.value.copy(
             dnsServer           = entry.dnsServer,
             fqdn                = entry.fqdn,

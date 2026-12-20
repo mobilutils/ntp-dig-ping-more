@@ -7,15 +7,25 @@ import android.os.Build
 import android.os.CancellationSignal
 import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.xbill.DNS.AAAARecord
 import org.xbill.DNS.ARecord
 import org.xbill.DNS.DClass
 import org.xbill.DNS.Message
 import org.xbill.DNS.Name
+import org.xbill.DNS.PTRRecord
+import org.xbill.DNS.Rcode
 import org.xbill.DNS.Record
+import org.xbill.DNS.Resolver
+import org.xbill.DNS.ReverseMap
 import org.xbill.DNS.Section
 import org.xbill.DNS.SimpleResolver
 import org.xbill.DNS.Type
@@ -27,12 +37,17 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.UnknownHostException
 import java.time.Duration
+import java.util.concurrent.CompletionException
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -40,6 +55,182 @@ enum class DnsAddressFamily {
     SYSTEM,
     IPV4_ONLY,
     IPV6_ONLY,
+}
+
+/** Where a custom DNS server override originated, for user-facing failure and trace messages. */
+enum class DnsServerSource {
+    APP_SETTINGS,
+    BULK_CONFIG,
+    COMMAND_FLAG;
+
+    fun traceLabel(): String = when (this) {
+        APP_SETTINGS -> "App Settings"
+        BULK_CONFIG -> "bulk \"dns-server\""
+        COMMAND_FLAG -> "--dns-server"
+    }
+}
+
+/**
+ * Validated custom DNS server endpoint: a single IPv4 or IPv6 literal with an optional port
+ * (`1..65535`, default `53`) and origin [source].
+ *
+ * Hostnames/FQDNs, unbracketed IPv6+port, unspecified (`0.0.0.0`, `::`), multicast, and
+ * broadcast (`255.255.255.255`) addresses are rejected by [parse].
+ */
+data class DnsServerSpec(
+    val host: String,
+    val address: InetAddress,
+    val port: Int = DEFAULT_PORT,
+    val source: DnsServerSource = DnsServerSource.APP_SETTINGS,
+) {
+    /** Canonical `ip:port` or `[ipv6]:port` (always includes port). */
+    val hostPort: String
+        get() = if (address is Inet6Address) "[$host]:$port" else "$host:$port"
+
+    /** Display form omitting `:53` when using the default DNS port. */
+    val displayString: String
+        get() = when {
+            port == DEFAULT_PORT -> host
+            address is Inet6Address -> "[$host]:$port"
+            else -> "$host:$port"
+        }
+
+    /** Formats the server + origin snippet for error messages. */
+    fun formatFailureSource(): String = when (source) {
+        DnsServerSource.APP_SETTINGS -> "$hostPort (configured in App Settings)"
+        DnsServerSource.BULK_CONFIG -> "bulk \"dns-server\" $hostPort"
+        DnsServerSource.COMMAND_FLAG -> "--dns-server $hostPort"
+    }
+
+    /** Formats the server + origin snippet for diagnostic traces (`<server[:port]> (<source>)`). */
+    fun formatTrace(): String = "$displayString (${source.traceLabel()})"
+
+    /** Returns `true` if [other] targets the exact same IP address and UDP/TCP port. */
+    fun sameEndpointAs(other: DnsServerSpec): Boolean {
+        if (port != other.port) return false
+        val a = address
+        val b = other.address
+        if (!a.address.contentEquals(b.address)) return false
+        if (a is Inet6Address && b is Inet6Address) {
+            if (a.scopeId != b.scopeId) return false
+            if (a.scopedInterface?.name != b.scopedInterface?.name) return false
+        }
+        return true
+    }
+
+    companion object {
+        const val DEFAULT_PORT = 53
+
+        /**
+         * Parses [raw] into a [DnsServerSpec], or returns `null` if blank or invalid.
+         *
+         * Valid forms:
+         *  - `1.0.0.1`
+         *  - `8.8.8.8:5353`
+         *  - `2001:4860:4860::8888`
+         *  - `[2001:4860:4860::8888]`
+         *  - `[2001:4860:4860::8888]:5353`
+         *  - IPv6 with sanitized `%zone` (e.g. `fe80::1%wlan0` or `[fe80::1%wlan0]:5353`)
+         */
+        fun parse(
+            raw: String,
+            source: DnsServerSource = DnsServerSource.APP_SETTINGS,
+        ): DnsServerSpec? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+            if (trimmed.any { it.isWhitespace() }) return null
+
+            val hostPart: String
+            val port: Int
+            val address: InetAddress
+
+            if (trimmed.startsWith("[")) {
+                val closeIdx = trimmed.indexOf(']')
+                if (closeIdx <= 1) return null
+                hostPart = trimmed.substring(1, closeIdx)
+                val suffix = trimmed.substring(closeIdx + 1)
+                port = when {
+                    suffix.isEmpty() -> DEFAULT_PORT
+                    suffix.startsWith(":") -> parseStrictPort(suffix.substring(1)) ?: return null
+                    else -> return null
+                }
+                address = DnsResolutionHelper.parseIpv6LiteralStrict(hostPart) ?: return null
+            } else {
+                if (trimmed.contains('[') || trimmed.contains(']')) return null
+                val colonCount = trimmed.count { it == ':' }
+                when {
+                    colonCount == 0 -> {
+                        hostPart = trimmed
+                        port = DEFAULT_PORT
+                        val ipv4Bytes = DnsResolutionHelper.parseIpv4Bytes(hostPart) ?: return null
+                        address = InetAddress.getByAddress(hostPart, ipv4Bytes)
+                    }
+                    colonCount == 1 -> {
+                        val idx = trimmed.indexOf(':')
+                        hostPart = trimmed.substring(0, idx)
+                        port = parseStrictPort(trimmed.substring(idx + 1)) ?: return null
+                        val ipv4Bytes = DnsResolutionHelper.parseIpv4Bytes(hostPart) ?: return null
+                        address = InetAddress.getByAddress(hostPart, ipv4Bytes)
+                    }
+                    else -> {
+                        // Unbracketed IPv6 literal (no port allowed; brackets required for port)
+                        hostPart = trimmed
+                        port = DEFAULT_PORT
+                        address = DnsResolutionHelper.parseIpv6LiteralStrict(hostPart) ?: return null
+                    }
+                }
+            }
+
+            if (DnsResolutionHelper.isUnsafeDnsServerAddress(address)) return null
+
+            return DnsServerSpec(
+                host = hostPart,
+                address = address,
+                port = port,
+                source = source,
+            )
+        }
+
+        private fun parseStrictPort(rawPort: String): Int? {
+            if (rawPort.isEmpty() || rawPort.length > 5) return null
+            if (!rawPort.all { it in '0'..'9' }) return null
+            val parsed = rawPort.toIntOrNull() ?: return null
+            return parsed.takeIf { it in 1..65535 }
+        }
+    }
+}
+
+/** Coroutine context element carrying the active operation timeout budget for custom DNS queries. */
+class DnsTimeoutBudget(val timeoutMs: Long) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<DnsTimeoutBudget>
+}
+
+/** Result of testing reachability of a configured custom DNS server in Settings. */
+data class DnsServerTestResult(
+    val success: Boolean,
+    val latencyMs: Long = 0L,
+    val rcode: String? = null,
+    val errorDetail: String? = null,
+)
+
+/**
+ * Thrown when a DNS lookup explicitly routed through a custom [dnsServer] fails
+ * (timeout, unreachable server, NXDOMAIN, SERVFAIL, or no matching record).
+ * Never falls back to system DNS.
+ */
+class CustomDnsResolutionException(
+    val host: String,
+    val dnsServer: DnsServerSpec,
+    val reason: String,
+    val noAaaaRecord: Boolean = false,
+    val noARecord: Boolean = false,
+    cause: Throwable? = null,
+) : UnknownHostException(
+    "DNS lookup for \"$host\" via ${dnsServer.formatFailureSource()} failed: $reason"
+) {
+    init {
+        if (cause != null) initCause(cause)
+    }
 }
 
 /** Thrown when explicit AAAA DNS resolution finds no IPv6 (AAAA) record for [host]. */
@@ -128,33 +319,160 @@ interface HostResolver {
      * at least one non-loopback IPv4 address.
      */
     fun hasDeviceIpv4Address(): Boolean = true
+
+    /**
+     * Returns the currently active custom [DnsServerSpec], or `null` when using system DNS.
+     */
+    suspend fun activeDnsServer(): DnsServerSpec? = null
+
+    /**
+     * Returns a [HostResolver] scoped to [spec] (when non-null) and optional [timeoutMs] budget.
+     * Passing `spec = null` preserves this resolver's existing DNS server provider while optionally
+     * applying [timeoutMs].
+     */
+    fun withDnsServer(spec: DnsServerSpec?, timeoutMs: Long? = null): HostResolver =
+        if (spec == null && timeoutMs == null) {
+            this
+        } else {
+            ScopedDnsHostResolver(delegate = this, overrideSpec = spec, timeoutMs = timeoutMs)
+        }
+}
+
+/**
+ * Reads [HostResolver.activeDnsServer] defensively so strict unit-test mocks that only stub
+ * `resolve` / `resolveAll` default cleanly to `null` (system DNS).
+ */
+internal suspend fun HostResolver.safeActiveDnsServer(): DnsServerSpec? =
+    runCatching { activeDnsServer() }.getOrNull()
+
+private class ScopedDnsHostResolver(
+    private val delegate: HostResolver,
+    private val overrideSpec: DnsServerSpec?,
+    private val timeoutMs: Long?,
+) : HostResolver {
+
+    override suspend fun activeDnsServer(): DnsServerSpec? =
+        overrideSpec ?: delegate.activeDnsServer()
+
+    override suspend fun resolve(host: String, forceIpv6: Boolean): InetAddress =
+        resolve(host, if (forceIpv6) DnsAddressFamily.IPV6_ONLY else DnsAddressFamily.SYSTEM)
+
+    override suspend fun resolve(host: String, addressFamily: DnsAddressFamily): InetAddress {
+        val spec = overrideSpec
+        if (spec == null) {
+            return if (timeoutMs != null) {
+                withContext(DnsTimeoutBudget(timeoutMs)) {
+                    delegate.resolve(host, addressFamily)
+                }
+            } else {
+                delegate.resolve(host, addressFamily)
+            }
+        }
+        return DnsResolutionHelper.resolveHost(
+            host = host,
+            addressFamily = addressFamily,
+            context = null,
+            dnsServer = spec,
+            timeoutMs = timeoutMs,
+            hasDeviceIpv4 = delegate::hasDeviceIpv4Address,
+            hasDeviceIpv6 = delegate::hasDeviceIpv6Address,
+        )
+    }
+
+    override suspend fun resolveAll(host: String, forceIpv6: Boolean): List<InetAddress> =
+        resolveAll(host, if (forceIpv6) DnsAddressFamily.IPV6_ONLY else DnsAddressFamily.SYSTEM)
+
+    override suspend fun resolveAll(host: String, addressFamily: DnsAddressFamily): List<InetAddress> {
+        val spec = overrideSpec
+        if (spec == null) {
+            return if (timeoutMs != null) {
+                withContext(DnsTimeoutBudget(timeoutMs)) {
+                    delegate.resolveAll(host, addressFamily)
+                }
+            } else {
+                delegate.resolveAll(host, addressFamily)
+            }
+        }
+        return DnsResolutionHelper.resolveAllHosts(
+            host = host,
+            addressFamily = addressFamily,
+            context = null,
+            dnsServer = spec,
+            timeoutMs = timeoutMs,
+            hasDeviceIpv4 = delegate::hasDeviceIpv4Address,
+            hasDeviceIpv6 = delegate::hasDeviceIpv6Address,
+        )
+    }
+
+    override fun hasDeviceIpv6Address(): Boolean = delegate.hasDeviceIpv6Address()
+
+    override fun hasDeviceIpv4Address(): Boolean = delegate.hasDeviceIpv4Address()
+
+    override fun withDnsServer(spec: DnsServerSpec?, timeoutMs: Long?): HostResolver =
+        ScopedDnsHostResolver(
+            delegate = delegate,
+            overrideSpec = spec ?: overrideSpec,
+            timeoutMs = timeoutMs ?: this.timeoutMs,
+        )
 }
 
 /**
  * Default [HostResolver] implementation using Android [DnsResolver] (API 29+)
- * and `dnsjava` `Type.AAAA` / `Type.A` against the active network's DNS servers (API 26–28).
+ * and `dnsjava` `Type.AAAA` / `Type.A` against the active network's DNS servers (API 26–28),
+ * or strictly routing through a configured custom [DnsServerSpec] via `dnsjava`.
  */
 class AndroidHostResolver(
     private val context: Context? = null,
+    private val dnsServerProvider: (suspend () -> DnsServerSpec?)? = null,
+    private val timeoutMsProvider: (() -> Long?)? = null,
 ) : HostResolver {
 
+    override suspend fun activeDnsServer(): DnsServerSpec? = dnsServerProvider?.invoke()
+
     override suspend fun resolve(host: String, forceIpv6: Boolean): InetAddress =
-        DnsResolutionHelper.resolveHost(host = host, forceIpv6 = forceIpv6, context = context)
+        resolve(host, if (forceIpv6) DnsAddressFamily.IPV6_ONLY else DnsAddressFamily.SYSTEM)
 
     override suspend fun resolve(host: String, addressFamily: DnsAddressFamily): InetAddress =
-        DnsResolutionHelper.resolveHost(host = host, addressFamily = addressFamily, context = context)
+        DnsResolutionHelper.resolveHost(
+            host = host,
+            addressFamily = addressFamily,
+            context = context,
+            dnsServer = activeDnsServer(),
+            timeoutMs = timeoutMsProvider?.invoke(),
+        )
 
     override suspend fun resolveAll(host: String, forceIpv6: Boolean): List<InetAddress> =
-        DnsResolutionHelper.resolveAllHosts(host = host, forceIpv6 = forceIpv6, context = context)
+        resolveAll(host, if (forceIpv6) DnsAddressFamily.IPV6_ONLY else DnsAddressFamily.SYSTEM)
 
     override suspend fun resolveAll(host: String, addressFamily: DnsAddressFamily): List<InetAddress> =
-        DnsResolutionHelper.resolveAllHosts(host = host, addressFamily = addressFamily, context = context)
+        DnsResolutionHelper.resolveAllHosts(
+            host = host,
+            addressFamily = addressFamily,
+            context = context,
+            dnsServer = activeDnsServer(),
+            timeoutMs = timeoutMsProvider?.invoke(),
+        )
 
     override fun hasDeviceIpv6Address(): Boolean =
         DnsResolutionHelper.hasDeviceIpv6Address(context)
 
     override fun hasDeviceIpv4Address(): Boolean =
         DnsResolutionHelper.hasDeviceIpv4Address(context)
+
+    override fun withDnsServer(spec: DnsServerSpec?, timeoutMs: Long?): HostResolver =
+        AndroidHostResolver(
+            context = context,
+            dnsServerProvider = if (spec != null) {
+                { spec }
+            } else {
+                dnsServerProvider
+            },
+            timeoutMsProvider = if (timeoutMs != null) {
+                { timeoutMs }
+            } else {
+                timeoutMsProvider
+            },
+        )
 }
 
 /**
@@ -163,7 +481,17 @@ class AndroidHostResolver(
  */
 object DnsResolutionHelper {
 
-    private val DNS_TIMEOUT = Duration.ofSeconds(5)
+    private const val MAX_CUSTOM_DNS_TIMEOUT_MS = 5_000L
+    private const val MIN_CUSTOM_DNS_TIMEOUT_MS = 100L
+    private val DNS_TIMEOUT = Duration.ofMillis(MAX_CUSTOM_DNS_TIMEOUT_MS)
+    private val ZONE_ID_REGEX = Regex("^[A-Za-z0-9._-]{1,16}$")
+
+    /**
+     * Injectable [Resolver] factory for custom DNS queries (overridable in unit tests).
+     * When `null`, creates a standard `dnsjava` [SimpleResolver] bound to `(spec.address, spec.port)`.
+     */
+    @Volatile
+    internal var customResolverFactory: ((DnsServerSpec) -> Resolver)? = null
 
     /**
      * Extracts the bare host / IP literal from a user-entered host, `host:port`,
@@ -274,18 +602,62 @@ object DnsResolutionHelper {
             return InetAddress.getByAddress(unwrapped, bytes)
         }
 
-        // 2. Check IPv6 literal (with optional %zoneId)
-        val zoneIdx = unwrapped.indexOf('%')
-        val addrPart = if (zoneIdx >= 0) unwrapped.substring(0, zoneIdx) else unwrapped
-        val zonePart = if (zoneIdx >= 0) unwrapped.substring(zoneIdx + 1) else null
+        // 2. Check IPv6 literal (with optional sanitized %zoneId)
+        return parseIpv6LiteralStrict(unwrapped)
+    }
+
+    /**
+     * Strictly parses an unbracketed IPv6 literal with an optional `%zone` scope suffix.
+     * Validates numeric IPv6 hex bytes purely in Kotlin first and restricts `%zone` to
+     * `[A-Za-z0-9._-]{1,16}` so no system DNS lookup can ever be triggered.
+     */
+    internal fun parseIpv6LiteralStrict(raw: String): Inet6Address? {
+        if (raw.isEmpty()) return null
+        val zoneIdx = raw.indexOf('%')
+        val addrPart = if (zoneIdx >= 0) raw.substring(0, zoneIdx) else raw
+        val zonePart = if (zoneIdx >= 0) raw.substring(zoneIdx + 1) else null
 
         val ipv6Bytes = parseIpv6Bytes(addrPart) ?: return null
         if (zonePart != null) {
-            // Numeric literal with scope ID — InetAddress.getByName parses numeric literals directly without DNS
-            return runCatching { InetAddress.getByName(unwrapped) }.getOrNull()
+            if (!ZONE_ID_REGEX.matches(zonePart)) return null
+            // Pure numeric IPv6 validated above; numeric literal with sanitized scope never triggers DNS.
+            val parsed = runCatching { InetAddress.getByName("$addrPart%$zonePart") as? Inet6Address }.getOrNull()
+            return parsed ?: runCatching { Inet6Address.getByAddress(addrPart, ipv6Bytes, null) }.getOrNull()
         }
         // Always preserve Inet6Address when parsing pure IPv6 literals (even ::ffff:a.b.c.d)
         return Inet6Address.getByAddress(addrPart, ipv6Bytes, null)
+    }
+
+    /**
+     * Security guard (S1): rejects unspecified (`0.0.0.0`, `::`), multicast (`224.0.0.0/4`,
+     * `ff00::/8`), and limited broadcast (`255.255.255.255`) addresses — including IPv4-mapped
+     * IPv6 equivalents. Loopback (`127.0.0.1`, `::1`) and private RFC1918/ULA remain allowed.
+     */
+    internal fun isUnsafeDnsServerAddress(address: InetAddress): Boolean {
+        if (address.isAnyLocalAddress || address.isMulticastAddress) return true
+        val bytes = address.address
+        if (bytes.size == 4) {
+            val isBroadcast = bytes.all { (it.toInt() and 0xFF) == 0xFF }
+            if (isBroadcast) return true
+        } else if (bytes.size == 16 && isIpv4MappedIpv6(bytes)) {
+            val b0 = bytes[12].toInt() and 0xFF
+            val b1 = bytes[13].toInt() and 0xFF
+            val b2 = bytes[14].toInt() and 0xFF
+            val b3 = bytes[15].toInt() and 0xFF
+            val isMappedUnspecified = b0 == 0 && b1 == 0 && b2 == 0 && b3 == 0
+            val isMappedBroadcast = b0 == 255 && b1 == 255 && b2 == 255 && b3 == 255
+            val isMappedMulticast = (b0 and 0xF0) == 0xE0
+            if (isMappedUnspecified || isMappedBroadcast || isMappedMulticast) return true
+        }
+        return false
+    }
+
+    private fun isIpv4MappedIpv6(bytes: ByteArray): Boolean {
+        if (bytes.size != 16) return false
+        for (i in 0 until 10) {
+            if (bytes[i] != 0.toByte()) return false
+        }
+        return (bytes[10].toInt() and 0xFF) == 0xFF && (bytes[11].toInt() and 0xFF) == 0xFF
     }
 
     /**
@@ -306,52 +678,32 @@ object DnsResolutionHelper {
     )
 
     /**
-     * Resolves [host] to an [InetAddress] honoring [addressFamily].
+     * Resolves [host] to an [InetAddress] honoring [addressFamily] and optional [dnsServer].
      *
      * - Literal IPv4/IPv6 strings bypass DNS lookup completely.
-     * - [DnsAddressFamily.SYSTEM] uses standard [InetAddress.getByName].
-     * - [DnsAddressFamily.IPV6_ONLY] queries AAAA records with no IPv4 fallback.
-     * - [DnsAddressFamily.IPV4_ONLY] queries A records with no IPv6 fallback.
+     * - When [dnsServer] is non-null, queries go exclusively to [dnsServer] via `dnsjava`
+     *   with strict failure and source reminder (never falls back to system DNS).
+     * - When [dnsServer] is null, uses platform/system DNS according to [addressFamily].
      */
     suspend fun resolveHost(
         host: String,
         addressFamily: DnsAddressFamily,
         context: Context? = null,
+        dnsServer: DnsServerSpec? = null,
+        timeoutMs: Long? = null,
+        hasDeviceIpv4: (() -> Boolean)? = null,
+        hasDeviceIpv6: (() -> Boolean)? = null,
     ): InetAddress {
-        val trimmed = host.trim()
-        if (trimmed.isEmpty()) throw UnknownHostException("Empty host")
-
-        val literal = parseLiteralAddress(trimmed)
-        if (literal != null) {
-            if (addressFamily == DnsAddressFamily.IPV6_ONLY && literal !is Inet4Address && context != null && !hasDeviceIpv6Address(context)) {
-                throw NoIpv6NetworkException()
-            }
-            if (addressFamily == DnsAddressFamily.IPV4_ONLY && literal is Inet4Address && !literal.isLoopbackAddress && context != null && !hasDeviceIpv4Address(context)) {
-                throw NoIpv4NetworkException()
-            }
-            return literal
-        }
-
-        if (addressFamily == DnsAddressFamily.IPV6_ONLY && context != null && !hasDeviceIpv6Address(context)) {
-            throw NoIpv6NetworkException()
-        }
-        if (addressFamily == DnsAddressFamily.IPV4_ONLY && context != null && !hasDeviceIpv4Address(context)) {
-            throw NoIpv4NetworkException()
-        }
-
-        return withContext(Dispatchers.IO) {
-            when (addressFamily) {
-                DnsAddressFamily.SYSTEM -> InetAddress.getByName(trimmed).also { resolved ->
-                    AppLogger.d(LogCategory.DNS, "Resolved $trimmed -> ${resolved.hostAddress}")
-                }
-                DnsAddressFamily.IPV6_ONLY -> resolveAaaa(trimmed, context).also { resolved ->
-                    AppLogger.d(LogCategory.DNS, "Resolved AAAA $trimmed -> ${resolved.hostAddress}")
-                }
-                DnsAddressFamily.IPV4_ONLY -> resolveA(trimmed, context).also { resolved ->
-                    AppLogger.d(LogCategory.DNS, "Resolved A $trimmed -> ${resolved.hostAddress}")
-                }
-            }
-        }
+        val all = resolveAllHosts(
+            host = host,
+            addressFamily = addressFamily,
+            context = context,
+            dnsServer = dnsServer,
+            timeoutMs = timeoutMs,
+            hasDeviceIpv4 = hasDeviceIpv4,
+            hasDeviceIpv6 = hasDeviceIpv6,
+        )
+        return all.first()
     }
 
     /**
@@ -372,32 +724,62 @@ object DnsResolutionHelper {
     )
 
     /**
-     * Resolves [host] to all matching [InetAddress] records honoring [addressFamily].
+     * Resolves [host] to all matching [InetAddress] records honoring [addressFamily]
+     * and optional custom [dnsServer].
      */
     suspend fun resolveAllHosts(
         host: String,
         addressFamily: DnsAddressFamily,
         context: Context? = null,
+        dnsServer: DnsServerSpec? = null,
+        timeoutMs: Long? = null,
+        hasDeviceIpv4: (() -> Boolean)? = null,
+        hasDeviceIpv6: (() -> Boolean)? = null,
     ): List<InetAddress> {
         val trimmed = host.trim()
         if (trimmed.isEmpty()) throw UnknownHostException("Empty host")
 
+        val checkDeviceIpv6: (() -> Boolean)? = hasDeviceIpv6 ?: context?.let { ctx ->
+            { hasDeviceIpv6Address(ctx) }
+        }
+        val checkDeviceIpv4: (() -> Boolean)? = hasDeviceIpv4 ?: context?.let { ctx ->
+            { hasDeviceIpv4Address(ctx) }
+        }
+
         val literal = parseLiteralAddress(trimmed)
         if (literal != null) {
-            if (addressFamily == DnsAddressFamily.IPV6_ONLY && literal !is Inet4Address && context != null && !hasDeviceIpv6Address(context)) {
+            if (addressFamily == DnsAddressFamily.IPV6_ONLY && literal !is Inet4Address && checkDeviceIpv6 != null && !checkDeviceIpv6()) {
                 throw NoIpv6NetworkException()
             }
-            if (addressFamily == DnsAddressFamily.IPV4_ONLY && literal is Inet4Address && !literal.isLoopbackAddress && context != null && !hasDeviceIpv4Address(context)) {
+            if (addressFamily == DnsAddressFamily.IPV4_ONLY && literal is Inet4Address && !literal.isLoopbackAddress && checkDeviceIpv4 != null && !checkDeviceIpv4()) {
                 throw NoIpv4NetworkException()
             }
             return listOf(literal)
         }
 
-        if (addressFamily == DnsAddressFamily.IPV6_ONLY && context != null && !hasDeviceIpv6Address(context)) {
+        // Target-family reachability check (orthogonal to DNS server IP family)
+        if (addressFamily == DnsAddressFamily.IPV6_ONLY && checkDeviceIpv6 != null && !checkDeviceIpv6()) {
             throw NoIpv6NetworkException()
         }
-        if (addressFamily == DnsAddressFamily.IPV4_ONLY && context != null && !hasDeviceIpv4Address(context)) {
+        if (addressFamily == DnsAddressFamily.IPV4_ONLY && checkDeviceIpv4 != null && !checkDeviceIpv4()) {
             throw NoIpv4NetworkException()
+        }
+
+        if (dnsServer != null) {
+            // Orthogonal check for reaching the DNS server's own IP family (loopback always allowed)
+            checkDnsServerReachability(
+                host = trimmed,
+                dnsServer = dnsServer,
+                checkDeviceIpv4 = checkDeviceIpv4,
+                checkDeviceIpv6 = checkDeviceIpv6,
+            )
+            val budgetMs = resolveEffectiveTimeoutMs(timeoutMs)
+            return resolveAllViaCustomDns(
+                host = trimmed,
+                addressFamily = addressFamily,
+                dnsServer = dnsServer,
+                timeoutMs = budgetMs,
+            )
         }
 
         return withContext(Dispatchers.IO) {
@@ -405,11 +787,355 @@ object DnsResolutionHelper {
                 DnsAddressFamily.SYSTEM -> {
                     val all = InetAddress.getAllByName(trimmed).toList()
                     if (all.isEmpty()) throw UnknownHostException(trimmed)
+                    AppLogger.d(LogCategory.DNS, "Resolved $trimmed -> ${all.first().hostAddress}")
                     all
                 }
-                DnsAddressFamily.IPV6_ONLY -> resolveAllAaaa(trimmed, context)
-                DnsAddressFamily.IPV4_ONLY -> resolveAllA(trimmed, context)
+                DnsAddressFamily.IPV6_ONLY -> resolveAllAaaa(trimmed, context).also { resolved ->
+                    AppLogger.d(LogCategory.DNS, "Resolved AAAA $trimmed -> ${resolved.first().hostAddress}")
+                }
+                DnsAddressFamily.IPV4_ONLY -> resolveAllA(trimmed, context).also { resolved ->
+                    AppLogger.d(LogCategory.DNS, "Resolved A $trimmed -> ${resolved.first().hostAddress}")
+                }
             }
+        }
+    }
+
+    private fun checkDnsServerReachability(
+        host: String,
+        dnsServer: DnsServerSpec,
+        checkDeviceIpv4: (() -> Boolean)?,
+        checkDeviceIpv6: (() -> Boolean)?,
+    ) {
+        if (dnsServer.address.isLoopbackAddress) return
+        if (dnsServer.address is Inet6Address && checkDeviceIpv6 != null && !checkDeviceIpv6()) {
+            throw CustomDnsResolutionException(
+                host = host,
+                dnsServer = dnsServer,
+                reason = "Device has no routable IPv6 address to reach DNS server",
+            )
+        }
+        if (dnsServer.address is Inet4Address && checkDeviceIpv4 != null && !checkDeviceIpv4()) {
+            throw CustomDnsResolutionException(
+                host = host,
+                dnsServer = dnsServer,
+                reason = "Device has no routable IPv4 address to reach DNS server",
+            )
+        }
+    }
+
+    private suspend fun resolveEffectiveTimeoutMs(explicitTimeoutMs: Long?): Long {
+        val candidate = explicitTimeoutMs ?: coroutineContext[DnsTimeoutBudget]?.timeoutMs ?: MAX_CUSTOM_DNS_TIMEOUT_MS
+        return minOf(candidate, MAX_CUSTOM_DNS_TIMEOUT_MS).coerceAtLeast(MIN_CUSTOM_DNS_TIMEOUT_MS)
+    }
+
+    private fun buildCustomResolver(spec: DnsServerSpec): Resolver {
+        customResolverFactory?.let { return it(spec) }
+        return SimpleResolver().apply {
+            setAddress(InetSocketAddress(spec.address, spec.port))
+        }
+    }
+
+    private fun unwrapAsyncError(error: Throwable): Throwable {
+        var current = error
+        while ((current is CompletionException || current is ExecutionException) && current.cause != null) {
+            current = current.cause!!
+        }
+        return current
+    }
+
+    internal suspend fun sendDnsQueryAsync(
+        resolver: Resolver,
+        query: Message,
+        timeoutMs: Long,
+    ): Message {
+        val effectiveTimeoutMs = timeoutMs.coerceIn(MIN_CUSTOM_DNS_TIMEOUT_MS, MAX_CUSTOM_DNS_TIMEOUT_MS)
+        resolver.setTimeout(Duration.ofMillis(effectiveTimeoutMs))
+        return withTimeout(effectiveTimeoutMs + 250L) {
+            suspendCancellableCoroutine { continuation ->
+                val stage = try {
+                    resolver.sendAsync(query)
+                } catch (e: Throwable) {
+                    if (continuation.isActive) {
+                        continuation.resumeWithException(e)
+                    }
+                    return@suspendCancellableCoroutine
+                }
+                val future = stage.toCompletableFuture()
+                continuation.invokeOnCancellation {
+                    future.cancel(true)
+                }
+                stage.whenComplete { response, error ->
+                    if (!continuation.isActive) return@whenComplete
+                    when {
+                        error != null -> continuation.resumeWithException(unwrapAsyncError(error))
+                        response != null -> continuation.resume(response)
+                        else -> continuation.resumeWithException(IOException("Empty DNS response"))
+                    }
+                }
+            }
+        }
+    }
+
+    private sealed class SingleTypeQueryOutcome<out T> {
+        data class Answers<T>(val records: List<T>) : SingleTypeQueryOutcome<T>()
+        data object NoRecords : SingleTypeQueryOutcome<Nothing>()
+        data object NxDomain : SingleTypeQueryOutcome<Nothing>()
+        data class Failure(val reason: String, val cause: Throwable? = null) : SingleTypeQueryOutcome<Nothing>()
+    }
+
+    private suspend fun queryCustomDnsType(
+        name: Name,
+        recordType: Int,
+        dnsServer: DnsServerSpec,
+        timeoutMs: Long,
+    ): SingleTypeQueryOutcome<InetAddress> {
+        val resolver = buildCustomResolver(dnsServer)
+        val query = Message.newQuery(Record.newRecord(name, recordType, DClass.IN))
+        val response = try {
+            sendDnsQueryAsync(resolver, query, timeoutMs)
+        } catch (e: TimeoutCancellationException) {
+            // Re-throw if parent coroutine itself was cancelled; otherwise treat as DNS timeout
+            coroutineContext.ensureActive()
+            return SingleTypeQueryOutcome.Failure("timed out after ${timeoutMs}ms", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: java.net.SocketTimeoutException) {
+            return SingleTypeQueryOutcome.Failure("timed out after ${timeoutMs}ms", e)
+        } catch (e: Exception) {
+            val detail = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+            return SingleTypeQueryOutcome.Failure(detail, e)
+        }
+
+        val rcode = response.header.rcode
+        if (rcode == Rcode.NXDOMAIN) {
+            return SingleTypeQueryOutcome.NxDomain
+        }
+        if (rcode != Rcode.NOERROR) {
+            return SingleTypeQueryOutcome.Failure("server responded with ${Rcode.string(rcode)}")
+        }
+
+        val answers = response.getSection(Section.ANSWER) ?: emptyList()
+        val addresses: List<InetAddress> = when (recordType) {
+            Type.A -> answers.filterIsInstance<ARecord>().mapNotNull { it.address as? Inet4Address }
+            Type.AAAA -> answers.filterIsInstance<AAAARecord>().mapNotNull { it.address as? Inet6Address }
+            else -> emptyList()
+        }
+        return if (addresses.isNotEmpty()) {
+            SingleTypeQueryOutcome.Answers(addresses)
+        } else {
+            SingleTypeQueryOutcome.NoRecords
+        }
+    }
+
+    internal suspend fun resolveAllViaCustomDns(
+        host: String,
+        addressFamily: DnsAddressFamily,
+        dnsServer: DnsServerSpec,
+        timeoutMs: Long = MAX_CUSTOM_DNS_TIMEOUT_MS,
+    ): List<InetAddress> = withContext(Dispatchers.IO) {
+        val name = try {
+            val raw = if (host.endsWith(".")) host else "$host."
+            Name.fromString(raw)
+        } catch (e: Exception) {
+            throw CustomDnsResolutionException(host, dnsServer, "invalid domain name", cause = e)
+        }
+
+        when (addressFamily) {
+            DnsAddressFamily.IPV4_ONLY -> {
+                when (val outcome = queryCustomDnsType(name, Type.A, dnsServer, timeoutMs)) {
+                    is SingleTypeQueryOutcome.Answers -> outcome.records.map { addr ->
+                        InetAddress.getByAddress(host, addr.address)
+                    }.also { resolved ->
+                        AppLogger.d(LogCategory.DNS, "Resolved A $host -> ${resolved.first().hostAddress} via ${dnsServer.formatTrace()}")
+                    }
+                    SingleTypeQueryOutcome.NxDomain -> throw CustomDnsResolutionException(
+                        host = host,
+                        dnsServer = dnsServer,
+                        reason = "NXDOMAIN (domain does not exist)",
+                    )
+                    SingleTypeQueryOutcome.NoRecords -> throw CustomDnsResolutionException(
+                        host = host,
+                        dnsServer = dnsServer,
+                        reason = "No A record found",
+                        noARecord = true,
+                    )
+                    is SingleTypeQueryOutcome.Failure -> throw CustomDnsResolutionException(
+                        host = host,
+                        dnsServer = dnsServer,
+                        reason = outcome.reason,
+                        cause = outcome.cause,
+                    )
+                }
+            }
+            DnsAddressFamily.IPV6_ONLY -> {
+                when (val outcome = queryCustomDnsType(name, Type.AAAA, dnsServer, timeoutMs)) {
+                    is SingleTypeQueryOutcome.Answers -> outcome.records.map { addr ->
+                        Inet6Address.getByAddress(host, addr.address, null)
+                    }.also { resolved ->
+                        AppLogger.d(LogCategory.DNS, "Resolved AAAA $host -> ${resolved.first().hostAddress} via ${dnsServer.formatTrace()}")
+                    }
+                    SingleTypeQueryOutcome.NxDomain -> throw CustomDnsResolutionException(
+                        host = host,
+                        dnsServer = dnsServer,
+                        reason = "NXDOMAIN (domain does not exist)",
+                    )
+                    SingleTypeQueryOutcome.NoRecords -> throw CustomDnsResolutionException(
+                        host = host,
+                        dnsServer = dnsServer,
+                        reason = "No AAAA record found",
+                        noAaaaRecord = true,
+                    )
+                    is SingleTypeQueryOutcome.Failure -> throw CustomDnsResolutionException(
+                        host = host,
+                        dnsServer = dnsServer,
+                        reason = outcome.reason,
+                        cause = outcome.cause,
+                    )
+                }
+            }
+            DnsAddressFamily.SYSTEM -> {
+                val (aOutcome, aaaaOutcome) = coroutineScope {
+                    val aDeferred = async { queryCustomDnsType(name, Type.A, dnsServer, timeoutMs) }
+                    val aaaaDeferred = async { queryCustomDnsType(name, Type.AAAA, dnsServer, timeoutMs) }
+                    aDeferred.await() to aaaaDeferred.await()
+                }
+                val aAddrs = (aOutcome as? SingleTypeQueryOutcome.Answers)?.records.orEmpty()
+                    .map { InetAddress.getByAddress(host, it.address) }
+                val aaaaAddrs = (aaaaOutcome as? SingleTypeQueryOutcome.Answers)?.records.orEmpty()
+                    .map { Inet6Address.getByAddress(host, it.address, null) }
+                val combined = aAddrs + aaaaAddrs
+                if (combined.isNotEmpty()) {
+                    AppLogger.d(LogCategory.DNS, "Resolved $host -> ${combined.first().hostAddress} via ${dnsServer.formatTrace()}")
+                    return@withContext combined
+                }
+                val failure = (aOutcome as? SingleTypeQueryOutcome.Failure)
+                    ?: (aaaaOutcome as? SingleTypeQueryOutcome.Failure)
+                if (failure != null) {
+                    throw CustomDnsResolutionException(
+                        host = host,
+                        dnsServer = dnsServer,
+                        reason = failure.reason,
+                        cause = failure.cause,
+                    )
+                }
+                if (aOutcome is SingleTypeQueryOutcome.NxDomain || aaaaOutcome is SingleTypeQueryOutcome.NxDomain) {
+                    throw CustomDnsResolutionException(
+                        host = host,
+                        dnsServer = dnsServer,
+                        reason = "NXDOMAIN (domain does not exist)",
+                    )
+                }
+                throw CustomDnsResolutionException(
+                    host = host,
+                    dnsServer = dnsServer,
+                    reason = "No A or AAAA records found",
+                )
+            }
+        }
+    }
+
+    /**
+     * Performs a reverse DNS (`Type.PTR`) lookup for literal [ip] strictly against [dnsServer].
+     *
+     * - Returns the resolved hostname (without trailing dot) when a `PTR` record exists.
+     * - Returns `null` on normal `NXDOMAIN` or `NOERROR` with 0 `PTR` records.
+     * - Throws [CustomDnsResolutionException] if the custom DNS server itself errors or times out.
+     */
+    suspend fun resolvePtr(
+        ip: String,
+        dnsServer: DnsServerSpec,
+        timeoutMs: Long? = null,
+    ): String? = withContext(Dispatchers.IO) {
+        val literal = parseLiteralAddress(ip) ?: return@withContext null
+        val ptrName = try {
+            ReverseMap.fromAddress(literal)
+        } catch (e: Exception) {
+            return@withContext null
+        }
+        val effectiveTimeoutMs = resolveEffectiveTimeoutMs(timeoutMs)
+        val resolver = buildCustomResolver(dnsServer)
+        val query = Message.newQuery(Record.newRecord(ptrName, Type.PTR, DClass.IN))
+        val response = try {
+            sendDnsQueryAsync(resolver, query, effectiveTimeoutMs)
+        } catch (e: TimeoutCancellationException) {
+            coroutineContext.ensureActive()
+            throw CustomDnsResolutionException(ip, dnsServer, "timed out after ${effectiveTimeoutMs}ms", cause = e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: java.net.SocketTimeoutException) {
+            throw CustomDnsResolutionException(ip, dnsServer, "timed out after ${effectiveTimeoutMs}ms", cause = e)
+        } catch (e: Exception) {
+            val detail = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+            throw CustomDnsResolutionException(ip, dnsServer, detail, cause = e)
+        }
+
+        val rcode = response.header.rcode
+        if (rcode == Rcode.NXDOMAIN) return@withContext null
+        if (rcode != Rcode.NOERROR) {
+            throw CustomDnsResolutionException(ip, dnsServer, "server responded with ${Rcode.string(rcode)}")
+        }
+
+        val ptrTarget = response.getSection(Section.ANSWER)
+            .orEmpty()
+            .filterIsInstance<PTRRecord>()
+            .firstOrNull()
+            ?.target
+            ?.toString(true)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && it != ip }
+        ptrTarget
+    }
+
+    /**
+     * Sends a lightweight probe (`example.com.` `Type.A`) directly to [spec] via `dnsjava`
+     * to verify reachability from Settings. Treats any valid DNS reply (`NOERROR` or `NXDOMAIN`)
+     * as reachable so internal/air-gapped resolvers also pass.
+     */
+    suspend fun testDnsServer(
+        spec: DnsServerSpec,
+        timeoutMs: Long = MAX_CUSTOM_DNS_TIMEOUT_MS,
+    ): DnsServerTestResult = withContext(Dispatchers.IO) {
+        val t0 = System.currentTimeMillis()
+        try {
+            val resolver = buildCustomResolver(spec)
+            val query = Message.newQuery(
+                Record.newRecord(Name.fromString("example.com."), Type.A, DClass.IN)
+            )
+            val response = sendDnsQueryAsync(resolver, query, timeoutMs)
+            val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+            val rcode = response.header.rcode
+            val rcodeName = Rcode.string(rcode)
+            if (rcode == Rcode.NOERROR || rcode == Rcode.NXDOMAIN) {
+                DnsServerTestResult(success = true, latencyMs = elapsed, rcode = rcodeName)
+            } else {
+                DnsServerTestResult(
+                    success = false,
+                    latencyMs = elapsed,
+                    rcode = rcodeName,
+                    errorDetail = "Server responded with $rcodeName",
+                )
+            }
+        } catch (e: TimeoutCancellationException) {
+            coroutineContext.ensureActive()
+            DnsServerTestResult(
+                success = false,
+                latencyMs = System.currentTimeMillis() - t0,
+                errorDetail = "Timed out after ${timeoutMs}ms",
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: java.net.SocketTimeoutException) {
+            DnsServerTestResult(
+                success = false,
+                latencyMs = System.currentTimeMillis() - t0,
+                errorDetail = "Timed out after ${timeoutMs}ms",
+            )
+        } catch (e: Exception) {
+            DnsServerTestResult(
+                success = false,
+                latencyMs = System.currentTimeMillis() - t0,
+                errorDetail = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName,
+            )
         }
     }
 
@@ -848,14 +1574,15 @@ object DnsResolutionHelper {
         var currentUrl = java.net.URL(urlStr)
         var currentMethod = method
         val maxRedirects = 5
-        val enforceFamily = addressFamily != DnsAddressFamily.SYSTEM
+        val enforceCustomResolution =
+            addressFamily != DnsAddressFamily.SYSTEM || hostResolver.safeActiveDnsServer() != null
 
         for (hop in 0..maxRedirects) {
             val isDirect = proxy == null || proxy.type() == java.net.Proxy.Type.DIRECT
             val literal = parseLiteralAddress(currentUrl.host)
             var resolvedIp: String? = literal?.hostAddress
 
-            val conn: java.net.HttpURLConnection = if (enforceFamily && isDirect) {
+            val conn: java.net.HttpURLConnection = if (enforceCustomResolution && isDirect) {
                 val resolvedAddr = hostResolver.resolve(currentUrl.host, addressFamily)
                 resolvedIp = resolvedAddr.hostAddress
                 val connUrl = if (literal == null) {
@@ -892,7 +1619,7 @@ object DnsResolutionHelper {
             conn.readTimeout = readTimeoutMs
             configure(conn)
 
-            if (!(enforceFamily && isDirect)) {
+            if (!(enforceCustomResolution && isDirect)) {
                 return conn to resolvedIp
             }
 

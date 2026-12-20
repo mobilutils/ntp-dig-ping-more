@@ -14,6 +14,7 @@ import org.xbill.DNS.Resolver
 import org.xbill.DNS.Section
 import org.xbill.DNS.SimpleResolver
 import org.xbill.DNS.Type
+import java.net.InetSocketAddress
 import java.net.UnknownHostException
 import java.time.Duration
 
@@ -98,24 +99,45 @@ sealed class DigResult {
  */
 class DigRepository(
     private val resolverFactory: (String) -> Resolver = { host ->
-        SimpleResolver(host).apply { setTimeout(TIMEOUT) }
+        createDefaultResolver(host)
     },
 ) {
 
     companion object {
         private val TIMEOUT = Duration.ofSeconds(5)
+
+        internal fun createDefaultResolver(host: String): Resolver {
+            val spec = DnsServerSpec.parse(host)
+            return if (spec != null) {
+                SimpleResolver().apply {
+                    setAddress(InetSocketAddress(spec.address, spec.port))
+                    setTimeout(TIMEOUT)
+                }
+            } else {
+                SimpleResolver(host).apply { setTimeout(TIMEOUT) }
+            }
+        }
     }
 
     suspend fun resolve(dnsServerHost: String, fqdn: String): DigResult =
-        resolve(dnsServerHost, fqdn, DigRecordType.DEFAULT_SELECTION)
+        resolve(dnsServerHost, fqdn, DigRecordType.DEFAULT_SELECTION, null)
 
     suspend fun resolve(
         dnsServerHost: String,
         fqdn: String,
         recordTypes: List<DigRecordType>,
+    ): DigResult = resolve(dnsServerHost, fqdn, recordTypes, null)
+
+    suspend fun resolve(
+        dnsServerHost: String,
+        fqdn: String,
+        recordTypes: List<DigRecordType>,
+        source: DnsServerSource?,
     ): DigResult =
         withContext(Dispatchers.IO) {
             val server = dnsServerHost.ifBlank { "8.8.8.8" }
+            val parsedSpec = source?.let { DnsServerSpec.parse(server, it) }
+            val sourceTag = parsedSpec?.formatFailureSource()
             val effectiveTypes = DigRecordType.canonicalOrder(recordTypes)
             try {
                 val resolver = resolverFactory(server)
@@ -177,7 +199,12 @@ class DigRepository(
                     lastFailureRcode?.let { errCode ->
                         val rcodeText = Rcode.string(errCode)
                         AppLogger.w(LogCategory.DNS, "DIG $fqdn @$server [$typeListStr] -> $rcodeText")
-                        return@withContext DigResult.DnsServerError("DNS server responded with $rcodeText")
+                        val detail = if (sourceTag != null) {
+                            "DNS lookup for \"$fqdn\" via $sourceTag failed: server responded with $rcodeText"
+                        } else {
+                            "DNS server responded with $rcodeText"
+                        }
+                        return@withContext DigResult.DnsServerError(detail)
                     }
                     AppLogger.w(LogCategory.DNS, "DIG $fqdn @$server [$typeListStr] -> NXDOMAIN")
                     return@withContext DigResult.NxDomain(fqdn)
@@ -195,14 +222,20 @@ class DigRepository(
             } catch (e: UnknownHostException) {
                 // The DNS *server* host itself can't be resolved
                 AppLogger.e(LogCategory.DNS, "DIG $fqdn @$server unknown DNS server", throwable = e)
-                DigResult.DnsServerError(
+                val detail = if (sourceTag != null) {
+                    "DNS lookup for \"$fqdn\" via $sourceTag failed: ${e.localizedMessage ?: e.message ?: "unknown host"}"
+                } else {
                     "Cannot reach DNS server \"$dnsServerHost\": ${e.localizedMessage}"
-                )
+                }
+                DigResult.DnsServerError(detail)
             } catch (e: java.net.SocketTimeoutException) {
                 AppLogger.w(LogCategory.DNS, "DIG $fqdn @$server timed out after ${TIMEOUT.seconds}s")
-                DigResult.DnsServerError(
+                val detail = if (sourceTag != null) {
+                    "DNS lookup for \"$fqdn\" via $sourceTag failed: timed out after ${TIMEOUT.seconds}s"
+                } else {
                     "DNS server \"$dnsServerHost\" did not respond within ${TIMEOUT.seconds}s"
-                )
+                }
+                DigResult.DnsServerError(detail)
             } catch (e: java.net.SocketException) {
                 val msg = e.message ?: ""
                 if (msg.contains("unreachable", ignoreCase = true) ||
@@ -212,7 +245,12 @@ class DigRepository(
                     DigResult.NoNetwork
                 } else {
                     AppLogger.e(LogCategory.DNS, "DIG $fqdn @$server socket error: $msg", throwable = e)
-                    DigResult.DnsServerError("Socket error: $msg")
+                    val detail = if (sourceTag != null) {
+                        "DNS lookup for \"$fqdn\" via $sourceTag failed: Socket error: $msg"
+                    } else {
+                        "Socket error: $msg"
+                    }
+                    DigResult.DnsServerError(detail)
                 }
             } catch (e: Exception) {
                 AppLogger.e(LogCategory.DNS, "DIG $fqdn @$server failed", throwable = e)
