@@ -28,14 +28,14 @@ Query a specific DNS server directly (bypassing the Android system resolver on A
 
 | Field | Description |
 |---|---|
-| DNS server | IP address or hostname of the resolver to query directly (for example `8.8.8.8` or `1.1.1.1`). |
+| DNS server | IP address (with optional `:port`, e.g. `1.0.0.1:5353` or `[2001:4860:4860::8888]:5353`) or hostname of the resolver to query directly. Pre-filled from **Settings → Custom DNS Server** when configured (unless overridden by a preset, MDM `dig_default_server`, or manual edit), with a dynamic hint and trailing Clear/Reset button. |
 | Domain name | Fully qualified domain name to resolve. |
 | Record types | Multi-select chips for `A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, and `ANY` (defaults to `A` + `AAAA`). Selecting `ANY` shows a 3-second tip pointing to RFC 8482. |
 
 ## Tips & Limits
 
 <Callout type="info">
-Queries go directly to the specified DNS server on Android API 29+, rather than through the device's system resolver. `NOERROR` responses with zero matching answers report *No Matching Records* (distinguished from real `NXDOMAIN`), and resolver unreachable / no network errors are reported cleanly inline.
+Queries go directly to the specified DNS server on Android API 29+, rather than through the device's system resolver. `NOERROR` responses with zero matching answers report *No Matching Records* (distinguished from real `NXDOMAIN`), and resolver unreachable / no network errors are reported cleanly inline. Precedence: user edit / preset / history > MDM `dig_default_server` > App Settings `dns_server` > `8.8.8.8`.
 </Callout>
 
 ## Under the Hood

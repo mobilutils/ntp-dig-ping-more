@@ -11,7 +11,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage
+import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguageManager
+import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import io.github.mobilutils.ntp_dig_ping_more.ui.theme.NtpDigPingMoreTheme
+import kotlinx.coroutines.runBlocking
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
@@ -19,6 +24,18 @@ class DnsFamilyUiTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Before
+    fun setUp() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val settingsRepo = SettingsRepository(context)
+        AppLanguageManager.applyLanguage(context, AppLanguage.SYSTEM)
+        runBlocking {
+            settingsRepo.updateAppLanguage(AppLanguage.SYSTEM)
+            settingsRepo.updateIpv6DnsResolution(false)
+            settingsRepo.updateIpv4DnsResolution(false)
+        }
+    }
 
     @Test
     fun ipv4Badge_displaysTextAndContentDescription() {

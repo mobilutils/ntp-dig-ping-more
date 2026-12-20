@@ -1,0 +1,16 @@
+{
+  "dns-server": "1.0.0.1",
+  "timeout": 15,
+  "run": {
+    "note_intro": "comment 'Batch default DNS 1.0.0.1 with side-by-side --dns-server overrides'",
+    "dig_batch_default": "dig example.com",
+    "dig_override_google": "dig --dns-server 8.8.8.8 example.com",
+    "ping_batch_default": "ping -c 2 example.com",
+    "ping_override_quad9": "ping -c 2 --dns-server=9.9.9.9 example.com",
+    "curl_batch_default": "curl -v -I --secure example.com",
+    "curl_override_google": "curl -v -I --secure --dns-server 8.8.8.8 example.com",
+    "ntp_batch_default": "ntp pool.ntp.org",
+    "cert_batch_default": "checkcert -p 443 example.com",
+    "device_snapshot": "device-info"
+  }
+}

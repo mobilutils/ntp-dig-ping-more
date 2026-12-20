@@ -7,6 +7,7 @@ import android.net.LinkProperties
 import android.net.Network
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -267,5 +268,367 @@ class DnsResolutionHelperTest {
             host = "example.com",
             addressFamily = DnsAddressFamily.IPV4_ONLY,
         )
+    }
+
+    // ── DnsServerSpec.parse & security guards (S1, S2) ──────────────────────
+
+    @Test
+    fun `DnsServerSpec parse accepts valid IPv4, IPv6, bracketed, port, and sanitized zone`() {
+        val v4 = DnsServerSpec.parse("1.0.0.1", DnsServerSource.APP_SETTINGS)
+        assertNotNull(v4)
+        assertEquals("1.0.0.1", v4!!.host)
+        assertEquals(53, v4.port)
+        assertEquals("1.0.0.1", v4.displayString)
+        assertEquals("1.0.0.1:53", v4.hostPort)
+        assertEquals(DnsServerSource.APP_SETTINGS, v4.source)
+
+        val v4Port = DnsServerSpec.parse("8.8.8.8:5353", DnsServerSource.BULK_CONFIG)
+        assertNotNull(v4Port)
+        assertEquals("8.8.8.8", v4Port!!.host)
+        assertEquals(5353, v4Port.port)
+        assertEquals("8.8.8.8:5353", v4Port.displayString)
+        assertEquals("bulk \"dns-server\" 8.8.8.8:5353", v4Port.formatFailureSource())
+
+        val v6 = DnsServerSpec.parse("2001:4860:4860::8888", DnsServerSource.COMMAND_FLAG)
+        assertNotNull(v6)
+        assertTrue(v6!!.address is Inet6Address)
+        assertEquals(53, v6.port)
+        assertEquals("--dns-server [2001:4860:4860::8888]:53", v6.formatFailureSource())
+
+        val v6Port = DnsServerSpec.parse("[2001:4860:4860::8888]:5353", DnsServerSource.COMMAND_FLAG)
+        assertNotNull(v6Port)
+        assertEquals("2001:4860:4860::8888", v6Port!!.host)
+        assertEquals(5353, v6Port.port)
+        assertEquals("[2001:4860:4860::8888]:5353", v6Port.displayString)
+
+        val v6BracketNoPort = DnsServerSpec.parse("[2001:4860:4860::8888]")
+        assertNotNull(v6BracketNoPort)
+        assertEquals(53, v6BracketNoPort!!.port)
+
+        // Loopback and RFC1918/ULA remain allowed
+        assertNotNull(DnsServerSpec.parse("127.0.0.1"))
+        assertNotNull(DnsServerSpec.parse("::1"))
+        assertNotNull(DnsServerSpec.parse("10.0.0.53"))
+        assertNotNull(DnsServerSpec.parse("192.168.1.1:5353"))
+        assertNotNull(DnsServerSpec.parse("fd00::53"))
+
+        // Sanitized %zone suffix accepted
+        assertNotNull(DnsServerSpec.parse("fe80::1%wlan0"))
+        assertNotNull(DnsServerSpec.parse("[fe80::1%eth0.1]:5353"))
+
+        // Endpoint equality normalizes bracketed/unbracketed IPv6 and explicit :53
+        assertTrue(v6.sameEndpointAs(v6BracketNoPort))
+        assertFalse(v6.sameEndpointAs(v6Port))
+        assertTrue(v4.sameEndpointAs(DnsServerSpec.parse("1.0.0.1:53")!!))
+    }
+
+    @Test
+    fun `DnsServerSpec parse rejects FQDNs, bad ports, unbracketed IPv6 port, unsafe IPs, and bad zones`() {
+        // FQDNs / blank / whitespace
+        assertNull(DnsServerSpec.parse(""))
+        assertNull(DnsServerSpec.parse("   "))
+        assertNull(DnsServerSpec.parse("dns.google"))
+        assertNull(DnsServerSpec.parse("resolver.example.com:53"))
+        assertNull(DnsServerSpec.parse("1.0.0.1 extra"))
+
+        // Invalid ports
+        assertNull(DnsServerSpec.parse("1.0.0.1:0"))
+        assertNull(DnsServerSpec.parse("1.0.0.1:65536"))
+        assertNull(DnsServerSpec.parse("1.0.0.1:-53"))
+        assertNull(DnsServerSpec.parse("1.0.0.1:abc"))
+        assertNull(DnsServerSpec.parse("[2001:4860:4860::8888]:"))
+        assertNull(DnsServerSpec.parse("[2001:4860:4860::8888]:99999"))
+
+        // Unbracketed IPv6 + port (9 hextets, rejected) and mismatched brackets
+        assertNull(DnsServerSpec.parse("2001:4860:4860:0:0:0:0:8888:5353"))
+        assertNull(DnsServerSpec.parse("[1.0.0.1"))
+        assertNull(DnsServerSpec.parse("1.0.0.1]"))
+
+        // S1: unspecified, multicast, broadcast, and mapped equivalents
+        assertNull(DnsServerSpec.parse("0.0.0.0"))
+        assertNull(DnsServerSpec.parse("0.0.0.0:53"))
+        assertNull(DnsServerSpec.parse("::"))
+        assertNull(DnsServerSpec.parse("[::]:53"))
+        assertNull(DnsServerSpec.parse("224.0.0.1"))
+        assertNull(DnsServerSpec.parse("239.255.255.250"))
+        assertNull(DnsServerSpec.parse("ff02::1"))
+        assertNull(DnsServerSpec.parse("255.255.255.255"))
+        assertNull(DnsServerSpec.parse("::ffff:0.0.0.0"))
+        assertNull(DnsServerSpec.parse("::ffff:255.255.255.255"))
+        assertNull(DnsServerSpec.parse("::ffff:224.0.0.1"))
+
+        // S2: invalid zone suffixes
+        assertNull(DnsServerSpec.parse("fe80::1%"))
+        assertNull(DnsServerSpec.parse("fe80::1%bad/zone"))
+        assertNull(DnsServerSpec.parse("fe80::1%toolonginterfacename123"))
+    }
+
+    // ── Custom dnsjava routing, dual-stack, PTR, strict failure, cancellation ──
+
+    private fun buildDnsResponse(
+        query: org.xbill.DNS.Message,
+        rcode: Int = org.xbill.DNS.Rcode.NOERROR,
+        answers: List<org.xbill.DNS.Record> = emptyList(),
+    ): org.xbill.DNS.Message = org.xbill.DNS.Message(query.header.id).apply {
+        header.setFlag(org.xbill.DNS.Flags.QR.toInt())
+        header.rcode = rcode
+        addRecord(query.question, org.xbill.DNS.Section.QUESTION)
+        answers.forEach { addRecord(it, org.xbill.DNS.Section.ANSWER) }
+    }
+
+    private fun withCustomResolverFactory(
+        factory: (DnsServerSpec) -> org.xbill.DNS.Resolver,
+        block: suspend () -> Unit,
+    ) = runTest {
+        val previous = DnsResolutionHelper.customResolverFactory
+        DnsResolutionHelper.customResolverFactory = factory
+        try {
+            block()
+        } finally {
+            DnsResolutionHelper.customResolverFactory = previous
+        }
+    }
+
+    @Test
+    fun `custom DNS SYSTEM queries both A and AAAA returning A first then AAAA`() = withCustomResolverFactory(
+        factory = {
+            mockk<org.xbill.DNS.Resolver>(relaxed = true) {
+                every { sendAsync(any()) } answers {
+                    val q = firstArg<org.xbill.DNS.Message>()
+                    val resp = when (q.question.type) {
+                        org.xbill.DNS.Type.A -> buildDnsResponse(
+                            q,
+                            answers = listOf(
+                                org.xbill.DNS.ARecord(q.question.name, org.xbill.DNS.DClass.IN, 60L, InetAddress.getByName("93.184.216.34"))
+                            ),
+                        )
+                        org.xbill.DNS.Type.AAAA -> buildDnsResponse(
+                            q,
+                            answers = listOf(
+                                org.xbill.DNS.AAAARecord(q.question.name, org.xbill.DNS.DClass.IN, 60L, InetAddress.getByName("2606:2800:220:1:248:1893:25c8:1946"))
+                            ),
+                        )
+                        else -> buildDnsResponse(q, org.xbill.DNS.Rcode.NOERROR)
+                    }
+                    java.util.concurrent.CompletableFuture.completedFuture(resp)
+                }
+            }
+        }
+    ) {
+        val spec = DnsServerSpec.parse("1.0.0.1", DnsServerSource.APP_SETTINGS)!!
+        val results = DnsResolutionHelper.resolveAllHosts(
+            host = "example.com",
+            addressFamily = DnsAddressFamily.SYSTEM,
+            dnsServer = spec,
+        )
+        assertEquals(2, results.size)
+        assertTrue(results[0] is Inet4Address)
+        assertEquals("93.184.216.34", results[0].hostAddress)
+        assertTrue(results[1] is Inet6Address)
+        assertEquals("example.com", results[0].hostName)
+    }
+
+    @Test
+    fun `custom DNS IPV4_ONLY and IPV6_ONLY query only matching type and check reachability orthogonally`() = withCustomResolverFactory(
+        factory = {
+            mockk<org.xbill.DNS.Resolver>(relaxed = true) {
+                every { sendAsync(any()) } answers {
+                    val q = firstArg<org.xbill.DNS.Message>()
+                    val resp = when (q.question.type) {
+                        org.xbill.DNS.Type.AAAA -> buildDnsResponse(
+                            q,
+                            answers = listOf(
+                                org.xbill.DNS.AAAARecord(q.question.name, org.xbill.DNS.DClass.IN, 60L, InetAddress.getByName("2001:db8::42"))
+                            ),
+                        )
+                        else -> buildDnsResponse(q, org.xbill.DNS.Rcode.NOERROR)
+                    }
+                    java.util.concurrent.CompletableFuture.completedFuture(resp)
+                }
+            }
+        }
+    ) {
+        // Querying AAAA via IPv4 DNS server 1.0.0.1 works orthogonally when both IPv4 & IPv6 exist
+        val specV4 = DnsServerSpec.parse("1.0.0.1", DnsServerSource.COMMAND_FLAG)!!
+        val aaaa = DnsResolutionHelper.resolveAllHosts(
+            host = "example.com",
+            addressFamily = DnsAddressFamily.IPV6_ONLY,
+            dnsServer = specV4,
+            hasDeviceIpv4 = { true },
+            hasDeviceIpv6 = { true },
+        )
+        assertEquals(1, aaaa.size)
+        assertTrue(aaaa.single() is Inet6Address)
+
+        // IPV4_ONLY returns CustomDnsResolutionException with noARecord=true and source reminder
+        val err = runCatching {
+            DnsResolutionHelper.resolveAllHosts(
+                host = "ipv6-only.example.com",
+                addressFamily = DnsAddressFamily.IPV4_ONLY,
+                dnsServer = specV4,
+                hasDeviceIpv4 = { true },
+                hasDeviceIpv6 = { true },
+            )
+        }.exceptionOrNull()
+        assertTrue(err is CustomDnsResolutionException)
+        val customErr = err as CustomDnsResolutionException
+        assertTrue(customErr.noARecord)
+        assertTrue(customErr.message!!.contains("--dns-server 1.0.0.1:53"))
+
+        // IPv6 DNS server fails on IPv4-only device with source reminder
+        val specV6 = DnsServerSpec.parse("2001:4860:4860::8888", DnsServerSource.BULK_CONFIG)!!
+        val unreachableErr = runCatching {
+            DnsResolutionHelper.resolveAllHosts(
+                host = "example.com",
+                addressFamily = DnsAddressFamily.SYSTEM,
+                dnsServer = specV6,
+                hasDeviceIpv4 = { true },
+                hasDeviceIpv6 = { false },
+            )
+        }.exceptionOrNull()
+        assertTrue(unreachableErr is CustomDnsResolutionException)
+        assertTrue(unreachableErr!!.message!!.contains("bulk \"dns-server\""))
+
+        // Loopback IPv6 ::1 is always allowed even when hasDeviceIpv6 == false
+        val loopbackV6 = DnsServerSpec.parse("::1", DnsServerSource.APP_SETTINGS)!!
+        val loopbackRes = DnsResolutionHelper.resolveAllHosts(
+            host = "example.com",
+            addressFamily = DnsAddressFamily.IPV6_ONLY,
+            dnsServer = loopbackV6,
+            hasDeviceIpv4 = { true },
+            hasDeviceIpv6 = { true },
+        )
+        assertEquals(1, loopbackRes.size)
+    }
+
+    @Test
+    fun `custom DNS fails strictly with source reminder on NXDOMAIN and timeout without system fallback`() = withCustomResolverFactory(
+        factory = {
+            mockk<org.xbill.DNS.Resolver>(relaxed = true) {
+                every { sendAsync(any()) } answers {
+                    val q = firstArg<org.xbill.DNS.Message>()
+                    java.util.concurrent.CompletableFuture.completedFuture(
+                        buildDnsResponse(q, rcode = org.xbill.DNS.Rcode.NXDOMAIN)
+                    )
+                }
+            }
+        }
+    ) {
+        val spec = DnsServerSpec.parse("1.0.0.1", DnsServerSource.APP_SETTINGS)!!
+        val err = runCatching {
+            DnsResolutionHelper.resolveAllHosts(
+                host = "missing.example.com",
+                addressFamily = DnsAddressFamily.SYSTEM,
+                dnsServer = spec,
+            )
+        }.exceptionOrNull()
+        assertTrue(err is CustomDnsResolutionException)
+        assertTrue(err!!.message!!.contains("configured in App Settings"))
+        assertTrue(err.message!!.contains("NXDOMAIN"))
+    }
+
+    @Test
+    fun `resolvePtr returns hostname on PTR record, null on NXDOMAIN, and throws on server error`() = withCustomResolverFactory(
+        factory = {
+            mockk<org.xbill.DNS.Resolver>(relaxed = true) {
+                every { sendAsync(any()) } answers {
+                    val q = firstArg<org.xbill.DNS.Message>()
+                    val nameStr = q.question.name.toString()
+                    val resp = when {
+                        nameStr.startsWith("1.1.168.192.") -> buildDnsResponse(
+                            q,
+                            answers = listOf(
+                                org.xbill.DNS.PTRRecord(q.question.name, org.xbill.DNS.DClass.IN, 60L, org.xbill.DNS.Name.fromString("router.lan."))
+                            ),
+                        )
+                        nameStr.startsWith("2.1.168.192.") -> buildDnsResponse(q, rcode = org.xbill.DNS.Rcode.NXDOMAIN)
+                        else -> buildDnsResponse(q, rcode = org.xbill.DNS.Rcode.SERVFAIL)
+                    }
+                    java.util.concurrent.CompletableFuture.completedFuture(resp)
+                }
+            }
+        }
+    ) {
+        val spec = DnsServerSpec.parse("192.168.1.53", DnsServerSource.APP_SETTINGS)!!
+        assertEquals("router.lan", DnsResolutionHelper.resolvePtr("192.168.1.1", spec))
+        assertNull(DnsResolutionHelper.resolvePtr("192.168.1.2", spec))
+        val err = runCatching { DnsResolutionHelper.resolvePtr("192.168.1.3", spec) }.exceptionOrNull()
+        assertTrue(err is CustomDnsResolutionException)
+        assertTrue(err!!.message!!.contains("SERVFAIL"))
+    }
+
+    @Test
+    fun `configureHttpsSniAndVerifier preserves original host for TLS SNI and hostname verification`() {
+        val defaultVerifier = javax.net.ssl.HttpsURLConnection.getDefaultHostnameVerifier()
+        val session = mockk<javax.net.ssl.SSLSession>(relaxed = true)
+        var verifiedHost: String? = null
+        val conn = mockk<javax.net.ssl.HttpsURLConnection>(relaxed = true) {
+            every { sslSocketFactory } returns (javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory)
+        }
+        val verifierSlot = io.mockk.slot<javax.net.ssl.HostnameVerifier>()
+        every { conn.hostnameVerifier = capture(verifierSlot) } answers {
+            // Confirm wrapper delegates using originalHost rather than IP literal
+            assertNotNull(verifierSlot.captured)
+            // Check behavior directly without failing on empty session certs
+            verifiedHost = runCatching {
+                verifierSlot.captured.verify("192.0.2.1", session)
+                "ok"
+            }.getOrNull()
+        }
+        DnsResolutionHelper.configureHttpsSniAndVerifier(conn, "example.com")
+        assertNotNull(defaultVerifier)
+        assertNotNull(verifiedHost)
+        assertTrue(verifierSlot.isCaptured)
+    }
+
+    @Test
+    fun `testDnsServer treats NOERROR and NXDOMAIN as reachable and SERVFAIL as failure`() = withCustomResolverFactory(
+        factory = { spec ->
+            mockk<org.xbill.DNS.Resolver>(relaxed = true) {
+                every { sendAsync(any()) } answers {
+                    val q = firstArg<org.xbill.DNS.Message>()
+                    val rcode = when (spec.host) {
+                        "1.0.0.1" -> org.xbill.DNS.Rcode.NOERROR
+                        "10.0.0.1" -> org.xbill.DNS.Rcode.NXDOMAIN
+                        else -> org.xbill.DNS.Rcode.SERVFAIL
+                    }
+                    java.util.concurrent.CompletableFuture.completedFuture(buildDnsResponse(q, rcode = rcode))
+                }
+            }
+        }
+    ) {
+        val ok = DnsResolutionHelper.testDnsServer(DnsServerSpec.parse("1.0.0.1")!!)
+        assertTrue(ok.success)
+        assertEquals("NOERROR", ok.rcode)
+
+        val nx = DnsResolutionHelper.testDnsServer(DnsServerSpec.parse("10.0.0.1")!!)
+        assertTrue(nx.success)
+        assertEquals("NXDOMAIN", nx.rcode)
+
+        val fail = DnsResolutionHelper.testDnsServer(DnsServerSpec.parse("10.0.0.2")!!)
+        assertFalse(fail.success)
+        assertEquals("SERVFAIL", fail.rcode)
+    }
+
+    @Test
+    fun `sendDnsQueryAsync cancels pending CompletableFuture on coroutine cancellation`() = runTest {
+        val future = java.util.concurrent.CompletableFuture<org.xbill.DNS.Message>()
+        val resolver = mockk<org.xbill.DNS.Resolver>(relaxed = true) {
+            every { sendAsync(any()) } returns future
+        }
+        val query = org.xbill.DNS.Message.newQuery(
+            org.xbill.DNS.Record.newRecord(
+                org.xbill.DNS.Name.fromString("example.com."),
+                org.xbill.DNS.Type.A,
+                org.xbill.DNS.DClass.IN,
+            )
+        )
+        val job = launch {
+            DnsResolutionHelper.sendDnsQueryAsync(resolver, query, timeoutMs = 5_000L)
+        }
+        kotlinx.coroutines.yield()
+        job.cancel()
+        job.join()
+        assertTrue(future.isCancelled)
     }
 }

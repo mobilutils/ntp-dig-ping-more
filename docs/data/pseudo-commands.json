@@ -5,6 +5,7 @@
       { "field": "output-file", "summary": "Auto-save path (`~/` expands to app private dir)" },
       { "field": "output-as-csv", "summary": "Boolean (`false` default; `\"true\"` / `true` for CSV; alias: `outputAsCsv`)" },
       { "field": "timeout", "summary": "Default per-command timeout in seconds (`30` if absent or `<= 0`)" },
+      { "field": "dns-server", "summary": "Custom DNS server IP literal with optional `:port` (brackets required for IPv6 port; rejects hostnames/FQDNs)" },
       { "field": "url-proxypac", "summary": "PAC script HTTP/HTTPS URL for `checkcert`, `curl`, `google-timesync` (exclusive with `file-proxypac`)" },
       { "field": "file-proxypac", "summary": "Local `.pac` file path (exclusive with `url-proxypac`; must exist and be readable)" },
       { "field": "log-proxy", "summary": "Boolean (`true` forces PAC logging for this batch; omitted = global setting)" },
@@ -17,17 +18,18 @@
     "run": "adb shell am force-stop \"$APP_ID\"\nadb shell am start -n \"$APP_ID/.MainActivity\" -d \"file://$PRIVATE_DIR/config.json\" --ez auto_run true",
     "pull": "adb shell \"run-as $APP_ID cat $PRIVATE_DIR/results.txt\" > ./results.txt"
   },
-  "annotatedExample": "{\n  \"output-file\": \"~/corp_network_audit.txt\",\n  \"output-as-csv\": false,\n  \"timeout\": 20,\n  \"url-proxypac\": \"http://pac.corp.local/proxy.pac\",\n  \"log-proxy\": true,\n  \"run\": {\n    \"note_start\": \"comment '--- Phase 1: Core Connectivity ---'\",\n    \"dns_lookup\": \"dig @1.1.1.1 example.com\",\n    \"ntp_check\": \"ntp pool.ntp.org\",\n    \"ping_v6\": \"ping -c 3 --ipv6 google.com\",\n    \"web_ports\": \"port-scan -p 80,443 -t 3 example.com\",\n    \"pause_briefly\": \"sleep 2\",\n    \"note_http\": \"comment '--- Phase 2: TLS & HTTP (via PAC) ---'\",\n    \"tls_cert\": \"checkcert -p 443 google.com\",\n    \"http_head\": \"curl -IL --secure -m 10 example.com\",\n    \"timesync\": \"google-timesync\",\n    \"route_trace\": \"tracert -t 15 example.com\",\n    \"lan_devices\": \"lan-scan -t 45\",\n    \"device_snapshot\": \"device-info\"\n  }\n}",
+  "annotatedExample": "{\n  \"output-file\": \"~/corp_network_audit.txt\",\n  \"output-as-csv\": false,\n  \"timeout\": 20,\n  \"dns-server\": \"1.0.0.1\",\n  \"url-proxypac\": \"http://pac.corp.local/proxy.pac\",\n  \"log-proxy\": true,\n  \"run\": {\n    \"note_start\": \"comment '--- Phase 1: Core Connectivity ---'\",\n    \"dns_lookup\": \"dig @1.1.1.1 example.com\",\n    \"ntp_check\": \"ntp pool.ntp.org\",\n    \"ping_v6\": \"ping -c 3 --ipv6 google.com\",\n    \"web_ports\": \"port-scan -p 80,443 -t 3 example.com\",\n    \"pause_briefly\": \"sleep 2\",\n    \"note_http\": \"comment '--- Phase 2: TLS & HTTP (via PAC) ---'\",\n    \"tls_cert\": \"checkcert -p 443 google.com\",\n    \"http_head\": \"curl -IL --secure -m 10 --dns-server 8.8.8.8 example.com\",\n    \"timesync\": \"google-timesync\",\n    \"route_trace\": \"tracert -t 15 example.com\",\n    \"lan_devices\": \"lan-scan -t 45\",\n    \"device_snapshot\": \"device-info\"\n  }\n}",
   "keywords": [
     {
       "keyword": "ping",
       "purpose": "ICMP / ICMPv6 echo ping",
       "purpose_fr": "Ping ICMP / ICMPv6",
-      "syntax": "ping [-c N] [-t N] [--ipv6] <host>",
+      "syntax": "ping [-c N] [-t N] [--ipv4|--ipv6] [--dns-server ip[:port]] <host>",
       "flags": [
         { "flag": "-c N", "description": "packet count (default 4)" },
         { "flag": "-t N", "description": "per-packet wait & command timeout (s)" },
-        { "flag": "--ipv6", "description": "force AAAA lookup / ICMPv6" }
+        { "flag": "--ipv6", "description": "force AAAA lookup / ICMPv6" },
+        { "flag": "--dns-server ip[:port]", "description": "override DNS server with IP literal (optional `:port`; `[ipv6]:port` for IPv6 port)" }
       ],
       "example": "ping -c 4 --ipv6 google.com",
       "ipv6": true,
@@ -37,9 +39,10 @@
       "keyword": "dig",
       "purpose": "DNS resolution against a chosen server",
       "purpose_fr": "Résolution DNS sur un serveur choisi",
-      "syntax": "dig [@server] [-t N] [--type TYPES] <fqdn>",
+      "syntax": "dig [@server] [--dns-server ip[:port]] [-t N] [--type TYPES] <fqdn>",
       "flags": [
-        { "flag": "@server", "description": "DNS resolver (default 8.8.8.8)" },
+        { "flag": "@server", "description": "DNS resolver (default: batch `dns-server`, App Settings, or 8.8.8.8)" },
+        { "flag": "--dns-server ip[:port]", "description": "override DNS server with IP literal (fails fast if conflicting with `@server`)" },
         { "flag": "-t N", "description": "command timeout (s)" },
         { "flag": "--type TYPES", "description": "comma-separated record types (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY`; default `A,AAAA`)" }
       ],
@@ -51,11 +54,12 @@
       "keyword": "ntp",
       "purpose": "NTP server time query",
       "purpose_fr": "Requête de temps sur un serveur NTP",
-      "syntax": "ntp [-p port] [-t N] [--ipv6] [server]",
+      "syntax": "ntp [-p port] [-t N] [--ipv4|--ipv6] [--dns-server ip[:port]] [server]",
       "flags": [
         { "flag": "-p port", "description": "UDP port (1–65535, default 123; also `--port`)" },
         { "flag": "-t N", "description": "command timeout (s)" },
         { "flag": "--ipv6", "description": "force AAAA lookup" },
+        { "flag": "--dns-server ip[:port]", "description": "override DNS server with IP literal (optional `:port`; `[ipv6]:port` for IPv6 port)" },
         { "flag": "server", "description": "NTP host (default pool.ntp.org)" }
       ],
       "example": "ntp -p 1230 --ipv6 time.cloudflare.com",
@@ -66,12 +70,13 @@
       "keyword": "port-scan",
       "purpose": "TCP or UDP port scan (no `portscan` alias)",
       "purpose_fr": "Scan de ports TCP ou UDP (sans alias `portscan`)",
-      "syntax": "port-scan [-p <ports>] [-u] [-t N] [--ipv6] <host>",
+      "syntax": "port-scan [-p <ports>] [-u] [-t N] [--ipv4|--ipv6] [--dns-server ip[:port]] <host>",
       "flags": [
         { "flag": "-p <ports>", "description": "list/ranges (default 22; also `--ports`)" },
         { "flag": "-u / --udp", "description": "scan UDP instead of TCP" },
         { "flag": "-t N", "description": "per-port timeout (default 2 s TCP / 1 s UDP) & command timeout" },
-        { "flag": "--ipv6", "description": "force AAAA lookup" }
+        { "flag": "--ipv6", "description": "force AAAA lookup" },
+        { "flag": "--dns-server ip[:port]", "description": "override DNS server with IP literal (optional `:port`; `[ipv6]:port` for IPv6 port)" }
       ],
       "example": "port-scan -p 80,443 google.com",
       "ipv6": true,
@@ -81,11 +86,12 @@
       "keyword": "checkcert",
       "purpose": "HTTPS TLS certificate inspection",
       "purpose_fr": "Inspection de certificat TLS HTTPS",
-      "syntax": "checkcert [-p port] [-t N] [--ipv6] <host>",
+      "syntax": "checkcert [-p port] [-t N] [--ipv4|--ipv6] [--dns-server ip[:port]] <host>",
       "flags": [
         { "flag": "-p port", "description": "TCP port (default 443)" },
         { "flag": "-t N", "description": "command timeout (s)" },
-        { "flag": "--ipv6", "description": "force AAAA lookup" }
+        { "flag": "--ipv6", "description": "force AAAA lookup" },
+        { "flag": "--dns-server ip[:port]", "description": "override DNS server with IP literal (resolves PAC/proxy host; SOCKS target resolved remotely)" }
       ],
       "example": "checkcert -p 443 --ipv6 google.com",
       "ipv6": true,
@@ -95,14 +101,15 @@
       "keyword": "curl",
       "purpose": "HTTP/1.1 & HTTPS request inspection",
       "purpose_fr": "Inspection de requêtes HTTP/1.1 & HTTPS",
-      "syntax": "curl [options] [--ipv6] [--resolve <host:port:ip[,ip2]>] <url-or-host>",
+      "syntax": "curl [options] [--ipv4|--ipv6] [--dns-server ip[:port]] [--resolve <host:port:ip[,ip2]>] <url-or-host>",
       "flags": [
         { "flag": "--secure", "description": "force HTTPS on bare host" },
         { "flag": "-v / -I / -i / -L / -k / -w", "description": "verbose / HEAD / headers / redirects / insecure / timing" },
         { "flag": "--compressed", "description": "request compressed response" },
         { "flag": "-m N", "description": "max time & command timeout (s)" },
         { "flag": "-X / -H / -A", "description": "method / header / User-Agent" },
-        { "flag": "--resolve <[+]host:port:addr[,addr]>", "description": "pin host:port to literal IP(s) (repeatable; * wildcard; DIRECT proxy bypass)" },
+        { "flag": "--resolve <[+]host:port:addr[,addr]>", "description": "pin host:port to literal IP(s) (repeatable; * wildcard; DIRECT proxy bypass; highest precedence)" },
+        { "flag": "--dns-server ip[:port]", "description": "override DNS server with IP literal (`-v` emits `* DNS server: ...`)" },
         { "flag": "--ipv6", "description": "force AAAA lookup" }
       ],
       "example": "curl -IL --secure example.com",
@@ -123,11 +130,12 @@
       "keyword": "tracert",
       "purpose": "Traceroute via TTL probing",
       "purpose_fr": "Traceroute par sondage TTL",
-      "syntax": "tracert [-m maxHops] [-t N] [--ipv6] <host>",
+      "syntax": "tracert [-m maxHops] [-t N] [--ipv4|--ipv6] [--dns-server ip[:port]] <host>",
       "flags": [
         { "flag": "-m maxHops", "description": "max TTL hops (1–255, default 30; also `--max-hops`)" },
         { "flag": "-t N", "description": "command timeout (s); also sets max hops if `-m` omitted" },
-        { "flag": "--ipv6", "description": "force AAAA lookup" }
+        { "flag": "--ipv6", "description": "force AAAA lookup" },
+        { "flag": "--dns-server ip[:port]", "description": "override DNS server with IP literal (optional `:port`; `[ipv6]:port` for IPv6 port)" }
       ],
       "example": "tracert -m 20 -t 30 google.com",
       "ipv6": true,
@@ -137,11 +145,12 @@
       "keyword": "google-timesync",
       "purpose": "Google Time Sync HTTP date/offset check",
       "purpose_fr": "Vérification de l'heure HTTP Google Time Sync",
-      "syntax": "google-timesync [--ipv6] [url] [-t N]",
+      "syntax": "google-timesync [--ipv4|--ipv6] [--dns-server ip[:port]] [url] [-t N]",
       "flags": [
         { "flag": "url", "description": "custom HTTP/HTTPS URL (default clients2.google.com)" },
         { "flag": "-t N", "description": "command timeout (s); place after url" },
-        { "flag": "--ipv6", "description": "force AAAA lookup" }
+        { "flag": "--ipv6", "description": "force AAAA lookup" },
+        { "flag": "--dns-server ip[:port]", "description": "override DNS server with IP literal (optional `:port`; `[ipv6]:port` for IPv6 port)" }
       ],
       "example": "google-timesync --ipv6",
       "ipv6": true,
@@ -151,8 +160,9 @@
       "keyword": "lan-scan",
       "purpose": "Local Wi-Fi subnet ping & ARP discovery",
       "purpose_fr": "Découverte d'hôtes sur le sous-réseau Wi-Fi local",
-      "syntax": "lan-scan [-t N]",
+      "syntax": "lan-scan [--dns-server ip[:port]] [-t N]",
       "flags": [
+        { "flag": "--dns-server ip[:port]", "description": "override DNS server for reverse PTR hostname lookups" },
         { "flag": "-t N", "description": "command timeout (s)" }
       ],
       "example": "lan-scan -t 60",

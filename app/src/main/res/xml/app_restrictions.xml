@@ -106,6 +106,12 @@
         android:defaultValue="false" />
 
     <restriction
+        android:key="dns_server"
+        android:title="@string/mdm_dns_server_title"
+        android:restrictionType="string"
+        android:defaultValue="" />
+
+    <restriction
         android:key="proxy_enabled"
         android:title="@string/mdm_proxy_enabled_title"
         android:restrictionType="bool"

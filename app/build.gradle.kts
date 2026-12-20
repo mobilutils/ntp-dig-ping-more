@@ -39,10 +39,16 @@ android {
         applicationId = "io.github.mobilutils.ntp_dig_ping_more"
         minSdk = 26
         targetSdk { version = release(rootProject.extra["defaultTargetSdkVersion"] as Int) }
-        versionCode = 76
-        versionName = "3.89"
+        versionCode = 77
+        versionName = "3.90"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        val captureScreenshots = project.findProperty("android.testInstrumentationRunnerArguments.captureScreenshots")
+            ?.toString()?.equals("true", ignoreCase = true) == true
+        if (!captureScreenshots) {
+            testInstrumentationRunnerArguments["notClass"] =
+                "io.github.mobilutils.ntp_dig_ping_more.ScreenshotCaptureAndroidTest"
+        }
     }
 
     buildTypes {

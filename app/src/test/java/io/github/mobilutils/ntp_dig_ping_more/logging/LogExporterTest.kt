@@ -95,4 +95,22 @@ class LogExporterTest {
         )
         assertTrue(lines.isEmpty())
     }
+
+    @Test
+    fun `formatExportContent includes customDnsEnabled boolean without exposing raw DNS IP`() {
+        val meta = sampleMetadata.copy(customDnsEnabled = true)
+        val text = LogExporter.formatExportContent(
+            entries = emptyList(),
+            metadata = meta,
+        )
+        assertTrue(text.contains("Custom DNS Active: true"))
+        assertFalse(text.contains("1.0.0.1"))
+        assertFalse(text.contains("8.8.8.8"))
+
+        val disabledText = LogExporter.formatExportContent(
+            entries = emptyList(),
+            metadata = sampleMetadata.copy(customDnsEnabled = false),
+        )
+        assertTrue(disabledText.contains("Custom DNS Active: false"))
+    }
 }

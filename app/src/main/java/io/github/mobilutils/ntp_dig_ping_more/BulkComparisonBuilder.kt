@@ -352,7 +352,7 @@ object BulkComparisonBuilder {
                             port = tok.substringAfter('=').toIntOrNull() ?: 123
                             i++
                         }
-                        tok == "-t" && i + 1 < args.size -> i += 2
+                        (tok == "-t" || tok == "--dns-server") && i + 1 < args.size -> i += 2
                         tok.startsWith("-") -> i++
                         server == null -> {
                             server = tok
@@ -368,7 +368,7 @@ object BulkComparisonBuilder {
                 var i = 0
                 while (i < args.size) {
                     val tok = args[i]
-                    if (tok in PING_VALUE_FLAGS && i + 1 < args.size) {
+                    if ((tok in PING_VALUE_FLAGS || tok == "--dns-server") && i + 1 < args.size) {
                         i += 2
                     } else if (tok.startsWith("-")) {
                         i++
@@ -389,7 +389,7 @@ object BulkComparisonBuilder {
                             port = args[i + 1].toIntOrNull() ?: 443
                             i += 2
                         }
-                        tok == "-t" && i + 1 < args.size -> i += 2
+                        (tok == "-t" || tok == "--dns-server") && i + 1 < args.size -> i += 2
                         tok.startsWith("-") -> i++
                         host == null -> {
                             host = tok
@@ -407,7 +407,7 @@ object BulkComparisonBuilder {
                 while (i < args.size) {
                     val tok = args[i]
                     when {
-                        tok in setOf("-m", "--max-time", "-X", "--request", "-H", "--header", "-A", "--user-agent", "--resolve") &&
+                        tok in setOf("-m", "--max-time", "-X", "--request", "-H", "--header", "-A", "--user-agent", "--resolve", "--dns-server") &&
                             i + 1 < args.size -> i += 2
                         tok.startsWith("-") -> i++
                         else -> {
@@ -420,12 +420,23 @@ object BulkComparisonBuilder {
             }
             PresetFeature.DIG -> {
                 var server: String? = null
+                var dnsServerFlag: String? = null
                 var fqdn: String? = null
                 var i = 0
                 while (i < args.size) {
                     val tok = args[i]
                     when {
                         (tok == "-t" || tok == "--type" || tok == "--types") && i + 1 < args.size -> i += 2
+                        tok == "--dns-server" && i + 1 < args.size -> {
+                            val spec = args[i + 1].trim()
+                            if (spec.isNotEmpty()) dnsServerFlag = "@$spec"
+                            i += 2
+                        }
+                        tok.startsWith("--dns-server=") -> {
+                            val spec = tok.substringAfter('=').trim()
+                            if (spec.isNotEmpty()) dnsServerFlag = "@$spec"
+                            i++
+                        }
                         tok.startsWith("-") -> i++
                         tok.startsWith("@") && tok.length > 1 -> {
                             server = tok
@@ -438,7 +449,8 @@ object BulkComparisonBuilder {
                         else -> i++
                     }
                 }
-                listOfNotNull(fqdn, server).joinToString(" ").ifEmpty { "-" }
+                val effectiveServer = server ?: dnsServerFlag
+                listOfNotNull(fqdn, effectiveServer).joinToString(" ").ifEmpty { "-" }
             }
             PresetFeature.PORT_SCANNER -> {
                 val positionals = mutableListOf<String>()
@@ -446,7 +458,7 @@ object BulkComparisonBuilder {
                 while (i < args.size) {
                     val tok = args[i]
                     when {
-                        (tok == "-p" || tok == "--ports" || tok == "-t") && i + 1 < args.size -> i += 2
+                        (tok == "-p" || tok == "--ports" || tok == "-t" || tok == "--dns-server") && i + 1 < args.size -> i += 2
                         tok.startsWith("-") -> i++
                         else -> {
                             positionals.add(tok)
@@ -460,7 +472,7 @@ object BulkComparisonBuilder {
                 var i = 0
                 while (i < args.size) {
                     val tok = args[i]
-                    if ((tok == "-m" || tok == "--max-hops" || tok == "-t") && i + 1 < args.size) {
+                    if ((tok == "-m" || tok == "--max-hops" || tok == "-t" || tok == "--dns-server") && i + 1 < args.size) {
                         i += 2
                     } else if (tok.startsWith("-")) {
                         i++

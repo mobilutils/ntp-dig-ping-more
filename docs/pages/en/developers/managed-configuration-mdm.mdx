@@ -32,8 +32,8 @@ UI state  (user can still edit all fields)
 
 | File | Purpose |
 |---|---|
-| `app/src/main/res/xml/app_restrictions.xml` | Schema exposed to MDM consoles (21 fields in 10 categories) |
-| `settings/ManagedConfigRepository.kt` | `ManagedConfig` typed data class (21 fields) + reads `RestrictionsManager` & exposes `StateFlow<ManagedConfig>` |
+| `app/src/main/res/xml/app_restrictions.xml` | Schema exposed to MDM consoles (22 fields in 10 categories) |
+| `settings/ManagedConfigRepository.kt` | `ManagedConfig` typed data class (22 fields) + reads `RestrictionsManager` & exposes `StateFlow<ManagedConfig>` |
 | `AndroidManifest.xml` | `android.content.APP_RESTRICTIONS` meta-data registration |
 
 ---
@@ -94,6 +94,7 @@ so the app behaves identically to before — no code path is affected.
 |---|---|---|---|
 | `ipv6_dns_resolution` | `bool` | `false` | `SettingsUiState.ipv6DnsResolution` (`true` clears `ipv4DnsResolution` and wins on conflict) |
 | `ipv4_dns_resolution` | `bool` | `false` | `SettingsUiState.ipv4DnsResolution` (mutually exclusive with `ipv6_dns_resolution`) |
+| `dns_server` | `string` | `""` | `SettingsUiState.dnsServerInput` / `savedDnsServer` (validated by `DnsServerSpec.parse`; invalid values ignored and logged via `LogCategory.MDM`) |
 | `proxy_enabled` | `bool` | `false` | `SettingsUiState.proxyEnabled` |
 | `proxy_pac_url` | `string` | `""` | `SettingsUiState.proxyPacUrl` |
 | `proxy_logging_enabled` | `bool` | `false` | `SettingsUiState.proxyLoggingEnabled` |

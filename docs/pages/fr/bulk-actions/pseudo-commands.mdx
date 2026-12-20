@@ -46,6 +46,16 @@ Les commandes **`ping`**, **`ntp`**, **`port-scan`**, **`checkcert`**, **`curl`*
 - **Noms d'hôte :** `--ipv6` résout uniquement via `AAAA` (sans repli IPv4) ; `--ipv4` résout uniquement via `A` (sans repli IPv6). Les deux échouent explicitement si l'enregistrement demandé n'existe pas.
 - **Rapports :** badge `IPv6` ou `IPv4` dans l'interface et marqueur `( IPv6 )` ou `( IPv4 )` dans les rapports texte pour les FQDN résolus avec un mode forcé.
 
+### Serveur DNS personnalisé (`--dns-server`)
+
+Les 9 commandes utilisant le DNS (**`ping`**, **`dig`**, **`ntp`**, **`port-scan`**, **`checkcert`**, **`curl`**, **`tracert`**, **`google-timesync`** et **`lan-scan`**) acceptent `--dns-server <spec>` ou `--dns-server=<spec>` où `<spec>` est une adresse IPv4 ou IPv6 littérale avec `:port` optionnel (`1–65535`, défaut `53` ; crochets requis pour un port IPv6, ex. `[2001:4860:4860::8888]:5353`). Les noms d'hôte/FQDN et adresses non sûres (`0.0.0.0`, `::`, multicast, `255.255.255.255`) sont refusés.
+
+- **Priorité :** `--dns-server` > `"dns-server"` (JSON bulk) > `dns_server` (Paramètres) > DNS système (`curl --resolve` reste prioritaire).
+- **Échec strict :** aucun repli vers le DNS système en cas d'échec/timeout/NXDOMAIN, et l'erreur indique la source (`--dns-server`, `bulk "dns-server"` ou `App Settings`).
+- **Conflit `dig` :** `@serveur` et `--dns-server` combinés sont acceptés uniquement s'ils désignent exactement la même paire `(adresse, port)` ; tout conflit ou `@serveur` FQDN échoue immédiatement.
+- **Traces :** `ping`/`tracert` affichent `Resolved <host> -> <ip> via <server[:port]> (<source>)` ; `curl -v` affiche `* DNS server: <server[:port]> (<source>)` avant `* Host ... was resolved.`.
+- **Commandes non-DNS :** passer `--dns-server` à `device-info`, `sleep` ou `comment` échoue immédiatement avec `ERROR` (le texte entre guillemets dans un `comment` reste autorisé).
+
 ### Repli shell brut (fallback)
 
 <Callout type="warning">
@@ -78,7 +88,8 @@ Effectue une résolution DNS pour un ou plusieurs types d'enregistrements (`A`, 
   - `dig [@serveur] [-t N] [--type TYPES] <fqdn> [TYPE...]`
   - `dig <fqdn> [@serveur] [-t N] [--type TYPES]` (options et `@serveur` acceptés dans tout ordre ; des types positionnels peuvent suivre `<fqdn>`)
 - **Options & défauts :**
-  - `@serveur` — adresse IP ou nom du serveur DNS (par défaut `8.8.8.8`)
+  - `@serveur` — adresse IP ou nom du serveur DNS (par défaut : `"dns-server"` du lot, `dns_server` des Paramètres ou `8.8.8.8`)
+  - `--dns-server ip[:port]` — surcharge DNS par IP littérale (échoue immédiatement en cas de conflit avec `@serveur` ou si `@serveur` est un FQDN)
   - `-t N` — surcharge du timeout de commande en secondes (strictement numérique ; passer un type comme `-t MX` échoue immédiatement et suggère `--type MX`)
   - `--type TYPES` / `--types TYPES` — liste séparée par des virgules parmi `A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY` (accepte `--type=MX,TXT` ; par défaut `A,AAAA`)
 - **Exemples :**

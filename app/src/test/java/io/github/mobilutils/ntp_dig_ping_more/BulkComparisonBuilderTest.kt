@@ -220,4 +220,28 @@ class BulkComparisonBuilderTest {
         assertEquals(3, csvLines.size)
         assertTrue(csvLines[1].startsWith("ntp1,ntp pool.ntp.org,"))
     }
+
+    @Test
+    fun `extractTarget skips --dns-server across features and displays @spec in DIG Query column`() {
+        val results = listOf(
+            BulkCommandSuccess("ping_cf", "ping --dns-server 1.0.0.1 example.com", listOf("0% packet loss", "rtt min/avg/max/mdev = 10/12/15/1 ms"), 100L),
+            BulkCommandSuccess("ping_gg", "ping --dns-server 8.8.8.8 example.org", listOf("0% packet loss", "rtt min/avg/max/mdev = 11/13/16/1 ms"), 100L),
+            BulkCommandSuccess("dig_cf", "dig --dns-server 1.0.0.1 example.com", listOf(";; SERVER: 1.0.0.1", ";; example.com. 60 IN A 93.184.216.34"), 20L),
+            BulkCommandSuccess("dig_gg", "dig --dns-server=8.8.8.8:5353 example.com", listOf(";; SERVER: 8.8.8.8:5353", ";; example.com. 60 IN A 93.184.216.34"), 25L),
+            BulkCommandSuccess("ntp_cf", "ntp --dns-server 1.0.0.1 pool.ntp.org", listOf("  Clock Offset: 1 ms", "  Round-Trip: 12 ms"), 30L),
+            BulkCommandSuccess("ntp_gg", "ntp --dns-server=8.8.8.8 time.google.com", listOf("  Clock Offset: 2 ms", "  Round-Trip: 14 ms"), 35L),
+            BulkCommandSuccess("curl_cf", "curl --dns-server 1.0.0.1 https://example.com", listOf("HTTP 200"), 40L),
+            BulkCommandSuccess("curl_gg", "curl --dns-server 8.8.8.8 https://example.org", listOf("HTTP 200"), 45L),
+        )
+
+        val tables = BulkComparisonBuilder.buildTables(results).associateBy { it.feature }
+        assertEquals("example.com", tables[PresetFeature.PING]!!.rows[0].cells[1])
+        assertEquals("example.org", tables[PresetFeature.PING]!!.rows[1].cells[1])
+        assertEquals("example.com @1.0.0.1", tables[PresetFeature.DIG]!!.rows[0].cells[1])
+        assertEquals("example.com @8.8.8.8:5353", tables[PresetFeature.DIG]!!.rows[1].cells[1])
+        assertEquals("pool.ntp.org", tables[PresetFeature.NTP]!!.rows[0].cells[1])
+        assertEquals("time.google.com", tables[PresetFeature.NTP]!!.rows[1].cells[1])
+        assertEquals("https://example.com", tables[PresetFeature.CURL]!!.rows[0].cells[1])
+        assertEquals("https://example.org", tables[PresetFeature.CURL]!!.rows[1].cells[1])
+    }
 }

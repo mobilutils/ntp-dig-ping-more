@@ -28,14 +28,14 @@ Interrogez directement un serveur DNS spécifique (sans passer par le résolveur
 
 | Champ | Description |
 |---|---|
-| Serveur DNS | IP ou nom d'hôte du résolveur interrogé directement (ex. `8.8.8.8` ou `1.1.1.1`). |
+| Serveur DNS | IP (avec `:port` optionnel, ex. `1.0.0.1:5353` ou `[2001:4860:4860::8888]:5353`) ou nom d'hôte du résolveur interrogé directement. Pré-rempli depuis **Paramètres → Serveur DNS personnalisé** (sauf préréglage, MDM `dig_default_server` ou saisie manuelle), avec texte d'aide dynamique et bouton Effacer/Réinitialiser. |
 | Nom à résoudre | Nom de domaine pleinement qualifié (FQDN). |
 | Types d'enregistrement | Puces multi-sélection pour `A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA` et `ANY` (par défaut `A` + `AAAA`). Sélectionner `ANY` affiche une astuce de 3 s renvoyant vers la RFC 8482. |
 
 ## Conseils & limites
 
 <Callout type="info">
-La requête part directement vers le serveur DNS spécifié (API 29+), et non vers le résolveur système. Les réponses `NOERROR` sans aucun enregistrement correspondant affichent *Aucun enregistrement* (distinguées du vrai `NXDOMAIN`), tandis que les erreurs réseau ou résolveur injoignable sont signalées proprement.
+La requête part directement vers le serveur DNS spécifié (API 29+), et non vers le résolveur système. Les réponses `NOERROR` sans aucun enregistrement correspondant affichent *Aucun enregistrement* (distinguées du vrai `NXDOMAIN`), tandis que les erreurs réseau ou résolveur injoignable sont signalées proprement. Priorité : saisie / préréglage / historique > MDM `dig_default_server` > Paramètres `dns_server` > `8.8.8.8`.
 </Callout>
 
 ## Sous le capot

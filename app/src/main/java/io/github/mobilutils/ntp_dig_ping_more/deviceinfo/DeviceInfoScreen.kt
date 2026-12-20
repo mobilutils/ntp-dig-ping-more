@@ -78,9 +78,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.mobilutils.ntp_dig_ping_more.DnsServerSource
+import io.github.mobilutils.ntp_dig_ping_more.DnsServerSpec
 import io.github.mobilutils.ntp_dig_ping_more.R
 import io.github.mobilutils.ntp_dig_ping_more.presets.ManagedPresetProvider
 import io.github.mobilutils.ntp_dig_ping_more.presets.MdmPresetDiagnostics
+import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import io.github.mobilutils.ntp_dig_ping_more.ui.theme.NtpDigPingMoreTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -113,6 +116,11 @@ fun DeviceInfoScreen(
     val context = LocalContext.current
     val managedPresetProvider = remember(context) { ManagedPresetProvider.getInstance(context) }
     val presetDiagnostics by managedPresetProvider.diagnostics.collectAsState()
+    val settingsRepository = remember(context) { SettingsRepository(context.applicationContext) }
+    val rawDnsOverride by settingsRepository.dnsServerFlow.collectAsState(initial = "")
+    val appDnsOverride = remember(rawDnsOverride) {
+        DnsServerSpec.parse(rawDnsOverride, DnsServerSource.APP_SETTINGS)?.displayString
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -181,6 +189,7 @@ fun DeviceInfoScreen(
                 DeviceInfoContent(
                     deviceInfo = state.deviceInfo,
                     presetDiagnostics = presetDiagnostics,
+                    appDnsOverride = appDnsOverride,
                     modifier = Modifier.padding(innerPadding),
                 )
             }
@@ -277,6 +286,7 @@ private fun ErrorContent(
 private fun DeviceInfoContent(
     deviceInfo: DeviceInfo,
     presetDiagnostics: MdmPresetDiagnostics = MdmPresetDiagnostics(),
+    appDnsOverride: String? = null,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -332,6 +342,7 @@ private fun DeviceInfoContent(
                     InfoItem(stringResource(R.string.device_info_field_subnet_mask), deviceInfo.subnetMask),
                     InfoItem(stringResource(R.string.device_info_field_gateway), deviceInfo.defaultGateway),
                     InfoItem(stringResource(R.string.device_info_field_dns_servers), deviceInfo.dnsServers.joinToString(", ").takeIf { it.isNotEmpty() }),
+                    appDnsOverride?.let { InfoItem(stringResource(R.string.device_info_field_app_dns_override), it) },
                     InfoItem(stringResource(R.string.device_info_field_ntp_server), deviceInfo.ntpServer),
                 )
             )

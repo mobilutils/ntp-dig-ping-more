@@ -82,6 +82,12 @@ data class SettingsUiState(
     val hasDeviceIpv6: Boolean = true,
     val ipv4DnsResolution: Boolean = false,
     val hasDeviceIpv4: Boolean = true,
+    // Custom DNS Server fields
+    val dnsServerInput: String = "",
+    val savedDnsServer: String = "",
+    @StringRes val dnsServerError: Int? = null,
+    val isTestingDns: Boolean = false,
+    val dnsTestResult: DnsServerTestResult? = null,
      // Proxy / PAC fields
     val proxyEnabled: Boolean = false,
     val pacSourceMode: PacSourceMode = PacSourceMode.Default,
@@ -134,6 +140,9 @@ class SettingsViewModel(
     private val deviceIpv4Checker: () -> Boolean = {
         appContext?.let { DnsResolutionHelper.hasDeviceIpv4Address(it) } ?: true
     },
+    private val dnsServerTester: suspend (DnsServerSpec) -> DnsServerTestResult = { spec ->
+        DnsResolutionHelper.testDnsServer(spec)
+    },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -148,6 +157,9 @@ class SettingsViewModel(
 
      /** Job for the current proxy test, so it can be cancelled if needed. */
     private var testJob: Job? = null
+
+    /** Job for the current DNS server test, so it can be cancelled if needed. */
+    private var dnsTestJob: Job? = null
 
     init {
          // Seed the text field from the persisted value (handles first-launch default too).
@@ -184,6 +196,20 @@ class SettingsViewModel(
                     ipv6DnsResolution = if (persisted) false else _uiState.value.ipv6DnsResolution,
                     hasDeviceIpv4 = deviceIpv4Checker(),
                 )
+            }
+        }
+
+        viewModelScope.launch {
+            settingsRepository.dnsServerFlow.collect { persisted ->
+                val current = _uiState.value
+                if (current.dnsServerError == null) {
+                    _uiState.value = current.copy(
+                        dnsServerInput = persisted,
+                        savedDnsServer = persisted,
+                    )
+                } else {
+                    _uiState.value = current.copy(savedDnsServer = persisted)
+                }
             }
         }
 
@@ -361,6 +387,28 @@ class SettingsViewModel(
                     settingsRepository.updateAppLanguage(mdmLang)
                 }
             }
+
+            repo.collectKey(viewModelScope, { it.dnsServer }) { rawMdmDns ->
+                val trimmed = rawMdmDns.trim()
+                val parsed = DnsServerSpec.parse(trimmed, DnsServerSource.APP_SETTINGS)
+                if (parsed == null) {
+                    appLogger?.w(
+                        LogCategory.MDM,
+                        "Ignoring invalid MDM dns_server value: \"$trimmed\"",
+                    )
+                } else if (trimmed != _uiState.value.savedDnsServer) {
+                    proxyResolver.clearCache()
+                    _uiState.update {
+                        it.copy(
+                            dnsServerInput = trimmed,
+                            savedDnsServer = trimmed,
+                            dnsServerError = null,
+                            dnsTestResult = null,
+                        )
+                    }
+                    settingsRepository.updateDnsServer(trimmed)
+                }
+            }
         }
      }
 
@@ -441,6 +489,89 @@ class SettingsViewModel(
         )
         viewModelScope.launch {
             settingsRepository.updateIpv4DnsResolution(enabled)
+        }
+    }
+
+    // ── Custom DNS Server actions ────────────────────────────────────────────
+
+    fun onDnsServerChange(value: String) {
+        val trimmed = value.trim()
+        dnsTestJob?.cancel()
+        if (trimmed.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    dnsServerInput = "",
+                    savedDnsServer = "",
+                    dnsServerError = null,
+                    isTestingDns = false,
+                    dnsTestResult = null,
+                )
+            }
+            proxyResolver.clearCache()
+            viewModelScope.launch {
+                settingsRepository.updateDnsServer("")
+            }
+            return
+        }
+
+        val parsed = DnsServerSpec.parse(trimmed, DnsServerSource.APP_SETTINGS)
+        if (parsed != null) {
+            _uiState.update {
+                it.copy(
+                    dnsServerInput = value,
+                    savedDnsServer = trimmed,
+                    dnsServerError = null,
+                    isTestingDns = false,
+                    dnsTestResult = null,
+                )
+            }
+            proxyResolver.clearCache()
+            viewModelScope.launch {
+                settingsRepository.updateDnsServer(trimmed)
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    dnsServerInput = value,
+                    dnsServerError = R.string.settings_dns_server_error,
+                    isTestingDns = false,
+                    dnsTestResult = null,
+                )
+            }
+        }
+    }
+
+    fun onDnsServerQuickPick(server: String) {
+        onDnsServerChange(server)
+    }
+
+    fun onClearDnsServer() {
+        onDnsServerChange("")
+    }
+
+    fun revertDnsServer() {
+        val saved = _uiState.value.savedDnsServer
+        _uiState.update {
+            it.copy(
+                dnsServerInput = saved,
+                dnsServerError = null,
+            )
+        }
+    }
+
+    fun onTestDnsServer() {
+        val spec = DnsServerSpec.parse(_uiState.value.dnsServerInput.trim(), DnsServerSource.APP_SETTINGS)
+            ?: return
+        dnsTestJob?.cancel()
+        _uiState.update { it.copy(isTestingDns = true, dnsTestResult = null) }
+        dnsTestJob = viewModelScope.launch {
+            val result = dnsServerTester(spec)
+            _uiState.update {
+                it.copy(
+                    isTestingDns = false,
+                    dnsTestResult = result,
+                )
+            }
         }
     }
 
@@ -727,11 +858,16 @@ class SettingsViewModel(
                     val logger = ProxyPacLogger.getInstance(
                         logFile = File(appContext.filesDir, "proxypac-logs.txt"),
                      )
+                    val hostResolver = AndroidHostResolver(
+                        context = appContext,
+                        dnsServerProvider = { SettingsRepository.resolveDnsServerSpec(settingsRepo) },
+                    )
                     val proxyResolver = ProxyResolver(
                         settingsRepository = settingsRepo,
-                        jsEngine = io.github.mobilutils.ntp_dig_ping_more.proxy.AndroidXJsEngine(appContext),
+                        jsEngine = io.github.mobilutils.ntp_dig_ping_more.proxy.AndroidXJsEngine(appContext, hostResolver = hostResolver),
                         logger = logger,
                         appContext = appContext,
+                        hostResolver = hostResolver,
                      )
                     val appLogger = AppLogger.getInstance(
                         logFile = File(appContext.filesDir, "app-logs.log"),

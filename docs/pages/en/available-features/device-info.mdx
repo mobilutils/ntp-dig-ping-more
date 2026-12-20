@@ -23,7 +23,7 @@ Comprehensive read-only view of device identity, active network settings, batter
 3. Scroll through the grouped diagnostic sections:
    - **Device identity & OS:** Device Name, IMEI, Serial Number, ICCID, Android Version, API Level, CPU Architecture
    - **Time & uptime:** Current Device Time (auto-updating), Time Since Boot, Time Since Screen-Off
-   - **Network:** IPv4/IPv6 addresses, Subnet Mask, Default Gateway, DNS Servers, NTP Server, Active Network Type
+   - **Network:** IPv4/IPv6 addresses, Subnet Mask, Default Gateway, DNS Servers, conditional **App DNS Override** (shown right below OS DNS Servers when a custom DNS server is configured in Settings), NTP Server, Active Network Type
    - **Wireless & carrier:** Wi-Fi SSID (best-effort on Android 8–9 without Location permissions; shows Android 10+ restriction note otherwise), Mobile Carrier / Operator name
    - **Battery & memory:** Battery Level, Charging Status, Health, Total/Available RAM & Internal Storage
    - **Security & MDM:** MDM / Device Policy Status (Device Owner, Profile Owner, Managed Profile, or None), managed preset & environment diagnostics (active counts, schema version, last applied timestamp, and any `presets_json` parse error), plus Installed System & User CA Certificates (subject, validity dates, type)

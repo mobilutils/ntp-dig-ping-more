@@ -25,6 +25,7 @@ Dense, print-friendly summary generated from the canonical command set. For full
 - `output-file` — Auto-save path (`~/` expands to app private dir)
 - `output-as-csv` — Boolean (`false` default; `"true"` / `true` for CSV; alias: `outputAsCsv`)
 - `timeout` — Default per-command timeout in seconds (`30` if absent or `<= 0`)
+- `dns-server` — Custom DNS server IP literal with optional `:port` (brackets required for IPv6 port; rejects hostnames/FQDNs)
 - `url-proxypac` — PAC script HTTP/HTTPS URL for `checkcert`, `curl`, `google-timesync` (exclusive with `file-proxypac`)
 - `file-proxypac` — Local `.pac` file path (exclusive with `url-proxypac`; must exist and be readable)
 - `log-proxy` — Boolean (`true` forces PAC logging for this batch; omitted = global setting)
@@ -36,16 +37,16 @@ Dense, print-friendly summary generated from the canonical command set. For full
 
 | Keyword | Syntax | Key flags | Example | IPv6 |
 |---|---|---|---|---|
-| `ping` | `ping [-c N] [-t N] [--ipv6] <host>` | `-c N` packet count (default 4); `-t N` per-packet wait & command timeout (s); `--ipv6` force AAAA lookup / ICMPv6 | `ping -c 4 --ipv6 google.com` | Yes |
-| `dig` | `dig [@server] [-t N] [--type TYPES] <fqdn>` | `@server` DNS resolver (default 8.8.8.8); `-t N` command timeout (s); `--type TYPES` comma-separated record types (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY`; default `A,AAAA`) | `dig @1.1.1.1 --type MX,TXT example.com` | No |
-| `ntp` | `ntp [-p port] [-t N] [--ipv6] [server]` | `-p port` UDP port (1–65535, default 123; also `--port`); `-t N` command timeout (s); `--ipv6` force AAAA lookup; `server` NTP host (default pool.ntp.org) | `ntp -p 1230 --ipv6 time.cloudflare.com` | Yes |
-| `port-scan` | `port-scan [-p <ports>] [-u] [-t N] [--ipv6] <host>` | `-p <ports>` list/ranges (default 22; also `--ports`); `-u / --udp` scan UDP instead of TCP; `-t N` per-port timeout (default 2 s TCP / 1 s UDP) & command timeout; `--ipv6` force AAAA lookup | `port-scan -p 80,443 google.com` | Yes |
-| `checkcert` | `checkcert [-p port] [-t N] [--ipv6] <host>` | `-p port` TCP port (default 443); `-t N` command timeout (s); `--ipv6` force AAAA lookup | `checkcert -p 443 --ipv6 google.com` | Yes |
-| `curl` | `curl [options] [--ipv6] [--resolve <host:port:ip[,ip2]>] <url-or-host>` | `--secure` force HTTPS on bare host; `-v / -I / -i / -L / -k / -w` verbose / HEAD / headers / redirects / insecure / timing; `--compressed` request compressed response; `-m N` max time & command timeout (s); `-X / -H / -A` method / header / User-Agent; `--resolve <[+]host:port:addr[,addr]>` pin host:port to literal IP(s) (repeatable; * wildcard; DIRECT proxy bypass); `--ipv6` force AAAA lookup | `curl -IL --secure example.com` | Yes |
+| `ping` | `ping [-c N] [-t N] [--ipv4\|--ipv6] [--dns-server ip[:port]] <host>` | `-c N` packet count (default 4); `-t N` per-packet wait & command timeout (s); `--ipv6` force AAAA lookup / ICMPv6; `--dns-server ip[:port]` override DNS server with IP literal (optional `:port`; `[ipv6]:port` for IPv6 port) | `ping -c 4 --ipv6 google.com` | Yes |
+| `dig` | `dig [@server] [--dns-server ip[:port]] [-t N] [--type TYPES] <fqdn>` | `@server` DNS resolver (default: batch `dns-server`, App Settings, or 8.8.8.8); `--dns-server ip[:port]` override DNS server with IP literal (fails fast if conflicting with `@server`); `-t N` command timeout (s); `--type TYPES` comma-separated record types (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY`; default `A,AAAA`) | `dig @1.1.1.1 --type MX,TXT example.com` | No |
+| `ntp` | `ntp [-p port] [-t N] [--ipv4\|--ipv6] [--dns-server ip[:port]] [server]` | `-p port` UDP port (1–65535, default 123; also `--port`); `-t N` command timeout (s); `--ipv6` force AAAA lookup; `--dns-server ip[:port]` override DNS server with IP literal (optional `:port`; `[ipv6]:port` for IPv6 port); `server` NTP host (default pool.ntp.org) | `ntp -p 1230 --ipv6 time.cloudflare.com` | Yes |
+| `port-scan` | `port-scan [-p <ports>] [-u] [-t N] [--ipv4\|--ipv6] [--dns-server ip[:port]] <host>` | `-p <ports>` list/ranges (default 22; also `--ports`); `-u / --udp` scan UDP instead of TCP; `-t N` per-port timeout (default 2 s TCP / 1 s UDP) & command timeout; `--ipv6` force AAAA lookup; `--dns-server ip[:port]` override DNS server with IP literal (optional `:port`; `[ipv6]:port` for IPv6 port) | `port-scan -p 80,443 google.com` | Yes |
+| `checkcert` | `checkcert [-p port] [-t N] [--ipv4\|--ipv6] [--dns-server ip[:port]] <host>` | `-p port` TCP port (default 443); `-t N` command timeout (s); `--ipv6` force AAAA lookup; `--dns-server ip[:port]` override DNS server with IP literal (resolves PAC/proxy host; SOCKS target resolved remotely) | `checkcert -p 443 --ipv6 google.com` | Yes |
+| `curl` | `curl [options] [--ipv4\|--ipv6] [--dns-server ip[:port]] [--resolve <host:port:ip[,ip2]>] <url-or-host>` | `--secure` force HTTPS on bare host; `-v / -I / -i / -L / -k / -w` verbose / HEAD / headers / redirects / insecure / timing; `--compressed` request compressed response; `-m N` max time & command timeout (s); `-X / -H / -A` method / header / User-Agent; `--resolve <[+]host:port:addr[,addr]>` pin host:port to literal IP(s) (repeatable; * wildcard; DIRECT proxy bypass; highest precedence); `--dns-server ip[:port]` override DNS server with IP literal (`-v` emits `* DNS server: ...`); `--ipv6` force AAAA lookup | `curl -IL --secure example.com` | Yes |
 | `device-info` | `device-info` | No options. | `device-info` | No |
-| `tracert` | `tracert [-m maxHops] [-t N] [--ipv6] <host>` | `-m maxHops` max TTL hops (1–255, default 30; also `--max-hops`); `-t N` command timeout (s); also sets max hops if `-m` omitted; `--ipv6` force AAAA lookup | `tracert -m 20 -t 30 google.com` | Yes |
-| `google-timesync` | `google-timesync [--ipv6] [url] [-t N]` | `url` custom HTTP/HTTPS URL (default clients2.google.com); `-t N` command timeout (s); place after url; `--ipv6` force AAAA lookup | `google-timesync --ipv6` | Yes |
-| `lan-scan` | `lan-scan [-t N]` | `-t N` command timeout (s) | `lan-scan -t 60` | No |
+| `tracert` | `tracert [-m maxHops] [-t N] [--ipv4\|--ipv6] [--dns-server ip[:port]] <host>` | `-m maxHops` max TTL hops (1–255, default 30; also `--max-hops`); `-t N` command timeout (s); also sets max hops if `-m` omitted; `--ipv6` force AAAA lookup; `--dns-server ip[:port]` override DNS server with IP literal (optional `:port`; `[ipv6]:port` for IPv6 port) | `tracert -m 20 -t 30 google.com` | Yes |
+| `google-timesync` | `google-timesync [--ipv4\|--ipv6] [--dns-server ip[:port]] [url] [-t N]` | `url` custom HTTP/HTTPS URL (default clients2.google.com); `-t N` command timeout (s); place after url; `--ipv6` force AAAA lookup; `--dns-server ip[:port]` override DNS server with IP literal (optional `:port`; `[ipv6]:port` for IPv6 port) | `google-timesync --ipv6` | Yes |
+| `lan-scan` | `lan-scan [--dns-server ip[:port]] [-t N]` | `--dns-server ip[:port]` override DNS server for reverse PTR hostname lookups; `-t N` command timeout (s) | `lan-scan -t 60` | No |
 | `sleep` | `sleep <seconds>` | 1–3600 s (>3600 clamped); bound by config `timeout` (default 30 s). | `sleep 5` | No |
 | `comment` | `comment <text>` | Matching surrounding quotes stripped; not counted as an action. | `comment '--- Phase 2 ---'` | No |
 
@@ -80,6 +81,7 @@ adb shell "run-as $APP_ID cat $PRIVATE_DIR/results.txt" > ./results.txt
   "output-file": "~/corp_network_audit.txt",
   "output-as-csv": false,
   "timeout": 20,
+  "dns-server": "1.0.0.1",
   "url-proxypac": "http://pac.corp.local/proxy.pac",
   "log-proxy": true,
   "run": {
@@ -91,7 +93,7 @@ adb shell "run-as $APP_ID cat $PRIVATE_DIR/results.txt" > ./results.txt
     "pause_briefly": "sleep 2",
     "note_http": "comment '--- Phase 2: TLS & HTTP (via PAC) ---'",
     "tls_cert": "checkcert -p 443 google.com",
-    "http_head": "curl -IL --secure -m 10 example.com",
+    "http_head": "curl -IL --secure -m 10 --dns-server 8.8.8.8 example.com",
     "timesync": "google-timesync",
     "route_trace": "tracert -t 15 example.com",
     "lan_devices": "lan-scan -t 45",

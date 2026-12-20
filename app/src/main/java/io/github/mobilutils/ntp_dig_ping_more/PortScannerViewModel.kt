@@ -244,7 +244,9 @@ class PortScannerViewModel(
             try {
                 withTimeout(timeoutMs) {
                     val resolvedAddress: InetAddress = try {
-                        hostResolver.resolve(host, targetFamily)
+                        withContext(DnsTimeoutBudget(baseTimeoutMs)) {
+                            hostResolver.resolve(host, targetFamily)
+                        }
                     } catch (e: NoIpv6NetworkException) {
                         val msg = e.message ?: "Device has no routable IPv6 address"
                         AppLogger.e(LogCategory.PORT_SCAN, "PortScan $host ($canonicalSpec/$protocol) failed: $msg")
@@ -293,6 +295,19 @@ class PortScannerViewModel(
                                 isScanFinished = true,
                                 errorMessage = msg,
                                 errorUiText = UiText.Res(R.string.error_no_a_record, listOf(e.host)),
+                            )
+                            saveHistory(host, canonicalSpec, protocol, effectiveIpv6, effectiveForcedIpv4)
+                        }
+                        return@withTimeout
+                    } catch (e: CustomDnsResolutionException) {
+                        val msg = e.message ?: "Cannot resolve \"$host\""
+                        AppLogger.e(LogCategory.PORT_SCAN, "PortScan $host ($canonicalSpec/$protocol) failed: $msg")
+                        withContext(Dispatchers.Main) {
+                            _uiState.value = _uiState.value.copy(
+                                isRunning = false,
+                                isScanFinished = true,
+                                errorMessage = msg,
+                                errorUiText = UiText.Plain(msg),
                             )
                             saveHistory(host, canonicalSpec, protocol, effectiveIpv6, effectiveForcedIpv4)
                         }
@@ -528,14 +543,20 @@ class PortScannerViewModel(
         fun factory(context: Context): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    PortScannerViewModel(
-                        historyStore = PortScannerHistoryStore(context.applicationContext),
-                        settingsRepository = SettingsRepository(context.applicationContext),
-                        managedConfigRepository = ManagedConfigRepository(context.applicationContext),
-                        hostResolver = AndroidHostResolver(context.applicationContext),
-                        presetRepository = PresetRepository.getInstance(context.applicationContext),
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    val appContext = context.applicationContext
+                    val settingsRepo = SettingsRepository(appContext)
+                    return PortScannerViewModel(
+                        historyStore = PortScannerHistoryStore(appContext),
+                        settingsRepository = settingsRepo,
+                        managedConfigRepository = ManagedConfigRepository(appContext),
+                        hostResolver = AndroidHostResolver(
+                            context = appContext,
+                            dnsServerProvider = { SettingsRepository.resolveDnsServerSpec(settingsRepo) },
+                        ),
+                        presetRepository = PresetRepository.getInstance(appContext),
                     ) as T
+                }
             }
     }
 }

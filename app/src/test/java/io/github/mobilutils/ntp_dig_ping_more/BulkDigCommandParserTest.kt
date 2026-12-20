@@ -182,4 +182,36 @@ class BulkDigCommandParserTest {
         val missingFqdn = BulkActionsRepository.parseDigCommandFull("dig @8.8.8.8 --type MX")
         assert(missingFqdn is BulkActionsRepository.Companion.DigCommandParseResult.Error)
     }
+
+    @Test
+    fun `parseDigCommandFull_normalizesCoOccurringAtServerAndDnsServerFlagAndRejectsConflicts`() {
+        // Equivalent IPv4 with implicit vs explicit :53 succeeds
+        val sameV4 = BulkActionsRepository.parseDigCommandFull("dig @1.0.0.1 --dns-server 1.0.0.1:53 example.com")
+            as BulkActionsRepository.Companion.DigCommandParseResult.Success
+        assertEquals("1.0.0.1", sameV4.server)
+        assertEquals("1.0.0.1", sameV4.dnsServerSpec?.host)
+
+        // Equivalent unbracketed vs bracketed IPv6 succeeds
+        val sameV6 = BulkActionsRepository.parseDigCommandFull("dig @2001:4860:4860::8888 --dns-server=[2001:4860:4860::8888]:53 example.com")
+            as BulkActionsRepository.Companion.DigCommandParseResult.Success
+        assertEquals("2001:4860:4860::8888", sameV6.dnsServerSpec?.host)
+
+        // Conflicting IP or port fails fast
+        val diffIp = BulkActionsRepository.parseDigCommandFull("dig @1.0.0.1 --dns-server 8.8.8.8 example.com")
+        assert(diffIp is BulkActionsRepository.Companion.DigCommandParseResult.Error)
+        assert((diffIp as BulkActionsRepository.Companion.DigCommandParseResult.Error).message.contains("Conflicting"))
+
+        val diffPort = BulkActionsRepository.parseDigCommandFull("dig @1.0.0.1:53 --dns-server 1.0.0.1:5353 example.com")
+        assert(diffPort is BulkActionsRepository.Companion.DigCommandParseResult.Error)
+
+        // FQDN @server combined with --dns-server fails fast
+        val fqdnAt = BulkActionsRepository.parseDigCommandFull("dig @dns.google --dns-server 8.8.8.8 example.com")
+        assert(fqdnAt is BulkActionsRepository.Companion.DigCommandParseResult.Error)
+
+        // --dns-server alone sets hasExplicitServer = true
+        val flagOnly = BulkActionsRepository.parseDigCommandFull("dig --dns-server 9.9.9.9 example.com")
+            as BulkActionsRepository.Companion.DigCommandParseResult.Success
+        assertEquals("9.9.9.9", flagOnly.server)
+        assert(flagOnly.hasExplicitServer)
+    }
 }

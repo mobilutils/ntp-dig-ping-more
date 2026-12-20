@@ -257,7 +257,7 @@ object BulkPresetExpander {
         while (i < tokens.size) {
             val tok = tokens[i]
             when {
-                tok in PING_VALUE_FLAGS && i + 1 < tokens.size -> {
+                (tok in PING_VALUE_FLAGS || tok == "--dns-server") && i + 1 < tokens.size -> {
                     flagTokens.add(tok)
                     flagTokens.add(tokens[++i])
                 }
@@ -295,7 +295,7 @@ object BulkPresetExpander {
                     hasExplicitPort = true
                     outFlags.add(tok)
                 }
-                tok == "-t" && i + 1 < tokens.size -> {
+                (tok == "-t" || tok == "--dns-server") && i + 1 < tokens.size -> {
                     outFlags.add(tok)
                     outFlags.add(tokens[++i])
                 }
@@ -322,6 +322,7 @@ object BulkPresetExpander {
     private fun expandDig(cfg: DigPresetConfig, tokens: List<String>): String {
         val outFlags = mutableListOf<String>()
         var explicitServer: String? = null
+        var hasDnsServerFlag = false
         var explicitFqdn: String? = null
         var hasExplicitRecordTypes = false
 
@@ -332,6 +333,19 @@ object BulkPresetExpander {
                 tok == "-t" && i + 1 < tokens.size -> {
                     outFlags.add(tok)
                     outFlags.add(tokens[++i])
+                }
+                tok == "--dns-server" && i + 1 < tokens.size -> {
+                    hasDnsServerFlag = true
+                    outFlags.add(tok)
+                    outFlags.add(tokens[++i])
+                }
+                tok == "--dns-server" -> {
+                    hasDnsServerFlag = true
+                    outFlags.add(tok)
+                }
+                tok.startsWith("--dns-server=") -> {
+                    hasDnsServerFlag = true
+                    outFlags.add(tok)
                 }
                 (tok == "--type" || tok == "--types") && i + 1 < tokens.size -> {
                     hasExplicitRecordTypes = true
@@ -359,7 +373,8 @@ object BulkPresetExpander {
             }
         }
 
-        val server = explicitServer ?: cfg.server.trim()
+        // Explicit --dns-server overrides the preset's saved server; explicit @server is preserved.
+        val server = explicitServer ?: if (hasDnsServerFlag) "" else cfg.server.trim()
         val fqdn = explicitFqdn ?: cfg.fqdn
         return buildList {
             add("dig")
@@ -388,7 +403,7 @@ object BulkPresetExpander {
                 }
                 tok == "-u" || tok == "--udp" -> explicitProtocol = PortScannerProtocol.UDP
                 tok == "--tcp" -> explicitProtocol = PortScannerProtocol.TCP
-                tok == "-t" && i + 1 < tokens.size -> {
+                (tok == "-t" || tok == "--dns-server") && i + 1 < tokens.size -> {
                     otherFlags.add(tok)
                     otherFlags.add(tokens[++i])
                 }
@@ -434,7 +449,7 @@ object BulkPresetExpander {
                 tok == "-p" && i + 1 < tokens.size -> {
                     explicitPort = tokens[++i]
                 }
-                tok in CHECKCERT_VALUE_FLAGS && i + 1 < tokens.size -> {
+                (tok in CHECKCERT_VALUE_FLAGS || tok == "--dns-server") && i + 1 < tokens.size -> {
                     otherFlags.add(tok)
                     otherFlags.add(tokens[++i])
                 }
@@ -480,7 +495,7 @@ object BulkPresetExpander {
                     sawExplicitMaxHops = true
                     outFlags.add(tok)
                 }
-                tok == "-t" && i + 1 < tokens.size -> {
+                (tok == "-t" || tok == "--dns-server") && i + 1 < tokens.size -> {
                     outFlags.add(tok)
                     outFlags.add(tokens[++i])
                 }
@@ -542,13 +557,13 @@ object BulkPresetExpander {
                 tok == "--insecure" -> insecure = true
                 tok == "--compressed" -> compressed = true
 
-                tok == "-m" || tok == "--max-time" || tok == "-X" || tok == "--request" -> {
+                tok == "-m" || tok == "--max-time" || tok == "-X" || tok == "--request" || tok == "--dns-server" -> {
                     val value = tokens.getOrNull(++i)
                         ?: return Result.failure(IllegalArgumentException("Missing argument for $tok"))
                     passthroughFlags.add(tok)
                     passthroughFlags.add(quoteIfNeeded(value))
                 }
-                tok.startsWith("--max-time=") || tok.startsWith("--request=") -> {
+                tok.startsWith("--max-time=") || tok.startsWith("--request=") || tok.startsWith("--dns-server=") -> {
                     passthroughFlags.add(quoteIfNeeded(tok))
                 }
 

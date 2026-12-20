@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -136,10 +137,12 @@ class GoogleTimeSyncViewModel(
             val effectiveForcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(effectiveUrl, targetFamily)
             val result = try {
                 withTimeout(timeoutMs) {
-                    when (targetFamily) {
-                        DnsAddressFamily.IPV6_ONLY -> repository.fetchGoogleTime(effectiveUrl, true)
-                        DnsAddressFamily.IPV4_ONLY -> repository.fetchGoogleTime(effectiveUrl, DnsAddressFamily.IPV4_ONLY)
-                        DnsAddressFamily.SYSTEM -> repository.fetchGoogleTime(effectiveUrl)
+                    withContext(DnsTimeoutBudget(timeoutMs)) {
+                        when (targetFamily) {
+                            DnsAddressFamily.IPV6_ONLY -> repository.fetchGoogleTime(effectiveUrl, true)
+                            DnsAddressFamily.IPV4_ONLY -> repository.fetchGoogleTime(effectiveUrl, DnsAddressFamily.IPV4_ONLY)
+                            DnsAddressFamily.SYSTEM -> repository.fetchGoogleTime(effectiveUrl)
+                        }
                     }
                 }
             } catch (_: TimeoutCancellationException) {
@@ -248,9 +251,19 @@ class GoogleTimeSyncViewModel(
                     val logger = ProxyPacLogger.getInstance(
                         logFile = java.io.File(appContext.filesDir, "proxypac-logs.txt"),
                     )
-                    val proxyResolver = ProxyResolver(settingsRepo, io.github.mobilutils.ntp_dig_ping_more.proxy.AndroidXJsEngine(appContext), logger = logger, appContext = appContext)
+                    val hostResolver = AndroidHostResolver(
+                        context = appContext,
+                        dnsServerProvider = { SettingsRepository.resolveDnsServerSpec(settingsRepo) },
+                    )
+                    val proxyResolver = ProxyResolver(
+                        settingsRepository = settingsRepo,
+                        jsEngine = io.github.mobilutils.ntp_dig_ping_more.proxy.AndroidXJsEngine(appContext, hostResolver = hostResolver),
+                        logger = logger,
+                        appContext = appContext,
+                        hostResolver = hostResolver,
+                    )
                     return GoogleTimeSyncViewModel(
-                        repository   = GoogleTimeSyncRepository(proxyResolver, AndroidHostResolver(appContext)),
+                        repository   = GoogleTimeSyncRepository(proxyResolver, hostResolver),
                         historyStore = GoogleTimeSyncHistoryStore(appContext),
                         settingsRepository = settingsRepo,
                         proxyResolver = proxyResolver,

@@ -46,6 +46,16 @@ The commands **`ping`**, **`ntp`**, **`port-scan`**, **`checkcert`**, **`curl`**
 - **Hostnames:** `--ipv6` resolves via `AAAA` records only (no IPv4 fallback); `--ipv4` resolves via `A` records only (no IPv6 fallback). Both fail explicitly if the required record type does not exist.
 - **Reporting:** UI shows an `IPv6` or `IPv4` badge and text reports tag the entry with `( IPv6 )` or `( IPv4 )` when an FQDN is resolved with forced IPv6 or forced IPv4.
 
+### Custom DNS Server (`--dns-server`)
+
+The 9 DNS-using commands (**`ping`**, **`dig`**, **`ntp`**, **`port-scan`**, **`checkcert`**, **`curl`**, **`tracert`**, **`google-timesync`**, and **`lan-scan`**) accept `--dns-server <spec>` or `--dns-server=<spec>` where `<spec>` is an IPv4 or IPv6 literal with an optional `:port` (`1–65535`, default `53`; brackets required for IPv6 port, e.g. `[2001:4860:4860::8888]:5353`). Hostnames/FQDNs and unsafe IPs (`0.0.0.0`, `::`, multicast, `255.255.255.255`) are rejected.
+
+- **Precedence:** `--dns-server` flag > bulk JSON `"dns-server"` > App Settings `dns_server` > system DNS (`curl --resolve` stays highest).
+- **Strict failure:** queries never fall back to system DNS on failure/timeout/NXDOMAIN, and errors remind you which source configured the resolver (`--dns-server`, `bulk "dns-server"`, or `App Settings`).
+- **`dig` conflict check:** co-occurring `@server` and `--dns-server` are allowed only when both normalize to the exact same `(address, port)`; mismatches or FQDN `@server` fail fast.
+- **Traces:** `ping`/`tracert` emit `Resolved <host> -> <ip> via <server[:port]> (<source>)`; `curl -v` emits `* DNS server: <server[:port]> (<source>)` before `* Host ... was resolved.`.
+- **Non-DNS commands:** passing `--dns-server` to `device-info`, `sleep`, or `comment` fails fast with `ERROR`. (Quoted `--dns-server` text inside a `comment` body is preserved.)
+
 ### Raw Shell Fallback
 
 <Callout type="warning">
@@ -78,7 +88,8 @@ Perform a DNS lookup for one or more record types (`A`, `AAAA`, `CNAME`, `MX`, `
   - `dig [@server] [-t N] [--type TYPES] <fqdn> [TYPE...]`
   - `dig <fqdn> [@server] [-t N] [--type TYPES]` (flags and `@server` may appear in any order; positional record types may follow `<fqdn>`)
 - **Flags & defaults:**
-  - `@server` — DNS server IP or hostname (default `8.8.8.8` when omitted)
+  - `@server` — DNS server IP or hostname (default: bulk `"dns-server"`, App Settings `dns_server`, or `8.8.8.8` when omitted)
+  - `--dns-server ip[:port]` — IP literal DNS override (fails fast if conflicting with `@server` or if `@server` is an FQDN)
   - `-t N` — per-command timeout override in seconds (strictly numeric; passing a record type such as `-t MX` fails fast and suggests `--type MX`)
   - `--type TYPES` / `--types TYPES` — comma-separated list of record types from `A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY` (supports `--type=MX,TXT`; defaults to `A,AAAA`)
 - **Examples:**

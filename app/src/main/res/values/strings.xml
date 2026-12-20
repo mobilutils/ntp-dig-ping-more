@@ -81,6 +81,10 @@
     <string name="dig_hint_usage">dig @DNS_SERVER  FQDN_TO_QUERY</string>
     <string name="dig_label_dns_server">DNS Server (IP or FQDN)</string>
     <string name="dig_placeholder_dns_server">e.g. 8.8.8.8  or  resolver.example.com</string>
+    <string name="dig_dns_server_cd_reset">Reset DNS server</string>
+    <string name="dig_dns_server_hint_from_settings">Using App Settings DNS server (%1$s)</string>
+    <string name="dig_dns_server_hint_override_settings">Overrides App Settings DNS server (%1$s)</string>
+    <string name="dig_dns_server_hint_default_fallback">Blank uses App Settings DNS server (%1$s)</string>
     <string name="dig_label_fqdn">FQDN to query</string>
     <string name="dig_placeholder_fqdn">e.g. pool.ntp.org</string>
     <string name="dig_btn_run">Run DIG</string>
@@ -249,6 +253,16 @@
     <string name="settings_ipv4_dns_resolution_label">IPv4 dns resolution</string>
     <string name="settings_ipv4_dns_resolution_desc">Force FQDN resolution via A records</string>
     <string name="settings_ipv4_no_device_ipv4_warning">Warning: No routable IPv4 address detected on the active network. IPv4 connections may fail.</string>
+    <string name="settings_dns_server_label">Custom DNS Server</string>
+    <string name="settings_dns_server_placeholder">e.g. 1.0.0.1, 8.8.8.8:5353, or 2001:4860:4860::8888</string>
+    <string name="settings_dns_server_hint">Overrides system DNS for all commands. Leave blank for system DNS.</string>
+    <string name="settings_dns_server_error">Enter a valid IPv4 or IPv6 literal with optional :port (brackets required for IPv6 port). Hostnames and unsafe IPs are not allowed.</string>
+    <string name="settings_dns_server_cd_clear">Reset to system DNS</string>
+    <string name="settings_dns_server_quick_picks">Quick pick:</string>
+    <string name="settings_dns_server_btn_test">Test DNS Server</string>
+    <string name="settings_dns_server_btn_testing">Testing…</string>
+    <string name="settings_dns_test_success">Reachable in %1$d ms (%2$s)</string>
+    <string name="settings_dns_test_failed">Failed: %1$s</string>
     <string name="settings_proxy_enable_label">Enable Proxy</string>
     <string name="settings_proxy_enable_desc">Route traffic through a PAC-resolved proxy</string>
     <string name="settings_proxy_pac_mode_url">URL</string>
@@ -355,6 +369,7 @@
     <string name="device_info_field_subnet_mask">Subnet Mask</string>
     <string name="device_info_field_gateway">Default Gateway</string>
     <string name="device_info_field_dns_servers">DNS Servers</string>
+    <string name="device_info_field_app_dns_override">App DNS Override</string>
     <string name="device_info_field_ntp_server">NTP Server</string>
     <string name="device_info_field_wifi_ssid">Connected SSID</string>
     <string name="device_info_field_carrier">Operator</string>
@@ -427,6 +442,7 @@
     <string name="mdm_https_cert_port_title">HTTPS Cert Default Port</string>
     <string name="mdm_ipv6_dns_resolution_title">IPv6 DNS Resolution</string>
     <string name="mdm_ipv4_dns_resolution_title">IPv4 DNS Resolution</string>
+    <string name="mdm_dns_server_title">Custom DNS Server</string>
     <string name="mdm_proxy_enabled_title">Enable Proxy PAC</string>
     <string name="mdm_proxy_pac_url_title">Proxy PAC URL</string>
     <string name="mdm_proxy_logging_title">Enable Proxy PAC Logging</string>
@@ -499,6 +515,10 @@
     <string name="badge_ipv4">IPv4</string>
     <string name="cd_ipv4_active">IPv4 DNS resolution active</string>
     <string name="cd_ipv4_used">Executed with IPv4 DNS resolution</string>
+    <string name="badge_dns">DNS</string>
+    <string name="cd_dns_active">Custom DNS server active (%1$s). Tap to open Settings.</string>
+    <string name="dns_trace_resolved_via">Resolved %1$s -> %2$s via %3$s</string>
+    <string name="lan_scanner_custom_dns_ptr_warning">Custom DNS PTR lookup via %1$s failed (%2$s); skipping further hostname lookups.</string>
     <string name="history_sync_ipv6_enabled">Global IPv6 DNS resolution enabled</string>
     <string name="history_sync_ipv6_disabled">Global IPv6 DNS resolution disabled</string>
     <string name="history_sync_ipv4_enabled">Global IPv4 DNS resolution enabled</string>

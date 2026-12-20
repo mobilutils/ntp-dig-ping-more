@@ -306,6 +306,17 @@ class MainActivity : ComponentActivity() {
                 if (mdmIpv6 == false) settingsRepo.updateIpv6DnsResolution(false)
                 if (mdmIpv4 == false) settingsRepo.updateIpv4DnsResolution(false)
             }
+            mdmConfig.dnsServer?.let { rawMdmDns ->
+                val trimmed = rawMdmDns.trim()
+                if (DnsServerSpec.parse(trimmed, DnsServerSource.APP_SETTINGS) != null) {
+                    settingsRepo.updateDnsServer(trimmed)
+                } else {
+                    appLogger.w(
+                        LogCategory.MDM,
+                        "Ignoring invalid MDM dns_server value: \"$trimmed\"",
+                    )
+                }
+            }
             appLogger.applyConfig(
                 loggingConfig.copy(
                     enabled = effectiveEnabled,
@@ -397,6 +408,12 @@ fun AppRoot(
     val ipv4DnsResolution by settingsRepository.ipv4DnsResolutionFlow.collectAsState(
         initial = false
     )
+    val customDnsServer by settingsRepository.dnsServerFlow.collectAsState(
+        initial = ""
+    )
+    val activeCustomDnsSpec = remember(customDnsServer) {
+        DnsServerSpec.parse(customDnsServer, DnsServerSource.APP_SETTINGS)
+    }
     val loggingConfig by settingsRepository.loggingConfigFlow.collectAsState(
         initial = LoggingConfig()
     )
@@ -448,6 +465,29 @@ fun AppRoot(
                     }
                 },
                 actions = {
+                    val isDnsUsingScreen = currentScreen in listOf(
+                        AppScreen.NtpCheck,
+                        AppScreen.DigTest,
+                        AppScreen.Ping,
+                        AppScreen.Traceroute,
+                        AppScreen.PortScanner,
+                        AppScreen.LanScanner,
+                        AppScreen.GoogleTimeSync,
+                        AppScreen.HttpsCert,
+                        AppScreen.Curl,
+                        AppScreen.BulkActions,
+                    )
+                    if (isDnsUsingScreen && activeCustomDnsSpec != null) {
+                        DnsBadge(
+                            dnsServer = activeCustomDnsSpec.displayString,
+                            onClick = {
+                                navController.navigate(AppScreen.Settings.route) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            modifier = Modifier.padding(end = 8.dp),
+                        )
+                    }
                     val isDnsFamilyTool = currentScreen in listOf(
                         AppScreen.NtpCheck,
                         AppScreen.Ping,
@@ -760,6 +800,31 @@ fun Ipv4Badge(
 }
 
 @Composable
+fun DnsBadge(
+    dnsServer: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val description = stringResource(R.string.cd_dns_active, dnsServer)
+    Surface(
+        modifier = modifier
+            .semantics { contentDescription = description }
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.primary,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.35f)),
+    ) {
+        Text(
+            text = stringResource(R.string.badge_dns),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+}
+
+@Composable
 fun ProxyBadge(
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.primary,
@@ -857,7 +922,7 @@ fun NtpCheckScreen(
                     when (val r = uiState.result) {
                         is NtpResult.DnsFailure ->
                             Text(
-                                text = stringResource(
+                                text = r.detail ?: stringResource(
                                     when {
                                         r.noAaaaRecord -> R.string.error_no_aaaa_record
                                         r.noARecord -> R.string.error_no_a_record
@@ -1050,7 +1115,7 @@ private fun ResultCard(
             if (result is NtpResult.DnsFailure) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = stringResource(
+                    text = result.detail ?: stringResource(
                         when {
                             result.noAaaaRecord -> R.string.error_no_aaaa_record
                             result.noARecord -> R.string.error_no_a_record

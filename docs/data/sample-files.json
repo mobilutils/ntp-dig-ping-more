@@ -279,6 +279,12 @@
       "expected": "Mixed success/error"
     },
     {
+      "file": "blkacts_multi_dns_server.json",
+      "category": "multi",
+      "scenario": "Top-level `\"dns-server\": \"1.0.0.1\"` with side-by-side `--dns-server` overrides across `dig`, `ping`, `curl`, `ntp`, `checkcert`, and `device-info`",
+      "expected": "Batch default resolves via `1.0.0.1`; per-command flags override with `8.8.8.8` / `9.9.9.9`; `device-info` reports `App DNS Override`; DIG comparison table shows `@server`"
+    },
+    {
       "file": "blkacts_multi_ping_checkcert_success.json",
       "category": "multi",
       "scenario": "ping + checkcert",

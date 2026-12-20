@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material3.AlertDialog
@@ -36,6 +37,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -230,6 +232,134 @@ fun SettingsScreen(
                     text = stringResource(R.string.settings_ipv4_no_device_ipv4_warning),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(16.dp))
+
+            // Custom DNS Server field (IP[:port] or [IPv6]:port)
+            val isDnsServerValid = uiState.dnsServerInput.isNotBlank() && uiState.dnsServerError == null
+            OutlinedTextField(
+                value = uiState.dnsServerInput,
+                onValueChange = viewModel::onDnsServerChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { focusState ->
+                        if (!focusState.isFocused && uiState.dnsServerError != null) {
+                            viewModel.revertDnsServer()
+                        }
+                    },
+                label = { Text(stringResource(R.string.settings_dns_server_label)) },
+                placeholder = { Text(stringResource(R.string.settings_dns_server_placeholder)) },
+                singleLine = true,
+                isError = uiState.dnsServerError != null,
+                trailingIcon = {
+                    if (uiState.dnsServerInput.isNotEmpty()) {
+                        IconButton(onClick = viewModel::onClearDnsServer) {
+                            Icon(
+                                imageVector = Icons.Filled.Clear,
+                                contentDescription = stringResource(R.string.settings_dns_server_cd_clear),
+                            )
+                        }
+                    }
+                },
+                supportingText = {
+                    val errorRes = uiState.dnsServerError
+                    if (errorRes != null) {
+                        Text(
+                            text = stringResource(errorRes),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.settings_dns_server_hint),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            // Quick-pick DNS chips
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_dns_server_quick_picks),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
+                listOf("1.0.0.1", "8.8.8.8", "45.11.45.11").forEach { presetIp ->
+                    val selected = uiState.dnsServerInput.trim() == presetIp
+                    FilterChip(
+                        selected = selected,
+                        onClick = { viewModel.onDnsServerQuickPick(presetIp) },
+                        label = {
+                            Text(
+                                text = presetIp,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            // Test DNS Server button + inline result
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedButton(
+                    onClick = viewModel::onTestDnsServer,
+                    enabled = isDnsServerValid && !uiState.isTestingDns,
+                ) {
+                    if (uiState.isTestingDns) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.settings_dns_server_btn_testing))
+                    } else {
+                        Text(stringResource(R.string.settings_dns_server_btn_test))
+                    }
+                }
+            }
+
+            uiState.dnsTestResult?.let { result ->
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = if (result.success) {
+                        stringResource(
+                            R.string.settings_dns_test_success,
+                            result.latencyMs,
+                            result.rcode ?: "NOERROR",
+                        )
+                    } else {
+                        stringResource(
+                            R.string.settings_dns_test_failed,
+                            result.errorDetail ?: result.rcode ?: "Unknown error",
+                        )
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (result.success) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
                 )
             }
          }

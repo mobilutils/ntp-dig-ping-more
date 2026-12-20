@@ -460,7 +460,8 @@ class BulkActionsViewModel(
         presetRepository?.awaitReadyForMdmDefaults()
         val catalogSnapshot = presetRepository?.catalog?.value ?: PresetCatalog()
 
-        // Set up proxy resolver from config-level PAC URL (if any)
+        // Set up custom DNS server and proxy resolver from config-level headers (if any)
+        repository.setupDnsServer(config.dnsServer)
         val pacSource = config.fileProxyPac ?: config.urlProxyPac
         repository.setupProxyResolver(pacSource, forceLogging = config.logProxy == true)
         AppLogger.i(LogCategory.BULK, "Bulk execution started ($total command(s))")
@@ -547,6 +548,7 @@ class BulkActionsViewModel(
             )
         } finally {
             repository.clearProxyResolver()
+            repository.clearDnsServer()
             deleteRunningFile()
         }
     }
@@ -969,12 +971,17 @@ class BulkActionsViewModel(
                     val appContext = context.applicationContext
                     BulkConfigParser.appContext = appContext
                     ManagedPresetProvider.getInstance(appContext)
+                    val settingsRepo = SettingsRepository(appContext)
+                    val hostResolver = AndroidHostResolver(
+                        context = appContext,
+                        dnsServerProvider = { SettingsRepository.resolveDnsServerSpec(settingsRepo) },
+                    )
                     return BulkActionsViewModel(
                         context = appContext,
-                        repository = BulkActionsRepository(appContext),
+                        repository = BulkActionsRepository(appContext, hostResolver = hostResolver),
                         managedConfigRepository = ManagedConfigRepository(appContext),
                         presetRepository = PresetRepository.getInstance(appContext),
-                        settingsRepository = SettingsRepository(appContext),
+                        settingsRepository = settingsRepo,
                     ) as T
                 }
             }

@@ -76,7 +76,10 @@ class CurlViewModel(
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 val appContext = context.applicationContext
                 val settingsRepo = SettingsRepository(appContext)
-                val hostResolver = AndroidHostResolver(appContext)
+                val hostResolver = AndroidHostResolver(
+                    context = appContext,
+                    dnsServerProvider = { SettingsRepository.resolveDnsServerSpec(settingsRepo) },
+                )
                 val logger = ProxyPacLogger.getInstance(
                     logFile = appContext.filesDir.resolve("proxypac-logs.txt"),
                 )

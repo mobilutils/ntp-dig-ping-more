@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -204,10 +205,12 @@ class SimpleNtpViewModel(
             val effectiveForcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(host, targetFamily)
             val result = try {
                 withTimeout(timeoutMs) {
-                    when (targetFamily) {
-                        DnsAddressFamily.IPV6_ONLY -> repository.query(host, port, true)
-                        DnsAddressFamily.IPV4_ONLY -> repository.query(host, port, DnsAddressFamily.IPV4_ONLY)
-                        DnsAddressFamily.SYSTEM -> repository.query(host, port)
+                    withContext(DnsTimeoutBudget(timeoutMs)) {
+                        when (targetFamily) {
+                            DnsAddressFamily.IPV6_ONLY -> repository.query(host, port, true)
+                            DnsAddressFamily.IPV4_ONLY -> repository.query(host, port, DnsAddressFamily.IPV4_ONLY)
+                            DnsAddressFamily.SYSTEM -> repository.query(host, port)
+                        }
                     }
                 }
             } catch (_: TimeoutCancellationException) {
@@ -265,14 +268,21 @@ class SimpleNtpViewModel(
         fun factory(context: Context): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    SimpleNtpViewModel(
-                        repository = NtpRepository(AndroidHostResolver(context.applicationContext)),
-                        historyStore = NtpHistoryStore(context.applicationContext),
-                        settingsRepository = SettingsRepository(context.applicationContext),
-                        managedConfigRepository = ManagedConfigRepository(context.applicationContext),
-                        presetRepository = PresetRepository.getInstance(context.applicationContext),
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    val appContext = context.applicationContext
+                    val settingsRepo = SettingsRepository(appContext)
+                    val hostResolver = AndroidHostResolver(
+                        context = appContext,
+                        dnsServerProvider = { SettingsRepository.resolveDnsServerSpec(settingsRepo) },
+                    )
+                    return SimpleNtpViewModel(
+                        repository = NtpRepository(hostResolver),
+                        historyStore = NtpHistoryStore(appContext),
+                        settingsRepository = settingsRepo,
+                        managedConfigRepository = ManagedConfigRepository(appContext),
+                        presetRepository = PresetRepository.getInstance(appContext),
                     ) as T
+                }
             }
     }
 }

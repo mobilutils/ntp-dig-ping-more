@@ -79,6 +79,8 @@ data class PingUiState(
     val isIpv6: Boolean = false,
     /** Whether the current/last ping run forced IPv4 A-record resolution on an FQDN. */
     val isForcedIpv4: Boolean = false,
+    /** Set when a custom DNS server resolved the FQDN before launching ping. */
+    val dnsTraceLine: UiText? = null,
     /** Set when the run timed out; resolved to a string by the UI layer. */
     val timeoutMessage: UiText? = null,
     /** Set when DNS / IPv6 pre-resolution fails before spawning ping; rendered in error red. */
@@ -186,6 +188,7 @@ class PingViewModel(
             stats = PingStats(),
             isIpv6 = activeRunIpv6,
             isForcedIpv4 = activeRunForcedIpv4,
+            dnsTraceLine = null,
             timeoutMessage = null,
             errorMessage = null,
         )
@@ -219,10 +222,21 @@ class PingViewModel(
             try {
                 withTimeout(timeoutMs) {
                     val literalAddr = DnsResolutionHelper.parseLiteralAddress(host)
-                    val resolvedTarget: InetAddress? = if (targetFamily != DnsAddressFamily.SYSTEM || literalAddr != null) {
-                        withContext(ioDispatcher) { hostResolver.resolve(host, targetFamily) }
+                    val activeDnsServer = hostResolver.safeActiveDnsServer()
+                    val resolvedTarget: InetAddress? = if (targetFamily != DnsAddressFamily.SYSTEM || literalAddr != null || activeDnsServer != null) {
+                        withContext(ioDispatcher + DnsTimeoutBudget(timeoutMs)) {
+                            hostResolver.resolve(host, targetFamily)
+                        }
                     } else {
                         null
+                    }
+                    if (activeDnsServer != null && literalAddr == null && resolvedTarget?.hostAddress != null) {
+                        _uiState.value = _uiState.value.copy(
+                            dnsTraceLine = UiText.Res(
+                                R.string.dns_trace_resolved_via,
+                                listOf(host, resolvedTarget.hostAddress!!, activeDnsServer.formatTrace()),
+                            ),
+                        )
                     }
                     val pingTarget = resolvedTarget?.hostAddress ?: host
                     val isIpv6Target = resolvedTarget is Inet6Address
@@ -293,6 +307,14 @@ class PingViewModel(
                 _uiState.value = _uiState.value.copy(
                     outputLines = listOf(msg),
                     errorMessage = UiText.Res(R.string.error_no_a_record, listOf(e.host)),
+                )
+            } catch (e: CustomDnsResolutionException) {
+                preResolutionFailed = true
+                val msg = e.message ?: "Cannot resolve \"$host\""
+                AppLogger.e(LogCategory.PING, "Ping $host failed: $msg")
+                _uiState.value = _uiState.value.copy(
+                    outputLines = listOf(msg),
+                    errorMessage = UiText.Plain(msg),
                 )
             } catch (e: UnknownHostException) {
                 preResolutionFailed = true
@@ -461,14 +483,20 @@ class PingViewModel(
         fun factory(context: Context): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    PingViewModel(
-                        historyStore = PingHistoryStore(context.applicationContext),
-                        settingsRepository = SettingsRepository(context.applicationContext),
-                        managedConfigRepository = ManagedConfigRepository(context.applicationContext),
-                        hostResolver = AndroidHostResolver(context.applicationContext),
-                        presetRepository = PresetRepository.getInstance(context.applicationContext),
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    val appContext = context.applicationContext
+                    val settingsRepo = SettingsRepository(appContext)
+                    return PingViewModel(
+                        historyStore = PingHistoryStore(appContext),
+                        settingsRepository = settingsRepo,
+                        managedConfigRepository = ManagedConfigRepository(appContext),
+                        hostResolver = AndroidHostResolver(
+                            context = appContext,
+                            dnsServerProvider = { SettingsRepository.resolveDnsServerSpec(settingsRepo) },
+                        ),
+                        presetRepository = PresetRepository.getInstance(appContext),
                     ) as T
+                }
             }
     }
 }

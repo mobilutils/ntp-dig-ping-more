@@ -49,6 +49,9 @@ object SettingsKeys {
     /** Whether FQDN resolution across supported tools should force A (IPv4) records. */
     val IPV4_DNS_RESOLUTION = booleanPreferencesKey("ipv4_dns_resolution")
 
+    /** Optional custom DNS server IP literal with optional port (`ip[:port]` or `[ipv6]:port`). Blank = system DNS. */
+    val DNS_SERVER = stringPreferencesKey("dns_server")
+
     // ── Proxy / PAC keys ─────────────────────────────────────────────────────
 
     /** Whether proxy routing is enabled. */

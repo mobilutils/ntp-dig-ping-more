@@ -114,7 +114,7 @@ object BulkCurlCommandParser {
                     i++
                 }
                 tok == "-X" || tok == "--request" || tok == "-H" || tok == "--header" ||
-                    tok == "-A" || tok == "--user-agent" || tok == "--resolve" -> {
+                    tok == "-A" || tok == "--user-agent" || tok == "--resolve" || tok == "--dns-server" -> {
                     i += 2
                 }
                 else -> i++
@@ -152,6 +152,7 @@ object BulkCurlCommandParser {
         var userAgent: String? = null
         val headers = mutableListOf<Pair<String, String>>()
         val resolveRules = mutableListOf<CurlResolveRule>()
+        var dnsServer: String? = null
         var rawTarget: String? = null
 
         var i = 1
@@ -244,6 +245,37 @@ object BulkCurlCommandParser {
                     resolveRules.add(rule)
                 }
 
+                tok == "--dns-server" -> {
+                    if (dnsServer != null) {
+                        return BulkCurlParseResult.Error("Multiple --dns-server flags are not allowed")
+                    }
+                    val spec = tokens.getOrNull(++i)?.trim()
+                    if (spec.isNullOrEmpty()) {
+                        return BulkCurlParseResult.Error("Missing argument for --dns-server")
+                    }
+                    if (DnsServerSpec.parse(spec, DnsServerSource.COMMAND_FLAG) == null) {
+                        return BulkCurlParseResult.Error(
+                            "Invalid --dns-server value: \"$spec\" (expected IPv4 or IPv6 literal with optional :port)"
+                        )
+                    }
+                    dnsServer = spec
+                }
+                tok.startsWith("--dns-server=") -> {
+                    if (dnsServer != null) {
+                        return BulkCurlParseResult.Error("Multiple --dns-server flags are not allowed")
+                    }
+                    val spec = tok.substringAfter('=').trim()
+                    if (spec.isEmpty()) {
+                        return BulkCurlParseResult.Error("Missing argument for --dns-server=")
+                    }
+                    if (DnsServerSpec.parse(spec, DnsServerSource.COMMAND_FLAG) == null) {
+                        return BulkCurlParseResult.Error(
+                            "Invalid --dns-server value: \"$spec\" (expected IPv4 or IPv6 literal with optional :port)"
+                        )
+                    }
+                    dnsServer = spec
+                }
+
                 tok.startsWith("--") -> {
                     return BulkCurlParseResult.Error("Unsupported curl flag: $tok")
                 }
@@ -326,6 +358,7 @@ object BulkCurlCommandParser {
             userAgent = userAgent,
             maxTimeSec = explicitMaxTimeSec ?: defaultMaxTimeSec.coerceAtLeast(1),
             resolveRules = resolveRules,
+            dnsServer = dnsServer,
         )
         return BulkCurlParseResult.Success(
             request = request,

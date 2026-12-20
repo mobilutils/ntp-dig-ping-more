@@ -224,4 +224,54 @@ class HttpsCertRepositoryTest {
         assertTrue(noARes is HttpsCertResult.HostnameUnresolved)
         assertTrue((noARes as HttpsCertResult.HostnameUnresolved).noARecord)
     }
+
+    @Test
+    fun `fetchCertificate with SOCKS proxy resolves proxy host via custom DNS and does not resolve target locally`() = runTest {
+        val customDns = DnsServerSpec.parse("1.0.0.1", DnsServerSource.APP_SETTINGS)!!
+        val resolvedHosts = mutableListOf<String>()
+        val hostResolver = object : HostResolver {
+            override suspend fun activeDnsServer(): DnsServerSpec = customDns
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress =
+                resolve(host, DnsAddressFamily.SYSTEM)
+            override suspend fun resolve(host: String, addressFamily: DnsAddressFamily): java.net.InetAddress {
+                resolvedHosts.add(host)
+                throw java.net.UnknownHostException("proxy-resolved-failure:$host")
+            }
+            override fun hasDeviceIpv6Address(): Boolean = true
+            override fun hasDeviceIpv4Address(): Boolean = true
+        }
+        val socksProxy = java.net.Proxy(
+            java.net.Proxy.Type.SOCKS,
+            java.net.InetSocketAddress.createUnresolved("socks.corp.internal", 1080),
+        )
+        val proxyResolver = io.mockk.mockk<io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver> {
+            io.mockk.coEvery { resolveProxyStrict("https://secret-target.corp.internal:443") } returns
+                io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolutionResult.Resolved(socksProxy)
+        }
+        val repo = HttpsCertRepository(proxyResolver = proxyResolver, hostResolver = hostResolver)
+        val res = repo.fetchCertificate("secret-target.corp.internal", 443)
+        assertTrue(res is HttpsCertResult.HostnameUnresolved)
+        // Only the proxy server hostname was resolved — target hostname was NOT resolved locally (S4)
+        org.junit.Assert.assertEquals(listOf("socks.corp.internal"), resolvedHosts)
+    }
+
+    @Test
+    fun `fetchCertificate preserves CustomDnsResolutionException detail in HostnameUnresolved`() = runTest {
+        val customDns = DnsServerSpec.parse("1.0.0.1:5353", DnsServerSource.COMMAND_FLAG)!!
+        val hostResolver = object : HostResolver {
+            override suspend fun activeDnsServer(): DnsServerSpec = customDns
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress =
+                throw CustomDnsResolutionException(host, customDns, "timed out after 5000ms")
+            override suspend fun resolve(host: String, addressFamily: DnsAddressFamily): java.net.InetAddress =
+                throw CustomDnsResolutionException(host, customDns, "timed out after 5000ms")
+            override fun hasDeviceIpv6Address(): Boolean = true
+            override fun hasDeviceIpv4Address(): Boolean = true
+        }
+        val repo = HttpsCertRepository(hostResolver = hostResolver)
+        val res = repo.fetchCertificate("example.com", 443)
+        assertTrue(res is HttpsCertResult.HostnameUnresolved)
+        val detail = (res as HttpsCertResult.HostnameUnresolved).detail
+        org.junit.Assert.assertNotNull(detail)
+        assertTrue(detail!!.contains("--dns-server 1.0.0.1:5353"))
+    }
 }

@@ -7,8 +7,11 @@ import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.security.cert.CertificateExpiredException
@@ -102,6 +105,7 @@ sealed class HttpsCertResult {
         override val isProxyfied: Boolean = false,
         val noAaaaRecord: Boolean = false,
         val noARecord: Boolean = false,
+        val detail: String? = null,
     ) : HttpsCertResult()
 
     /** Connection or handshake timed out. */
@@ -279,15 +283,41 @@ class HttpsCertRepository(
                     connectTimeoutMs = CONNECT_TIMEOUT_MS,
                     readTimeoutMs    = READ_TIMEOUT_MS,
                 )
-            } else {
-                // Direct connection (no proxy, or SOCKS proxy handled by Socket)
-                val targetSocketAddr = if (proxy == null || proxy.type() == Proxy.Type.DIRECT) {
-                    val resolvedAddr = hostResolver.resolve(host, addressFamily)
-                    resolvedTargetIp = resolvedAddr.hostAddress
-                    InetSocketAddress(resolvedAddr, port)
+            } else if (proxy != null && proxy.type() == Proxy.Type.SOCKS) {
+                // SOCKS proxy: resolve the SOCKS proxy host via hostResolver when needed,
+                // and pass the destination host unresolved (S4) for remote resolution by the proxy.
+                val proxyAddr = proxy.address() as InetSocketAddress
+                val proxyHostIsLiteral = DnsResolutionHelper.parseLiteralAddress(proxyAddr.hostString) != null
+                val activeDns = if (!proxyHostIsLiteral) hostResolver.safeActiveDnsServer() else null
+                val effectiveSocksProxy = if (
+                    proxyAddr.isUnresolved ||
+                    (activeDns != null && !proxyHostIsLiteral) ||
+                    (addressFamily == DnsAddressFamily.IPV6_ONLY && proxyAddr.address !is Inet6Address) ||
+                    (addressFamily == DnsAddressFamily.IPV4_ONLY && proxyAddr.address !is Inet4Address)
+                ) {
+                    val resolvedProxyAddr = hostResolver.resolve(proxyAddr.hostString, addressFamily)
+                    Proxy(Proxy.Type.SOCKS, InetSocketAddress(resolvedProxyAddr, proxyAddr.port))
                 } else {
-                    InetSocketAddress(host, port)
+                    proxy
                 }
+                val socksSocket = Socket(effectiveSocksProxy)
+                try {
+                    socksSocket.connect(InetSocketAddress.createUnresolved(host, port), CONNECT_TIMEOUT_MS)
+                    socksSocket.soTimeout = READ_TIMEOUT_MS
+                    (sslContext.socketFactory.createSocket(socksSocket, host, port, true) as SSLSocket).also { s ->
+                        DnsResolutionHelper.applySniHostName(s, host)
+                        s.soTimeout = READ_TIMEOUT_MS
+                        s.useClientMode = true
+                    }
+                } catch (e: Throwable) {
+                    runCatching { socksSocket.close() }
+                    throw e
+                }
+            } else {
+                // Direct connection
+                val resolvedAddr = hostResolver.resolve(host, addressFamily)
+                resolvedTargetIp = resolvedAddr.hostAddress
+                val targetSocketAddr = InetSocketAddress(resolvedAddr, port)
                 (sslContext.socketFactory.createSocket() as SSLSocket).also { s ->
                     DnsResolutionHelper.applySniHostName(s, host)
                     s.connect(targetSocketAddr, CONNECT_TIMEOUT_MS)
@@ -357,6 +387,17 @@ class HttpsCertRepository(
         } catch (e: NoARecordException) {
             AppLogger.e(LogCategory.HTTPS_CERT, "Cert $host:$port failed: No A record found for \"${e.host}\"")
             HttpsCertResult.HostnameUnresolved(host, isProxyfied = usedProxy, noARecord = true)
+
+        } catch (e: CustomDnsResolutionException) {
+            val msg = e.message ?: "Cannot resolve hostname \"$host\""
+            AppLogger.e(LogCategory.HTTPS_CERT, "Cert $host:$port failed: $msg")
+            HttpsCertResult.HostnameUnresolved(
+                host = host,
+                isProxyfied = usedProxy,
+                noAaaaRecord = e.noAaaaRecord,
+                noARecord = e.noARecord,
+                detail = msg,
+            )
 
         } catch (e: UnknownHostException) {
             AppLogger.e(LogCategory.HTTPS_CERT, "Cert $host:$port failed: Cannot resolve hostname \"$host\"")
