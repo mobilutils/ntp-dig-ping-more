@@ -306,6 +306,7 @@
     <string name="bulk_label_load_mdm">Charger les actions groupées envoyées par MDM</string>
     <string name="bulk_help_load_mdm">Affiche les actions groupées ajoutées à la configuration MDM, le cas échéant. Si vous ne voyez aucune payload d\'actions groupées, l\'administrateur MDM n\'en a pas configuré ou l\'a mal configurée</string>
     <string name="bulk_config_loaded_title">Config chargée</string>
+    <string name="bulk_config_loaded_with_name">Config chargée (%1$s)</string>
     <string name="bulk_config_commands_count">%1$d commande(s)</string>
     <string name="bulk_config_output_file_valid">fichier de sortie : %1$s</string>
     <string name="bulk_config_output_file_invalid">fichier de sortie : invalide (sélectionnez-en un après l\'exécution)</string>
@@ -314,6 +315,14 @@
     <string name="bulk_btn_stop">Arrêter</string>
     <string name="bulk_cd_run">Exécuter</string>
     <string name="bulk_btn_write_to_file">Écrire dans le fichier</string>
+    <string name="bulk_btn_write_csv">Écrire CSV</string>
+    <string name="bulk_btn_write_txt">Écrire TXT</string>
+    <string name="bulk_btn_share">Partager</string>
+    <string name="bulk_btn_copy">Copier</string>
+    <string name="bulk_share_chooser_title">Partager le rapport d\'actions groupées</string>
+    <string name="bulk_copied_csv">Rapport CSV copié dans le presse-papiers</string>
+    <string name="bulk_copied_txt">Rapport texte copié dans le presse-papiers</string>
+    <string name="bulk_share_failed">Impossible de préparer le rapport pour le partage</string>
     <string name="bulk_btn_writing">Écriture en cours…</string>
     <string name="bulk_file_saved">Fichier sauvegardé dans : %1$s</string>
     <string name="bulk_config_error_title">Erreur de config</string>
@@ -324,9 +333,11 @@
     <string name="bulk_status_closed">FERMÉ</string>
     <string name="bulk_status_warning">AVERTISSEMENT</string>
     <string name="bulk_status_comment">COMMENTAIRE</string>
+    <string name="bulk_status_cancelled">ANNULÉ</string>
     <string name="bulk_btn_clear">Effacer</string>
     <string name="bulk_results_header">Résultats (%1$d/%2$d)</string>
     <string name="bulk_cmd_timed_out">Commande expirée après %1$s</string>
+    <string name="bulk_cmd_cancelled">Commande annulée par l\'utilisateur</string>
     <string name="bulk_cd_expand_results">Développer les résultats</string>
     <string name="bulk_cd_collapse_results">Réduire les résultats</string>
     <string name="bulk_btn_expand">Développer</string>

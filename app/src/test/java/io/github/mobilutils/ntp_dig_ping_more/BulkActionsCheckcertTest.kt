@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.mockk.coEvery
+import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -248,4 +250,62 @@ class BulkActionsCheckcertTest {
     private fun _wrapAsWarning(
         name: String, cmd: String, lines: List<String>, duration: Long,
      ): BulkCommandResult = BulkCommandWarning(name, cmd, lines, duration)
+
+    @Test
+    fun `executeCheckcert promotes EXPIRING_SOON to BulkCommandWarning and surfaces resolvedIp`() = runTest {
+        val expiringLeaf = CertificateInfo(
+            host = "soon.example.com", port = 443,
+            subject = DistinguishedName(cn = "soon.example.com", o = null, ou = null, c = null),
+            issuer = DistinguishedName(cn = "Test CA", o = null, ou = null, c = null),
+            notBefore = "2026-01-01 00:00:00 UTC", notAfter = "2027-01-05 00:00:00 UTC",
+            validityStatus = CertValidityStatus.EXPIRING_SOON, daysUntilExpiry = 15,
+            serialNumber = "01", sha256Fingerprint = "AA:BB", sha1Fingerprint = "11:22",
+            subjectAltNames = emptyList(), keyAlgorithm = "RSA", keySize = 2048,
+            version = 3, signatureAlgorithm = "SHA256withRSA", chainDepth = 1, chainPosition = 0,
+            resolvedIp = "93.184.215.14",
+        )
+        val certRepo = mockk<HttpsCertRepository>()
+        coEvery { certRepo.fetchCertificate("soon.example.com", 443, DnsAddressFamily.SYSTEM) } returns
+            HttpsCertResult.Success(expiringLeaf)
+
+        val repo = BulkActionsRepository(mockk(relaxed = true), certRepo = certRepo)
+        val result = repo.executeSingleCommand("cert_soon", "checkcert -p 443 soon.example.com")
+
+        assertTrue(result is BulkCommandWarning)
+        val warning = result as BulkCommandWarning
+        assertEquals(listOf(BulkErrorState.CERT_EXPIRING_SOON.name), warning.telemetry?.errorStates)
+        assertEquals("93.184.215.14", warning.telemetry?.resolvedIp)
+        assertEquals(BulkProtocol.TLS, warning.telemetry?.protocol)
+        assertTrue(warning.outputLines.any { it.contains("Resolved IP: 93.184.215.14") })
+        assertTrue(warning.outputLines.any { it.contains("EXPIRING SOON") })
+    }
+
+    @Test
+    fun `executeCheckcert records co-occurring CERT_UNTRUSTED and CERT_EXPIRED error states`() = runTest {
+        val expiredUntrustedLeaf = CertificateInfo(
+            host = "bad.example.com", port = 443,
+            subject = DistinguishedName(cn = "bad.example.com", o = null, ou = null, c = null),
+            issuer = DistinguishedName(cn = "bad.example.com", o = null, ou = null, c = null),
+            notBefore = "2020-01-01 00:00:00 UTC", notAfter = "2024-01-01 00:00:00 UTC",
+            validityStatus = CertValidityStatus.EXPIRED, daysUntilExpiry = -300,
+            serialNumber = "02", sha256Fingerprint = "CC:DD", sha1Fingerprint = "33:44",
+            subjectAltNames = emptyList(), keyAlgorithm = "RSA", keySize = 2048,
+            version = 3, signatureAlgorithm = "SHA256withRSA", chainDepth = 1, chainPosition = 0,
+            resolvedIp = "198.51.100.7",
+        )
+        val certRepo = mockk<HttpsCertRepository>()
+        coEvery { certRepo.fetchCertificate("bad.example.com", 443, DnsAddressFamily.SYSTEM) } returns
+            HttpsCertResult.UntrustedChain(listOf(expiredUntrustedLeaf), "Self-signed")
+
+        val repo = BulkActionsRepository(mockk(relaxed = true), certRepo = certRepo)
+        val result = repo.executeSingleCommand("cert_bad", "checkcert bad.example.com")
+
+        assertTrue(result is BulkCommandWarning)
+        val warning = result as BulkCommandWarning
+        assertEquals(
+            listOf(BulkErrorState.CERT_UNTRUSTED.name, BulkErrorState.CERT_EXPIRED.name),
+            warning.telemetry?.errorStates,
+        )
+        assertEquals("198.51.100.7", warning.telemetry?.resolvedIp)
+    }
 }

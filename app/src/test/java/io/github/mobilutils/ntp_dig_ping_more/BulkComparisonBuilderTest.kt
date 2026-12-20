@@ -216,9 +216,9 @@ class BulkComparisonBuilderTest {
 
         val csv = vm.generateCsvContent(results)
         val csvLines = csv.lines()
-        assertEquals("cmdname,command,time,result", csvLines[0])
+        assertEquals(BulkCsvExporter.HEADER, csvLines[0])
         assertEquals(3, csvLines.size)
-        assertTrue(csvLines[1].startsWith("ntp1,ntp pool.ntp.org,"))
+        assertTrue(csvLines[1].contains(";ntp1;ntp;pool.ntp.org;"))
     }
 
     @Test
@@ -243,5 +243,16 @@ class BulkComparisonBuilderTest {
         assertEquals("time.google.com", tables[PresetFeature.NTP]!!.rows[1].cells[1])
         assertEquals("https://example.com", tables[PresetFeature.CURL]!!.rows[0].cells[1])
         assertEquals("https://example.org", tables[PresetFeature.CURL]!!.rows[1].cells[1])
+    }
+
+    @Test
+    fun `buildTables maps BulkCommandCancelled to CANCELLED comparison status`() {
+        val results = listOf(
+            BulkCommandSuccess("p1", "ping 1.1.1.1", listOf("0% packet loss", "rtt min/avg/max/mdev = 1/2/3/0 ms"), 50L),
+            BulkCommandCancelled("p2", "ping 8.8.8.8", durationMs = 12L),
+        )
+        val table = BulkComparisonBuilder.buildTables(results).single()
+        assertEquals(BulkComparisonStatus.CANCELLED, table.rows[1].status)
+        assertEquals("CANCELLED", table.rows[1].cells[2])
     }
 }

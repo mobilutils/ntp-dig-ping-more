@@ -631,8 +631,15 @@ class BulkActionsViewModelTest {
 
         val csv = viewModel.generateCsvContent(results)
         val lines = csv.lines()
-        assertEquals("cmdname,command,time,result", lines[0])
-        assertTrue(lines.any { it.startsWith("NOTE1,comment 'hello world',") && it.endsWith(",hello world") })
+        assertEquals(BulkCsvExporter.HEADER, lines[0])
+        assertEquals(3, lines.size)
+        val commentCols = lines[2].split(';')
+        assertEquals("NOTE1", commentCols[1])
+        assertEquals("comment", commentCols[2])
+        assertEquals("INFO", commentCols[8])
+        assertEquals("hello world", commentCols[11])
+        assertEquals("comment 'hello world'", commentCols[13])
+        assertEquals("hello world", commentCols[14])
     }
 
     @Test
@@ -653,7 +660,8 @@ class BulkActionsViewModelTest {
 
         val csvReport = viewModel.generateCsvContent(results)
         assertFalse(csvReport.contains("super-secret"))
-        assertTrue(csvReport.contains("Authorization: ••••••"))
+        assertFalse(csvReport.contains("••••••"))
+        assertTrue(csvReport.contains("Authorization: [REDACTED]"))
         assertTrue(csvReport.contains("X-Probe: ok"))
     }
 
@@ -756,5 +764,93 @@ class BulkActionsViewModelTest {
         coVerify { mockSettingsRepo.updateBulkActionsKeepScreenOn(false) }
 
         ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(vm)
+    }
+
+    @Test
+    fun `json output-as-csv writes 16-column CSV even when persisted default is false and post-run toggle does not pollute default`() = runTest {
+        val tempDir = java.nio.file.Files.createTempDirectory("bulk_vm_csv_test").toFile()
+        try {
+            val outFile = java.io.File(tempDir, "auto.csv")
+            val validJson = """{"output-file":"${outFile.absolutePath}","output-as-csv":true,"run":{"c1":"ping -c 1 1.1.1.1"}}"""
+            every { BulkConfigParser.parse(validJson) } returns BulkConfig(
+                outputFile = outFile.absolutePath,
+                commands = mapOf("c1" to "ping -c 1 1.1.1.1"),
+                outputAsCsv = true,
+            )
+            every { BulkConfigParser.validateOutputFile(outFile.absolutePath) } returns
+                BulkConfigParser.OutputFileValidationResult.Valid(outFile.absolutePath)
+
+            val mockRepo = mockk<BulkActionsRepository>(relaxed = true)
+            coEvery { mockRepo.executeSingleCommand(any(), any(), any()) } returns BulkCommandSuccess(
+                commandName = "c1",
+                command = "ping -c 1 1.1.1.1",
+                outputLines = listOf("0% packet loss"),
+                durationMs = 42L,
+            )
+            val mdmFlow = MutableStateFlow(ManagedConfig(bulkActionsJson = validJson, bulkActionsAutoRun = false))
+            val mockMdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+                every { configFlow } returns mdmFlow
+            }
+            val vm = BulkActionsViewModel(
+                context = mockk(relaxed = true),
+                repository = mockRepo,
+                managedConfigRepository = mockMdmRepo,
+            )
+            assertFalse(vm.persistedCsvDefault.value)
+
+            vm.setLoadMdmChecked(true)
+            assertTrue(vm.uiState.value.csvOutputEnabled)
+
+            vm.onRunClicked()
+            repeat(100) {
+                testDispatcher.scheduler.advanceUntilIdle()
+                if (!vm.uiState.value.isExecuting) return@repeat
+                Thread.sleep(20)
+            }
+
+            // Verify auto-saved file is 16-column CSV even though DataStore default is false
+            assertTrue("Expected auto-saved file to exist", outFile.exists())
+            val savedLines = outFile.readText(Charsets.UTF_8).lines()
+            assertEquals(BulkCsvExporter.HEADER, savedLines[0])
+            assertEquals(2, savedLines.size)
+
+            // Post-run toggle to TXT and back to CSV must NOT overwrite auto-saved file or lock default on
+            vm.toggleCsvOutput()
+            assertFalse(vm.uiState.value.csvOutputEnabled)
+            assertTrue(vm.buildCurrentExportContent().contains("BULK ACTIONS — OUTPUT REPORT"))
+            assertEquals(BulkCsvExporter.HEADER, outFile.readText(Charsets.UTF_8).lines()[0])
+
+            vm.toggleCsvOutput()
+            assertTrue(vm.uiState.value.csvOutputEnabled)
+            assertFalse("Re-enabling CSV on output-as-csv:true config must not lock persisted default", vm.persistedCsvDefault.value)
+
+            ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(vm)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `generateOutputContent includes CANCELLED row and sums durationMs across all outcomes`() {
+        val results = listOf(
+            BulkCommandSuccess("s1", "ping 1.1.1.1", listOf("ok"), durationMs = 100L),
+            BulkCommandWarning("w1", "checkcert soon.example.com", listOf("warn"), durationMs = 50L),
+            BulkCommandError("e1", "dig bad.invalid", "NXDOMAIN", durationMs = 25L),
+            BulkCommandTimeout("t1", "ntp slow.example.com", durationMs = 200L),
+            BulkCommandCancelled("x1", "sleep 60", durationMs = 15L),
+        )
+        val report = viewModel.generateOutputContent(results)
+        assertTrue(report.contains("Status: CANCELLED (15ms)"))
+        assertTrue(report.contains("⊘ CANCELLED"))
+        assertTrue("Expected total duration 390 ms across all outcomes", report.contains("     390 ms"))
+    }
+
+    @Test
+    fun `generateExportFileName uses bulk-actions prefix and matching extension`() {
+        val fixedTs = 1766217600000L
+        val csvName = BulkActionsViewModel.generateExportFileName(csv = true, nowMs = fixedTs)
+        val txtName = BulkActionsViewModel.generateExportFileName(csv = false, nowMs = fixedTs)
+        assertTrue(csvName.startsWith("bulk-actions-") && csvName.endsWith(".csv"))
+        assertTrue(txtName.startsWith("bulk-actions-") && txtName.endsWith(".txt"))
     }
 }

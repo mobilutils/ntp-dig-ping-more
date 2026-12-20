@@ -1,7 +1,10 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,6 +42,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.filled.CloseFullscreen
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.ExpandLess
@@ -48,6 +52,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.UploadFile
@@ -75,12 +80,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -113,7 +116,7 @@ fun BulkActionsScreen(
     val viewModel: BulkActionsViewModel = viewModel(factory = BulkActionsViewModel.factory(context))
     val uiState by viewModel.uiState.collectAsState()
     val currentUiState by rememberUpdatedState(uiState)
-    val csvOutputEnabled by viewModel.csvOutputEnabled.collectAsState()
+    val coroutineScope = rememberCoroutineScope()
     val view = LocalView.current
 
     val shouldKeepScreenOn = uiState.isExecuting && uiState.keepScreenOn
@@ -133,78 +136,10 @@ fun BulkActionsScreen(
             try {
                 val uri = android.net.Uri.parse(uriStr)
                 val fileName = uri.lastPathSegment ?: "config.json"
-                // Use the ViewModel's onLoadAndRun which reads + executes in one coroutine
                 if (autoRun) {
                     viewModel.onLoadAndRun(uri, fileName)
                 } else {
-                    // Just load the config without auto-running
-                    var json: String? = null
-                    var readError: String? = null
-                    withContext(Dispatchers.IO) {
-                        try {
-                            json = context.contentResolver.openInputStream(uri)?.readBytes()?.decodeToString()
-                        } catch (e: java.io.IOException) {
-                            readError = e.message ?: "Permission denied or file not found"
-                            json = ""
-                        }
-                    }
-                    if (json.isNullOrBlank()) {
-                        viewModel._uiState.value = viewModel._uiState.value.copy(
-                            configLoaded = false,
-                            configFileName = null,
-                            commandCount = 0,
-                            validationMessage = BulkActionsViewModel.ValidationMessage.Error(
-                                readError ?: "Failed to read config file: $fileName"
-                            ),
-                        )
-                        return@let
-                    }
-
-                    val config = try {
-                        BulkConfigParser.parse(json)
-                    } catch (e: IllegalArgumentException) {
-                        viewModel._uiState.value = viewModel._uiState.value.copy(
-                            configLoaded = false,
-                            configFileName = null,
-                            commandCount = 0,
-                            validationMessage = BulkActionsViewModel.ValidationMessage.Error("Failed to parse config: ${e.message}"),
-                        )
-                        return@let
-                    }
-
-                    val csvFromStore = viewModel.csvOutputEnabled.first()
-                    val outputFilePath = config.outputFile
-                    val (validatedOutputFile, validationMsg) = config.outputFile?.let { rawPath ->
-                        val validation = BulkConfigParser.validateOutputFile(rawPath)
-                        val msg = when (validation) {
-                            is BulkConfigParser.OutputFileValidationResult.Valid ->
-                                BulkActionsViewModel.ValidationMessage.Success("output-file: ${validation.path} is writable")
-                            is BulkConfigParser.OutputFileValidationResult.Invalid ->
-                                BulkActionsViewModel.ValidationMessage.Info(
-                                    "'$rawPath' is not writable. Use: ${validation.suggestedPath}"
-                                )
-                        }
-                        val resolvedPath = when (validation) {
-                            is BulkConfigParser.OutputFileValidationResult.Valid -> validation.path
-                            is BulkConfigParser.OutputFileValidationResult.Invalid -> validation.suggestedPath
-                        }
-                        resolvedPath to msg
-                    } ?: (null to null)
-
-                    viewModel._uiState.value = viewModel._uiState.value.copy(
-                        configLoaded = true,
-                        configFileName = fileName,
-                        configUri = uri.toString(),
-                        commandCount = config.commands.size,
-                        configTimeoutMs = config.timeoutMs,
-                        csvOutputEnabled = config.outputAsCsv || csvFromStore,
-                        validatedOutputFile = validatedOutputFile,
-                        outputFilePath = outputFilePath,
-                        validationMessage = validationMsg,
-                        results = emptyList(),
-                        progress = 0f,
-                        outputFileWritten = null,
-                    )
+                    viewModel.onFileSelected(uri, fileName)
                 }
             } catch (_: Exception) {
                 // Invalid URI — ignore, user can manually load
@@ -222,18 +157,58 @@ fun BulkActionsScreen(
         }
     }
 
-    // SAF launcher for output file
-    val outputLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/plain")
+    // Dual-MIME SAF launchers for CSV and TXT output
+    val csvOutputLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(BulkActionsViewModel.MIME_CSV)
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.writeFileViaSAF(uri, currentUiState.results)
+        }
+    }
+    val txtOutputLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(BulkActionsViewModel.MIME_TXT)
     ) { uri: Uri? ->
         if (uri != null) {
             viewModel.writeFileViaSAF(uri, currentUiState.results)
         }
     }
 
-    // Wire up launcher to ViewModel
-    LaunchedEffect(outputLauncher) {
-        viewModel.setOutputLauncher(outputLauncher)
+    val shareChooserTitle = stringResource(R.string.bulk_share_chooser_title)
+    val shareFailedMessage = stringResource(R.string.bulk_share_failed)
+    val copiedCsvMessage = stringResource(R.string.bulk_copied_csv)
+    val copiedTxtMessage = stringResource(R.string.bulk_copied_txt)
+
+    val launchWriteToFile: () -> Unit = {
+        val isCsv = currentUiState.csvOutputEnabled
+        val filename = BulkActionsViewModel.generateExportFileName(isCsv)
+        if (isCsv) {
+            csvOutputLauncher.launch(filename)
+        } else {
+            txtOutputLauncher.launch(filename)
+        }
+    }
+
+    val launchShareReport: () -> Unit = {
+        coroutineScope.launch {
+            runCatching {
+                val intent = viewModel.createShareIntent(shareChooserTitle)
+                context.startActivity(intent)
+            }.onFailure {
+                Toast.makeText(context, shareFailedMessage, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val copyReportToClipboard: () -> Unit = {
+        val isCsv = currentUiState.csvOutputEnabled
+        val content = viewModel.buildCurrentExportContent()
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("Bulk Actions Report", content))
+        Toast.makeText(
+            context,
+            if (isCsv) copiedCsvMessage else copiedTxtMessage,
+            Toast.LENGTH_SHORT,
+        ).show()
     }
 
     // Validation message display
@@ -289,7 +264,7 @@ fun BulkActionsScreen(
                     modifier = Modifier.size(24.dp),
                 )
                 Text(
-                    text = "Bulk Actions",
+                    text = stringResource(R.string.bulk_title),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                 )
@@ -367,23 +342,27 @@ fun BulkActionsScreen(
                 }
             }
 
-            // ── CSV Output Checkbox ──
+            // ── CSV Output Checkbox (toggleable before and after a run) ──
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp)
+                    .clickable(enabled = !uiState.isExecuting) {
+                        viewModel.toggleCsvOutput()
+                    },
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Checkbox(
-                    checked = csvOutputEnabled,
-                    onCheckedChange = { viewModel.toggleCsvOutput() },
+                    checked = uiState.csvOutputEnabled,
+                    onCheckedChange = { viewModel.setCsvOutputEnabled(it) },
+                    enabled = !uiState.isExecuting,
                     colors = CheckboxDefaults.colors(
                         checkedColor = MaterialTheme.colorScheme.primary,
                     ),
                 )
                 Text(
-                    text = "CSV output",
+                    text = stringResource(R.string.bulk_label_csv_output),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -403,23 +382,35 @@ fun BulkActionsScreen(
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
-                            text = if (uiState.configFileName != null) "Config loaded (${uiState.configFileName})" else "Config loaded",
+                            text = if (uiState.configFileName != null) {
+                                stringResource(R.string.bulk_config_loaded_with_name, uiState.configFileName!!)
+                            } else {
+                                stringResource(R.string.bulk_config_loaded_title)
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "${uiState.commandCount} command(s)",
+                            text = stringResource(R.string.bulk_config_commands_count, uiState.commandCount),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                         Spacer(Modifier.height(4.dp))
                         val (outputIcon, outputFileMessage, outputFileColor) = when (uiState.validationMessage) {
                             is BulkActionsViewModel.ValidationMessage.Success ->
-                                Triple(Icons.Filled.CheckCircle, "output-file: ${uiState.validatedOutputFile}", MaterialTheme.colorScheme.secondary)
+                                Triple(
+                                    Icons.Filled.CheckCircle,
+                                    stringResource(R.string.bulk_config_output_file_valid, uiState.validatedOutputFile.orEmpty()),
+                                    MaterialTheme.colorScheme.secondary,
+                                )
                             else ->
-                                Triple(Icons.Filled.Warning, "output-file: invalid (select one after run)", MaterialTheme.colorScheme.tertiary)
+                                Triple(
+                                    Icons.Filled.Warning,
+                                    stringResource(R.string.bulk_config_output_file_invalid),
+                                    MaterialTheme.colorScheme.tertiary,
+                                )
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -440,7 +431,7 @@ fun BulkActionsScreen(
                         uiState.configTimeoutMs?.let { timeoutMs ->
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "timeout: ${timeoutMs / 1000}s",
+                                text = stringResource(R.string.bulk_config_timeout, (timeoutMs / 1000).toInt()),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
@@ -535,10 +526,10 @@ fun BulkActionsScreen(
                     resultsExpanded = false,
                     onToggleExpand = { resultsExpanded = true },
                     onClear = viewModel::onClearResults,
-                    onWriteToFile = {
-                        val filename = "bulk-output-${System.currentTimeMillis()}.txt"
-                        outputLauncher.launch(filename)
-                    },
+                    onToggleCsvOutput = viewModel::setCsvOutputEnabled,
+                    onWriteToFile = launchWriteToFile,
+                    onShare = launchShareReport,
+                    onCopy = copyReportToClipboard,
                 )
             }
 
@@ -568,7 +559,7 @@ fun BulkActionsScreen(
                                 modifier = Modifier.size(20.dp),
                             )
                             Text(
-                                text = "Config error",
+                                text = stringResource(R.string.bulk_config_error_title),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
@@ -643,7 +634,7 @@ fun BulkActionsScreen(
                             modifier = Modifier.size(20.dp),
                         )
                         Text(
-                            text = "Failed to write output file. Check permissions or try saving to a different location.",
+                            text = stringResource(R.string.bulk_error_write_failed),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                         )
@@ -683,10 +674,10 @@ fun BulkActionsScreen(
                             viewModel.onClearResults()
                             resultsExpanded = false
                         },
-                        onWriteToFile = {
-                            val filename = "bulk-output-${System.currentTimeMillis()}.txt"
-                            outputLauncher.launch(filename)
-                        },
+                        onToggleCsvOutput = viewModel::setCsvOutputEnabled,
+                        onWriteToFile = launchWriteToFile,
+                        onShare = launchShareReport,
+                        onCopy = copyReportToClipboard,
                         modifier = Modifier.padding(16.dp),
                     )
                 }
@@ -738,7 +729,10 @@ private fun ResultsContent(
     resultsExpanded: Boolean,
     onToggleExpand: () -> Unit,
     onClear: () -> Unit,
+    onToggleCsvOutput: (Boolean) -> Unit,
     onWriteToFile: () -> Unit,
+    onShare: () -> Unit,
+    onCopy: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -753,7 +747,11 @@ private fun ResultsContent(
         ) {
             val actionCount = uiState.results.count { it !is BulkCommandComment }
             Text(
-                text = "Results (${uiState.results.count { it is BulkCommandSuccess }}/ $actionCount)",
+                text = stringResource(
+                    R.string.bulk_results_header,
+                    uiState.results.count { it is BulkCommandSuccess },
+                    actionCount,
+                ),
                 style = if (resultsExpanded) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -821,40 +819,102 @@ private fun ResultsContent(
             }
         }
 
-        // Write to file button
+        // Post-run export controls (visible on any completed/failed/cancelled run)
         AnimatedVisibility(
-            visible = uiState.results.any { it is BulkCommandSuccess },
+            visible = uiState.results.isNotEmpty() && !uiState.isExecuting,
             enter = fadeIn(tween(200)),
         ) {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(
-                    onClick = onWriteToFile,
-                    enabled = !uiState.isFileWriting,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.tertiary,
-                    ),
-                ) {
-                    if (uiState.isFileWriting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onTertiary,
+                if (resultsExpanded) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !uiState.isFileWriting) {
+                                onToggleCsvOutput(!uiState.csvOutputEnabled)
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Checkbox(
+                            checked = uiState.csvOutputEnabled,
+                            onCheckedChange = onToggleCsvOutput,
+                            enabled = !uiState.isFileWriting,
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = MaterialTheme.colorScheme.primary,
+                            ),
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.bulk_btn_writing))
-                    } else {
+                        Text(
+                            text = stringResource(R.string.bulk_label_csv_output),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = onWriteToFile,
+                        enabled = !uiState.isFileWriting,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.tertiary,
+                        ),
+                    ) {
+                        if (uiState.isFileWriting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onTertiary,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.bulk_btn_writing), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.UploadFile,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(
+                                    if (uiState.csvOutputEnabled) R.string.bulk_btn_write_csv else R.string.bulk_btn_write_txt
+                                ),
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onShare,
+                        enabled = !uiState.isFileWriting,
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
                         Icon(
-                            imageVector = Icons.Filled.UploadFile,
-                            contentDescription = null,
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = stringResource(R.string.bulk_btn_share),
                             modifier = Modifier.size(18.dp),
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.bulk_btn_write_to_file), fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.bulk_btn_share), maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onCopy,
+                        enabled = !uiState.isFileWriting,
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ContentCopy,
+                            contentDescription = stringResource(R.string.bulk_btn_copy),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.bulk_btn_copy), maxLines = 1)
                     }
                 }
             }
@@ -885,7 +945,7 @@ private fun ResultsContent(
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
-                        text = "File saved to: ${uiState.autoSavedPath}",
+                        text = stringResource(R.string.bulk_file_saved, uiState.autoSavedPath.orEmpty()),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                     )
@@ -1032,6 +1092,7 @@ private fun BulkComparisonTableCard(table: BulkComparisonTable) {
                         BulkComparisonStatus.CLOSED -> MaterialTheme.colorScheme.error
                         BulkComparisonStatus.ERROR -> MaterialTheme.colorScheme.error
                         BulkComparisonStatus.TIMEOUT -> MaterialTheme.colorScheme.tertiary
+                        BulkComparisonStatus.CANCELLED -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
                     Row(
                         modifier = Modifier.padding(vertical = 2.dp),
@@ -1081,6 +1142,8 @@ private fun ResultItem(result: BulkCommandResult, configTimeoutMs: Long? = null)
             Triple(Icons.Filled.Warning, stringResource(R.string.bulk_status_warning), MaterialTheme.colorScheme.tertiary)
         is BulkCommandComment ->
             Triple(Icons.AutoMirrored.Filled.Comment, stringResource(R.string.bulk_status_comment), MaterialTheme.colorScheme.onSurfaceVariant)
+        is BulkCommandCancelled ->
+            Triple(Icons.Filled.Close, stringResource(R.string.bulk_status_cancelled), MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
     Card(
@@ -1166,47 +1229,58 @@ private fun ResultItem(result: BulkCommandResult, configTimeoutMs: Long? = null)
             }
 
             // Output lines
-            if (result is BulkCommandSuccess) {
-                result.outputLines.forEach { line ->
+            when (result) {
+                is BulkCommandSuccess, is BulkCommandWarning, is BulkCommandClosed -> {
+                    val lines = when (result) {
+                        is BulkCommandSuccess -> result.outputLines
+                        is BulkCommandWarning -> result.outputLines
+                        is BulkCommandClosed -> result.outputLines
+                        else -> emptyList()
+                    }
+                    lines.forEach { line ->
+                        Text(
+                            text = line,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
+                    }
+                }
+                is BulkCommandError -> {
                     Text(
-                        text = line,
+                        text = result.errorMessage,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        ),
+                    )
+                }
+                is BulkCommandTimeout -> {
+                    val effectiveTimeoutMs = BulkConfigParser.extractCommandTimeout(result.command) ?: configTimeoutMs
+                    val timeoutSec = effectiveTimeoutMs?.let { "${it / 1000}s" }
+                        ?: stringResource(R.string.bulk_result_default_timeout)
+                    Text(
+                        text = stringResource(R.string.bulk_cmd_timed_out, timeoutSec),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontStyle = FontStyle.Italic,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                     )
                 }
-            } else if (result is BulkCommandError) {
-                Text(
-                    text = result.errorMessage,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                    ),
-                )
-            } else if (result is BulkCommandTimeout) {
-            } else if (result is BulkCommandComment) {
-            } else if (result is BulkCommandClosed) {
-                result.outputLines.forEach { line ->
+                is BulkCommandCancelled -> {
                     Text(
-                        text = line,
+                        text = stringResource(R.string.bulk_cmd_cancelled),
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
+                            fontStyle = FontStyle.Italic,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                     )
                 }
-                val timeoutSec = configTimeoutMs?.let { "${it / 1000}s" } ?: stringResource(R.string.bulk_result_default_timeout)
-                Text(
-                    text = stringResource(R.string.bulk_cmd_timed_out, timeoutSec),
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontStyle = FontStyle.Italic,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
-                )
+                is BulkCommandComment -> Unit
             }
         }
     }

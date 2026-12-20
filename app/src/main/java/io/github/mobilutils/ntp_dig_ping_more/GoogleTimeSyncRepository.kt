@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.SocketTimeoutException
 import java.net.URL
@@ -49,37 +50,44 @@ data class TimeSyncResult(
 
 sealed class GoogleTimeSyncResult {
     open val isProxyfied: Boolean = false
+    open val proxyTarget: String? = null
 
     data class Success(
         val data: TimeSyncResult,
         override val isProxyfied: Boolean = false,
+        override val proxyTarget: String? = null,
     ) : GoogleTimeSyncResult()
 
     data object NoNetwork : GoogleTimeSyncResult()
     data class Timeout(
         val host: String,
         override val isProxyfied: Boolean = false,
+        override val proxyTarget: String? = null,
     ) : GoogleTimeSyncResult()
 
     data class HttpError(
         val code: Int,
         val host: String,
         override val isProxyfied: Boolean = false,
+        override val proxyTarget: String? = null,
     ) : GoogleTimeSyncResult()
 
     data class ParseError(
         val message: String,
         override val isProxyfied: Boolean = false,
+        override val proxyTarget: String? = null,
     ) : GoogleTimeSyncResult()
 
     data class Error(
         val message: String,
         override val isProxyfied: Boolean = false,
+        override val proxyTarget: String? = null,
     ) : GoogleTimeSyncResult()
 
     data class ProxyError(
         val reason: String,
         override val isProxyfied: Boolean = true,
+        override val proxyTarget: String? = null,
     ) : GoogleTimeSyncResult()
 }
 
@@ -142,6 +150,7 @@ class GoogleTimeSyncRepository(
     ): GoogleTimeSyncResult = withContext(Dispatchers.IO) {
         var connection: HttpURLConnection? = null
         var usedProxy = false
+        var usedProxyTarget: String? = null
 
         try {
             // Check for cancellation before making the HTTP request
@@ -169,6 +178,11 @@ class GoogleTimeSyncRepository(
                 null
             }
             usedProxy = proxy != null && proxy.type() != Proxy.Type.DIRECT
+            usedProxyTarget = if (usedProxy) {
+                (proxy?.address() as? InetSocketAddress)?.let { "${it.hostString}:${it.port}" }
+            } else {
+                null
+            }
 
             // Check for cancellation before opening connection
             ensureActive()
@@ -188,7 +202,7 @@ class GoogleTimeSyncRepository(
             val responseCode = connection.responseCode
             if (responseCode != HttpURLConnection.HTTP_OK) {
                 AppLogger.w(LogCategory.TIME_SYNC, "TimeSync $url -> HTTP $responseCode (proxy=$usedProxy)")
-                return@withContext GoogleTimeSyncResult.HttpError(responseCode, url, isProxyfied = usedProxy)
+                return@withContext GoogleTimeSyncResult.HttpError(responseCode, url, isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
             }
 
             val rawBody = connection.inputStream.bufferedReader(Charsets.UTF_8).readText()
@@ -201,6 +215,7 @@ class GoogleTimeSyncRepository(
                 return@withContext GoogleTimeSyncResult.ParseError(
                     "Response body too short to contain XSSI prefix (got ${rawBody.length} chars)",
                     isProxyfied = usedProxy,
+                    proxyTarget = usedProxyTarget,
                 )
             }
             val jsonStr = rawBody.substring(XSSI_PREFIX_LEN).trim()
@@ -212,6 +227,7 @@ class GoogleTimeSyncRepository(
                 return@withContext GoogleTimeSyncResult.ParseError(
                     "Malformed JSON: ${e.localizedMessage}",
                     isProxyfied = usedProxy,
+                    proxyTarget = usedProxyTarget,
                 )
             }
 
@@ -219,6 +235,7 @@ class GoogleTimeSyncRepository(
                 return@withContext GoogleTimeSyncResult.ParseError(
                     "Missing field: current_time_millis",
                     isProxyfied = usedProxy,
+                    proxyTarget = usedProxyTarget,
                 )
             }
             val serverTimeMillis = json.getLong("current_time_millis")
@@ -245,36 +262,37 @@ class GoogleTimeSyncRepository(
                     correctedServerTimeMillis = correctedServerTime,
                     requestTimestamp          = t1,
                     responseTimestamp         = t4,
-                    resolvedIp                = resolvedIp,
+                    resolvedIp                = if (usedProxy) "via-proxy" else resolvedIp,
                 ),
                 isProxyfied = usedProxy,
+                proxyTarget = usedProxyTarget,
             )
 
         } catch (e: NoIpv6NetworkException) {
             AppLogger.e(LogCategory.TIME_SYNC, "TimeSync $url failed: ${e.message ?: "Device has no routable IPv6 address"}")
-            GoogleTimeSyncResult.Error(e.message ?: "Device has no routable IPv6 address", isProxyfied = usedProxy)
+            GoogleTimeSyncResult.Error(e.message ?: "Device has no routable IPv6 address", isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
 
         } catch (e: NoIpv4NetworkException) {
             AppLogger.e(LogCategory.TIME_SYNC, "TimeSync $url failed: ${e.message ?: "Device has no routable IPv4 address"}")
-            GoogleTimeSyncResult.Error(e.message ?: "Device has no routable IPv4 address", isProxyfied = usedProxy)
+            GoogleTimeSyncResult.Error(e.message ?: "Device has no routable IPv4 address", isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
 
         } catch (e: SocketTimeoutException) {
             AppLogger.w(LogCategory.TIME_SYNC, "TimeSync $url timed out")
-            GoogleTimeSyncResult.Timeout(url, isProxyfied = usedProxy)
+            GoogleTimeSyncResult.Timeout(url, isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
 
         } catch (e: NoAaaaRecordException) {
             val msg = e.message ?: "No AAAA record found for \"${e.host}\""
             AppLogger.e(LogCategory.TIME_SYNC, "TimeSync $url failed: $msg")
-            GoogleTimeSyncResult.Error(msg, isProxyfied = usedProxy)
+            GoogleTimeSyncResult.Error(msg, isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
 
         } catch (e: NoARecordException) {
             val msg = e.message ?: "No A record found for \"${e.host}\""
             AppLogger.e(LogCategory.TIME_SYNC, "TimeSync $url failed: $msg")
-            GoogleTimeSyncResult.Error(msg, isProxyfied = usedProxy)
+            GoogleTimeSyncResult.Error(msg, isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
 
         } catch (e: UnknownHostException) {
             AppLogger.e(LogCategory.TIME_SYNC, "TimeSync $url failed: Cannot resolve host \"$url\"")
-            GoogleTimeSyncResult.Error(e.message ?: "Cannot resolve host: $url", isProxyfied = usedProxy)
+            GoogleTimeSyncResult.Error(e.message ?: "Cannot resolve host: $url", isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
 
         } catch (e: IOException) {
             val msg = e.message.orEmpty()
@@ -286,12 +304,12 @@ class GoogleTimeSyncRepository(
                 GoogleTimeSyncResult.NoNetwork
             } else {
                 AppLogger.e(LogCategory.TIME_SYNC, "TimeSync $url I/O error", throwable = e)
-                GoogleTimeSyncResult.Error(e.localizedMessage ?: "Network error", isProxyfied = usedProxy)
+                GoogleTimeSyncResult.Error(e.localizedMessage ?: "Network error", isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
             }
 
         } catch (e: Exception) {
             AppLogger.e(LogCategory.TIME_SYNC, "TimeSync $url failed", throwable = e)
-            GoogleTimeSyncResult.Error(e.localizedMessage ?: "Unknown error", isProxyfied = usedProxy)
+            GoogleTimeSyncResult.Error(e.localizedMessage ?: "Unknown error", isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
 
         } finally {
             connection?.disconnect()

@@ -3,7 +3,7 @@
     "json": "{\n  \"output-file\": \"~/results.txt\",\n  \"run\": {\n    \"ping_google\": \"ping -c 2 google.com\"\n  }\n}",
     "headerFields": [
       { "field": "output-file", "summary": "Auto-save path (`~/` expands to app private dir)" },
-      { "field": "output-as-csv", "summary": "Boolean (`false` default; `\"true\"` / `true` for CSV; alias: `outputAsCsv`)" },
+      { "field": "output-as-csv", "summary": "Boolean (`false` default; `\"true\"` / `true` for 16-column `;`-delimited RFC-4180 CSV; alias: `outputAsCsv`)" },
       { "field": "timeout", "summary": "Default per-command timeout in seconds (`30` if absent or `<= 0`)" },
       { "field": "dns-server", "summary": "Custom DNS server IP literal with optional `:port` (brackets required for IPv6 port; rejects hostnames/FQDNs)" },
       { "field": "url-proxypac", "summary": "PAC script HTTP/HTTPS URL for `checkcert`, `curl`, `google-timesync` (exclusive with `file-proxypac`)" },
@@ -33,7 +33,7 @@
       ],
       "example": "ping -c 4 --ipv6 google.com",
       "ipv6": true,
-      "notes": "Standard ping flags before <host> are accepted."
+      "notes": "Standard ping flags before <host> are accepted. `ping6` alias implies `--ipv6`. Partial packet loss (0% < loss < 100%) yields `WARNING` (`PACKET_LOSS_PARTIAL`)."
     },
     {
       "keyword": "dig",
@@ -95,7 +95,7 @@
       ],
       "example": "checkcert -p 443 --ipv6 google.com",
       "ipv6": true,
-      "notes": "Uses batch PAC proxy when configured; expired/untrusted chain yields WARNING."
+      "notes": "Uses batch PAC proxy when configured; expired, untrusted, or expiring (<= 30 days) chain yields `WARNING`."
     },
     {
       "keyword": "curl",
@@ -139,7 +139,7 @@
       ],
       "example": "tracert -m 20 -t 30 google.com",
       "ipv6": true,
-      "notes": "Probes 1 ICMP packet per TTL hop."
+      "notes": "Probes 1 ICMP packet per TTL hop. Unreached destination within `maxHops` yields `WARNING` (`MAX_HOPS_UNREACHED`)."
     },
     {
       "keyword": "google-timesync",

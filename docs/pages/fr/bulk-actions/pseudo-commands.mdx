@@ -56,10 +56,10 @@ Les 9 commandes utilisant le DNS (**`ping`**, **`dig`**, **`ntp`**, **`port-scan
 - **Traces :** `ping`/`tracert` affichent `Resolved <host> -> <ip> via <server[:port]> (<source>)` ; `curl -v` affiche `* DNS server: <server[:port]> (<source>)` avant `* Host ... was resolved.`.
 - **Commandes non-DNS :** passer `--dns-server` à `device-info`, `sleep` ou `comment` échoue immédiatement avec `ERROR` (le texte entre guillemets dans un `comment` reste autorisé).
 
-### Repli shell brut (fallback)
+### Liste blanche sécurisée (`UNKNOWN_COMMAND`)
 
 <Callout type="warning">
-Tout mot-clé non reconnu est exécuté via le shell système brut. Le code de sortie est affiché dans la sortie mais **n'est pas** interprété — une commande shell qui échoue affiche tout de même `SUCCESS` tant qu'elle ne lève pas d'exception ni ne dépasse le timeout. Vérifiez toujours l'orthographe (par exemple `port-scan`, et non `portscan`).
+Tout mot-clé non reconnu est **rejeté immédiatement** sans lancer de shell système. Il retourne `ERROR` avec le code `UNKNOWN_COMMAND` et une suggestion en cas de faute de frappe (par exemple `portscan` / `nmap` → `port-scan`, `traceroute` → `tracert`, `https-cert` → `checkcert`, `devinfo` → `device-info`, `timesync` → `google-timesync`, `lanscan` → `lan-scan`, `echo` → `comment`). Les noms d'hôtes commençant par `-` sont également refusés (`INVALID_ARGS`) pour éviter toute injection d'option.
 </Callout>
 
 ---
@@ -78,7 +78,7 @@ Envoie des requêtes ICMP (ou ICMPv6 avec `--ipv6`) via le binaire `ping` / `pin
   - `--ipv6` — force la résolution `AAAA` / ICMPv6
   - Les autres options `ping` standards (`-s`, `-i`, `-W`, etc.) placées avant `<hôte>` sont acceptées.
 - **Exemple :** `ping -c 4 -t 10 --ipv6 google.com`
-- **Statuts :** `SUCCESS` (code retour 0), `ERROR` (échec, hôte inconnu ou absence d'IPv6), `TIMEOUT`.
+- **Statuts :** `SUCCESS` (code retour 0, 0 % de perte), `WARNING` (perte partielle `0 % < perte < 100 %`, `PACKET_LOSS_PARTIAL`), `ERROR` (100 % de perte, échec, hôte inconnu, hôte débutant par `-` ou absence d'IPv6/IPv4), `TIMEOUT`. L'alias `ping6` est redirigé ici et implique `--ipv6`.
 
 ### `dig`
 
@@ -144,7 +144,7 @@ Le mot-clé est strictement `port-scan` — il n'existe pas d'alias `portscan`.
   - `-t N` — surcharge du timeout de commande en secondes
   - `--ipv4` / `--ipv6` — force la résolution `A` / `AAAA`
 - **Exemple :** `checkcert -p 443 --ipv6 google.com`
-- **Statuts :** `SUCCESS` (chaîne valide et approuvée), `WARNING` (certificat expiré ou chaîne non approuvée), `ERROR` (pas de réseau, hôte non résolu, timeout, erreur proxy ou absence d'IPv6), `TIMEOUT`.
+- **Statuts :** `SUCCESS` (chaîne valide et approuvée > 30 jours), `WARNING` (certificat expiré, chaîne non approuvée ou expirant sous 30 jours `CERT_EXPIRING_SOON`), `ERROR` (pas de réseau, hôte non résolu, timeout, erreur proxy ou absence d'IPv6/IPv4), `TIMEOUT`.
 
 ### `curl`
 
@@ -196,7 +196,7 @@ Trace le chemin réseau vers un hôte via des pings ICMP à TTL croissant de `1`
   - `-t N` — surcharge du timeout de commande en secondes (définit aussi `maxHops` par rétrocompatibilité si `-m` est omis)
   - `--ipv4` / `--ipv6` — force la résolution `A` / `AAAA`
 - **Exemple :** `tracert -m 20 -t 30 google.com`
-- **Statuts :** `SUCCESS` (`COMPLETE`), `ERROR` (hôte manquant, `-m` invalide, hôte inconnu ou erreur), `TIMEOUT`.
+- **Statuts :** `SUCCESS` (`COMPLETE`, destination atteinte), `WARNING` (`MAX_HOPS_UNREACHED` si la destination n'est pas atteinte en `maxHops` sauts), `ERROR` (hôte manquant, `-m` invalide, hôte inconnu ou erreur), `TIMEOUT`.
 
 ### `google-timesync`
 
@@ -232,7 +232,7 @@ Met en pause l'exécution du lot pendant un nombre donné de secondes avant la c
   - Entier compris entre `1` et `3600` secondes. Au-delà de `3600`, la durée est bornée à `3600` ; en dessous de `1` ou non entier → `ERROR`.
   - Soumis au budget `"timeout"` de la configuration (par défaut **30 s**) : pour une pause supérieure à 30 s, augmentez `"timeout"` dans l'en-tête JSON sous peine de `TIMEOUT`.
 - **Exemple :** `sleep 5`
-- **Statuts :** `SUCCESS`, `TIMEOUT`, `CLOSED` (si arrêté manuellement), `ERROR` (durée invalide).
+- **Statuts :** `SUCCESS`, `TIMEOUT`, `CANCELLED` (si arrêté manuellement), `ERROR` (durée invalide).
 
 ### `comment`
 
@@ -262,16 +262,17 @@ Les commandes compatibles (`ntp`, `dig`, `ping`, `port-scan`, `checkcert`, `curl
 ## Légende des statuts de résultat
 
 {/* CANONICAL: link here, do not copy */}
-Chaque commande d'un lot se termine avec l'un de ces six statuts, représentés par des icônes dans l'interface et consignés dans les rapports texte et CSV :
+Chaque commande d'un lot se termine avec l'un de ces sept statuts, représentés par des icônes dans l'interface et consignés dans les rapports texte et CSV :
 
 | Statut | Icône & couleur | Signification |
 |---|---|---|
-| `SUCCESS` | Coche verte | La commande s'est terminée avec un résultat nominal (ou le fallback shell brut a terminé — voir l'avertissement ci-dessus). |
-| `WARNING` | Triangle orange | Exécution terminée avec avertissement (`checkcert` expiré ou non approuvé ; `curl` HTTP `≥ 400`, `-k` ou conflit `--secure` + `http://`). |
-| `ERROR` | Erreur rouge | Échec (paramètres invalides, erreur DNS, hôte inaccessible, option non supportée, erreur proxy ou absence d'IPv6). |
-| `TIMEOUT` | Croix orange | Délai maximal dépassé (`-t`/`-m`, `timeout` de config ou 30 s par défaut) ou interruption sur arrêt du lot. |
-| `CLOSED` | Triangle rouge | `port-scan` terminé sans aucun port ouvert, ou `sleep` annulé en cours d'attente. |
-| `COMMENT` | Bulle neutre | Annotation ajoutée via `comment` ; exclue du total d'actions. |
+| `SUCCESS` | Coche verte | La commande s'est terminée avec un résultat nominal (verdict CSV : `OK`). |
+| `WARNING` | Triangle orange | Exécution terminée avec avertissement (`checkcert` expiré, non approuvé ou expirant ≤ 30 jours ; `curl` HTTP `≥ 400`, `-k` ou conflit `--secure` + `http://` ; `dig` `NODATA` ; `ping` perte partielle ; `tracert` nombre maximal de sauts atteint). |
+| `ERROR` | Erreur rouge | Échec (paramètres invalides, `UNKNOWN_COMMAND`, erreur DNS, hôte inaccessible, option non supportée, erreur proxy ou absence d'IPv6/IPv4). |
+| `TIMEOUT` | Croix orange | Délai maximal dépassé (`-t`/`-m`, `timeout` de config ou 30 s par défaut). |
+| `CLOSED` | Triangle rouge | `port-scan` terminé sans aucun port ouvert (`ALL_PORTS_CLOSED`). |
+| `CANCELLED` | Croix neutre | Interrompue lorsque l'utilisateur a appuyé sur **Arrêter** (verdict et code CSV : `CANCELLED`). |
+| `COMMENT` | Bulle neutre | Annotation ajoutée via `comment` ; exclue du total d'actions (verdict CSV : `INFO`). |
 
 Les résultats affichent également un badge **`IPv6`** ou **`IPv4`** (`( IPv6 )` ou `( IPv4 )` dans le rapport texte) lorsque `--ipv6` ou `--ipv4` a forcé la résolution DNS d'un FQDN, et un badge **`PROXY`** (`( PROXYFIED )`) en cas de passage par un proxy PAC.
 

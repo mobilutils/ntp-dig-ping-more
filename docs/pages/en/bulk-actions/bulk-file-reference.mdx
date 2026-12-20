@@ -39,7 +39,7 @@ A Bulk Actions configuration describes an ordered batch of commands (`"run"`) al
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `output-file` | string | No | — | Path where results are automatically saved after execution. See [Output File Paths](#output-file-paths) for `~/` expansion and storage rules. |
-| `output-as-csv` | boolean (or `"true"` / `"false"`) | No | `false` | When `true`, writes results in CSV format instead of the plain-text summary report. The legacy camelCase key `outputAsCsv` is also accepted as a fallback (`output-as-csv` wins if both are present). Note: in the app UI, this flag is OR'd with the persisted **CSV output** toggle. |
+| `output-as-csv` | boolean (or `"true"` / `"false"`) | No | `false` | When `true`, writes results in the canonical 16-column `;`-delimited RFC-4180 CSV format (see [CSV Export Format](#csv-export-format)) instead of the plain-text summary report. Legacy camelCase key `outputAsCsv` is accepted as a fallback (`output-as-csv` wins if both are present). On config load, the UI starts with `config.outputAsCsv \|\| persistedDefault` without overwriting DataStore; users can toggle CSV/TXT post-run for manual **Write / Share / Copy** actions without altering an already auto-saved `output-file`. |
 | `timeout` | integer (seconds) | No | `30` | Default per-command timeout in seconds. Values `<= 0` fall back to `30` s. Overridden per command by inline `-t N` (or `-m N` / `--max-time N` on `curl`). |
 | `dns-server` | string | No | App Settings / system DNS | Optional custom DNS server IPv4/IPv6 literal with optional `:port` (`1–65535`, default `53`; brackets required for IPv6 port, e.g. `[2001:4860:4860::8888]:5353`). Hostnames/FQDNs and unsafe IPs (`0.0.0.0`, `::`, multicast, `255.255.255.255`) are rejected at parse time. Overridden per command by `--dns-server <spec>`. Strict failure with no system-DNS fallback. |
 | `url-proxypac` | string | No | — | HTTP/HTTPS URL of a PAC script used to route `checkcert`, `curl`, and `google-timesync` commands for this batch. **Mutually exclusive** with `file-proxypac`. |
@@ -71,7 +71,48 @@ Resolved per command from highest priority to lowest:
 | `~/subdir/filename` | `~/files/output.txt` | Nested path inside the app's private files directory: `/data/user/0/.../files/files/output.txt` |
 | `/abs/path/filename` | `/sdcard/Download/out.txt` | Absolute path on device storage (on Android 11+, scoped storage may block direct writes outside app-private storage; the UI warns and suggests a fallback path) |
 
-If `output-file` is omitted, results remain in memory and can still be exported manually via **Write to File** in the app UI.
+If `output-file` is omitted, results remain in memory and can still be exported manually via **Write CSV / Write TXT**, **Share**, or **Copy** in the app UI (available for any non-empty run, including failed or cancelled runs).
+
+---
+
+## CSV Export Format
+
+When CSV export is enabled (`"output-as-csv": true` or the **CSV output** checkbox), Bulk Actions emits a **UTF-8 (no BOM)**, **semicolon-delimited (`;`)** RFC-4180 file with `\n` row endings and strictly **1 physical line per command** (internal newlines in `tool_full_output` are encoded as literal `\n` inside quotes):
+
+```text
+time;step_name;tool;hostname;resolved_ip;port;protocol;network_type;result;error_states;time_to_run_ms;returned_string;tool_parameters;tool_command_invocation;tool_full_output;global_params
+```
+
+| # | Column | Content |
+|---|---|---|
+| 1 | `time` | Per-command start timestamp (`yyyy-MM-dd HH:mm:ss`, `Locale.US`) |
+| 2 | `step_name` | JSON `"run"` key / compiled workflow or preset step label |
+| 3 | `tool` | Canonical keyword (`ntp`, `dig`, `ping`, `port-scan`, `checkcert`, `curl`, `device-info`, `tracert`, `google-timesync`, `lan-scan`, `sleep`, `comment`) — `ping6` normalized to `ping`; attempted token on `UNKNOWN_COMMAND` |
+| 4 | `hostname` | Target host / FQDN / IP literal (bare host for URLs; subnet CIDR for `lan-scan`; `""` for local/control commands) |
+| 5 | `resolved_ip` | Actual IPv4/IPv6 contacted (`@server` / effective DNS server for `dig`; `via-proxy` when remote-resolved by proxy; `""` if unresolved/N/A) |
+| 6 | `port` | Effective TCP/UDP port (`123`, `53` or custom DNS `:port`, `443`, `80`, custom `-p`, or canonical `port-scan` spec; `""` for ICMP/local/control) |
+| 7 | `protocol` | `UDP`, `TCP`, `ICMP`, `ICMPv6`, `DNS/UDP`, `TLS`, `HTTP`, `HTTPS`, `ARP/ICMP`, or `LOCAL` |
+| 8 | `network_type` | Active Android transport at command start (`Wi-Fi`, `Cellular`, `Wi-Fi+VPN`, `Cellular+VPN`, `Ethernet`, `None`, `Other`, `Unknown`) |
+| 9 | `result` | 6 canonical verdicts: `OK`, `WARNING`, `CLOSED`, `ERROR`, `CANCELLED`, `INFO` |
+| 10 | `error_states` | Pipe-separated (`\|`) `UPPER_SNAKE_CASE` condition codes (`""` when `OK` or `INFO`) |
+| 11 | `time_to_run_ms` | Integer duration in milliseconds across **all** outcomes |
+| 12 | `returned_string` | Concise 1-line headline diagnostic summary or primary failure message |
+| 13 | `tool_parameters` | Effective redacted flags/options/path (includes explicit per-command `--dns-server <ip[:port]>` and `dig @<server>`) |
+| 14 | `tool_command_invocation` | Full redacted executed command string (post-`--preset` expansion) |
+| 15 | `tool_full_output` | Full redacted tool output (`curl` body capped at 2 KB), `\n`-joined onto 1 physical line |
+| 16 | `global_params` | Comma-separated active modifiers (`ipv6`, `ipv4`, `dns-server=<ip[:port]>` when inherited from batch or App Settings, `proxy=<target>`, `proxy-bypassed(--resolve)`, `log-proxy`, `timeout=<N>s`, `preset=<id>`) |
+
+### Safety & Redaction Guarantees
+- **100% ASCII redaction:** All columns are sanitized with `SensitiveHeaderHelper` using `[REDACTED]` (replacing UTF-8 bullets so Excel never shows mojibake).
+- **Spreadsheet formula guard:** Untrusted external values (`returned_string`, `tool_full_output`, and external `hostname` fields) beginning with `=`, `+`, `@`, `\t`, or `\r` are prefixed with `'`, while signed numeric offsets (`-5`) and CLI flags (`-c 4`) remain unchanged.
+- **Re-run & path-traversal safety:** `validateOutputFile()` validates already-existing writable files non-destructively (never deleting or diverting run #2) and blocks canonical traversal into protected app directories (`datastore`, `shared_prefs`, `databases`, `code_cache`, `no_backup`, `app-logs.log`, `proxypac-logs.txt`, `.running-tasks`).
+- **SAF & Share filenames:** Timestamped `bulk-actions-yyyyMMdd-HHmmss.csv` (`text/csv`) or `.txt` (`text/plain`). Explicit JSON `output-file` paths are preserved unchanged for ADB script compatibility.
+
+### Canonical `error_states` Taxonomy
+- **Warnings / Closed:** `CERT_EXPIRED`, `CERT_UNTRUSTED`, `CERT_EXPIRING_SOON`, `TLS_BYPASSED_INSECURE`, `SCHEME_CONFLICT_HTTP`, `NODATA`, `PACKET_LOSS_PARTIAL`, `MAX_HOPS_UNREACHED`, `ALL_PORTS_CLOSED`.
+- **Errors:** `NO_AAAA`, `NO_A`, `NXDOMAIN`, `DNS_SERVER_ERROR`, `DNS_TIMEOUT`, `DNS_FAILURE`, `NO_NETWORK`, `NO_WIFI`, `NO_IPV6_NETWORK`, `NO_IPV4_NETWORK`, `NETWORK_UNREACHABLE`, `HOST_UNREACHABLE`, `CONNECT_REFUSED`, `CONNECT_RESET`, `CONNECT_TIMEOUT`, `READ_TIMEOUT`, `COMMAND_TIMEOUT`, `PACKET_LOSS_100`, `PROXY_PAC_ERROR`, `PROXY_CONNECT_FAILED`, `CERT_HOSTNAME_MISMATCH`, `TLS_HANDSHAKE_FAILED`, `TOO_MANY_REDIRECTS`, `HTTP_<code>`, `PARSE_ERROR`, `UNKNOWN_COMMAND`, `INVALID_ARGS`, `PRESET_NOT_FOUND`, `EXECUTION_ERROR`.
+- **Cancellation:** `CANCELLED`.
+- Co-occurring conditions are joined with `|` (for example, `TLS_BYPASSED_INSECURE|HTTP_401` or `CERT_UNTRUSTED|CERT_EXPIRED`).
 
 ---
 
@@ -147,7 +188,7 @@ When loading a file, the parser rejects the config with an error banner (or exce
 - Both `"url-proxypac"` and `"file-proxypac"` are specified at the same time.
 - `"file-proxypac"` points to a file that does not exist or cannot be read by the app. (Copy the `.pac` file into the app's private directory via `adb shell run-as` or use the automation script, which stages it automatically.)
 
-For per-command runtime outcomes (`SUCCESS`, `WARNING`, `ERROR`, `TIMEOUT`, `CLOSED`, `COMMENT`), see the [Result Status Legend](/en/bulk-actions/pseudo-commands#result-status-legend).
+For per-command runtime outcomes (`SUCCESS`, `WARNING`, `ERROR`, `TIMEOUT`, `CLOSED`, `CANCELLED`, `COMMENT`), see the [Result Status Legend](/en/bulk-actions/pseudo-commands#result-status-legend).
 
 ---
 
