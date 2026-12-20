@@ -198,7 +198,7 @@ private fun contextualCategoriesFor(screen: AppScreen): Set<LogCategory> = when 
     AppScreen.Curl -> setOf(LogCategory.CURL, LogCategory.PROXY, LogCategory.DNS)
     AppScreen.BulkActions -> setOf(LogCategory.BULK, LogCategory.PROXY, LogCategory.DNS, LogCategory.MDM)
     AppScreen.ShowMdmConfigurations -> setOf(LogCategory.MDM)
-    AppScreen.Settings -> setOf(LogCategory.PROXY, LogCategory.MDM, LogCategory.APP)
+    AppScreen.Settings -> setOf(LogCategory.DNS, LogCategory.PROXY, LogCategory.MDM, LogCategory.APP)
     AppScreen.Presets -> setOf(LogCategory.MDM, LogCategory.APP)
     else -> emptySet()
 }
