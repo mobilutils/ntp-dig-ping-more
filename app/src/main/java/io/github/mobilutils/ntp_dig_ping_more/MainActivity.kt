@@ -20,6 +20,7 @@ import io.github.mobilutils.ntp_dig_ping_more.presets.rememberToolPresetModalSta
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyPacLogger
 import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage
 import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguageManager
+import io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -33,12 +34,14 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -106,12 +109,14 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -179,6 +184,37 @@ private val environmentBarScreens = setOf(
     AppScreen.Traceroute,
     AppScreen.Presets,
 )
+
+enum class SettingsSection {
+    NETWORK,
+    CUSTOM_DNS,
+    PROXY,
+}
+
+internal fun settingsRoute(section: SettingsSection? = null): String =
+    if (section == null) AppScreen.Settings.route else "${AppScreen.Settings.route}?section=${section.name}"
+
+internal fun parseSettingsSection(raw: String?): SettingsSection? =
+    raw?.let { value -> SettingsSection.entries.firstOrNull { it.name == value } }
+
+internal fun isProxyBadgeActive(proxyConfig: ProxyConfig): Boolean =
+    proxyConfig.enabled && proxyConfig.pacUrl.isNotBlank()
+
+internal fun isMoreToolsRoute(route: String?): Boolean =
+    route in listOf(
+        AppScreen.Traceroute.route,
+        AppScreen.PortScanner.route,
+        AppScreen.LanScanner.route,
+        AppScreen.GoogleTimeSync.route,
+        AppScreen.HttpsCert.route,
+        AppScreen.Curl.route,
+        AppScreen.DeviceInfo.route,
+        AppScreen.BulkActions.route,
+        AppScreen.ShowMdmConfigurations.route,
+        AppScreen.MoreTools.route,
+    ) || route?.startsWith(AppScreen.Settings.route) == true ||
+        route?.startsWith(AppScreen.Presets.route) == true ||
+        route?.startsWith(AppScreen.AppLogs.route) == true
 
 private fun appLogsRoute(category: LogCategory? = null): String =
     if (category == null) AppScreen.AppLogs.route else "${AppScreen.AppLogs.route}?category=${category.name}"
@@ -411,6 +447,7 @@ fun AppRoot(
     val currentScreen = allAppScreens.firstOrNull { screen ->
         currentDest?.hierarchy?.any {
             it.route == screen.route ||
+                (screen == AppScreen.Settings && it.route?.startsWith(AppScreen.Settings.route) == true) ||
                 (screen == AppScreen.AppLogs && it.route?.startsWith(AppScreen.AppLogs.route) == true) ||
                 (screen == AppScreen.Presets && it.route?.startsWith(AppScreen.Presets.route) == true)
         } == true
@@ -422,7 +459,7 @@ fun AppRoot(
         AppLogger.getInstance(File(context.applicationContext.filesDir, "app-logs.log"))
     }
     val proxyConfig by settingsRepository.proxyConfigFlow.collectAsState(
-        initial = io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig()
+        initial = ProxyConfig()
     )
     val ipv6DnsResolution by settingsRepository.ipv6DnsResolutionFlow.collectAsState(
         initial = false
@@ -487,6 +524,11 @@ fun AppRoot(
                     }
                 },
                 actions = {
+                    fun navigateToSettings(section: SettingsSection) {
+                        navController.navigate(settingsRoute(section)) {
+                            launchSingleTop = true
+                        }
+                    }
                     val isDnsUsingScreen = currentScreen in listOf(
                         AppScreen.NtpCheck,
                         AppScreen.DigTest,
@@ -502,11 +544,7 @@ fun AppRoot(
                     if (isDnsUsingScreen && activeCustomDnsSpec != null) {
                         DnsBadge(
                             dnsServer = activeCustomDnsSpec.displayString,
-                            onClick = {
-                                navController.navigate(AppScreen.Settings.route) {
-                                    launchSingleTop = true
-                                }
-                            },
+                            onClick = { navigateToSettings(SettingsSection.CUSTOM_DNS) },
                             modifier = Modifier.padding(end = 8.dp),
                         )
                     }
@@ -521,26 +559,27 @@ fun AppRoot(
                     )
                     if (isDnsFamilyTool && ipv6DnsResolution) {
                         Ipv6Badge(
+                            onClick = { navigateToSettings(SettingsSection.NETWORK) },
                             modifier = Modifier.padding(end = 8.dp),
                         )
                     } else if (isDnsFamilyTool && ipv4DnsResolution) {
                         Ipv4Badge(
+                            onClick = { navigateToSettings(SettingsSection.NETWORK) },
                             modifier = Modifier.padding(end = 8.dp),
                         )
                     }
-                    if (proxyConfig.enabled && currentScreen in listOf(
+                    if (isProxyBadgeActive(proxyConfig) && currentScreen in listOf(
                             AppScreen.GoogleTimeSync,
                             AppScreen.HttpsCert,
                             AppScreen.Curl,
                         )
                     ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_proxy),
-                            contentDescription = stringResource(R.string.cd_proxy_active),
-                            modifier = Modifier
-                                .padding(end = 12.dp)
-                                .size(24.dp),
+                        ProxyBadge(
+                            onClick = { navigateToSettings(SettingsSection.PROXY) },
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            size = 24.dp,
+                            contentDescriptionText = stringResource(R.string.cd_proxy_active),
+                            modifier = Modifier.padding(end = 8.dp),
                         )
                     }
                     if (showQuickPeekIcon) {
@@ -571,22 +610,7 @@ fun AppRoot(
             NavigationBar {
                 bottomNavItems.forEach { screen ->
                     val currentRoute = currentDest?.route
-                    val isMoreToolsSelected = screen == AppScreen.MoreTools && (
-                        currentRoute in listOf(
-                            AppScreen.Traceroute.route,
-                            AppScreen.PortScanner.route,
-                            AppScreen.LanScanner.route,
-                            AppScreen.GoogleTimeSync.route,
-                            AppScreen.HttpsCert.route,
-                            AppScreen.Curl.route,
-                            AppScreen.DeviceInfo.route,
-                            AppScreen.BulkActions.route,
-                            AppScreen.ShowMdmConfigurations.route,
-                            AppScreen.Settings.route,
-                            AppScreen.MoreTools.route,
-                        ) || currentRoute?.startsWith(AppScreen.Presets.route) == true ||
-                            currentRoute?.startsWith(AppScreen.AppLogs.route) == true
-                    )
+                    val isMoreToolsSelected = screen == AppScreen.MoreTools && isMoreToolsRoute(currentRoute)
                     val selected = currentDest?.hierarchy?.any { it.route == screen.route } == true || isMoreToolsSelected
                     NavigationBarItem(
                         icon = {
@@ -598,17 +622,44 @@ fun AppRoot(
                         label = { Text(stringResource(screen.labelResId)) },
                         selected = selected,
                         onClick = {
-                            if (selected) {
-                                // If clicking the already selected tab, act like a "pop to root" of that tab
-                                navController.popBackStack(screen.route, inclusive = false)
+                            val poppedToSelf = if (currentDest?.route == screen.route) {
+                                false
                             } else {
+                                navController.popBackStack(screen.route, inclusive = false)
+                            }
+                            if (selected) {
+                                // If clicking the already selected tab, act like a "pop to root" of that tab.
+                                // When navigated directly to a nested destination (e.g. Settings via a TopAppBar
+                                // badge) without screen.route on the back stack, fall back to navigating there
+                                // without saving the badge target onto the start tab's back stack.
+                                if (!poppedToSelf && currentDest?.route != screen.route) {
+                                    navController.navigate(screen.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = false
+                                        }
+                                        launchSingleTop = true
+                                    }
+                                }
+                            } else if (poppedToSelf) {
+                                // Already popped directly back to screen (e.g. NTP -> IPv6 badge -> Settings -> NTP,
+                                // or DIG -> DNS badge -> Settings -> DIG). Avoids NavController's saveState/restoreState
+                                // trap where popUpTo(startDestination) { saveState = true } + restoreState = true
+                                // saves Settings under startDestination and immediately re-restores it.
+                            } else {
+                                // Never save a direct More overlay (e.g. Settings opened via a TopAppBar badge)
+                                // onto another tab's saved back stack.
+                                val hasMoreOnBackStack = runCatching {
+                                    navController.getBackStackEntry(AppScreen.MoreTools.route)
+                                }.isSuccess
+                                val isDirectMoreOverlay = isMoreToolsRoute(currentRoute) &&
+                                    currentRoute != AppScreen.MoreTools.route &&
+                                    !hasMoreOnBackStack
                                 navController.navigate(screen.route) {
-                                    // Avoid building up a large back-stack
                                     popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
+                                        saveState = !isDirectMoreOverlay
                                     }
                                     launchSingleTop = true
-                                    restoreState = true
+                                    restoreState = screen != AppScreen.NtpCheck
                                 }
                             }
                         },
@@ -675,8 +726,19 @@ fun AppRoot(
             composable(AppScreen.DeviceInfo.route) {
                 DeviceInfoScreen()
             }
-            composable(AppScreen.Settings.route) {
+            composable(
+                route = "${AppScreen.Settings.route}?section={section}",
+                arguments = listOf(
+                    navArgument("section") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                ),
+            ) { backStackEntry ->
+                val initialSection = parseSettingsSection(backStackEntry.arguments?.getString("section"))
                 SettingsScreen(
+                    initialSection = initialSection,
                     onNavigateToLogs = { category ->
                         navController.navigate(appLogsRoute(category))
                     },
@@ -783,19 +845,40 @@ fun ObserveSnackbarEvents(events: Flow<UiText>, durationMs: Long? = null) {
 fun Ipv6Badge(
     modifier: Modifier = Modifier,
     contentDescriptionText: String = stringResource(R.string.cd_ipv6_active),
+    onClick: (() -> Unit)? = null,
 ) {
-    Surface(
-        modifier = modifier.semantics { contentDescription = contentDescriptionText },
-        shape = RoundedCornerShape(6.dp),
-        color = MaterialTheme.colorScheme.tertiaryContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.35f)),
-    ) {
-        Text(
-            text = stringResource(R.string.badge_ipv6),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onTertiaryContainer,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+    val badgeContent: @Composable (Modifier) -> Unit = { surfaceModifier ->
+        Surface(
+            modifier = surfaceModifier,
+            shape = RoundedCornerShape(6.dp),
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.35f)),
+        ) {
+            Text(
+                text = stringResource(R.string.badge_ipv6),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+    }
+    if (onClick != null) {
+        Box(
+            modifier = modifier
+                .heightIn(min = 36.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = contentDescriptionText
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            badgeContent(Modifier)
+        }
+    } else {
+        badgeContent(
+            modifier.semantics { contentDescription = contentDescriptionText },
         )
     }
 }
@@ -804,19 +887,40 @@ fun Ipv6Badge(
 fun Ipv4Badge(
     modifier: Modifier = Modifier,
     contentDescriptionText: String = stringResource(R.string.cd_ipv4_active),
+    onClick: (() -> Unit)? = null,
 ) {
-    Surface(
-        modifier = modifier.semantics { contentDescription = contentDescriptionText },
-        shape = RoundedCornerShape(6.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.35f)),
-    ) {
-        Text(
-            text = stringResource(R.string.badge_ipv4),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+    val badgeContent: @Composable (Modifier) -> Unit = { surfaceModifier ->
+        Surface(
+            modifier = surfaceModifier,
+            shape = RoundedCornerShape(6.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.35f)),
+        ) {
+            Text(
+                text = stringResource(R.string.badge_ipv4),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+    }
+    if (onClick != null) {
+        Box(
+            modifier = modifier
+                .heightIn(min = 36.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = contentDescriptionText
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            badgeContent(Modifier)
+        }
+    } else {
+        badgeContent(
+            modifier.semantics { contentDescription = contentDescriptionText },
         )
     }
 }
@@ -824,24 +928,42 @@ fun Ipv4Badge(
 @Composable
 fun DnsBadge(
     dnsServer: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val description = stringResource(R.string.cd_dns_active, dnsServer)
-    Surface(
-        modifier = modifier
-            .semantics { contentDescription = description }
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(6.dp),
-        color = MaterialTheme.colorScheme.primary,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.35f)),
-    ) {
-        Text(
-            text = stringResource(R.string.badge_dns),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+    val badgeContent: @Composable (Modifier) -> Unit = { surfaceModifier ->
+        Surface(
+            modifier = surfaceModifier,
+            shape = RoundedCornerShape(6.dp),
+            color = MaterialTheme.colorScheme.primary,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.35f)),
+        ) {
+            Text(
+                text = stringResource(R.string.badge_dns),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+    }
+    if (onClick != null) {
+        Box(
+            modifier = modifier
+                .heightIn(min = 36.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = description
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            badgeContent(Modifier)
+        }
+    } else {
+        badgeContent(
+            modifier.semantics { contentDescription = description },
         )
     }
 }
@@ -852,13 +974,35 @@ fun ProxyBadge(
     tint: Color = MaterialTheme.colorScheme.primary,
     size: Dp = 18.dp,
     contentDescriptionText: String = stringResource(R.string.cd_proxy_used),
+    onClick: (() -> Unit)? = null,
 ) {
-    Icon(
-        painter = painterResource(id = R.drawable.ic_proxy),
-        contentDescription = contentDescriptionText,
-        modifier = modifier.size(size),
-        tint = tint,
-    )
+    if (onClick != null) {
+        Box(
+            modifier = modifier
+                .heightIn(min = 36.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = contentDescriptionText
+                }
+                .padding(horizontal = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_proxy),
+                contentDescription = null,
+                modifier = Modifier.size(size),
+                tint = tint,
+            )
+        }
+    } else {
+        Icon(
+            painter = painterResource(id = R.drawable.ic_proxy),
+            contentDescription = contentDescriptionText,
+            modifier = modifier.size(size),
+            tint = tint,
+        )
+    }
 }
 
 @Composable
@@ -877,8 +1021,6 @@ fun HistoryContextBadges(
     ) {
         if (isIpv6) {
             Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
-        } else if (isForcedIpv4) {
-            Ipv4Badge(contentDescriptionText = stringResource(R.string.cd_ipv4_used))
         } else if (showIpv4) {
             Ipv4Badge(contentDescriptionText = stringResource(R.string.cd_ipv4_used))
         }

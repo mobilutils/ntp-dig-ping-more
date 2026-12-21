@@ -43,8 +43,8 @@ Effectuez un véritable échange TLS vers n'importe quel nom d'hôte et port (pa
 |---|---|
 | Hôte & port | Tout nom d'hôte ou IP et port TCP (par défaut `google.com:443`). |
 | Chaîne complète en cas d'échec | Pour les certificats **non approuvés** ou **expirés**, affiche la **chaîne complète** — feuille → intermédiaire(s) → racine — avec les marqueurs `[Feuille]`, `[Intermédiaire N]` et `[Racine]` même si la validation échoue. |
-| **Proxy PAC** (Paramètres) | Affiche l'IP résolue et supporte le tunneling SSL via `HTTP CONNECT` quand Proxy PAC est activé (icône `Proxy` affichée si un proxy est réellement utilisé). |
-| **IPv6 dns resolution** (Paramètres) | Badge `IPv6` en haut à droite, résolution `AAAA` explicite avec contournement des IP littérales et préservation du SNI (l'absence d'enregistrement `AAAA` échoue avec `No AAAA record found`, journalisé en `ERROR`) ; badge `IPv6` sur les cartes de résultat et l'historique. |
+| **Proxy PAC** (Paramètres) | Affiche l'IP résolue et supporte le tunneling SSL via `HTTP CONNECT` quand Proxy PAC est activé ; badge `Proxy` cliquable en haut à droite (si activé avec une source PAC non vide, ouvrant **Paramètres → Configuration proxy**) et icône `Proxy` non interactive sur les résultats/historique si un proxy est réellement utilisé. |
+| **IPv6 / IPv4 dns resolution** (Paramètres) | Badge cliquable `IPv6` ou `IPv4` en haut à droite (ouvrant **Paramètres → Configuration réseau**), résolution `AAAA` ou `A` explicite avec contournement des IP littérales et préservation du SNI (l'absence d'enregistrement `AAAA` échoue avec `No AAAA record found`, journalisé en `ERROR`) ; badge non interactif sur les cartes de résultat et l'historique. |
 | Historique | Persiste les 5 derniers hôtes entre redémarrages, en conservant côte à côte les variantes IPv4/IPv6 et Direct/Proxy. |
 
 ## Conseils & limites

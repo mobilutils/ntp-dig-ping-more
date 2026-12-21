@@ -12,8 +12,8 @@ The Settings screen is the **global configuration hub** for the app. It provides
 
 1. **Operation Timeout** — a numeric field (1–60 s, default 30 s) applied to all network-based tools
 2. **IPv6 dns resolution / IPv4 dns resolution** — mutually exclusive checkboxes under Network Configuration (`ipv6_dns_resolution`, `ipv4_dns_resolution`) that force FQDN resolution via explicit `AAAA` or `A` DNS records (leaving both unchecked uses standard system DNS via `InetAddress.getByName`) across NTP, Ping, Port Scan, Google Time Sync, HTTPS Cert, Curl, Traceroute, and Proxy PAC, with inline warnings when the active network lacks a routable address of that family
-3. **Custom DNS Configuration** — dedicated card directly above Proxy with an **Enable Custom DNS** switch (`dns_server_enabled`, upgrade-safe default `!dns_server.isNullOrBlank()`), optional single IPv4/IPv6 literal with optional port (`dns_server`, validated by `DnsServerSpec.parse`) that overrides system DNS across all commands via `dnsjava` `SimpleResolver.sendAsync` with strict failure and no system-DNS fallback, Quick-Pick chips (`1.0.0.1`, `8.8.8.8`, `45.11.45.11`), Clear (`×`), full-width **Test DNS Server** (persisting structured test result + `dns_last_tested` timestamp), and a tappable TopAppBar `DNS` badge across all 10 DNS-using screens when active
-4. **Proxy / PAC Configuration** — enable/disable proxy routing, choose PAC source (URL or local file), validate PAC syntax, toggle high-level PAC event logging (`proxy_logging_enabled`), jump to **App Logs** pre-filtered to `PROXY`, and test connectivity
+3. **Custom DNS Configuration** — dedicated card directly above Proxy with an **Enable Custom DNS** switch (`dns_server_enabled`, upgrade-safe default `!dns_server.isNullOrBlank()`), optional single IPv4/IPv6 literal with optional port (`dns_server`, validated by `DnsServerSpec.parse`) that overrides system DNS across all commands via `dnsjava` `SimpleResolver.sendAsync` with strict failure and no system-DNS fallback, Quick-Pick chips (`1.0.0.1`, `8.8.8.8`, `45.11.45.11`), Clear (`×`), full-width **Test DNS Server** (persisting structured test result + `dns_last_tested` timestamp), and a tappable TopAppBar `DNS` badge across all 10 DNS-using screens that routes to `settings?section=CUSTOM_DNS`
+4. **Proxy / PAC Configuration** — enable/disable proxy routing (full-row `.toggleable(..., role = Role.Switch)`), choose PAC source (URL or local file), validate PAC syntax, toggle high-level PAC event logging (`proxy_logging_enabled`, full-row `.toggleable(..., role = Role.Switch)` gated by `uiState.proxyEnabled`), jump to **App Logs** pre-filtered to `PROXY`, and test connectivity; TopAppBar `Proxy` badge shows only when `isProxyBadgeActive` (`enabled && pacUrl.isNotBlank()`) and routes to `settings?section=PROXY`
 5. **Diagnostics & Logging** — toggle persistent in-app logging (`app_logging_enabled`, default `true`), `DEBUG` verbosity (`app_verbose_logging_enabled`, default `false`), **Quick Log Peek** TopAppBar sheet mode (`Smart` / `Always` / `Off`), and same-PID `logcat` inclusion on export (`export_include_logcat`, default `true`), plus an **Open App Logs** button
 
 Supporting files across Settings, Logging, and Proxy:
@@ -641,7 +641,7 @@ OutlinedTextField(
 
 Contains multiple controls grouped vertically:
 
-1. **Enable Proxy toggle** — `Switch` + description label
+1. **Enable Proxy toggle** — full-row `.toggleable(..., role = Role.Switch)` wrapping the label and inner `Switch(onCheckedChange = null)`
 2. **PAC Source mode** — two `FilterChip` components (`URL` / `FILE`)
 3. **PAC URL/File input** — mode-aware `OutlinedTextField` with:
    - Dynamic label: "PAC URL" vs "PAC File"
@@ -649,9 +649,24 @@ Contains multiple controls grouped vertically:
    - Dynamic supporting text: context-aware help or validation error
    - Dynamic trailing icon: "Browse" `TextButton` (FILE mode only, when proxy enabled)
    - Dynamic keyboard: `KeyboardType.Uri` (URL mode) vs `KeyboardType.Text` (FILE mode)
-4. **Enable Proxy Logging toggle** — `Switch` (disabled when proxy is disabled) + **Proxy Logs** shortcut opening `AppLogs` filtered to `LogCategory.PROXY`
+4. **Enable Proxy Logging toggle** — full-row `.toggleable(..., enabled = uiState.proxyEnabled, role = Role.Switch)` wrapping the label and inner `Switch(onCheckedChange = null, enabled = uiState.proxyEnabled)` + **Proxy Logs** shortcut opening `AppLogs` filtered to `LogCategory.PROXY`
 5. **Test Proxy/PAC button** — full-width `Button` with loading state
 6. **Last test result** — monospaced text with timestamp (if ever tested)
+
+### TopAppBar Badge Redirects & One-Shot Auto-Scroll
+
+`SettingsScreen` accepts an optional `initialSection: SettingsSection? = null` populated by the internal `NavHost` route `settings?section={section}` (`MainActivity.kt`). Incoming query strings are parsed strictly via `parseSettingsSection` against `SettingsSection.entries` (closed-enum allowlist; invalid or null values default to `null`, opening at the top):
+
+| TopAppBar Badge | Route Target | Auto-Scroll Section | Active Condition |
+|---|---|---|---|
+| `IPv6` / `IPv4` | `settings?section=NETWORK` | **Network Configuration** | `ipv6DnsResolution` / `ipv4DnsResolution` on the 7 DNS-family tools |
+| `DNS` | `settings?section=CUSTOM_DNS` | **Custom DNS Configuration** | `activeCustomDnsSpec != null` on all 10 DNS-using screens |
+| `Proxy` (`ProxyBadge`) | `settings?section=PROXY` | **Proxy Configuration** | `isProxyBadgeActive(proxyConfig)` (`enabled && pacUrl.isNotBlank()`) on Google Time Sync, HTTPS Cert, and Curl |
+
+Implementation details:
+- Each target `SettingsSectionCard` records its vertical offset (`it.positionInParent().y.roundToInt()`) via `onGloballyPositioned` into a `mutableStateMapOf<SettingsSection, Int>()`.
+- `rememberSaveable(initialSection)` guards a one-shot `hasAutoScrolled` flag so `LaunchedEffect(initialSection, targetOffset)` calls `scrollState.animateScrollTo(targetOffset)` once on entry without re-firing on configuration changes or edits.
+- Clickable TopAppBar badges wrap their surface/icon in a `Box` with `heightIn(min = 36.dp)`, `clip(RoundedCornerShape(6.dp))`, `clickable(role = Role.Button, onClick = onClick)`, and merged `contentDescription` semantics (`cd_proxy_active` stays static with no `pacUrl` interpolation). Result Card and History Row badges pass `onClick = null` so history replay taps are never intercepted.
 
 ### Section 3: Diagnostics & Logging
 
@@ -714,10 +729,11 @@ Uses `MaterialTheme.colorScheme.secondary` as the container color to visually di
 @Composable
 private fun SettingsSectionCard(
     title: String,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
         ),

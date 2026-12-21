@@ -70,7 +70,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -1205,12 +1204,7 @@ private fun ResultItem(result: BulkCommandResult, configTimeoutMs: Long? = null)
                     }
                 }
                 if (result.isProxyfied) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_proxy),
-                        contentDescription = stringResource(R.string.cd_proxy_used),
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
+                    ProxyBadge(size = 16.dp)
                 }
             }
 

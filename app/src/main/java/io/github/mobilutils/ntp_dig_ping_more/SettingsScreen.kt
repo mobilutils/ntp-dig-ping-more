@@ -46,14 +46,19 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -70,6 +75,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Settings screen
@@ -93,6 +99,7 @@ import java.util.Locale
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
+    initialSection: SettingsSection? = null,
     onNavigateToLogs: (LogCategory?) -> Unit = {},
     onNavigateToPresets: () -> Unit = {},
 ) {
@@ -100,6 +107,17 @@ fun SettingsScreen(
     val viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(context))
     val uiState by viewModel.uiState.collectAsState()
     var showClearLogsConfirm by remember { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+    val sectionOffsets = remember { mutableStateMapOf<SettingsSection, Int>() }
+    var hasAutoScrolled by rememberSaveable(initialSection) { mutableStateOf(false) }
+
+    val targetOffset = initialSection?.let { sectionOffsets[it] }
+    LaunchedEffect(initialSection, targetOffset) {
+        if (initialSection != null && !hasAutoScrolled && targetOffset != null) {
+            hasAutoScrolled = true
+            scrollState.animateScrollTo(targetOffset)
+        }
+    }
 
       // SAF launcher for PAC file selection
     val pacFilePickerLauncher = rememberLauncherForActivityResult(
@@ -113,13 +131,21 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
              .fillMaxSize()
-             .verticalScroll(rememberScrollState())
+             .verticalScroll(scrollState)
              .padding(horizontal = 16.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
      ) {
 
           // ── Network Configuration section ─────────────────────────────────────
-        SettingsSectionCard(title = stringResource(R.string.settings_section_network)) {
+        SettingsSectionCard(
+            title = stringResource(R.string.settings_section_network),
+            modifier = Modifier.onGloballyPositioned { coordinates ->
+                val y = coordinates.positionInParent().y.roundToInt()
+                if (sectionOffsets[SettingsSection.NETWORK] != y) {
+                    sectionOffsets[SettingsSection.NETWORK] = y
+                }
+            },
+        ) {
 
               // Timeout field
             OutlinedTextField(
@@ -239,7 +265,15 @@ fun SettingsScreen(
          }
 
           // ── Custom DNS Configuration section ────────────────────────────────
-        SettingsSectionCard(title = stringResource(R.string.settings_section_custom_dns)) {
+        SettingsSectionCard(
+            title = stringResource(R.string.settings_section_custom_dns),
+            modifier = Modifier.onGloballyPositioned { coordinates ->
+                val y = coordinates.positionInParent().y.roundToInt()
+                if (sectionOffsets[SettingsSection.CUSTOM_DNS] != y) {
+                    sectionOffsets[SettingsSection.CUSTOM_DNS] = y
+                }
+            },
+        ) {
 
             // Enable/disable toggle (full-row accessible switch)
             Row(
@@ -421,11 +455,25 @@ fun SettingsScreen(
          }
 
           // ── Proxy Configuration section ───────────────────────────────────────
-        SettingsSectionCard(title = stringResource(R.string.settings_section_proxy)) {
+        SettingsSectionCard(
+            title = stringResource(R.string.settings_section_proxy),
+            modifier = Modifier.onGloballyPositioned { coordinates ->
+                val y = coordinates.positionInParent().y.roundToInt()
+                if (sectionOffsets[SettingsSection.PROXY] != y) {
+                    sectionOffsets[SettingsSection.PROXY] = y
+                }
+            },
+        ) {
 
-              // Enable/disable toggle
+              // Enable/disable toggle (full-row accessible switch)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = uiState.proxyEnabled,
+                        role = Role.Switch,
+                        onValueChange = viewModel::onProxyEnabledChange,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
              ) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -442,7 +490,7 @@ fun SettingsScreen(
                   }
                 Switch(
                     checked = uiState.proxyEnabled,
-                    onCheckedChange = viewModel::onProxyEnabledChange,
+                    onCheckedChange = null,
                  )
              }
 
@@ -548,9 +596,16 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(8.dp))
 
-              // ── Proxy logging toggle ──────────────────────────────────────────
+              // ── Proxy logging toggle (full-row accessible switch) ─────────────
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = uiState.proxyLoggingEnabled,
+                        enabled = uiState.proxyEnabled,
+                        role = Role.Switch,
+                        onValueChange = viewModel::onProxyLoggingEnabledChange,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
              ) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -567,7 +622,7 @@ fun SettingsScreen(
                   }
                 Switch(
                     checked = uiState.proxyLoggingEnabled,
-                    onCheckedChange = viewModel::onProxyLoggingEnabledChange,
+                    onCheckedChange = null,
                     enabled = uiState.proxyEnabled,
                  )
              }
@@ -920,10 +975,11 @@ fun SettingsScreen(
 @Composable
 private fun SettingsSectionCard(
     title: String,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
           ),

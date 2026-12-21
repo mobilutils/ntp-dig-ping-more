@@ -31,8 +31,8 @@ Query Google's HTTP time endpoint (`http://clients2.google.com/time/1/current`),
 | Setting / Feature | Behavior |
 |---|---|
 | Custom host | Defaults to `clients2.google.com` and displays the resolved IP address. |
-| **Proxy PAC** (Settings) | Supports optional proxy routing when Proxy PAC is enabled; shows a `Proxy` icon on result cards and history entries when routed via a proxy. |
-| **IPv6 dns resolution** (Settings) | Shows a top-right `IPv6` badge, performs explicit `AAAA` lookup with literal-IP bypass, and stamps `IPv6` on result cards and history entries (keeping variants side-by-side). |
+| **Proxy PAC** (Settings) | Supports optional proxy routing when Proxy PAC is enabled; shows a tappable top-right `Proxy` badge (when enabled with a non-blank PAC source) that opens **Settings → Proxy Configuration**, plus a non-interactive `Proxy` icon on result cards and history entries when routed via a proxy. |
+| **IPv6 / IPv4 dns resolution** (Settings) | Shows a tappable top-right `IPv6` or `IPv4` badge (opening **Settings → Network Configuration**), performs explicit `AAAA` or `A` lookup with literal-IP bypass, and stamps non-interactive badges on result cards and history entries (keeping variants side-by-side). |
 | State persistence | Idle / Loading / Success / Error states survive screen rotation and configuration changes. |
 
 ## Tips & Limits
