@@ -193,7 +193,7 @@ bottomNavItems.forEach { screen ->
 
 1. `isMoreToolsSelected` is `true` when:
    - The screen being rendered is `MoreTools`, **AND**
-   - The current destination route starts with one of the overflow routes (`settings`, `presets`, `app_logs`, `bulk_actions`, `show_mdm_configurations`, `traceroute`, `port_scanner`, `lan_scanner`, `google_time_sync`, `https_cert`, `curl`, `device_info`, or `more_tools` — matched with prefix check for `app_logs?category=...`)
+   - The current destination route matches one of the overflow routes (`bulk_actions`, `show_mdm_configurations`, `traceroute`, `port_scanner`, `lan_scanner`, `google_time_sync`, `https_cert`, `curl`, `device_info`, or `more_tools`, or starts with `settings`, `presets`, or `app_logs` to handle optional query parameters like `settings?section=...` and `app_logs?category=...`)
 
 2. `selected` is `true` when:
    - The screen's route is in the current navigation **hierarchy** (standard selection), **OR**
@@ -206,8 +206,18 @@ bottomNavItems.forEach { screen ->
 ```kotlin
 onClick = {
     if (selected) {
-        // If clicking the already selected tab, act like a "pop to root" of that tab
-        navController.popBackStack(screen.route, inclusive = false)
+        // If clicking the already selected tab, act like a "pop to root" of that tab.
+        // When navigated directly to a nested destination (e.g. Settings via a TopAppBar
+        // badge) without screen.route on the back stack, fall back to navigating there.
+        val popped = navController.popBackStack(screen.route, inclusive = false)
+        if (!popped && currentDest?.route != screen.route) {
+            navController.navigate(screen.route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+            }
+        }
     } else {
         navController.navigate(screen.route) {
             popUpTo(navController.graph.findStartDestination().id) {
@@ -456,11 +466,16 @@ The More tools list is ordered by **usage frequency and importance**:
 
 ## Top App Bar Integration
 
-The top app bar in `AppRoot()` dynamically shows the **current screen's icon and label**:
+The top app bar in `AppRoot()` dynamically shows the **current screen's icon and label**, active network status badges (all tappable shortcuts to **Settings**), and the Quick Log Peek action:
 
 ```kotlin
 val currentScreen = allAppScreens.firstOrNull { screen ->
-    currentDest?.hierarchy?.any { it.route == screen.route } == true
+    currentDest?.hierarchy?.any {
+        it.route == screen.route ||
+            (screen == AppScreen.Settings && it.route?.startsWith(AppScreen.Settings.route) == true) ||
+            (screen == AppScreen.AppLogs && it.route?.startsWith(AppScreen.AppLogs.route) == true) ||
+            (screen == AppScreen.Presets && it.route?.startsWith(AppScreen.Presets.route) == true)
+    } == true
 } ?: AppScreen.NtpCheck
 
 TopAppBar(
@@ -475,17 +490,29 @@ TopAppBar(
             Text(currentScreen.label, fontWeight = FontWeight.SemiBold)
         }
     },
-    // ...
+    actions = {
+        fun navigateToSettings(section: SettingsSection) {
+            navController.navigate(settingsRoute(section)) {
+                launchSingleTop = true
+            }
+        }
+        // DnsBadge (10 DNS-using screens) -> SettingsSection.CUSTOM_DNS
+        // Ipv6Badge / Ipv4Badge (7 DNS-family tools) -> SettingsSection.NETWORK
+        // ProxyBadge (GoogleTimeSync, HttpsCert, Curl; enabled && pacUrl.isNotBlank()) -> SettingsSection.PROXY
+        // Quick Log Peek IconButton -> opens QuickLogsBottomSheet
+    },
 )
 ```
 
 **How it works:**
 - `currentDest` is derived from `navController.currentBackStackEntryAsState()`
-- `allAppScreens.firstOrNull { ... }` finds the first `AppScreen` whose route is in the current navigation hierarchy
-- If no match is found (e.g., on app startup before the first navigation completes), it defaults to `AppScreen.NtpCheck`
-- The matched screen's `icon` and `label` are displayed in the top app bar
-
-This means the top app bar **changes dynamically** as the user navigates — tapping "Settings" in the More menu changes the top bar from "More" to "Settings" with the Settings icon.
+- `allAppScreens.firstOrNull { ... }` matches exact routes as well as prefix routes (`settings?section=...`, `app_logs?category=...`, `presets?...`), defaulting to `AppScreen.NtpCheck`
+- Active status badges render conditionally in `actions` with bounded `RoundedCornerShape(6.dp)` ripples, `Role.Button` semantics, and `heightIn(min = 36.dp)` hit targets:
+  - `DnsBadge` on all 10 DNS-using screens when `activeCustomDnsSpec != null` -> `settings?section=CUSTOM_DNS`
+  - `Ipv6Badge` / `Ipv4Badge` on the 7 DNS-family tools -> `settings?section=NETWORK`
+  - `ProxyBadge` (`R.drawable.ic_proxy`) on Google Time Sync, HTTPS Cert, and Curl when `isProxyBadgeActive(proxyConfig)` (`enabled && pacUrl.isNotBlank()`) -> `settings?section=PROXY`
+- Quick Log Peek renders alongside active badges according to `quickLogPeekMode` (`Smart`, `Always`, `Off`), opening `QuickLogsBottomSheet`
+- Because tapping a TopAppBar badge from a primary tab (`NTP`, `DIG`, `Ping`) navigates directly to `settings?section=...` without `more_tools` on the back stack, `MoreTools` remains highlighted via `isMoreToolsSelected`, and tapping the `...More` tab falls back to navigating to `more_tools` when `popBackStack("more_tools", inclusive = false)` returns `false` (while system **Back** still returns directly to the previous tool screen)
 
 ---
 

@@ -30,7 +30,7 @@ Trace the network path to any hostname or IP address hop by hop, streaming inter
 |---|---|
 | **Max hops** | Optional hop limit (`1–255`, default `30` when left blank). Also saved in history (displayed as `(-m <N>)` when non-default) and in Traceroute presets (`maxHops`). |
 | Probing method | Implemented via `ping -c 1 -t <TTL>` probing (or `ping6` / `ping -6` when **IPv6 dns resolution** is enabled), up to the configured max hops (`30` by default), bounded by the global **Timeout** in Settings. |
-| **IPv6 dns resolution** (Settings) | Shows a top-right `IPv6` badge and uses `AAAA`-only FQDN lookup (failing with `No AAAA record found` logged as `ERROR` when missing); stamps an `IPv6` badge on the output card and history entries. |
+| **IPv6 / IPv4 dns resolution** (Settings) | Shows a tappable top-right `IPv6` or `IPv4` badge (opening **Settings → Network Configuration**) and uses `AAAA`-only or `A`-only FQDN lookup (failing with `No AAAA record found` logged as `ERROR` when missing); stamps a non-interactive badge on the output card and history entries. |
 | History & outcomes | Displays the resolved target IP and persists the last 5 traced hosts across restarts (IPv4 and IPv6 side-by-side). Icons: ✅ destination reached · 🤷‍♂️ some hops replied · ❌ no hop replied. |
 
 ## Tips & Limits

@@ -43,8 +43,8 @@ Perform a real TLS handshake against any hostname and port (defaults to `google.
 |---|---|
 | Host & port | Any hostname or IP and TCP port (defaults to `google.com:443`). |
 | Full chain on failure | For **untrusted** or **expired** certificates, displays the **full chain** — leaf → intermediate(s) → root — with `[Leaf]`, `[Intermediate N]`, and `[Root]` markers even when trust validation fails. |
-| **Proxy PAC** (Settings) | Displays the resolved IP address and supports SSL tunneling through `HTTP CONNECT` when Proxy PAC is enabled (`Proxy` icon shown when actually routed through a proxy). |
-| **IPv6 dns resolution** (Settings) | Shows a top-right `IPv6` badge, performs explicit `AAAA` lookup with literal-IP bypass and SNI preservation (missing `AAAA` fails with `No AAAA record found`, logged as `ERROR`), and stamps `IPv6` on result cards and history entries. |
+| **Proxy PAC** (Settings) | Displays the resolved IP address and supports SSL tunneling through `HTTP CONNECT` when Proxy PAC is enabled; shows a tappable top-right `Proxy` badge (when enabled with a non-blank PAC source) that opens **Settings → Proxy Configuration**, and a non-interactive `Proxy` icon on results/history when routed through a proxy. |
+| **IPv6 / IPv4 dns resolution** (Settings) | Shows a tappable top-right `IPv6` or `IPv4` badge (opening **Settings → Network Configuration**), performs explicit `AAAA` or `A` lookup with literal-IP bypass and SNI preservation (missing `AAAA` fails with `No AAAA record found`, logged as `ERROR`), and stamps non-interactive badges on result cards and history entries. |
 | History | Keeps the last 5 inspected hosts across restarts, storing IPv4/IPv6 and Direct/Proxy variants side-by-side. |
 
 ## Tips & Limits
