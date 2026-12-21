@@ -200,6 +200,22 @@ internal fun parseSettingsSection(raw: String?): SettingsSection? =
 internal fun isProxyBadgeActive(proxyConfig: ProxyConfig): Boolean =
     proxyConfig.enabled && proxyConfig.pacUrl.isNotBlank()
 
+internal fun isMoreToolsRoute(route: String?): Boolean =
+    route in listOf(
+        AppScreen.Traceroute.route,
+        AppScreen.PortScanner.route,
+        AppScreen.LanScanner.route,
+        AppScreen.GoogleTimeSync.route,
+        AppScreen.HttpsCert.route,
+        AppScreen.Curl.route,
+        AppScreen.DeviceInfo.route,
+        AppScreen.BulkActions.route,
+        AppScreen.ShowMdmConfigurations.route,
+        AppScreen.MoreTools.route,
+    ) || route?.startsWith(AppScreen.Settings.route) == true ||
+        route?.startsWith(AppScreen.Presets.route) == true ||
+        route?.startsWith(AppScreen.AppLogs.route) == true
+
 private fun appLogsRoute(category: LogCategory? = null): String =
     if (category == null) AppScreen.AppLogs.route else "${AppScreen.AppLogs.route}?category=${category.name}"
 
@@ -594,22 +610,7 @@ fun AppRoot(
             NavigationBar {
                 bottomNavItems.forEach { screen ->
                     val currentRoute = currentDest?.route
-                    val isMoreToolsSelected = screen == AppScreen.MoreTools && (
-                        currentRoute in listOf(
-                            AppScreen.Traceroute.route,
-                            AppScreen.PortScanner.route,
-                            AppScreen.LanScanner.route,
-                            AppScreen.GoogleTimeSync.route,
-                            AppScreen.HttpsCert.route,
-                            AppScreen.Curl.route,
-                            AppScreen.DeviceInfo.route,
-                            AppScreen.BulkActions.route,
-                            AppScreen.ShowMdmConfigurations.route,
-                            AppScreen.MoreTools.route,
-                        ) || currentRoute?.startsWith(AppScreen.Settings.route) == true ||
-                            currentRoute?.startsWith(AppScreen.Presets.route) == true ||
-                            currentRoute?.startsWith(AppScreen.AppLogs.route) == true
-                    )
+                    val isMoreToolsSelected = screen == AppScreen.MoreTools && isMoreToolsRoute(currentRoute)
                     val selected = currentDest?.hierarchy?.any { it.route == screen.route } == true || isMoreToolsSelected
                     NavigationBarItem(
                         icon = {
@@ -621,27 +622,44 @@ fun AppRoot(
                         label = { Text(stringResource(screen.labelResId)) },
                         selected = selected,
                         onClick = {
+                            val poppedToSelf = if (currentDest?.route == screen.route) {
+                                false
+                            } else {
+                                navController.popBackStack(screen.route, inclusive = false)
+                            }
                             if (selected) {
                                 // If clicking the already selected tab, act like a "pop to root" of that tab.
                                 // When navigated directly to a nested destination (e.g. Settings via a TopAppBar
-                                // badge) without screen.route on the back stack, fall back to navigating there.
-                                val popped = navController.popBackStack(screen.route, inclusive = false)
-                                if (!popped && currentDest?.route != screen.route) {
+                                // badge) without screen.route on the back stack, fall back to navigating there
+                                // without saving the badge target onto the start tab's back stack.
+                                if (!poppedToSelf && currentDest?.route != screen.route) {
                                     navController.navigate(screen.route) {
                                         popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
+                                            saveState = false
                                         }
                                         launchSingleTop = true
                                     }
                                 }
+                            } else if (poppedToSelf) {
+                                // Already popped directly back to screen (e.g. NTP -> IPv6 badge -> Settings -> NTP,
+                                // or DIG -> DNS badge -> Settings -> DIG). Avoids NavController's saveState/restoreState
+                                // trap where popUpTo(startDestination) { saveState = true } + restoreState = true
+                                // saves Settings under startDestination and immediately re-restores it.
                             } else {
+                                // Never save a direct More overlay (e.g. Settings opened via a TopAppBar badge)
+                                // onto another tab's saved back stack.
+                                val hasMoreOnBackStack = runCatching {
+                                    navController.getBackStackEntry(AppScreen.MoreTools.route)
+                                }.isSuccess
+                                val isDirectMoreOverlay = isMoreToolsRoute(currentRoute) &&
+                                    currentRoute != AppScreen.MoreTools.route &&
+                                    !hasMoreOnBackStack
                                 navController.navigate(screen.route) {
-                                    // Avoid building up a large back-stack
                                     popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
+                                        saveState = !isDirectMoreOverlay
                                     }
                                     launchSingleTop = true
-                                    restoreState = true
+                                    restoreState = screen != AppScreen.NtpCheck
                                 }
                             }
                         },

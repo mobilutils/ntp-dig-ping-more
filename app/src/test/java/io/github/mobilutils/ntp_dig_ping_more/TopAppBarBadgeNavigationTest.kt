@@ -47,4 +47,18 @@ class TopAppBarBadgeNavigationTest {
         assertTrue(isProxyBadgeActive(ProxyConfig(enabled = true, pacUrl = "http://proxy.corp.com/proxy.pac")))
         assertTrue(isProxyBadgeActive(ProxyConfig(enabled = true, pacUrl = "/data/user/0/app/files/saved-pac.pac")))
     }
+
+    @Test
+    fun isMoreToolsRoute_matchesMoreDestinationsAndParameterizedRoutes() {
+        assertTrue(isMoreToolsRoute(AppScreen.MoreTools.route))
+        assertTrue(isMoreToolsRoute(AppScreen.Settings.route))
+        assertTrue(isMoreToolsRoute("${AppScreen.Settings.route}?section={section}"))
+        assertTrue(isMoreToolsRoute("${AppScreen.Presets.route}?tab={tab}"))
+        assertTrue(isMoreToolsRoute("${AppScreen.AppLogs.route}?category={category}"))
+        assertTrue(isMoreToolsRoute(AppScreen.GoogleTimeSync.route))
+        assertFalse(isMoreToolsRoute(AppScreen.NtpCheck.route))
+        assertFalse(isMoreToolsRoute(AppScreen.DigTest.route))
+        assertFalse(isMoreToolsRoute(AppScreen.Ping.route))
+        assertFalse(isMoreToolsRoute(null))
+    }
 }

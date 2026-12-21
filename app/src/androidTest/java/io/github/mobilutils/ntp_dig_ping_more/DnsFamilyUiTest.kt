@@ -185,6 +185,100 @@ class DnsFamilyUiTest {
     }
 
     @Test
+    fun appRoot_tappingIpv6Badge_thenNtpThenDigThenNtp_neverStuckInSettings() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val settingsRepo = SettingsRepository(context)
+        runBlocking {
+            settingsRepo.updateIpv6DnsResolution(true)
+        }
+
+        composeRule.setContent {
+            NtpDigPingMoreTheme {
+                AppRoot()
+            }
+        }
+
+        val ipv6Cd = context.getString(R.string.cd_ipv6_active)
+        val ntpLabel = context.getString(R.string.nav_ntp_check)
+        val digLabel = context.getString(R.string.nav_dig_test)
+        val ntpButton = context.getString(R.string.ntp_btn_check)
+        val digButton = context.getString(R.string.dig_btn_run)
+        val networkSection = context.getString(R.string.settings_section_network)
+
+        // Start on NTP and tap the IPv6 TopAppBar badge -> Settings
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(hasContentDescription(ipv6Cd)).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithContentDescription(ipv6Cd).assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(networkSection).assertIsDisplayed()
+
+        // Tap NTP -> must return to NTP (not stay stuck in Settings)
+        composeRule.onNode(hasText(ntpLabel) and hasClickAction()).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(ntpButton).assertIsDisplayed()
+        composeRule.onNodeWithText(networkSection).assertDoesNotExist()
+
+        // Tap DIG -> opens DIG
+        composeRule.onNode(hasText(digLabel) and hasClickAction()).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(digButton).assertIsDisplayed()
+
+        // Tap NTP again -> must return to NTP (must NOT restore Settings)
+        composeRule.onNode(hasText(ntpLabel) and hasClickAction()).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(ntpButton).assertIsDisplayed()
+        composeRule.onNodeWithText(networkSection).assertDoesNotExist()
+    }
+
+    @Test
+    fun appRoot_tappingDnsBadgeFromDig_thenDigAndNtp_navigatesCleanly() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val settingsRepo = SettingsRepository(context)
+        runBlocking {
+            settingsRepo.updateDnsServerEnabled(true)
+            settingsRepo.updateDnsServer("1.0.0.1")
+        }
+
+        composeRule.setContent {
+            NtpDigPingMoreTheme {
+                AppRoot()
+            }
+        }
+
+        val dnsCd = context.getString(R.string.cd_dns_active, "1.0.0.1")
+        val ntpLabel = context.getString(R.string.nav_ntp_check)
+        val digLabel = context.getString(R.string.nav_dig_test)
+        val ntpButton = context.getString(R.string.ntp_btn_check)
+        val digButton = context.getString(R.string.dig_btn_run)
+        val customDnsSection = context.getString(R.string.settings_section_custom_dns)
+
+        // Navigate to DIG and tap the DNS TopAppBar badge -> Settings
+        composeRule.onNode(hasText(digLabel) and hasClickAction()).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(digButton).assertIsDisplayed()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(hasContentDescription(dnsCd)).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithContentDescription(dnsCd).assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(customDnsSection).assertIsDisplayed()
+
+        // Tap DIG -> must return to DIG (not stay stuck in Settings)
+        composeRule.onNode(hasText(digLabel) and hasClickAction()).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(digButton).assertIsDisplayed()
+        composeRule.onNodeWithText(customDnsSection).assertDoesNotExist()
+
+        // Tap NTP -> must show NTP (not Settings)
+        composeRule.onNode(hasText(ntpLabel) and hasClickAction()).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(ntpButton).assertIsDisplayed()
+        composeRule.onNodeWithText(customDnsSection).assertDoesNotExist()
+    }
+
+    @Test
     fun appRoot_tappingIpv4Badge_navigatesToSettings() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val settingsRepo = SettingsRepository(context)
