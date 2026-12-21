@@ -12,7 +12,7 @@ The Settings screen is the **global configuration hub** for the app. It provides
 
 1. **Operation Timeout** — a numeric field (1–60 s, default 30 s) applied to all network-based tools
 2. **IPv6 dns resolution / IPv4 dns resolution** — mutually exclusive checkboxes under Network Configuration (`ipv6_dns_resolution`, `ipv4_dns_resolution`) that force FQDN resolution via explicit `AAAA` or `A` DNS records (leaving both unchecked uses standard system DNS via `InetAddress.getByName`) across NTP, Ping, Port Scan, Google Time Sync, HTTPS Cert, Curl, Traceroute, and Proxy PAC, with inline warnings when the active network lacks a routable address of that family
-3. **Custom DNS Server** — optional single IPv4/IPv6 literal with optional port (`dns_server`, validated by `DnsServerSpec.parse`) that overrides system DNS across all commands via `dnsjava` `SimpleResolver.sendAsync` with strict failure and no system-DNS fallback, Quick-Pick chips (`1.0.0.1`, `8.8.8.8`, `45.11.45.11`), Clear (`×`), **Test DNS Server**, and a tappable TopAppBar `DNS` badge across all 10 DNS-using screens
+3. **Custom DNS Configuration** — dedicated card directly above Proxy with an **Enable Custom DNS** switch (`dns_server_enabled`, upgrade-safe default `!dns_server.isNullOrBlank()`), optional single IPv4/IPv6 literal with optional port (`dns_server`, validated by `DnsServerSpec.parse`) that overrides system DNS across all commands via `dnsjava` `SimpleResolver.sendAsync` with strict failure and no system-DNS fallback, Quick-Pick chips (`1.0.0.1`, `8.8.8.8`, `45.11.45.11`), Clear (`×`), full-width **Test DNS Server** (persisting structured test result + `dns_last_tested` timestamp), and a tappable TopAppBar `DNS` badge across all 10 DNS-using screens when active
 4. **Proxy / PAC Configuration** — enable/disable proxy routing, choose PAC source (URL or local file), validate PAC syntax, toggle high-level PAC event logging (`proxy_logging_enabled`), jump to **App Logs** pre-filtered to `PROXY`, and test connectivity
 5. **Diagnostics & Logging** — toggle persistent in-app logging (`app_logging_enabled`, default `true`), `DEBUG` verbosity (`app_verbose_logging_enabled`, default `false`), **Quick Log Peek** TopAppBar sheet mode (`Smart` / `Always` / `Off`), and same-PID `logcat` inclusion on export (`export_include_logcat`, default `true`), plus an **Open App Logs** button
 
@@ -21,9 +21,10 @@ Supporting files across Settings, Logging, and Proxy:
 | File | Role |
 |---|---|
 | `SettingsViewModel.kt` | State management — timeout, IPv6 DNS check, Proxy/PAC, and Diagnostics & Logging preferences |
-| `SettingsScreen.kt` | UI — three `SettingsSectionCard` groups (**Network**, **Proxy**, **Diagnostics & Logging**) |
-| `SettingsRepository.kt` | DataStore wrapper — timeout, IPv6, proxy config, and logging preference flows |
+| `SettingsScreen.kt` | UI — `SettingsSectionCard` groups (**Network**, **Custom DNS**, **Proxy**, **Diagnostics & Logging**, **Bulk Actions**, **Presets**, **General / Language**) |
+| `SettingsRepository.kt` | DataStore wrapper — timeout, IPv6/IPv4, custom DNS (`customDnsConfigFlow` / `effectiveDnsServerFlow`), proxy config, and logging preference flows |
 | `SettingsDataStore.kt` | Key definitions (`SettingsKeys`) + `DataStore<Preferences>` singleton |
+| `CustomDnsConfig.kt` | Data class carrying custom DNS toggle, server, and persisted test state |
 | `ProxyConfig.kt` | Data class carrying proxy configuration state |
 | `proxy/ProxyPacLogger.kt` | Thread-safe adapter bridging Proxy PAC events into `AppLogger` (`LogCategory.PROXY`) |
 | `proxy/ProxyResolver.kt` | PAC fetch/evaluate/cache, proxy resolution, connectivity test |
@@ -55,7 +56,14 @@ object SettingsKeys {
     // IPv6 / IPv4 DNS resolution (mutually exclusive)
     val IPV6_DNS_RESOLUTION      = booleanPreferencesKey("ipv6_dns_resolution")
     val IPV4_DNS_RESOLUTION      = booleanPreferencesKey("ipv4_dns_resolution")
+    // Custom DNS Server
+    val DNS_SERVER_ENABLED       = booleanPreferencesKey("dns_server_enabled")
     val DNS_SERVER               = stringPreferencesKey("dns_server")
+    val DNS_LAST_TESTED          = longPreferencesKey("dns_last_tested")
+    val DNS_LAST_TEST_SUCCESS    = booleanPreferencesKey("dns_last_test_success")
+    val DNS_LAST_TEST_LATENCY_MS = longPreferencesKey("dns_last_test_latency_ms")
+    val DNS_LAST_TEST_RCODE      = stringPreferencesKey("dns_last_test_rcode")
+    val DNS_LAST_TEST_ERROR      = stringPreferencesKey("dns_last_test_error")
 
     // Proxy / PAC
     val PROXY_ENABLED            = booleanPreferencesKey("proxy_enabled")

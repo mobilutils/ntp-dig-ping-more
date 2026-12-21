@@ -243,6 +243,7 @@
     <!-- Settings screen                                                -->
     <!-- ══════════════════════════════════════════════════════════════ -->
     <string name="settings_section_network">Network Configuration</string>
+    <string name="settings_section_custom_dns">Custom DNS Configuration</string>
     <string name="settings_section_proxy">Proxy Configuration</string>
     <string name="settings_label_timeout">Operation Timeout (seconds)</string>
     <string name="settings_timeout_hint">Applies to total duration of scans/requests.</string>
@@ -253,16 +254,20 @@
     <string name="settings_ipv4_dns_resolution_label">IPv4 dns resolution</string>
     <string name="settings_ipv4_dns_resolution_desc">Force FQDN resolution via A records</string>
     <string name="settings_ipv4_no_device_ipv4_warning">Warning: No routable IPv4 address detected on the active network. IPv4 connections may fail.</string>
+    <string name="settings_dns_enable_label">Enable Custom DNS</string>
+    <string name="settings_dns_enable_desc">Override system DNS with a custom resolver IP</string>
     <string name="settings_dns_server_label">Custom DNS Server</string>
     <string name="settings_dns_server_placeholder">e.g. 1.0.0.1, 8.8.8.8:5353, or 2001:4860:4860::8888</string>
     <string name="settings_dns_server_hint">Overrides system DNS for all commands. Leave blank for system DNS.</string>
+    <string name="settings_dns_server_hint_disabled">Custom DNS is disabled — using system DNS.</string>
     <string name="settings_dns_server_error">Enter a valid IPv4 or IPv6 literal with optional :port (brackets required for IPv6 port). Hostnames and unsafe IPs are not allowed.</string>
-    <string name="settings_dns_server_cd_clear">Reset to system DNS</string>
+    <string name="settings_dns_server_cd_clear">Clear DNS server</string>
     <string name="settings_dns_server_quick_picks">Quick pick:</string>
     <string name="settings_dns_server_btn_test">Test DNS Server</string>
     <string name="settings_dns_server_btn_testing">Testing…</string>
     <string name="settings_dns_test_success">Reachable in %1$d ms (%2$s)</string>
     <string name="settings_dns_test_failed">Failed: %1$s</string>
+    <string name="settings_dns_last_tested">Last tested: %1$s</string>
     <string name="settings_proxy_enable_label">Enable Proxy</string>
     <string name="settings_proxy_enable_desc">Route traffic through a PAC-resolved proxy</string>
     <string name="settings_proxy_pac_mode_url">URL</string>
@@ -422,6 +427,7 @@
     <string name="mdm_section_port_scanner">Port Scanner</string>
     <string name="mdm_section_https_cert">HTTPS Certificate Inspector</string>
     <string name="mdm_section_network">Settings — Network</string>
+    <string name="mdm_section_custom_dns">Settings — Custom DNS</string>
     <string name="mdm_section_proxy">Settings — Proxy PAC</string>
     <string name="mdm_section_bulk_actions">Bulk Actions (Zero-Touch Provisioning)</string>
     <string name="mdm_section_presets">Managed Presets</string>
@@ -453,6 +459,7 @@
     <string name="mdm_https_cert_port_title">HTTPS Cert Default Port</string>
     <string name="mdm_ipv6_dns_resolution_title">IPv6 DNS Resolution</string>
     <string name="mdm_ipv4_dns_resolution_title">IPv4 DNS Resolution</string>
+    <string name="mdm_dns_server_enabled_title">Enable Custom DNS Server</string>
     <string name="mdm_dns_server_title">Custom DNS Server</string>
     <string name="mdm_proxy_enabled_title">Enable Proxy PAC</string>
     <string name="mdm_proxy_pac_url_title">Proxy PAC URL</string>

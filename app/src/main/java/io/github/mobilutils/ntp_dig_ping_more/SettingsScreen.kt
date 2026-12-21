@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -54,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -234,9 +236,40 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
+         }
 
-            Spacer(Modifier.height(16.dp))
-            HorizontalDivider()
+          // ── Custom DNS Configuration section ────────────────────────────────
+        SettingsSectionCard(title = stringResource(R.string.settings_section_custom_dns)) {
+
+            // Enable/disable toggle (full-row accessible switch)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = uiState.dnsServerEnabled,
+                        role = Role.Switch,
+                        onValueChange = viewModel::onDnsServerEnabledChange,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_dns_enable_label),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_dns_enable_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = uiState.dnsServerEnabled,
+                    onCheckedChange = null,
+                )
+            }
+
             Spacer(Modifier.height(16.dp))
 
             // Custom DNS Server field (IP[:port] or [IPv6]:port)
@@ -254,9 +287,10 @@ fun SettingsScreen(
                 label = { Text(stringResource(R.string.settings_dns_server_label)) },
                 placeholder = { Text(stringResource(R.string.settings_dns_server_placeholder)) },
                 singleLine = true,
-                isError = uiState.dnsServerError != null,
+                enabled = uiState.dnsServerEnabled,
+                isError = uiState.dnsServerEnabled && uiState.dnsServerError != null,
                 trailingIcon = {
-                    if (uiState.dnsServerInput.isNotEmpty()) {
+                    if (uiState.dnsServerEnabled && uiState.dnsServerInput.isNotEmpty()) {
                         IconButton(onClick = viewModel::onClearDnsServer) {
                             Icon(
                                 imageVector = Icons.Filled.Clear,
@@ -267,16 +301,25 @@ fun SettingsScreen(
                 },
                 supportingText = {
                     val errorRes = uiState.dnsServerError
-                    if (errorRes != null) {
-                        Text(
-                            text = stringResource(errorRes),
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    } else {
-                        Text(
-                            text = stringResource(R.string.settings_dns_server_hint),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    when {
+                        !uiState.dnsServerEnabled -> {
+                            Text(
+                                text = stringResource(R.string.settings_dns_server_hint_disabled),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        errorRes != null -> {
+                            Text(
+                                text = stringResource(errorRes),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        else -> {
+                            Text(
+                                text = stringResource(R.string.settings_dns_server_hint),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 },
             )
@@ -299,6 +342,7 @@ fun SettingsScreen(
                     val selected = uiState.dnsServerInput.trim() == presetIp
                     FilterChip(
                         selected = selected,
+                        enabled = uiState.dnsServerEnabled,
                         onClick = { viewModel.onDnsServerQuickPick(presetIp) },
                         label = {
                             Text(
@@ -314,33 +358,35 @@ fun SettingsScreen(
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(12.dp))
 
-            // Test DNS Server button + inline result
-            Row(
+            // Test DNS Server button (strict parity with Test Proxy/PAC)
+            Button(
+                onClick = viewModel::onTestDnsServer,
+                enabled = uiState.dnsServerEnabled && isDnsServerValid && !uiState.isTestingDns,
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.secondary,
+                ),
             ) {
-                OutlinedButton(
-                    onClick = viewModel::onTestDnsServer,
-                    enabled = isDnsServerValid && !uiState.isTestingDns,
-                ) {
-                    if (uiState.isTestingDns) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.settings_dns_server_btn_testing))
-                    } else {
-                        Text(stringResource(R.string.settings_dns_server_btn_test))
-                    }
+                if (uiState.isTestingDns) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onSecondary,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.settings_dns_server_btn_testing))
+                } else {
+                    Text(
+                        text = stringResource(R.string.settings_dns_server_btn_test),
+                        fontWeight = FontWeight.Medium,
+                    )
                 }
             }
 
             uiState.dnsTestResult?.let { result ->
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(12.dp))
                 Text(
                     text = if (result.success) {
                         stringResource(
@@ -354,13 +400,23 @@ fun SettingsScreen(
                             result.errorDetail ?: result.rcode ?: "Unknown error",
                         )
                     },
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     color = if (result.success) {
                         MaterialTheme.colorScheme.secondary
                     } else {
                         MaterialTheme.colorScheme.error
                     },
                 )
+
+                if (uiState.dnsLastTested > 0L) {
+                    val formatted = SimpleDateFormat("yyyy/MM/dd HH:mm:ss", Locale.getDefault())
+                        .format(Date(uiState.dnsLastTested))
+                    Text(
+                        text = stringResource(R.string.settings_dns_last_tested, formatted),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
          }
 
@@ -399,6 +455,7 @@ fun SettingsScreen(
              ) {
                 FilterChip(
                     selected = uiState.pacSourceMode == PacSourceMode.URL,
+                    enabled = uiState.proxyEnabled,
                     onClick = { viewModel.onPacSourceModeChange(PacSourceMode.URL) },
                     label = { Text(stringResource(R.string.settings_proxy_pac_mode_url)) },
                     colors = FilterChipDefaults.filterChipColors(
@@ -409,6 +466,7 @@ fun SettingsScreen(
 
                 FilterChip(
                     selected = uiState.pacSourceMode == PacSourceMode.FILE,
+                    enabled = uiState.proxyEnabled,
                     onClick = { viewModel.onPacSourceModeChange(PacSourceMode.FILE) },
                     label = { Text(stringResource(R.string.settings_proxy_pac_mode_file)) },
                     colors = FilterChipDefaults.filterChipColors(

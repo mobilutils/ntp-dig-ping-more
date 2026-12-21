@@ -97,7 +97,7 @@ L'Application stocke une quantité limitée d'informations **localement sur votr
 | Type de Donnée | Mécanisme de Stockage | Rétention | Exemples |
 |---|---|---|---|
 | **Historique des Requêtes de Diagnostic** | Preferences DataStore (par écran) | Jusqu'à 5–10 entrées les plus récentes par outil ; persiste jusqu'à suppression manuelle ou désinstallation de l'Application | Derniers serveurs NTP interrogés, derniers noms de domaine DNS, dernières cibles ping, dernières plages de scan de ports |
-| **Paramètres et Configuration** | Preferences DataStore (global) | Persiste jusqu'à réinitialisation manuelle ou désinstallation de l'Application | Valeur de délai d'attente, option IPv6 DNS, état/URL du Proxy PAC, options de journalisation App Logs, mode Aperçu rapide, inclusion logcat |
+| **Paramètres et Configuration** | Preferences DataStore (global) | Persiste jusqu'à réinitialisation manuelle ou désinstallation de l'Application | Valeur de délai d'attente, options IPv6/IPv4 DNS, état/serveur/dernier test du DNS personnalisé, état/URL du Proxy PAC, options de journalisation App Logs, mode Aperçu rapide, inclusion logcat |
 | **Journaux de Diagnostic Internes** | Fichier privé de l'application (`filesDir/app-logs.log`) | Plafond glissant des 2 000 dernières entrées (~8 Ko max/entrée) ; supprimés via **Effacer** ou désinstallation | Événements de diagnostic structurés (`NTP`, `DNS`, `HTTPS_CERT`, `CURL`, `PROXY`, `MDM`, traces de crashs) ; en-têtes/jetons sensibles automatiquement masqués |
 | **Configurations Actions en Lote** | Stockage partagé de l'appareil (emplacement défini par l'utilisateur) | Jusqu'à suppression manuelle des fichiers JSON de configuration | Fichiers JSON contenant des lots de commandes de diagnostic pour la fonctionnalité Actions en Lote |
 
@@ -170,7 +170,7 @@ L'Application inclut une fonctionnalité optionnelle **Proxy PAC (Proxy Auto-Con
    - Vidiez les données de l'Application dans les paramètres Android (`Paramètres → Applications → NTP DIG PING MORE → Stockage → Effacer les Données`)
    - Désinstalliez l'Application
    - Supprimiez manuellement les entrées d'historique de requêtes dans l'interface de l'Application (là où disponible)
-- **Paramètres et Configuration :** Vos paramètres configurés (valeurs de délai d'attente, URLs proxy, toggles PAC) sont conservés localement sur votre appareil jusqu'à ce que vous les réinitialisiez ou désinstalliez l'Application.
+- **Paramètres et Configuration :** Vos paramètres configurés (valeurs de délai d'attente, état/serveur/dernier test DNS personnalisé, URLs proxy, toggles PAC) sont conservés localement sur votre appareil jusqu'à ce que vous les réinitialisiez ou désinstalliez l'Application.
 - **Aucun Stockage Serveur :** Nous n'hébergeons pas, n'exploitons ni ne maintenons de serveurs backend qui stockeraient vos requêtes, historiques de diagnostic ou aucune donnée réseau.
 
 ### Sécurité des Données

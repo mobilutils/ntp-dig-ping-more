@@ -591,13 +591,13 @@ class DigViewModelTest {
     }
 
     @Test
-    fun `global dnsServer pre-fills DIG server, supports override and reset, and passes APP_SETTINGS source`() = runTest {
+    fun `global dnsServer pre-fills DIG server, supports override and reset, clears when disabled, and passes APP_SETTINGS source`() = runTest {
         val testDispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(testDispatcher)
 
         val settingsRepo = fakeSettingsRepository()
         val globalDnsFlow = MutableStateFlow("1.0.0.1")
-        every { settingsRepo.dnsServerFlow } returns globalDnsFlow
+        every { settingsRepo.effectiveDnsServerFlow } returns globalDnsFlow
 
         val historyStore = mockk<DigHistoryStore>(relaxed = true).also {
             coEvery { it.historyFlow } returns flowOf(emptyList())
@@ -625,6 +625,17 @@ class DigViewModelTest {
         coVerify {
             repository.resolve("1.0.0.1", "example.com", DigRecordType.DEFAULT_SELECTION, DnsServerSource.APP_SETTINGS)
         }
+
+        // Disabling Custom DNS clears unedited pre-fill and falls back to default resolver
+        globalDnsFlow.value = ""
+        advanceUntilIdle()
+        assertEquals("", vm.uiState.value.globalDnsServer)
+        assertEquals("", vm.uiState.value.dnsServer)
+
+        // Re-enabling restores pre-fill
+        globalDnsFlow.value = "1.0.0.1"
+        advanceUntilIdle()
+        assertEquals("1.0.0.1", vm.uiState.value.dnsServer)
 
         // Manual override is preserved when global setting updates
         vm.onDnsServerChange("9.9.9.9")

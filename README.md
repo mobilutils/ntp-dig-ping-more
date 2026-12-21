@@ -4,7 +4,7 @@
   <img src="docs/public/images/icon_ntp-dig-ping-more_macgiver.png" alt="App Icon" width="128" height="128">
 </p>
 
-A modern Android app for network diagnostics (**v3.92**, `versionCode 79`): **NTP reachability testing**, **DNS lookup (DIG)** (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY`), **Ping**, **Traceroute**, **Port Scanner**, **LAN Scanner**, **Google Time Sync**, **HTTPS Certificate Inspector**, **Curl (HTTP/1.1 & HTTPS)**, **Device Info**, **App Logs**, and **Bulk Actions** (batch execute commands from a JSON config with `--preset <id>` expansion), with a central **Presets** manager (per-tool quick chips, **Cross-Tool Environments / Site Profiles** for one-tap switching across tools, enterprise MDM managed presets & environments, versioned JSON import/export with conflict preview & undo, bundled sample pack, and published `presets.schema.json`). Includes a global **Settings** screen with configurable operation timeouts, optional **IPv6 dns resolution** (explicit AAAA DNS lookup) or mutually exclusive **IPv4 dns resolution** (explicit A-record lookup), optional **Custom DNS Server** override (`IP[:port]` or `[IPv6]:port`), optional **Proxy PAC** routing, **Diagnostics & Logging** (live log viewer, Quick-Peek TopAppBar sheet, and sanitized log/logcat export), and an in-app **General / Language** selector (`System default`, `English`, `Français`).
+A modern Android app for network diagnostics (**v3.93**, `versionCode 80`): **NTP reachability testing**, **DNS lookup (DIG)** (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY`), **Ping**, **Traceroute**, **Port Scanner**, **LAN Scanner**, **Google Time Sync**, **HTTPS Certificate Inspector**, **Curl (HTTP/1.1 & HTTPS)**, **Device Info**, **App Logs**, and **Bulk Actions** (batch execute commands from a JSON config with `--preset <id>` expansion), with a central **Presets** manager (per-tool quick chips, **Cross-Tool Environments / Site Profiles** for one-tap switching across tools, enterprise MDM managed presets & environments, versioned JSON import/export with conflict preview & undo, bundled sample pack, and published `presets.schema.json`). Includes a global **Settings** screen with configurable operation timeouts, optional **IPv6 dns resolution** (explicit AAAA DNS lookup) or mutually exclusive **IPv4 dns resolution** (explicit A-record lookup), optional **Custom DNS Configuration** (enable/disable switch, `IP[:port]` or `[IPv6]:port` override, persisted test history), optional **Proxy PAC** routing, **Diagnostics & Logging** (live log viewer, Quick-Peek TopAppBar sheet, and sanitized log/logcat export), and an in-app **General / Language** selector (`System default`, `English`, `Français`).
 
 Available on the playstore: https://play.google.com/store/apps/details?id=io.github.mobilutils.ntp_dig_ping_more
 Github pages: [https://mobilutils.github.io/ntp-dig-ping-more/](https://mobilutils.github.io/ntp-dig-ping-more/)
@@ -53,7 +53,7 @@ More to Github pages : [Github Pages](https://mobilutils.github.io/ntp-dig-ping-
 
 **Settings `"IPv6 dns resolution"` (interactive tools):** Enabling the **IPv6 dns resolution** checkbox under **Settings** applies the same explicit AAAA-only resolution (with literal-IP bypass and active-network routable IPv6 check) across **NTP**, **Ping**, **Port Scan**, **Google Time Sync**, **HTTPS Cert**, **Curl**, **Traceroute**, and **Proxy PAC** (PAC fetch, proxy hostname resolution, `dnsResolve()` inside PAC evaluation, and **Test Proxy/PAC**). When enabled, a top-right `IPv6` badge appears in the app bar on those tool screens, and Settings shows a warning if the active network currently has no routable IPv6 address.
 
-**Custom DNS Server (`Settings`, Bulk `"dns-server"`, `--dns-server`):** Define a single IPv4 or IPv6 literal with optional `:port` (`1–65535`, default `53`; brackets required for IPv6 port, e.g. `[2001:4860:4860::8888]:5353`) to override system DNS across every DNS-using command via `dnsjava` with strict failure and no fallback to system DNS. Precedence: `--dns-server` > bulk JSON `"dns-server"` > App Settings `dns_server` > system DNS (`curl --resolve` stays highest). When active, a tappable `DNS` badge appears in the top app bar on all 10 DNS-using screens, **DIG** pre-fills/falls back to it, **Device Info** shows **App DNS Override**, and **Settings** provides Quick-Pick chips (`1.0.0.1`, `8.8.8.8`, `45.11.45.11`), Clear (`×`), and **Test DNS Server**. Also manageable via MDM key `dns_server`.
+**Custom DNS Server (`Settings`, Bulk `"dns-server"`, `--dns-server`):** Under **Settings → Custom DNS Configuration**, toggle **Enable Custom DNS** on/off without losing your saved server, and define a single IPv4 or IPv6 literal with optional `:port` (`1–65535`, default `53`; brackets required for IPv6 port, e.g. `[2001:4860:4860::8888]:5353`) to override system DNS across every DNS-using command via `dnsjava` with strict failure and no fallback to system DNS. Upgrades from v3.90–v3.92 keep an existing `dns_server` enabled automatically. Precedence: `--dns-server` > bulk JSON `"dns-server"` > App Settings `dns_server` (when enabled) > system DNS (`curl --resolve` stays highest). When enabled and valid, a tappable `DNS` badge appears in the top app bar on all 10 DNS-using screens, **DIG** pre-fills/falls back to it, **Device Info** shows **App DNS Override**, and **Settings** provides Quick-Pick chips (`1.0.0.1`, `8.8.8.8`, `45.11.45.11`), Clear (`×`), and **Test DNS Server** (persisting the last test result and timestamp). Also manageable via MDM keys `dns_server_enabled` and `dns_server`.
 
 **Proxy PAC override (`url-proxypac`):** An optional global field that specifies a PAC script URL for proxy routing. When set, the HTTP-based pseudo-commands `checkcert` and `google-timesync` route traffic through the proxy resolved by the PAC script. This is independent of the app's Settings proxy configuration and does not modify persisted settings.
 
@@ -194,6 +194,8 @@ enabling IT administrators to remotely pre-configure the application via any MDM
 | `https_cert_default_port` | string | HTTPS cert port |
 | `ipv6_dns_resolution` | bool | Force IPv6 DNS resolution (`AAAA`) |
 | `ipv4_dns_resolution` | bool | Force IPv4 DNS resolution (`A`) |
+| `dns_server_enabled` | bool | Enable Custom DNS Server override |
+| `dns_server` | string | Custom DNS server IPv4/IPv6 literal with optional `:port` (auto-enables when pushed alone) |
 | `proxy_enabled` | bool | Enable Proxy PAC |
 | `proxy_pac_url` | string | PAC script URL |
 | `proxy_logging_enabled` | bool | Enable PAC logging |
@@ -276,12 +278,13 @@ app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/
 ├── CurlHistoryStore.kt          # DataStore persistence for Curl history
 ├── ShowMDMConfigurationsViewModel.kt # Reads live MDM ManagedConfig & system restrictions
 ├── ShowMDMConfigurationsScreen.kt    # Active MDM Managed Configuration inspector UI
-├── SettingsViewModel.kt         # Settings state: timeout, IPv6 DNS toggle, proxy config, diagnostics & logging
-├── SettingsScreen.kt            # Settings screen: timeout, IPv6 DNS, Proxy PAC, Diagnostics & Logging card
+├── SettingsViewModel.kt         # Settings state: timeout, IPv6/IPv4 DNS, Custom DNS toggle/test, proxy config, logging
+├── SettingsScreen.kt            # Settings screen: Network, Custom DNS, Proxy PAC, Diagnostics & Logging cards
 ├── settings/
-│   ├── SettingsDataStore.kt     # DataStore keys: timeout, ipv6_dns_resolution, proxy_*, app_logging_*, quick_log_peek_mode, export_include_logcat
+│   ├── SettingsDataStore.kt     # DataStore keys: timeout, ipv6/ipv4_dns_resolution, dns_*, proxy_*, app_logging_*, quick_log_peek_mode, export_include_logcat
 │   ├── SettingsRepository.kt    # Reactive flows + mutations for all persisted settings
-│   ├── ManagedConfigRepository.kt # Reads RestrictionsManager, ManagedConfig (21 fields), live receiver
+│   ├── ManagedConfigRepository.kt # Reads RestrictionsManager, ManagedConfig (23 fields), live receiver
+│   ├── CustomDnsConfig.kt       # Data class for Custom DNS configuration & persisted test result
 │   └── ProxyConfig.kt           # Data class for proxy PAC configuration
 ├── logging/
 │   ├── LogModels.kt             # LogLevel, LogCategory, LogLevelFilter, QuickLogPeekMode, LogEntry, LoggingConfig
@@ -302,7 +305,7 @@ app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/
 └── ui/theme/                    # Material 3 colors, typography, theme
 ```
 
-Notice `app/src/main/res/xml/file_paths.xml` configures the `FileProvider` (`exports/` cache subdirectory) for one-tap log sharing, and `app/src/main/res/xml/app_restrictions.xml` defines all **21** MDM restriction keys across **10** categories.
+Notice `app/src/main/res/xml/file_paths.xml` configures the `FileProvider` (`exports/` cache subdirectory) for one-tap log sharing, and `app/src/main/res/xml/app_restrictions.xml` defines all **23** MDM restriction keys across **11** categories.
 
 ## Requirements
 

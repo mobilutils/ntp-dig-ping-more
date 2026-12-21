@@ -23,6 +23,7 @@ enum class MdmFieldCategory(@get:StringRes val titleResId: Int) {
     PORT_SCANNER(R.string.mdm_section_port_scanner),
     HTTPS_CERT(R.string.mdm_section_https_cert),
     NETWORK(R.string.mdm_section_network),
+    CUSTOM_DNS(R.string.mdm_section_custom_dns),
     PROXY(R.string.mdm_section_proxy),
     BULK_ACTIONS(R.string.mdm_section_bulk_actions),
     LOGGING(R.string.mdm_section_logging),
@@ -61,7 +62,7 @@ data class ShowMdmConfigUiState(
     val displayedFields: List<MdmRestrictionField> = emptyList(),
     val groupedFields: Map<MdmFieldCategory, List<MdmRestrictionField>> = emptyMap(),
     val configuredCount: Int = 0,
-    val totalCount: Int = 22,
+    val totalCount: Int = 23,
     val selectedFilter: ShowMdmConfigFilter = ShowMdmConfigFilter.ALL,
     val searchQuery: String = "",
 )
@@ -196,7 +197,7 @@ class ShowMDMConfigurationsViewModel(
 
     companion object {
         /**
-         * Builds the canonical list of all 22 restriction fields from app_restrictions.xml.
+         * Builds the canonical list of all 23 restriction fields from app_restrictions.xml.
          */
         fun mapConfigToFields(config: ManagedConfig): List<MdmRestrictionField> {
             return listOf(
@@ -302,10 +303,19 @@ class ShowMDMConfigurationsViewModel(
                     isSet = config.ipv4DnsResolution != null,
                 ),
                 MdmRestrictionField(
+                    key = "dns_server_enabled",
+                    titleResId = R.string.mdm_dns_server_enabled_title,
+                    type = "bool",
+                    category = MdmFieldCategory.CUSTOM_DNS,
+                    defaultValue = "false",
+                    value = config.dnsServerEnabled?.toString(),
+                    isSet = config.dnsServerEnabled != null,
+                ),
+                MdmRestrictionField(
                     key = "dns_server",
                     titleResId = R.string.mdm_dns_server_title,
                     type = "string",
-                    category = MdmFieldCategory.NETWORK,
+                    category = MdmFieldCategory.CUSTOM_DNS,
                     defaultValue = "",
                     value = config.dnsServer,
                     isSet = config.dnsServer != null,

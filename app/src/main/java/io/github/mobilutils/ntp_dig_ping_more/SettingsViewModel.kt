@@ -15,6 +15,7 @@ import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
 import io.github.mobilutils.ntp_dig_ping_more.proxy.QuickJsEngine
 import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage
 import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguageManager
+import io.github.mobilutils.ntp_dig_ping_more.settings.CustomDnsConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsKeys
@@ -83,11 +84,13 @@ data class SettingsUiState(
     val ipv4DnsResolution: Boolean = false,
     val hasDeviceIpv4: Boolean = true,
     // Custom DNS Server fields
+    val dnsServerEnabled: Boolean = false,
     val dnsServerInput: String = "",
     val savedDnsServer: String = "",
     @StringRes val dnsServerError: Int? = null,
     val isTestingDns: Boolean = false,
     val dnsTestResult: DnsServerTestResult? = null,
+    val dnsLastTested: Long = 0L,
      // Proxy / PAC fields
     val proxyEnabled: Boolean = false,
     val pacSourceMode: PacSourceMode = PacSourceMode.Default,
@@ -200,15 +203,25 @@ class SettingsViewModel(
         }
 
         viewModelScope.launch {
-            settingsRepository.dnsServerFlow.collect { persisted ->
-                val current = _uiState.value
-                if (current.dnsServerError == null) {
-                    _uiState.value = current.copy(
-                        dnsServerInput = persisted,
-                        savedDnsServer = persisted,
-                    )
-                } else {
-                    _uiState.value = current.copy(savedDnsServer = persisted)
+            settingsRepository.customDnsConfigFlow.collect { config ->
+                _uiState.update { current ->
+                    val serverChanged = config.server != current.savedDnsServer
+                    if (current.dnsServerError == null) {
+                        current.copy(
+                            dnsServerEnabled = config.enabled,
+                            dnsServerInput = config.server,
+                            savedDnsServer = config.server,
+                            dnsLastTested = config.lastTested,
+                            dnsTestResult = config.lastTestResult,
+                        )
+                    } else {
+                        current.copy(
+                            dnsServerEnabled = config.enabled,
+                            savedDnsServer = config.server,
+                            dnsLastTested = if (serverChanged) config.lastTested else current.dnsLastTested,
+                            dnsTestResult = if (serverChanged) config.lastTestResult else current.dnsTestResult,
+                        )
+                    }
                 }
             }
         }
@@ -388,25 +401,66 @@ class SettingsViewModel(
                 }
             }
 
-            repo.collectKey(viewModelScope, { it.dnsServer }) { rawMdmDns ->
-                val trimmed = rawMdmDns.trim()
-                val parsed = DnsServerSpec.parse(trimmed, DnsServerSource.APP_SETTINGS)
-                if (parsed == null) {
-                    appLogger?.w(
-                        LogCategory.MDM,
-                        "Ignoring invalid MDM dns_server value: \"$trimmed\"",
-                    )
-                } else if (trimmed != _uiState.value.savedDnsServer) {
+            repo.collectKey(
+                viewModelScope,
+                { cfg ->
+                    if (cfg.dnsServerEnabled == null && cfg.dnsServer == null) null
+                    else cfg.dnsServerEnabled to cfg.dnsServer
+                },
+            ) { (mdmEnabled, rawMdmDns) ->
+                val validMdmDns = rawMdmDns?.let { raw ->
+                    val trimmed = raw.trim()
+                    if (DnsServerSpec.parse(trimmed, DnsServerSource.APP_SETTINGS) != null) {
+                        trimmed
+                    } else {
+                        appLogger?.w(
+                            LogCategory.MDM,
+                            "Ignoring invalid MDM dns_server value: \"$trimmed\"",
+                        )
+                        null
+                    }
+                }
+
+                // Backward compatibility: pushing a valid dns_server without dns_server_enabled auto-enables.
+                // Explicit dns_server_enabled = false pre-stages the server as inactive.
+                val targetEnabled = when {
+                    mdmEnabled != null -> mdmEnabled
+                    validMdmDns != null -> true
+                    else -> null
+                }
+
+                val current = _uiState.value
+                val newServer = validMdmDns ?: current.savedDnsServer
+                val newEnabled = targetEnabled ?: current.dnsServerEnabled
+                val serverChanged = validMdmDns != null && validMdmDns != current.savedDnsServer
+                val enabledChanged = newEnabled != current.dnsServerEnabled
+
+                if (serverChanged || enabledChanged) {
+                    if (!newEnabled || serverChanged) {
+                        dnsTestJob?.cancel()
+                    }
                     proxyResolver.clearCache()
+                    val nextLastTested = if (serverChanged) 0L else current.dnsLastTested
+                    val nextTestResult = if (serverChanged) null else current.dnsTestResult
                     _uiState.update {
                         it.copy(
-                            dnsServerInput = trimmed,
-                            savedDnsServer = trimmed,
-                            dnsServerError = null,
-                            dnsTestResult = null,
+                            dnsServerEnabled = newEnabled,
+                            dnsServerInput = if (serverChanged || !newEnabled) newServer else it.dnsServerInput,
+                            savedDnsServer = newServer,
+                            dnsServerError = if (serverChanged || !newEnabled) null else it.dnsServerError,
+                            isTestingDns = if (!newEnabled || serverChanged) false else it.isTestingDns,
+                            dnsTestResult = nextTestResult,
+                            dnsLastTested = nextLastTested,
                         )
                     }
-                    settingsRepository.updateDnsServer(trimmed)
+                    settingsRepository.saveCustomDnsConfig(
+                        CustomDnsConfig(
+                            enabled = newEnabled,
+                            server = newServer,
+                            lastTested = nextLastTested,
+                            lastTestResult = nextTestResult,
+                        )
+                    )
                 }
             }
         }
@@ -494,6 +548,33 @@ class SettingsViewModel(
 
     // ── Custom DNS Server actions ────────────────────────────────────────────
 
+    /**
+     * Toggles custom DNS server override on/off and persists immediately.
+     * Turning off cancels any running test, reverts unpersisted invalid edits,
+     * and purges cached PAC/DNS resolutions while preserving the saved server.
+     */
+    fun onDnsServerEnabledChange(enabled: Boolean) {
+        if (!enabled) {
+            dnsTestJob?.cancel()
+        }
+        _uiState.update { current ->
+            if (!enabled) {
+                current.copy(
+                    dnsServerEnabled = false,
+                    dnsServerInput = if (current.dnsServerError != null) current.savedDnsServer else current.dnsServerInput,
+                    dnsServerError = null,
+                    isTestingDns = false,
+                )
+            } else {
+                current.copy(dnsServerEnabled = true)
+            }
+        }
+        proxyResolver.clearCache()
+        viewModelScope.launch {
+            settingsRepository.updateDnsServerEnabled(enabled)
+        }
+    }
+
     fun onDnsServerChange(value: String) {
         val trimmed = value.trim()
         dnsTestJob?.cancel()
@@ -505,6 +586,7 @@ class SettingsViewModel(
                     dnsServerError = null,
                     isTestingDns = false,
                     dnsTestResult = null,
+                    dnsLastTested = 0L,
                 )
             }
             proxyResolver.clearCache()
@@ -516,13 +598,15 @@ class SettingsViewModel(
 
         val parsed = DnsServerSpec.parse(trimmed, DnsServerSource.APP_SETTINGS)
         if (parsed != null) {
+            val serverChanged = trimmed != _uiState.value.savedDnsServer
             _uiState.update {
                 it.copy(
                     dnsServerInput = value,
                     savedDnsServer = trimmed,
                     dnsServerError = null,
                     isTestingDns = false,
-                    dnsTestResult = null,
+                    dnsTestResult = if (serverChanged) null else it.dnsTestResult,
+                    dnsLastTested = if (serverChanged) 0L else it.dnsLastTested,
                 )
             }
             proxyResolver.clearCache()
@@ -535,17 +619,18 @@ class SettingsViewModel(
                     dnsServerInput = value,
                     dnsServerError = R.string.settings_dns_server_error,
                     isTestingDns = false,
-                    dnsTestResult = null,
                 )
             }
         }
     }
 
     fun onDnsServerQuickPick(server: String) {
+        if (!_uiState.value.dnsServerEnabled) return
         onDnsServerChange(server)
     }
 
     fun onClearDnsServer() {
+        if (!_uiState.value.dnsServerEnabled) return
         onDnsServerChange("")
     }
 
@@ -560,12 +645,15 @@ class SettingsViewModel(
     }
 
     fun onTestDnsServer() {
-        val spec = DnsServerSpec.parse(_uiState.value.dnsServerInput.trim(), DnsServerSource.APP_SETTINGS)
+        val state = _uiState.value
+        if (!state.dnsServerEnabled) return
+        val spec = DnsServerSpec.parse(state.dnsServerInput.trim(), DnsServerSource.APP_SETTINGS)
             ?: return
         dnsTestJob?.cancel()
         _uiState.update { it.copy(isTestingDns = true, dnsTestResult = null) }
         dnsTestJob = viewModelScope.launch {
             val result = dnsServerTester(spec)
+            val now = System.currentTimeMillis()
             if (result.success) {
                 appLogger?.i(
                     LogCategory.DNS,
@@ -582,9 +670,31 @@ class SettingsViewModel(
                 it.copy(
                     isTestingDns = false,
                     dnsTestResult = result,
+                    dnsLastTested = now,
                 )
             }
+            saveCurrentCustomDnsConfig(
+                overrideServer = spec.displayString.takeIf { _uiState.value.savedDnsServer.isEmpty() } ?: _uiState.value.savedDnsServer,
+                overrideLastTested = now,
+                overrideTestResult = result,
+            )
         }
+    }
+
+    private suspend fun saveCurrentCustomDnsConfig(
+        overrideServer: String? = null,
+        overrideLastTested: Long? = null,
+        overrideTestResult: DnsServerTestResult? = null,
+    ) {
+        val state = _uiState.value
+        settingsRepository.saveCustomDnsConfig(
+            CustomDnsConfig(
+                enabled = state.dnsServerEnabled,
+                server = overrideServer ?: state.savedDnsServer,
+                lastTested = overrideLastTested ?: state.dnsLastTested,
+                lastTestResult = overrideTestResult ?: state.dnsTestResult,
+            )
+        )
     }
 
      // ── Proxy / PAC actions ──────────────────────────────────────────────────

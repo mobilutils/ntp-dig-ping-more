@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.edit
 import io.github.mobilutils.ntp_dig_ping_more.DnsAddressFamily
 import io.github.mobilutils.ntp_dig_ping_more.DnsServerSource
 import io.github.mobilutils.ntp_dig_ping_more.DnsServerSpec
+import io.github.mobilutils.ntp_dig_ping_more.DnsServerTestResult
 import io.github.mobilutils.ntp_dig_ping_more.logging.LoggingConfig
 import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogPeekMode
 import kotlinx.coroutines.flow.Flow
@@ -113,17 +114,72 @@ class SettingsRepository(private val context: Context) {
     // ── Custom DNS Server ────────────────────────────────────────────────────
 
     /**
-     * Emits the configured custom DNS server (`ip[:port]` or `[ipv6]:port`),
-     * or `""` when using system default DNS.
+     * Emits the persisted [CustomDnsConfig] whenever any custom DNS key changes.
+     *
+     * Upgrade-safe default: when `dns_server_enabled` has never been written yet
+     * (e.g. upgrades from v3.90–v3.92), a non-blank saved `dns_server` defaults to
+     * `enabled = true` so existing user configurations remain active.
+     */
+    val customDnsConfigFlow: Flow<CustomDnsConfig> = context.settingsDataStore.data.map { prefs ->
+        val server = prefs[SettingsKeys.DNS_SERVER]?.trim() ?: ""
+        val enabled = prefs[SettingsKeys.DNS_SERVER_ENABLED] ?: server.isNotEmpty()
+        val lastTested = prefs[SettingsKeys.DNS_LAST_TESTED] ?: 0L
+        val lastTestSuccess = prefs[SettingsKeys.DNS_LAST_TEST_SUCCESS]
+        val lastTestResult = if (lastTestSuccess != null) {
+            DnsServerTestResult(
+                success = lastTestSuccess,
+                latencyMs = prefs[SettingsKeys.DNS_LAST_TEST_LATENCY_MS] ?: 0L,
+                rcode = prefs[SettingsKeys.DNS_LAST_TEST_RCODE],
+                errorDetail = prefs[SettingsKeys.DNS_LAST_TEST_ERROR],
+            )
+        } else {
+            null
+        }
+        CustomDnsConfig(
+            enabled = enabled,
+            server = server,
+            lastTested = lastTested,
+            lastTestResult = lastTestResult,
+        )
+    }
+
+    /**
+     * Emits whether custom DNS override is enabled. Defaults to `true` on upgrade
+     * when a non-blank `dns_server` exists without an explicit `dns_server_enabled` flag,
+     * and `false` on fresh installs.
+     */
+    val dnsServerEnabledFlow: Flow<Boolean> = customDnsConfigFlow.map { it.enabled }
+
+    /**
+     * Emits the raw persisted custom DNS server (`ip[:port]` or `[ipv6]:port`),
+     * or `""` if none is saved (regardless of whether custom DNS is currently enabled).
      */
     val dnsServerFlow: Flow<String> = context.settingsDataStore.data.map { prefs ->
         prefs[SettingsKeys.DNS_SERVER]?.trim() ?: ""
     }
 
     /**
+     * Emits the active custom DNS server (`ip[:port]` or `[ipv6]:port`) only when
+     * custom DNS is enabled; otherwise emits `""` (system default DNS).
+     */
+    val effectiveDnsServerFlow: Flow<String> = customDnsConfigFlow.map { config ->
+        if (config.enabled) config.server else ""
+    }
+
+    /**
+     * Persists whether the custom DNS server override is active.
+     */
+    suspend fun updateDnsServerEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[SettingsKeys.DNS_SERVER_ENABLED] = enabled
+        }
+    }
+
+    /**
      * Persists [value] as the global custom DNS server override.
      * Blank strings clear the setting (restoring system DNS). Non-blank invalid
      * values are ignored so the store never holds an invalid endpoint.
+     * Clears stale last-tested metadata whenever the stored server changes.
      */
     suspend fun updateDnsServer(value: String) {
         val trimmed = value.trim()
@@ -131,17 +187,70 @@ class SettingsRepository(private val context: Context) {
             return
         }
         context.settingsDataStore.edit { prefs ->
+            val previous = prefs[SettingsKeys.DNS_SERVER]?.trim() ?: ""
             if (trimmed.isEmpty()) {
                 prefs.remove(SettingsKeys.DNS_SERVER)
             } else {
                 prefs[SettingsKeys.DNS_SERVER] = trimmed
             }
+            if (trimmed != previous) {
+                prefs.remove(SettingsKeys.DNS_LAST_TESTED)
+                prefs.remove(SettingsKeys.DNS_LAST_TEST_SUCCESS)
+                prefs.remove(SettingsKeys.DNS_LAST_TEST_LATENCY_MS)
+                prefs.remove(SettingsKeys.DNS_LAST_TEST_RCODE)
+                prefs.remove(SettingsKeys.DNS_LAST_TEST_ERROR)
+            }
         }
     }
 
     /**
-     * Reads and parses the configured custom DNS server as a [DnsServerSpec],
-     * or `null` when blank/invalid (system DNS).
+     * Persists the full [CustomDnsConfig] atomically.
+     * Non-blank invalid server values are ignored (the previous stored server is preserved).
+     */
+    suspend fun saveCustomDnsConfig(config: CustomDnsConfig) {
+        val trimmed = config.server.trim()
+        val isServerValid = trimmed.isEmpty() ||
+            DnsServerSpec.parse(trimmed, DnsServerSource.APP_SETTINGS) != null
+        context.settingsDataStore.edit { prefs ->
+            prefs[SettingsKeys.DNS_SERVER_ENABLED] = config.enabled
+            if (isServerValid) {
+                if (trimmed.isEmpty()) {
+                    prefs.remove(SettingsKeys.DNS_SERVER)
+                } else {
+                    prefs[SettingsKeys.DNS_SERVER] = trimmed
+                }
+            }
+            if (config.lastTested > 0L) {
+                prefs[SettingsKeys.DNS_LAST_TESTED] = config.lastTested
+            } else {
+                prefs.remove(SettingsKeys.DNS_LAST_TESTED)
+            }
+            val testResult = config.lastTestResult
+            if (testResult != null) {
+                prefs[SettingsKeys.DNS_LAST_TEST_SUCCESS] = testResult.success
+                prefs[SettingsKeys.DNS_LAST_TEST_LATENCY_MS] = testResult.latencyMs
+                if (testResult.rcode != null) {
+                    prefs[SettingsKeys.DNS_LAST_TEST_RCODE] = testResult.rcode
+                } else {
+                    prefs.remove(SettingsKeys.DNS_LAST_TEST_RCODE)
+                }
+                if (testResult.errorDetail != null) {
+                    prefs[SettingsKeys.DNS_LAST_TEST_ERROR] = testResult.errorDetail
+                } else {
+                    prefs.remove(SettingsKeys.DNS_LAST_TEST_ERROR)
+                }
+            } else {
+                prefs.remove(SettingsKeys.DNS_LAST_TEST_SUCCESS)
+                prefs.remove(SettingsKeys.DNS_LAST_TEST_LATENCY_MS)
+                prefs.remove(SettingsKeys.DNS_LAST_TEST_RCODE)
+                prefs.remove(SettingsKeys.DNS_LAST_TEST_ERROR)
+            }
+        }
+    }
+
+    /**
+     * Reads and parses the active custom DNS server as a [DnsServerSpec],
+     * or `null` when disabled, blank, or invalid (system DNS).
      */
     suspend fun readDnsServerSpec(): DnsServerSpec? = resolveDnsServerSpec(this)
 
@@ -268,11 +377,17 @@ class SettingsRepository(private val context: Context) {
         }
 
         /**
-         * Safely reads and parses the configured App Settings custom DNS server into a
-         * [DnsServerSpec], returning `null` if blank, invalid, or unstubbed in tests.
+         * Safely reads and parses the active App Settings custom DNS server into a
+         * [DnsServerSpec], returning `null` if disabled, blank, invalid, or unstubbed in tests.
          */
         suspend fun resolveDnsServerSpec(repository: SettingsRepository?): DnsServerSpec? {
             if (repository == null) return null
+            val effective = runCatching { repository.effectiveDnsServerFlow.first() }.getOrNull()
+            if (effective != null) {
+                return DnsServerSpec.parse(effective, DnsServerSource.APP_SETTINGS)
+            }
+            val enabled = runCatching { repository.dnsServerEnabledFlow.first() }.getOrNull()
+            if (enabled == false) return null
             val raw = runCatching { repository.dnsServerFlow.first() }.getOrDefault("")
             return DnsServerSpec.parse(raw, DnsServerSource.APP_SETTINGS)
         }

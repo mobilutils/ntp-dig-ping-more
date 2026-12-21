@@ -9,6 +9,7 @@ import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogPeekMode
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyPacLogger
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyTestResult
+import io.github.mobilutils.ntp_dig_ping_more.settings.CustomDnsConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig
@@ -65,6 +66,7 @@ class SettingsViewModelTest {
 
         coEvery { settingsRepository.timeoutSecondsFlow } returns flowOf(30)
         coEvery { settingsRepository.ipv6DnsResolutionFlow } returns flowOf(false)
+        coEvery { settingsRepository.customDnsConfigFlow } returns flowOf(CustomDnsConfig())
         coEvery { settingsRepository.dnsServerFlow } returns flowOf("")
         coEvery { settingsRepository.proxyConfigFlow } returns flowOf(ProxyConfig())
         coEvery { settingsRepository.loggingConfigFlow } returns flowOf(LoggingConfig())
@@ -780,7 +782,9 @@ class SettingsViewModelTest {
     // ── Custom DNS Server ────────────────────────────────────────────────────
 
     @Test
-    fun `onDnsServerQuickPick accepts 1_0_0_1, 8_8_8_8, and 45_11_45_11 and clears proxy cache`() = runTest {
+    fun `onDnsServerQuickPick accepts 1_0_0_1, 8_8_8_8, and 45_11_45_11 when enabled and clears proxy cache`() = runTest {
+        viewModel.onDnsServerEnabledChange(true)
+        testDispatcher.scheduler.advanceUntilIdle()
         for (ip in listOf("1.0.0.1", "8.8.8.8", "45.11.45.11")) {
             viewModel.onDnsServerQuickPick(ip)
             testDispatcher.scheduler.advanceUntilIdle()
@@ -789,11 +793,58 @@ class SettingsViewModelTest {
             assertNull(viewModel.uiState.value.dnsServerError)
             coVerify { settingsRepository.updateDnsServer(ip) }
         }
-        verify(atLeast = 3) { proxyResolver.clearCache() }
+        verify(atLeast = 4) { proxyResolver.clearCache() }
     }
 
     @Test
-    fun `onDnsServerChange rejects invalid input, reverts on blur, and clears cleanly`() = runTest {
+    fun `onDnsServerEnabledChange preserves server and lastTested, reverts invalid edit on disable, and guards actions`() = runTest {
+        val lastResult = DnsServerTestResult(success = true, latencyMs = 15L, rcode = "NOERROR")
+        coEvery { settingsRepository.customDnsConfigFlow } returns flowOf(
+            CustomDnsConfig(
+                enabled = true,
+                server = "1.0.0.1",
+                lastTested = 123456L,
+                lastTestResult = lastResult,
+            )
+        )
+        val vm = SettingsViewModel(
+            settingsRepository = settingsRepository,
+            proxyResolver = proxyResolver,
+            proxyPacLogger = proxyPacLogger,
+            appContext = null,
+            appLogger = appLogger,
+            dnsServerTester = { error("Should not run when disabled") },
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.dnsServerEnabled)
+        assertEquals("1.0.0.1", vm.uiState.value.savedDnsServer)
+        assertEquals(123456L, vm.uiState.value.dnsLastTested)
+
+        // Leave an invalid edit, then toggle OFF -> reverts input, clears error, keeps server & lastTested
+        vm.onDnsServerChange("not-an-ip")
+        assertEquals(R.string.settings_dns_server_error, vm.uiState.value.dnsServerError)
+        vm.onDnsServerEnabledChange(false)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.dnsServerEnabled)
+        assertEquals("1.0.0.1", vm.uiState.value.dnsServerInput)
+        assertEquals("1.0.0.1", vm.uiState.value.savedDnsServer)
+        assertNull(vm.uiState.value.dnsServerError)
+        assertEquals(123456L, vm.uiState.value.dnsLastTested)
+        assertEquals(lastResult, vm.uiState.value.dnsTestResult)
+        coVerify { settingsRepository.updateDnsServerEnabled(false) }
+
+        // Actions are ignored while disabled
+        vm.onDnsServerQuickPick("8.8.8.8")
+        vm.onClearDnsServer()
+        vm.onTestDnsServer()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("1.0.0.1", vm.uiState.value.savedDnsServer)
+    }
+
+    @Test
+    fun `onDnsServerChange rejects invalid input, reverts on blur, clears lastTested on change, and clears cleanly`() = runTest {
+        viewModel.onDnsServerEnabledChange(true)
         viewModel.onDnsServerQuickPick("1.0.0.1")
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -812,12 +863,14 @@ class SettingsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals("", viewModel.uiState.value.dnsServerInput)
         assertEquals("", viewModel.uiState.value.savedDnsServer)
+        assertEquals(0L, viewModel.uiState.value.dnsLastTested)
+        assertNull(viewModel.uiState.value.dnsTestResult)
         assertNull(viewModel.uiState.value.dnsServerError)
         coVerify { settingsRepository.updateDnsServer("") }
     }
 
     @Test
-    fun `onTestDnsServer updates state with tester result and logs to AppLogger`() = runTest {
+    fun `onTestDnsServer updates state, persists result and timestamp, and logs to AppLogger`() = runTest {
         var nextResult = DnsServerTestResult(success = true, latencyMs = 24L, rcode = "NOERROR")
         val vm = SettingsViewModel(
             settingsRepository = settingsRepository,
@@ -831,6 +884,7 @@ class SettingsViewModelTest {
             },
         )
         testDispatcher.scheduler.advanceUntilIdle()
+        vm.onDnsServerEnabledChange(true)
         vm.onDnsServerChange("8.8.8.8")
         vm.onTestDnsServer()
         testDispatcher.scheduler.advanceUntilIdle()
@@ -839,6 +893,14 @@ class SettingsViewModelTest {
         assertEquals(true, vm.uiState.value.dnsTestResult?.success)
         assertEquals(24L, vm.uiState.value.dnsTestResult?.latencyMs)
         assertEquals("NOERROR", vm.uiState.value.dnsTestResult?.rcode)
+        assertTrue(vm.uiState.value.dnsLastTested > 0L)
+        coVerify {
+            settingsRepository.saveCustomDnsConfig(
+                match {
+                    it.enabled && it.server == "8.8.8.8" && it.lastTested > 0L && it.lastTestResult == nextResult
+                }
+            )
+        }
         verify {
             appLogger.i(
                 io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory.DNS,
@@ -846,6 +908,12 @@ class SettingsViewModelTest {
             )
         }
 
+        // Changing server clears persisted test result and timestamp
+        vm.onDnsServerChange("1.0.0.1")
+        assertNull(vm.uiState.value.dnsTestResult)
+        assertEquals(0L, vm.uiState.value.dnsLastTested)
+
+        vm.onDnsServerChange("8.8.8.8")
         nextResult = DnsServerTestResult(success = false, latencyMs = 5000L, errorDetail = "Timed out after 5000ms")
         vm.onTestDnsServer()
         testDispatcher.scheduler.advanceUntilIdle()
@@ -860,7 +928,7 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `MDM dns_server applies valid value and ignores invalid value with warning log`() = runTest {
+    fun `MDM dns_server auto-enables when pushed alone, pre-stages when disabled, and ignores invalid value`() = runTest {
         val mdmFlow = MutableStateFlow(ManagedConfig(dnsServer = "1.0.0.1:5353"))
         val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
             every { configFlow } returns mdmFlow
@@ -874,13 +942,33 @@ class SettingsViewModelTest {
             appLogger = appLogger,
         )
         testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.dnsServerEnabled)
         assertEquals("1.0.0.1:5353", vm.uiState.value.savedDnsServer)
-        coVerify { settingsRepository.updateDnsServer("1.0.0.1:5353") }
+        coVerify {
+            settingsRepository.saveCustomDnsConfig(
+                match { it.enabled && it.server == "1.0.0.1:5353" }
+            )
+        }
 
+        // Pre-staging inactive corporate DNS server via explicit dns_server_enabled = false
+        mdmFlow.value = ManagedConfig(dnsServerEnabled = false, dnsServer = "10.0.0.53")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.dnsServerEnabled)
+        assertEquals("10.0.0.53", vm.uiState.value.savedDnsServer)
+        coVerify {
+            settingsRepository.saveCustomDnsConfig(
+                match { !it.enabled && it.server == "10.0.0.53" }
+            )
+        }
+
+        // Invalid dns_server is ignored and does not enable
         mdmFlow.value = ManagedConfig(dnsServer = "invalid.hostname")
         testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals("1.0.0.1:5353", vm.uiState.value.savedDnsServer)
-        coVerify(exactly = 0) { settingsRepository.updateDnsServer("invalid.hostname") }
+        assertFalse(vm.uiState.value.dnsServerEnabled)
+        assertEquals("10.0.0.53", vm.uiState.value.savedDnsServer)
+        coVerify(exactly = 0) {
+            settingsRepository.saveCustomDnsConfig(match { it.server == "invalid.hostname" })
+        }
         verify { appLogger.w(io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory.MDM, match { it.contains("dns_server") }) }
     }
 }
