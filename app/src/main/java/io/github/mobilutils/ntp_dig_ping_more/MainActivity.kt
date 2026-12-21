@@ -306,14 +306,36 @@ class MainActivity : ComponentActivity() {
                 if (mdmIpv6 == false) settingsRepo.updateIpv6DnsResolution(false)
                 if (mdmIpv4 == false) settingsRepo.updateIpv4DnsResolution(false)
             }
-            mdmConfig.dnsServer?.let { rawMdmDns ->
+            val validMdmDns = mdmConfig.dnsServer?.let { rawMdmDns ->
                 val trimmed = rawMdmDns.trim()
                 if (DnsServerSpec.parse(trimmed, DnsServerSource.APP_SETTINGS) != null) {
-                    settingsRepo.updateDnsServer(trimmed)
+                    trimmed
                 } else {
                     appLogger.w(
                         LogCategory.MDM,
                         "Ignoring invalid MDM dns_server value: \"$trimmed\"",
+                    )
+                    null
+                }
+            }
+            val targetMdmDnsEnabled = when {
+                mdmConfig.dnsServerEnabled != null -> mdmConfig.dnsServerEnabled
+                validMdmDns != null -> true
+                else -> null
+            }
+            if (validMdmDns != null || targetMdmDnsEnabled != null) {
+                val currentDnsConfig = settingsRepo.customDnsConfigFlow.first()
+                val nextServer = validMdmDns ?: currentDnsConfig.server
+                val nextEnabled = targetMdmDnsEnabled ?: currentDnsConfig.enabled
+                val serverChanged = validMdmDns != null && validMdmDns != currentDnsConfig.server
+                if (serverChanged || nextEnabled != currentDnsConfig.enabled) {
+                    settingsRepo.saveCustomDnsConfig(
+                        currentDnsConfig.copy(
+                            enabled = nextEnabled,
+                            server = nextServer,
+                            lastTested = if (serverChanged) 0L else currentDnsConfig.lastTested,
+                            lastTestResult = if (serverChanged) null else currentDnsConfig.lastTestResult,
+                        )
                     )
                 }
             }
@@ -408,7 +430,7 @@ fun AppRoot(
     val ipv4DnsResolution by settingsRepository.ipv4DnsResolutionFlow.collectAsState(
         initial = false
     )
-    val customDnsServer by settingsRepository.dnsServerFlow.collectAsState(
+    val customDnsServer by settingsRepository.effectiveDnsServerFlow.collectAsState(
         initial = ""
     )
     val activeCustomDnsSpec = remember(customDnsServer) {

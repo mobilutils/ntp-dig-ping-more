@@ -138,6 +138,8 @@ class ScreenshotCaptureAndroidTest {
             settingsRepo.updateTimeout(8)
             settingsRepo.updateIpv6DnsResolution(false)
             settingsRepo.updateIpv4DnsResolution(false)
+            settingsRepo.updateDnsServerEnabled(false)
+            settingsRepo.updateDnsServer("")
             settingsRepo.saveProxyConfig(ProxyConfig(enabled = false))
             settingsRepo.updateAppLoggingEnabled(true)
             settingsRepo.updateVerboseLoggingEnabled(false)

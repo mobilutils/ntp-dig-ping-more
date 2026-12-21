@@ -208,7 +208,13 @@ All global settings live in a single DataStore file named `"app_settings"`:
 | `timeout_seconds` | `Int` | 30 | Global operation timeout (1–60s) |
 | `ipv6_dns_resolution` | `Boolean` | false | Force AAAA-only DNS lookup across supported tools |
 | `ipv4_dns_resolution` | `Boolean` | false | Force A-only DNS lookup across supported tools (mutually exclusive with `ipv6_dns_resolution`) |
+| `dns_server_enabled` | `Boolean` | false | Custom DNS routing toggle (defaults to `true` on upgrade when `dns_server` is non-blank) |
 | `dns_server` | `String` | "" | Custom DNS server IPv4/IPv6 literal with optional `:port` (invalid values ignored and logged) |
+| `dns_last_tested` | `Long` | `0L` | Last DNS test epoch millis |
+| `dns_last_test_success` | `Boolean` | `null` | Whether last DNS test succeeded |
+| `dns_last_test_latency_ms` | `Long` | `0L` | Last DNS test round-trip latency (ms) |
+| `dns_last_test_rcode` | `String` | `null` | Last DNS test response code (`NOERROR`, `NXDOMAIN`, etc.) |
+| `dns_last_test_error` | `String` | `null` | Last DNS test error detail (when failed) |
 | `proxy_enabled` | `Boolean` | false | Proxy routing toggle |
 | `proxy_pac_url` | `String` | `""` | PAC script URL |
 | `proxy_last_tested` | `Long` | `0L` | Last proxy test epoch millis |

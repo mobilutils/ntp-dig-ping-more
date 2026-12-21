@@ -41,7 +41,7 @@ The **Device Info** feature collects read-only device identity, OS/hardware spec
 2. `DeviceInfoViewModel.loadDeviceInfo()` invokes `SystemInfoRepository.getDeviceInfo()` on `Dispatchers.IO` and loads installed CA certificates.
 3. `DeviceInfoViewModel.startPeriodicUpdates()` keeps live clock/uptime fields refreshed while the screen is active (`stopPeriodicUpdates()` / `restartPeriodicUpdates()`).
 4. In headless batches, `executeDeviceInfo()` calls `SystemInfoRepository(context).getDeviceInfo()` directly without requesting UI permissions (and emits `App DNS Override` when a bulk or App Settings custom DNS server is active; `--dns-server` on `device-info` itself fails fast).
-5. `DeviceInfoScreen` observes `SettingsRepository.dnsServerFlow` and conditionally renders the read-only **App DNS Override** row right below OS **DNS Servers** whenever a valid custom DNS server is configured.
+5. `DeviceInfoScreen` observes `SettingsRepository.effectiveDnsServerFlow` and conditionally renders the read-only **App DNS Override** row right below OS **DNS Servers** whenever Custom DNS is enabled and valid.
 
 {/* TODO: Document installed CA certificate enumeration (`AndroidCAStore` system vs user certificates) and periodic refresh interval. */}
 

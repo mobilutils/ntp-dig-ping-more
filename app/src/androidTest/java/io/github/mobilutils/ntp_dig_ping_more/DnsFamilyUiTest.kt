@@ -34,6 +34,8 @@ class DnsFamilyUiTest {
             settingsRepo.updateAppLanguage(AppLanguage.SYSTEM)
             settingsRepo.updateIpv6DnsResolution(false)
             settingsRepo.updateIpv4DnsResolution(false)
+            settingsRepo.updateDnsServerEnabled(false)
+            settingsRepo.updateDnsServer("")
         }
     }
 
@@ -105,6 +107,46 @@ class DnsFamilyUiTest {
             .performScrollTo()
             .assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.settings_language_french))
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsScreen_customDnsSwitchTogglesControlsAndPreservesServer() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        composeRule.setContent {
+            NtpDigPingMoreTheme {
+                SettingsScreen()
+            }
+        }
+
+        val enableLabel = context.getString(R.string.settings_dns_enable_label)
+        val disabledHint = context.getString(R.string.settings_dns_server_hint_disabled)
+        val enabledHint = context.getString(R.string.settings_dns_server_hint)
+
+        composeRule.onNodeWithText(context.getString(R.string.settings_section_custom_dns))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(disabledHint)
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithText(enableLabel).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(enabledHint)
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithText("1.0.0.1").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Toggle OFF: server stays displayed while disabled hint reappears
+        composeRule.onNodeWithText(enableLabel).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(disabledHint)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("1.0.0.1")
             .performScrollTo()
             .assertIsDisplayed()
     }

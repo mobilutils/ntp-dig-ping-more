@@ -49,8 +49,28 @@ object SettingsKeys {
     /** Whether FQDN resolution across supported tools should force A (IPv4) records. */
     val IPV4_DNS_RESOLUTION = booleanPreferencesKey("ipv4_dns_resolution")
 
+    // ── Custom DNS Server keys ───────────────────────────────────────────────
+
+    /** Whether custom DNS server override is active. */
+    val DNS_SERVER_ENABLED = booleanPreferencesKey("dns_server_enabled")
+
     /** Optional custom DNS server IP literal with optional port (`ip[:port]` or `[ipv6]:port`). Blank = system DNS. */
     val DNS_SERVER = stringPreferencesKey("dns_server")
+
+    /** Epoch millis of the last "Test DNS Server" action. */
+    val DNS_LAST_TESTED = longPreferencesKey("dns_last_tested")
+
+    /** Whether the last "Test DNS Server" action succeeded. */
+    val DNS_LAST_TEST_SUCCESS = booleanPreferencesKey("dns_last_test_success")
+
+    /** Round-trip latency in millis of the last "Test DNS Server" action. */
+    val DNS_LAST_TEST_LATENCY_MS = longPreferencesKey("dns_last_test_latency_ms")
+
+    /** Optional DNS response code (e.g. `NOERROR`, `NXDOMAIN`) from the last test. */
+    val DNS_LAST_TEST_RCODE = stringPreferencesKey("dns_last_test_rcode")
+
+    /** Optional error detail string from the last failed DNS test. */
+    val DNS_LAST_TEST_ERROR = stringPreferencesKey("dns_last_test_error")
 
     // ── Proxy / PAC keys ─────────────────────────────────────────────────────
 

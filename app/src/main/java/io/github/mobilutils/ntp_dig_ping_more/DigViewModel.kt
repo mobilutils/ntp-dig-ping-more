@@ -83,7 +83,7 @@ class DigViewModel(
         }
         viewModelScope.launch {
             runCatching {
-                settingsRepository.dnsServerFlow.collect { rawGlobal ->
+                settingsRepository.effectiveDnsServerFlow.collect { rawGlobal ->
                     val global = rawGlobal.trim()
                     _uiState.update { current ->
                         val shouldPrefill = !hasUserEditedServer &&
@@ -201,7 +201,7 @@ class DigViewModel(
         queryJob = viewModelScope.launch {
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
             val globalDns = _uiState.value.globalDnsServer.trim().ifEmpty {
-                runCatching { settingsRepository.dnsServerFlow.first().trim() }.getOrDefault("")
+                runCatching { settingsRepository.effectiveDnsServerFlow.first().trim() }.getOrDefault("")
             }
             val effectiveServer = typedServer.ifBlank { globalDns.ifBlank { "8.8.8.8" } }
             val usedGlobalSettings = globalDns.isNotEmpty() &&

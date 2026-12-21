@@ -117,7 +117,7 @@ fun DeviceInfoScreen(
     val managedPresetProvider = remember(context) { ManagedPresetProvider.getInstance(context) }
     val presetDiagnostics by managedPresetProvider.diagnostics.collectAsState()
     val settingsRepository = remember(context) { SettingsRepository(context.applicationContext) }
-    val rawDnsOverride by settingsRepository.dnsServerFlow.collectAsState(initial = "")
+    val rawDnsOverride by settingsRepository.effectiveDnsServerFlow.collectAsState(initial = "")
     val appDnsOverride = remember(rawDnsOverride) {
         DnsServerSpec.parse(rawDnsOverride, DnsServerSource.APP_SETTINGS)?.displayString
     }

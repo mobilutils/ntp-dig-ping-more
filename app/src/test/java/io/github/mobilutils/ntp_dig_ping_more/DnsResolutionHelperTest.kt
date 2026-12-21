@@ -631,4 +631,23 @@ class DnsResolutionHelperTest {
         job.join()
         assertTrue(future.isCancelled)
     }
+
+    @Test
+    fun `resolveDnsServerSpec returns null when custom DNS is disabled even if server is saved`() = runTest {
+        val repo = mockk<io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository>(relaxed = true)
+        every { repo.effectiveDnsServerFlow } returns kotlinx.coroutines.flow.flowOf("")
+        every { repo.dnsServerEnabledFlow } returns kotlinx.coroutines.flow.flowOf(false)
+        every { repo.dnsServerFlow } returns kotlinx.coroutines.flow.flowOf("1.0.0.1")
+
+        assertNull(
+            io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository.resolveDnsServerSpec(repo)
+        )
+
+        every { repo.effectiveDnsServerFlow } returns kotlinx.coroutines.flow.flowOf("1.0.0.1")
+        every { repo.dnsServerEnabledFlow } returns kotlinx.coroutines.flow.flowOf(true)
+        assertEquals(
+            "1.0.0.1",
+            io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository.resolveDnsServerSpec(repo)?.host,
+        )
+    }
 }

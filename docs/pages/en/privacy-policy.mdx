@@ -97,7 +97,7 @@ The App stores a limited amount of data **locally on your device** using Android
 | Data Type | Storage Mechanism | Retention | Examples |
 |---|---|---|---|
 | **Diagnostic Query History** | Preferences DataStore (per-screen) | Up to 5–10 most recent entries per tool; persists until manually cleared or app is uninstalled | Last NTP servers queried, last DNS FQDNs, last ping targets, last port scan ranges |
-| **Settings & Configuration** | Preferences DataStore (global) | Persists until manually reset or app is uninstalled | Operation timeout value, IPv6 DNS toggle, Proxy PAC state/URL, App logging toggles, Quick-Peek mode, logcat-in-export toggle |
+| **Settings & Configuration** | Preferences DataStore (global) | Persists until manually reset or app is uninstalled | Operation timeout value, IPv6/IPv4 DNS toggles, Custom DNS state/server/last test, Proxy PAC state/URL, App logging toggles, Quick-Peek mode, logcat-in-export toggle |
 | **In-App Diagnostic Logs** | App private file (`filesDir/app-logs.log`) | Rolling cap of 2,000 most recent entries (~8 KB/entry detail cap); deleted on **Clear** or app uninstall | Structured diagnostic events (`NTP`, `DNS`, `HTTPS_CERT`, `CURL`, `PROXY`, `MDM`, uncaught crash stacktraces); sensitive headers/tokens automatically redacted |
 | **Bulk Actions Configs** | Device shared storage (user-saved location) | Until you manually delete the JSON config files | JSON files containing diagnostic command batches for Bulk Actions feature |
 
@@ -169,7 +169,7 @@ The App includes an optional **Proxy PAC (Proxy Auto-Configuration)** feature. I
   - Clear the App's data in Android Settings (`Settings → Apps → NTP DIG PING MORE → Storage → Clear Data`)
   - Uninstall the App
   - Manually delete query history entries within the App UI (where available)
-- **Settings & Configuration:** Your configured settings (timeout values, proxy URLs, PAC toggles) are retained locally on your device until you reset them or uninstall the App.
+- **Settings & Configuration:** Your configured settings (timeout values, custom DNS toggle/server/last test result, proxy URLs, PAC toggles) are retained locally on your device until you reset them or uninstall the App.
 - **No Server Storage:** We do not host, operate, or maintain backend servers that store your queries, diagnostic histories, or any network data.
 
 ### Data Security

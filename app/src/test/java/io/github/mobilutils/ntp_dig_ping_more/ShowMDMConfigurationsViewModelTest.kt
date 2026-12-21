@@ -26,7 +26,7 @@ class ShowMDMConfigurationsViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
 
-    private val expected22Keys = listOf(
+    private val expected23Keys = listOf(
         "ntp_default_server",
         "ntp_default_port",
         "dig_default_server",
@@ -37,6 +37,7 @@ class ShowMDMConfigurationsViewModelTest {
         "https_cert_default_port",
         "ipv6_dns_resolution",
         "ipv4_dns_resolution",
+        "dns_server_enabled",
         "dns_server",
         "proxy_enabled",
         "proxy_pac_url",
@@ -62,15 +63,15 @@ class ShowMDMConfigurationsViewModelTest {
     }
 
     @Test
-    fun `initialState_containsExactly22FieldsFromAppRestrictions`() = runTest {
+    fun `initialState_containsExactly23FieldsFromAppRestrictions`() = runTest {
         val viewModel = ShowMDMConfigurationsViewModel(managedConfigRepository = null)
         val state = viewModel.uiState.value
 
-        assertEquals(22, state.totalCount)
-        assertEquals(22, state.allFields.size)
+        assertEquals(23, state.totalCount)
+        assertEquals(23, state.allFields.size)
 
         val actualKeys = state.allFields.map { it.key }
-        assertEquals(expected22Keys, actualKeys)
+        assertEquals(expected23Keys, actualKeys)
     }
 
     @Test
@@ -88,7 +89,7 @@ class ShowMDMConfigurationsViewModelTest {
         val state = viewModel.uiState.value
         assertFalse(state.isManaged)
         assertEquals(0, state.configuredCount)
-        assertEquals(22, state.displayedFields.size)
+        assertEquals(23, state.displayedFields.size)
         assertTrue(state.allFields.all { !it.isSet })
     }
 
@@ -155,7 +156,7 @@ class ShowMDMConfigurationsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         // Filter ALL
-        assertEquals(22, viewModel.uiState.value.displayedFields.size)
+        assertEquals(23, viewModel.uiState.value.displayedFields.size)
 
         // Filter CONFIGURED
         viewModel.setFilter(ShowMdmConfigFilter.CONFIGURED)
@@ -168,7 +169,7 @@ class ShowMDMConfigurationsViewModelTest {
         // Filter NOT_SET
         viewModel.setFilter(ShowMdmConfigFilter.NOT_SET)
         val notSetFields = viewModel.uiState.value.displayedFields
-        assertEquals(20, notSetFields.size)
+        assertEquals(21, notSetFields.size)
         assertTrue(notSetFields.all { !it.isSet })
     }
 
@@ -398,5 +399,29 @@ class ShowMDMConfigurationsViewModelTest {
         assertTrue(field.isSet)
         assertEquals(MdmFieldCategory.BULK_ACTIONS, field.category)
         assertTrue(ManagedConfig(bulkActionsKeepScreenOn = false).hasAnyConfig())
+    }
+
+    @Test
+    fun `dns_server_enabled and dns_server map under CUSTOM_DNS category`() = runTest {
+        val mockRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns MutableStateFlow(
+                ManagedConfig(dnsServerEnabled = false, dnsServer = "10.0.0.53")
+            )
+            every { hasMdmConfig } returns true
+            every { isAppManagedFlow } returns MutableStateFlow(true)
+        }
+        val viewModel = ShowMDMConfigurationsViewModel(managedConfigRepository = mockRepo)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val enabledField = viewModel.uiState.value.allFields.first { it.key == "dns_server_enabled" }
+        assertEquals("bool", enabledField.type)
+        assertEquals("false", enabledField.defaultValue)
+        assertEquals("false", enabledField.value)
+        assertTrue(enabledField.isSet)
+        assertEquals(MdmFieldCategory.CUSTOM_DNS, enabledField.category)
+
+        val serverField = viewModel.uiState.value.allFields.first { it.key == "dns_server" }
+        assertEquals(MdmFieldCategory.CUSTOM_DNS, serverField.category)
+        assertTrue(ManagedConfig(dnsServerEnabled = false).hasAnyConfig())
     }
 }
