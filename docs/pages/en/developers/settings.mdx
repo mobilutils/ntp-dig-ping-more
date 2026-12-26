@@ -404,7 +404,7 @@ fun onPacFileSelected(uri: Uri) {
 ```
 
 When the user selects a `.pac` file via the SAF picker (`GetContent` contract):
-1. Copies the file content to app private storage (`filesDir/saved-pac.pac`)
+1. Streams the selected file on `ioDispatcher` (`Dispatchers.IO`) into a temporary sibling file (`saved-pac.pac.tmp`) while enforcing `ProxyResolver.MAX_PAC_SCRIPT_BYTES` (`1 MB`) via `copyPacStreamBounded()`, then atomically moves it to `filesDir/saved-pac.pac` (preserving any prior saved PAC file and surfacing `R.string.settings_pac_error_file_too_large` if exceeded)
 2. Stores the internal file path in `proxyPacUrl`
 3. Clears the ProxyResolver cache and persists the config
 
@@ -788,9 +788,9 @@ val pacScript = when {
 }
 ```
 
-The resolver dispatches by URL scheme:
-- `http://` or `https://` → HTTP GET via `HttpURLConnection`
-- Anything else → treated as an absolute filesystem path, read via `FileSystemIO` abstraction
+The resolver dispatches by URL scheme and enforces a strict **`1 MB` (`MAX_PAC_SCRIPT_BYTES = 1_048_576`)** ceiling across both sources:
+- `http://` or `https://` → HTTP GET via `DnsResolutionHelper.openHttpConnection()`, rejecting `Content-Length > 1 MB` upfront and streaming the response body through `readUtf8Bounded()` so chunked responses exceeding `1 MB` abort immediately without risking OOM
+- Anything else → treated as an absolute filesystem path, checked and streamed via `BoundedFileSystemIO` / `FileSystemIO` up to `1 MB`
 
 ### Caching
 
@@ -871,7 +871,7 @@ Parses the PAC result string into a `java.net.Proxy`:
 - Malformed entries are skipped (try next in fallback chain)
 - No valid entry → returns `null` (DIRECT)
 
-### FileSystemIO Abstraction
+### FileSystemIO & BoundedFileSystemIO Abstraction
 
 ```kotlin
 interface FileSystemIO {
@@ -881,15 +881,13 @@ interface FileSystemIO {
     fun readText(path: String): String
 }
 
-internal object DefaultFileSystemIO : FileSystemIO {
-    override fun canRead(path: String) = File(path).canRead()
-    override fun isFile(path: String) = File(path).isFile
-    override fun exists(path: String) = File(path).exists()
-    override fun readText(path: String) = File(path).readText(Charsets.UTF_8)
+interface BoundedFileSystemIO : FileSystemIO {
+    fun length(path: String): Long
+    fun readTextBounded(path: String, maxBytes: Int): String
 }
 ```
 
-The `FileSystemIO` interface abstracts file system operations for PAC script loading. This enables unit testing by allowing a mock implementation that returns fake PAC content without touching the real filesystem. The `DefaultFileSystemIO` object wraps `java.io.File`.
+The `FileSystemIO` / `BoundedFileSystemIO` interfaces abstract file system operations for PAC script loading. `DefaultFileSystemIO` implements `BoundedFileSystemIO`, checking `File.length() <= MAX_PAC_SCRIPT_BYTES` (`1 MB`) before streaming via `ProxyResolver.readUtf8Bounded()` (legacy `FileSystemIO` test mocks are also verified against the UTF-8 `1 MB` cap).
 
 ---
 
@@ -901,9 +899,13 @@ The `JsEngine` implementation backed by AndroidX `JavaScriptSandbox` (`androidx.
 
 ### Key Characteristics
 
-- **Shared Process Sandbox:** Reuses a single process-wide `JavaScriptSandbox` instance (complying with Android's 1-sandbox-per-process limit), checking `JavaScriptSandbox.isSupported()`.
-- **Bounded & Resilient Execution:** Configures a 16 MB isolate heap cap via `IsolateStartupParameters`, enforces a 5-second `evalTimeoutMs`, escapes injected strings with `JSONObject.quote`, and recovers from `SandboxDeadException` by resetting and retrying once.
-- **DNS & IPv6 Support:** Pre-resolves `targetHost` via `HostResolver` (honoring `forceIpv6` / `Settings.ipv6DnsResolution` when enabled) so PAC helper functions work cleanly alongside `isPlainHostName`, `dnsDomainIs`, `shExpMatch`, and `FindProxyForURL(url, host)`.
+- **Shared Process Sandbox:** Reuses a single process-wide `JavaScriptSandbox` instance (complying with Android's 1-sandbox-per-process limit), checking `JavaScriptSandbox.isSupported()` defensively.
+- **Bounded & Resilient Execution:** Configures a 16 MB isolate heap cap via `IsolateStartupParameters`, enforces a 5-second `evalTimeoutMs`, escapes injected strings/maps with `JSONObject.quote` / `JSONObject`, recovers from `SandboxDeadException` by resetting and retrying once, and propagates JS syntax/runtime errors, missing `FindProxyForURL`, timeouts, or unavailable sandbox via `PacEvaluationException` so `ProxyResolver.resolveProxyStrict()` surfaces `PacFetchFailed` instead of caching a false `DIRECT` result.
+- **Spec-Compliant PAC Helpers & DNS/IP Injection:**
+  - `myIpAddress()` reflects the active network's routable IPv4 address under `SYSTEM` / `IPV4_ONLY` (or routable IPv6 under `IPV6_ONLY` and on IPv6-only networks), stripping `%iface` zone suffixes and falling back to `127.0.0.1` only when offline.
+  - Pre-resolves `targetHost` plus up to 8 static string-literal hostnames referenced in `dnsResolve("...")`, `isResolvable("...")`, or `isInNet("...", ...)` calls (ignoring JS comments and honoring `DnsAddressFamily` and Custom DNS). Unresolvable hosts return `null` from `dnsResolve()` and `false` from `isResolvable()` / `isInNet()` without `127.0.0.1` loopback poisoning.
+  - `shExpMatch(str, shexp)` escapes all RegExp metacharacters (`/[.+^${}()|[\]\\]/g`) before translating `*` and `?` globs so brackets (e.g. IPv6 `[*]`), `+`, `()`, `$`, `^`, and `\` never throw `SyntaxError`.
+  - `weekdayRange()`, `dateRange()`, and `timeRange()` evaluate real local and `"GMT"` date/time boundaries, including wrap-around ranges.
 
 ---
 
@@ -1018,15 +1020,9 @@ viewModel.onProxyPacUrlChange("http://")
 assertNull(viewModel.uiState.value.proxyPacUrlError)  // error cleared immediately
 ```
 
-### Untested Code
+### PAC File Import & V8 PAC Utilities Verification
 
-The `onPacFileSelected()` method requires `ContentResolver` APIs (`openInputStream`, `Uri.parse`) which cannot be unit-tested without Robolectric. This is noted in the test file:
-
-```kotlin
-// NOTE: onPacFileSelected requires Android ContentResolver APIs.
-// These are tested via instrumented tests or cannot be unit-tested without Robolectric.
-// The copy-to-storage logic is integration-tested through the SettingsScreen composable.
-```
+`SettingsViewModel.onPacFileSelected()` accepts an injectable `pacStreamOpener`, `pacStorageDirProvider`, and `ioDispatcher`, allowing `SettingsViewModelTest` to unit-test atomic SAF file import, `1 MB` overflow cleanup (`R.string.settings_pac_error_file_too_large`), and null-stream failures directly on the JVM. In addition, `PacUtilsJsTest` executes `AndroidXJsEngine.PAC_UTILS_JS` inside Node's V8 engine to verify `shExpMatch`, `myIpAddress`, `dnsResolve`, `isResolvable`, `isInNet`, `weekdayRange`, `dateRange`, and `timeRange`.
 
 ---
 
