@@ -56,16 +56,20 @@ object PendingBulkIntentLaunchStore {
     }
 
     /**
-     * Extracts a Bulk Actions launch request from [intent], sanitizes [intent] so the URI and
-     * `auto_run` extra cannot be replayed if the Activity is later recreated, and posts the
-     * one-shot launch into this store.
+     * Extracts a Bulk Actions launch request from [intent], optionally sanitizes [intent] so the
+     * URI and `auto_run` extra cannot be replayed, and posts the one-shot launch into this store.
+     *
+     * Callers inside `Activity.onCreate()` may pass `sanitizeData = false` so the Activity's
+     * initial `Intent.data` remains intact for `Intent.filterEquals()` checks (e.g. AndroidX
+     * `ActivityScenario`); `auto_run` is still stripped and replay is prevented by
+     * [STATE_INITIAL_INTENT_HANDLED] and [Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY].
      *
      * Returns the posted [BulkIntentLaunch], or `null` if [intent] has no usable data URI or
      * was launched from Recents history ([Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY]).
      */
-    fun postFromIntent(intent: Intent?): BulkIntentLaunch? {
+    fun postFromIntent(intent: Intent?, sanitizeData: Boolean = true): BulkIntentLaunch? {
         val launch = extractLaunch(intent) ?: return null
-        sanitizeIntent(intent)
+        sanitizeIntent(intent, clearData = sanitizeData)
         synchronized(lock) {
             _pendingLaunch.value = launch
             _pendingNavigation.value = launch.requestId
@@ -87,9 +91,11 @@ object PendingBulkIntentLaunchStore {
         )
     }
 
-    internal fun sanitizeIntent(intent: Intent?) {
+    internal fun sanitizeIntent(intent: Intent?, clearData: Boolean = true) {
         if (intent == null) return
-        intent.data = null
+        if (clearData) {
+            intent.data = null
+        }
         intent.removeExtra(EXTRA_AUTO_RUN)
     }
 
