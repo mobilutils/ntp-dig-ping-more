@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.RestrictionsManager
 import android.os.Build
+import android.os.Bundle
 import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import kotlinx.coroutines.CoroutineScope
@@ -15,6 +16,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.util.Collections
+import java.util.WeakHashMap
 
 /**
  * Typed data class representing all MDM-configurable fields.
@@ -55,10 +58,8 @@ data class ManagedConfig(
     val proxyLoggingEnabled: Boolean? = null,
 
     // ── Bulk Actions (zero-touch provisioning) ────────────────────────
-    /** Inline JSON payload. When non-null, takes precedence over [bulkActionsUrl]. */
+    /** Inline Bulk Actions JSON payload pushed via MDM. */
     val bulkActionsJson: String? = null,
-    /** URL to fetch JSON from at startup. Used only when [bulkActionsJson] is null. */
-    val bulkActionsUrl: String? = null,
     /** When true, auto-executes the loaded Bulk Actions config without user interaction. */
     val bulkActionsAutoRun: Boolean = false,
     /** Tracks whether [bulkActionsAutoRun] was explicitly provided in the restrictions bundle. */
@@ -79,7 +80,7 @@ data class ManagedConfig(
     val appLanguage: String? = null,
 ) {
     /**
-     * Returns true if any of the 23 MDM configuration fields has been set.
+     * Returns true if any of the 22 MDM configuration fields has been set.
      */
     fun hasAnyConfig(): Boolean =
         !ntpServer.isNullOrBlank() ||
@@ -98,7 +99,6 @@ data class ManagedConfig(
         !proxyPacUrl.isNullOrBlank() ||
         proxyLoggingEnabled != null ||
         !bulkActionsJson.isNullOrBlank() ||
-        !bulkActionsUrl.isNullOrBlank() ||
         bulkActionsAutoRunSet ||
         bulkActionsAutoRun ||
         bulkActionsKeepScreenOn != null ||
@@ -162,7 +162,7 @@ class ManagedConfigRepository(private val context: Context) {
      */
     val isAppManaged: Boolean
         get() = try {
-            restrictionsManager.applicationRestrictions.size() > 0
+            currentRestrictionsBundle().size() > 0
         } catch (_: Exception) {
             false
         }
@@ -172,7 +172,7 @@ class ManagedConfigRepository(private val context: Context) {
      */
     val hasMdmConfig: Boolean
         get() = try {
-            val bundle = restrictionsManager.applicationRestrictions
+            val bundle = currentRestrictionsBundle()
             bundle.size() > 0 || configFlow.value.hasAnyConfig()
         } catch (_: Exception) {
             configFlow.value.hasAnyConfig()
@@ -186,18 +186,28 @@ class ManagedConfigRepository(private val context: Context) {
     private val restrictionsChangedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_APPLICATION_RESTRICTIONS_CHANGED) {
-                val updated = readConfig()
-                _configFlow.value = updated
-                _isAppManagedFlow.value = hasMdmConfig
-                AppLogger.i(
-                    LogCategory.MDM,
-                    "Managed configuration updated (active=${hasMdmConfig})",
-                )
+                refreshConfig()
             }
         }
     }
 
+    /**
+     * Re-reads active application restrictions and publishes updated state to [configFlow] and
+     * [isAppManagedFlow]. Invoked on [Intent.ACTION_APPLICATION_RESTRICTIONS_CHANGED] broadcasts
+     * and by instrumented tests simulating live policy updates.
+     */
+    internal fun refreshConfig() {
+        val updated = readConfig()
+        _configFlow.value = updated
+        _isAppManagedFlow.value = hasMdmConfig
+        AppLogger.i(
+            LogCategory.MDM,
+            "Managed configuration updated (active=${hasMdmConfig})",
+        )
+    }
+
     init {
+        registerActiveInstance(this)
         val filter = IntentFilter(Intent.ACTION_APPLICATION_RESTRICTIONS_CHANGED)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             context.registerReceiver(
@@ -215,6 +225,7 @@ class ManagedConfigRepository(private val context: Context) {
      * Unregisters the [BroadcastReceiver]. Call from [androidx.lifecycle.ViewModel.onCleared].
      */
     fun unregister() {
+        unregisterActiveInstance(this)
         try {
             context.unregisterReceiver(restrictionsChangedReceiver)
         } catch (_: IllegalArgumentException) {
@@ -224,8 +235,11 @@ class ManagedConfigRepository(private val context: Context) {
 
     // ── Private helpers ───────────────────────────────────────────────
 
+    private fun currentRestrictionsBundle(): Bundle =
+        restrictionsBundleOverride?.invoke() ?: restrictionsManager.applicationRestrictions
+
     private fun readConfig(): ManagedConfig {
-        val bundle = restrictionsManager.applicationRestrictions
+        val bundle = currentRestrictionsBundle()
         return ManagedConfig(
             // NTP
             ntpServer           = bundle.getString("ntp_default_server")?.takeIfNotBlank(),
@@ -255,7 +269,6 @@ class ManagedConfigRepository(private val context: Context) {
                                       bundle.getBoolean("proxy_logging_enabled") else null,
             // Bulk Actions
             bulkActionsJson     = bundle.getString("bulk_actions_json")?.takeIfNotBlank(),
-            bulkActionsUrl      = bundle.getString("bulk_actions_url")?.takeIfNotBlank(),
             bulkActionsAutoRun  = bundle.getBoolean("bulk_actions_auto_run", false),
             bulkActionsAutoRunSet = bundle.containsKey("bulk_actions_auto_run"),
             bulkActionsKeepScreenOn = if (bundle.containsKey("bulk_actions_keep_screen_on"))
@@ -273,4 +286,39 @@ class ManagedConfigRepository(private val context: Context) {
     }
 
     private fun String.takeIfNotBlank(): String? = takeIf { it.isNotBlank() }
+
+    companion object {
+        private val instancesLock = Any()
+        private val activeInstances =
+            Collections.newSetFromMap(WeakHashMap<ManagedConfigRepository, Boolean>())
+
+        private fun registerActiveInstance(repo: ManagedConfigRepository) {
+            synchronized(instancesLock) {
+                activeInstances.add(repo)
+            }
+        }
+
+        private fun unregisterActiveInstance(repo: ManagedConfigRepository) {
+            synchronized(instancesLock) {
+                activeInstances.remove(repo)
+            }
+        }
+
+        /**
+         * Optional hook used exclusively by instrumented tests to simulate [RestrictionsManager]
+         * bundles without requiring Device Owner privileges. Always `null` in production.
+         */
+        @Volatile
+        internal var restrictionsBundleOverride: (() -> Bundle)? = null
+
+        /**
+         * Notifies all active [ManagedConfigRepository] instances to re-read restrictions in
+         * instrumented tests (since `ACTION_APPLICATION_RESTRICTIONS_CHANGED` is a protected
+         * system broadcast that non-system test APKs cannot send via `Context.sendBroadcast`).
+         */
+        internal fun notifyRestrictionsChangedForTesting() {
+            val snapshot = synchronized(instancesLock) { activeInstances.toList() }
+            snapshot.forEach { it.refreshConfig() }
+        }
+    }
 }

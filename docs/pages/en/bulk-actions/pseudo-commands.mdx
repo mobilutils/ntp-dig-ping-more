@@ -255,7 +255,7 @@ Supported commands (`ntp`, `dig`, `ping`, `port-scan`, `checkcert`, `curl`, `tra
 - **CLI overrides win:** Explicit CLI flags and targets override preset defaults (`ntp -p`, `dig @server`, `port-scan -p/-u/--tcp`, `tracert -m`/`--max-hops`, `--ipv6`/`--ipv4`, `curl -H`/`-A`/`--resolve`/URL/flags). `curl` presets preserve explicit `https://` or `http://` schemes.
 - **Per-command fault isolation:** Missing preset IDs report a command-level `ERROR` (`Preset '<id>' not found for <feature>`) without aborting the batch.
 - **Reports & redaction:** Both UI cards and plain-text reports display the original `--preset` command alongside the **Expanded:** command (with sensitive Curl `-H` headers redacted).
-- **Zero-touch MDM sync:** When `bulk_actions_auto_run` is enabled, Bulk Actions waits for `ManagedPresetProvider` (`presets_json`) to finish initializing before executing the batch.
+- **Zero-touch MDM sync:** When `bulk_actions_json` and `bulk_actions_auto_run` are pushed via MDM, the app automatically opens **Bulk Actions** on startup (once per session or policy update), displays a **Running MDM-configured diagnostics** banner, and waits for `presets_json` initialization before executing the batch.
 
 Examples:
 

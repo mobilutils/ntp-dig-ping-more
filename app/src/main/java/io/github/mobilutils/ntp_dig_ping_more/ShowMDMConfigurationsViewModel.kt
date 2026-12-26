@@ -62,7 +62,7 @@ data class ShowMdmConfigUiState(
     val displayedFields: List<MdmRestrictionField> = emptyList(),
     val groupedFields: Map<MdmFieldCategory, List<MdmRestrictionField>> = emptyMap(),
     val configuredCount: Int = 0,
-    val totalCount: Int = 23,
+    val totalCount: Int = 22,
     val selectedFilter: ShowMdmConfigFilter = ShowMdmConfigFilter.ALL,
     val searchQuery: String = "",
 )
@@ -197,7 +197,7 @@ class ShowMDMConfigurationsViewModel(
 
     companion object {
         /**
-         * Builds the canonical list of all 23 restriction fields from app_restrictions.xml.
+         * Builds the canonical list of all 22 restriction fields from app_restrictions.xml.
          */
         fun mapConfigToFields(config: ManagedConfig): List<MdmRestrictionField> {
             return listOf(
@@ -359,15 +359,6 @@ class ShowMDMConfigurationsViewModel(
                         SensitiveHeaderHelper.redactJsonForMdmDisplay("bulk_actions_json", it)
                     },
                     isSet = config.bulkActionsJson != null,
-                ),
-                MdmRestrictionField(
-                    key = "bulk_actions_url",
-                    titleResId = R.string.mdm_bulk_url_title,
-                    type = "string",
-                    category = MdmFieldCategory.BULK_ACTIONS,
-                    defaultValue = "",
-                    value = config.bulkActionsUrl,
-                    isSet = config.bulkActionsUrl != null,
                 ),
                 MdmRestrictionField(
                     key = "bulk_actions_auto_run",

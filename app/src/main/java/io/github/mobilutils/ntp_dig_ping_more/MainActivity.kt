@@ -96,6 +96,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -116,6 +117,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -143,9 +145,11 @@ import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import io.github.mobilutils.ntp_dig_ping_more.logging.LoggingConfig
 import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogPeekMode
 import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogsBottomSheet
+import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.ui.theme.NtpDigPingMoreTheme
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -468,27 +472,80 @@ fun AppRoot() {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDest = navBackStackEntry?.destination
+    val context = LocalContext.current
+    val isInspectionMode = LocalInspectionMode.current
 
-    // Navigate to BulkActions once per incoming Bulk Actions intent (cold start or onNewIntent).
+    fun navigateToBulkActionsOnce() {
+        if (navController.currentDestination?.route != AppScreen.BulkActions.route) {
+            val poppedToExisting = navController.popBackStack(
+                route = AppScreen.BulkActions.route,
+                inclusive = false,
+            )
+            if (!poppedToExisting) {
+                navController.navigate(AppScreen.BulkActions.route) {
+                    popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
+
+    val appManagedConfigRepo = remember(context, isInspectionMode) {
+        if (isInspectionMode) null else ManagedConfigRepository(context.applicationContext)
+    }
+    DisposableEffect(appManagedConfigRepo) {
+        onDispose {
+            appManagedConfigRepo?.unregister()
+        }
+    }
+    val fallbackManagedConfigFlow = remember { MutableStateFlow(ManagedConfig()) }
+    val appManagedConfig by (appManagedConfigRepo?.configFlow ?: fallbackManagedConfigFlow).collectAsState()
+
+    // Navigate to BulkActions once per incoming Bulk Actions intent (cold start or onNewIntent),
+    // or once per MDM bulk_actions_auto_run policy revision/session when no explicit launch is pending.
     // Wait until NavHost has attached its graph (currentDest != null) before consuming or navigating.
     val pendingBulkNavId by PendingBulkIntentLaunchStore.pendingNavigation.collectAsState()
+    val pendingBulkIntentLaunch by PendingBulkIntentLaunchStore.pendingLaunch.collectAsState()
+    val pendingCompiledBulk by PendingBulkLaunchStore.pending.collectAsState()
+    val pendingMdmNavId by PendingMdmBulkAutoRunStore.pendingNavigationId.collectAsState()
     val isNavGraphReady = currentDest != null
+
+    LaunchedEffect(
+        appManagedConfig.bulkActionsJson,
+        appManagedConfig.bulkActionsAutoRun,
+        pendingBulkNavId,
+        pendingBulkIntentLaunch,
+        pendingCompiledBulk,
+    ) {
+        if (pendingBulkNavId != null || pendingBulkIntentLaunch != null || pendingCompiledBulk != null) {
+            PendingMdmBulkAutoRunStore.suppressCurrentRevision(
+                bulkActionsJson = appManagedConfig.bulkActionsJson,
+                bulkActionsAutoRun = appManagedConfig.bulkActionsAutoRun,
+            )
+        } else {
+            PendingMdmBulkAutoRunStore.onPolicyObserved(
+                bulkActionsJson = appManagedConfig.bulkActionsJson,
+                bulkActionsAutoRun = appManagedConfig.bulkActionsAutoRun,
+            )
+        }
+    }
+
     LaunchedEffect(pendingBulkNavId, isNavGraphReady) {
         val requestId = pendingBulkNavId ?: return@LaunchedEffect
         if (!isNavGraphReady) return@LaunchedEffect
         if (PendingBulkIntentLaunchStore.consumeNavigation(requestId)) {
-            if (navController.currentDestination?.route != AppScreen.BulkActions.route) {
-                val poppedToExisting = navController.popBackStack(
-                    route = AppScreen.BulkActions.route,
-                    inclusive = false,
-                )
-                if (!poppedToExisting) {
-                    navController.navigate(AppScreen.BulkActions.route) {
-                        popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
-                        launchSingleTop = true
-                    }
-                }
-            }
+            navigateToBulkActionsOnce()
+        }
+    }
+
+    LaunchedEffect(pendingMdmNavId, pendingBulkNavId, isNavGraphReady) {
+        val revisionId = pendingMdmNavId ?: return@LaunchedEffect
+        if (!isNavGraphReady) return@LaunchedEffect
+        if (pendingBulkNavId != null || PendingBulkIntentLaunchStore.pendingLaunch.value != null) {
+            return@LaunchedEffect
+        }
+        if (PendingMdmBulkAutoRunStore.consumeNavigation(revisionId)) {
+            navigateToBulkActionsOnce()
         }
     }
 
@@ -502,7 +559,6 @@ fun AppRoot() {
         } == true
     } ?: AppScreen.NtpCheck
 
-    val context = LocalContext.current
     val settingsRepository = remember { SettingsRepository(context) }
     val appLogger = remember {
         AppLogger.getInstance(File(context.applicationContext.filesDir, "app-logs.log"))

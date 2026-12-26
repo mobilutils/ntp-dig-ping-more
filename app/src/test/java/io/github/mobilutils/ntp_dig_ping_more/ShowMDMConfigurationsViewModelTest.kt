@@ -26,7 +26,7 @@ class ShowMDMConfigurationsViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
 
-    private val expected23Keys = listOf(
+    private val expected22Keys = listOf(
         "ntp_default_server",
         "ntp_default_port",
         "dig_default_server",
@@ -43,7 +43,6 @@ class ShowMDMConfigurationsViewModelTest {
         "proxy_pac_url",
         "proxy_logging_enabled",
         "bulk_actions_json",
-        "bulk_actions_url",
         "bulk_actions_auto_run",
         "bulk_actions_keep_screen_on",
         "app_logging_enabled",
@@ -63,15 +62,16 @@ class ShowMDMConfigurationsViewModelTest {
     }
 
     @Test
-    fun `initialState_containsExactly23FieldsFromAppRestrictions`() = runTest {
+    fun `initialState_containsExactly22FieldsFromAppRestrictions`() = runTest {
         val viewModel = ShowMDMConfigurationsViewModel(managedConfigRepository = null)
         val state = viewModel.uiState.value
 
-        assertEquals(23, state.totalCount)
-        assertEquals(23, state.allFields.size)
+        assertEquals(22, state.totalCount)
+        assertEquals(22, state.allFields.size)
 
         val actualKeys = state.allFields.map { it.key }
-        assertEquals(expected23Keys, actualKeys)
+        assertEquals(expected22Keys, actualKeys)
+        assertFalse(actualKeys.contains("bulk_actions_url"))
     }
 
     @Test
@@ -89,7 +89,7 @@ class ShowMDMConfigurationsViewModelTest {
         val state = viewModel.uiState.value
         assertFalse(state.isManaged)
         assertEquals(0, state.configuredCount)
-        assertEquals(23, state.displayedFields.size)
+        assertEquals(22, state.displayedFields.size)
         assertTrue(state.allFields.all { !it.isSet })
     }
 
@@ -156,7 +156,7 @@ class ShowMDMConfigurationsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         // Filter ALL
-        assertEquals(23, viewModel.uiState.value.displayedFields.size)
+        assertEquals(22, viewModel.uiState.value.displayedFields.size)
 
         // Filter CONFIGURED
         viewModel.setFilter(ShowMdmConfigFilter.CONFIGURED)
@@ -169,7 +169,7 @@ class ShowMDMConfigurationsViewModelTest {
         // Filter NOT_SET
         viewModel.setFilter(ShowMdmConfigFilter.NOT_SET)
         val notSetFields = viewModel.uiState.value.displayedFields
-        assertEquals(21, notSetFields.size)
+        assertEquals(20, notSetFields.size)
         assertTrue(notSetFields.all { !it.isSet })
     }
 
@@ -252,6 +252,7 @@ class ShowMDMConfigurationsViewModelTest {
         assertTrue(exportText.contains("time.cloudflare.com"))
         assertTrue(exportText.contains("proxy_enabled"))
         assertTrue(exportText.contains("bulk_actions_auto_run"))
+        assertFalse(exportText.contains("bulk_actions_url"))
     }
 
     @Test

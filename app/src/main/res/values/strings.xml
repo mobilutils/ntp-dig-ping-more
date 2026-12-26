@@ -311,6 +311,8 @@
     <string name="bulk_label_csv_output">CSV output</string>
     <string name="bulk_label_load_mdm">Load bulk actions sent by MDM</string>
     <string name="bulk_help_load_mdm">This will show bulk actions added to mdm configuration, if any. If you don\'t see any bulk actions payload then MDM admin didn\'t configured any, or missconfigured</string>
+    <string name="bulk_mdm_running_indicator">Running MDM-configured diagnostics</string>
+    <string name="bulk_mdm_completed_indicator">MDM-configured diagnostics completed</string>
     <string name="bulk_config_loaded_title">Config loaded</string>
     <string name="bulk_config_loaded_with_name">Config loaded (%1$s)</string>
     <string name="bulk_config_commands_count">%1$d command(s)</string>
@@ -466,7 +468,6 @@
     <string name="mdm_proxy_pac_url_title">Proxy PAC URL</string>
     <string name="mdm_proxy_logging_title">Enable Proxy PAC Logging</string>
     <string name="mdm_bulk_json_title">Bulk Actions JSON Config</string>
-    <string name="mdm_bulk_url_title">Bulk Actions Config URL</string>
     <string name="mdm_bulk_auto_run_title">Bulk Actions Auto-Run</string>
     <string name="mdm_bulk_keep_screen_on_title">Bulk Actions Keep Screen On</string>
     <string name="mdm_presets_json_title">Managed Presets JSON</string>
