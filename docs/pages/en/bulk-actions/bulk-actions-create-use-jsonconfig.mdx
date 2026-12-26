@@ -88,7 +88,7 @@ cat blkacts_single_ping_success.json \
 
 ```bash
 # IMPORTANT: use --ez (boolean), NOT --es (string)
-adb shell am force-stop "$APP_ID"
+# Works both on cold start and when the app is already running (via onNewIntent — no am force-stop required)
 adb shell am start \
        -n "$APP_ID/.MainActivity" \
        -d "file://$PRIVATE_DIR/blkacts_single_ping_success.json" \
@@ -107,6 +107,7 @@ adb shell "run-as $APP_ID cat $PRIVATE_DIR/blkacts_single_ping_success.txt" \
 **Key rules:**
 - Use a `run-as` pipe (`cat file | adb shell "run-as ... sh -c 'cat > path'"`) — `adb push` cannot write to the app's private directory.
 - Use `--ez auto_run true` (boolean extra) — `--es auto_run true` passes a string and the app will not auto-run.
+- `MainActivity` uses `singleTop` + `onNewIntent`, so sending a new intent to a warm app immediately cancels any in-flight batch and loads/runs the new config without requiring `am force-stop`; intents are consumed once so rotating the device or revisiting Bulk Actions never re-triggers them.
 - Use `run-as cat` to pull results — `adb pull` cannot read from the app's private directory.
 
 ---

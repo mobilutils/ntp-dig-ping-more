@@ -88,7 +88,7 @@ cat blkacts_single_ping_success.json \
 
 ```bash
 # IMPORTANT : utilisez --ez (booléen), PAS --es (chaîne)
-adb shell am force-stop "$APP_ID"
+# Fonctionne à froid comme à chaud via onNewIntent (am force-stop n'est plus nécessaire)
 adb shell am start \
        -n "$APP_ID/.MainActivity" \
        -d "file://$PRIVATE_DIR/blkacts_single_ping_success.json" \
@@ -107,6 +107,7 @@ adb shell "run-as $APP_ID cat $PRIVATE_DIR/blkacts_single_ping_success.txt" \
 **Règles essentielles :**
 - Passez par un pipe `run-as` (`cat fichier | adb shell "run-as ... sh -c 'cat > chemin'"`) — `adb push` ne peut pas écrire dans le répertoire privé de l'application.
 - Utilisez `--ez auto_run true` (extra booléen) — `--es auto_run true` passe une chaîne et ne déclenche pas l'exécution automatique.
+- `MainActivity` utilise `singleTop` + `onNewIntent` : l'envoi d'une nouvelle intention à l'application déjà en mémoire annule immédiatement le lot en cours et charge/exécute la nouvelle configuration sans nécessiter `am force-stop` ; chaque intention est consommée une seule fois (une rotation d'écran ou un retour sur Actions en Lots ne relance pas le lot).
 - Utilisez `run-as cat` pour récupérer les résultats — `adb pull` ne peut pas lire dans le répertoire privé de l'application.
 
 ---

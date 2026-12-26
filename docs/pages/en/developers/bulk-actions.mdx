@@ -875,7 +875,7 @@ data class BulkUiState(
 | Method | Trigger | Behavior |
 |---|---|---|
 | `onFileSelected(uri, fileName)` | User taps "Load JSON Config" | Parses config, updates UI state, **does not execute** |
-| `onLoadAndRun(uri, fileName)` | ADB intent with `--ez auto_run true` + `-d file://...` | Parses config, **immediately executes**, returns `Job` for completion polling |
+| `onLoadAndRun(uri, fileName)` | One-shot intent via `PendingBulkIntentLaunchStore` (`--ez auto_run true` + `-d file://...`) | Cancels any in-flight run, parses config, **immediately executes** under `executionJob` (cancellable via `onStopClicked()`), returns `Job` |
 | `onRunClicked()` | User taps "Run All Commands" | Re-reads config from URI (stored during `onFileSelected`), **executes** |
 
 #### `onFileSelected` — manual config loading
@@ -1006,7 +1006,7 @@ fun onLoadAndRun(uri: Uri, fileName: String): Job {
 }
 ```
 
-This method **duplicates** the execution logic from `onRunClicked` but starts execution immediately after parsing (no separate re-read of the config file). This avoids a race condition where `onRunClicked` might be called before `onFileSelected` finishes.
+This method cancels any active `executionJob` (`cancelAndJoin()`), tracks the new run in `executionJob` (so `onStopClicked()` immediately cancels in-flight commands), and shares `executeConfig()` with `onRunClicked()` to start execution immediately after parsing without re-reading the file.
 
 #### `onRunClicked` — manual execution
 
@@ -1279,28 +1279,32 @@ Note: `BulkConfigParser.appContext` is set as a **static property** on the compa
 The screen has three distinct code paths:
 
 ```
-┌─────────────────────────────────────────────────────────┐
-│ ADB Intent (configUri + autoRun)                        │
-│                                                         │
-│ configUri != null && autoRun == true                    │
-│   → LaunchedEffect(configUri, autoRun)                  │
-│     → viewModel.onLoadAndRun(uri, fileName)             │
-│       → parse + execute in one coroutine                │
-│                                                         │
-│ configUri != null && autoRun == false                   │
-│   → LaunchedEffect(configUri, autoRun)                  │
-│     → manual parse + update UI state only               │
-│                                                         │
-│ configUri == null (manual UI)                           │
-│   → User taps "Load JSON Config"                        │
-│     → filePickerLauncher.launch("application/json")     │
-│       → viewModel.onFileSelected(uri, fileName)         │
-│         → parse + update UI state only                  │
-│                                                         │
-│   → User taps "Run All Commands"                        │
-│     → viewModel.onRunClicked()                          │
-│       → re-read config from URI + execute               │
-└─────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────┐
+│ ADB / Companion Intent (MainActivity.onCreate + onNewIntent, singleTop) │
+│   → PendingBulkIntentLaunchStore.postFromIntent(intent)                 │
+│     (sanitizes intent data/extras; guarded by savedInstanceState)       │
+│   → AppRoot navigates once via pendingNavigation                        │
+│   → BulkActionsScreen consumes pendingLaunch once (by requestId)        │
+│                                                                         │
+│ autoRun == true                                                         │
+│   → viewModel.handleIntentLaunch(launch) → onLoadAndRun(uri, fileName)  │
+│     → cancels any in-flight executionJob, parses + executes under       │
+│       executionJob (immediately cancellable via onStopClicked())        │
+│                                                                         │
+│ autoRun == false                                                        │
+│   → viewModel.handleIntentLaunch(launch) → onFileSelected(uri, fileName)│
+│     → cancels any in-flight executionJob, parses + updates UI state     │
+│                                                                         │
+│ Manual UI (no pending intent)                                           │
+│   → User taps "Load JSON Config"                                        │
+│     → filePickerLauncher.launch("application/json")                     │
+│       → viewModel.onFileSelected(uri, fileName)                         │
+│         → parse + update UI state only                                  │
+│                                                                         │
+│   → User taps "Run All Commands"                                        │
+│     → viewModel.onRunClicked()                                          │
+│       → execute loaded config under executionJob                        │
+└─────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Screen structure

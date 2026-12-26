@@ -296,7 +296,7 @@ function renderCheatSheet() {
     '# 1. Push config to app private storage',
     adbTrio.push,
     '',
-    '# 2. Force-stop & launch with auto_run (boolean --ez, not --es)',
+    '# 2. Launch with auto_run (boolean --ez, not --es; works cold or warm via onNewIntent)',
     adbTrio.run,
     '',
     '# 3. Pull generated report',

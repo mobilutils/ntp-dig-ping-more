@@ -1,6 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -270,6 +271,8 @@ private val bottomNavItems = listOf(
 // ─────────────────────────────────────────────────────────────────────────────
 
 class MainActivity : ComponentActivity() {
+    private var initialIntentHandled = false
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLanguageManager.wrapContext(newBase))
     }
@@ -277,14 +280,23 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // Clean up stale .running-tasks marker from a previous crash
-        try {
-            val runningFile = File(filesDir, ".running-tasks")
-            if (runningFile.exists()) {
-                runningFile.delete()
+
+        initialIntentHandled = savedInstanceState?.getBoolean(
+            PendingBulkIntentLaunchStore.STATE_INITIAL_INTENT_HANDLED,
+            false,
+        ) ?: false
+
+        // Clean up stale .running-tasks marker from a previous crash (cold start only —
+        // never delete an active marker on screen rotation or locale recreate()).
+        if (savedInstanceState == null) {
+            try {
+                val runningFile = File(filesDir, ".running-tasks")
+                if (runningFile.exists()) {
+                    runningFile.delete()
+                }
+            } catch (_: Exception) {
+                // Silently ignore - just ensure stale marker is cleared
             }
-        } catch (_: Exception) {
-            // Silently ignore - just ensure stale marker is cleared
         }
 
         // Bootstrap AppLogger + crash handler and ProxyPacLogger from persisted/MDM settings
@@ -408,12 +420,36 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val configUri = intent?.data?.toString()
-        val autoRun = intent?.getBooleanExtra("auto_run", false) ?: false
+        if (!initialIntentHandled) {
+            handleBulkLaunchIntent(intent)
+            initialIntentHandled = true
+        }
+
         setContent {
             NtpDigPingMoreTheme {
-                AppRoot(configUri = configUri, autoRun = autoRun)
+                AppRoot()
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleBulkLaunchIntent(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(
+            PendingBulkIntentLaunchStore.STATE_INITIAL_INTENT_HANDLED,
+            initialIntentHandled,
+        )
+    }
+
+    private fun handleBulkLaunchIntent(intent: Intent?) {
+        val launch = PendingBulkIntentLaunchStore.postFromIntent(intent)
+        if (launch != null) {
+            setIntent(intent)
         }
     }
 }
@@ -425,20 +461,27 @@ class MainActivity : ComponentActivity() {
 @Preview
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppRoot(
-    configUri: String? = null,
-    autoRun: Boolean = false,
-) {
+fun AppRoot() {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDest = navBackStackEntry?.destination
 
-     // Navigate to BulkActions when intent extras are present (first launch only)
-    if (configUri != null) {
-        LaunchedEffect(configUri, autoRun) {
-            navController.navigate(AppScreen.BulkActions.route) {
-                popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
-                launchSingleTop = true
+    // Navigate to BulkActions once per incoming Bulk Actions intent (cold start or onNewIntent)
+    val pendingBulkNavId by PendingBulkIntentLaunchStore.pendingNavigation.collectAsState()
+    LaunchedEffect(pendingBulkNavId) {
+        val requestId = pendingBulkNavId ?: return@LaunchedEffect
+        if (PendingBulkIntentLaunchStore.consumeNavigation(requestId)) {
+            if (navController.currentDestination?.route != AppScreen.BulkActions.route) {
+                val poppedToExisting = navController.popBackStack(
+                    route = AppScreen.BulkActions.route,
+                    inclusive = false,
+                )
+                if (!poppedToExisting) {
+                    navController.navigate(AppScreen.BulkActions.route) {
+                        popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
             }
         }
     }
@@ -787,7 +830,7 @@ fun AppRoot(
                 )
             }
             composable(AppScreen.BulkActions.route) {
-                BulkActionsScreen(configUri = configUri, autoRun = autoRun)
+                BulkActionsScreen()
             }
             composable(AppScreen.ShowMdmConfigurations.route) {
                 ShowMDMConfigurationsScreen()
