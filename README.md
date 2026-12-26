@@ -234,7 +234,7 @@ All values are **overridable defaults** — users retain full control.
 | Persistence | AndroidX DataStore (history + global settings) + internal log file (`app-logs.log`) |
 | Testing | JUnit 4, MockK 1.13, Coroutines Test |
 | Min SDK | 26 (Android 8.0) |
-| Target SDK | 37 (Android 15) |
+| Target SDK | 37 (Android 17) |
 
 ## Project Structure
 
@@ -309,7 +309,7 @@ Notice `app/src/main/res/xml/file_paths.xml` configures the `FileProvider` (`exp
 ## Requirements
 
 - Android Studio Hedgehog (2023.1.1) or newer
-- Android SDK 35 installed
+- Android SDK 37 installed (build-tools 36.0.0)
 - A device or emulator running Android 8.0+ (API 26+)
 
 ## Running the App

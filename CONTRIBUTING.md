@@ -213,4 +213,4 @@ Releases are automated via `.github/workflows/release-build-and-sign-apk-aab.yml
    ```bash
    git tag vX.YY && git push origin vX.YY
    ```
-   GitHub Actions builds and signs `release-signed.apk` and `release-signed.aab` and publishes the GitHub Release from `release-notes/vX.YY.md`. Never rewrite or recreate published tags.
+   GitHub Actions builds and signs `release-signed.apk` and `release-signed.aab` natively via AGP using `RELEASE_*` environment variables populated from the repository secrets (`KEYSTORE_BASE64`, `KEY_STORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`), then publishes the GitHub Release from `release-notes/vX.YY.md`. Never rewrite or recreate published tags.
