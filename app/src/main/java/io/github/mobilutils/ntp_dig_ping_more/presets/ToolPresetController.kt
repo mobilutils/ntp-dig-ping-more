@@ -253,7 +253,7 @@ class ToolPresetController(
             result.onSuccess { created ->
                 notifyUser(UiText.Res(R.string.preset_msg_saved, listOf(created.name)))
             }.onFailure { err ->
-                notifyUser(UiText.Plain(err.message ?: "Failed to save preset"))
+                notifyUser(PresetValidator.errorToUiText(err, "Failed to save preset"))
             }
         }
     }
@@ -273,7 +273,7 @@ class ToolPresetController(
                 _uiState.update { it.copy(isModified = false, selectedPreset = saved) }
                 notifyUser(UiText.Res(R.string.preset_msg_updated, listOf(saved.name)))
             }.onFailure { err ->
-                notifyUser(UiText.Plain(err.message ?: "Failed to update preset"))
+                notifyUser(PresetValidator.errorToUiText(err, "Failed to update preset"))
             }
         }
     }
@@ -300,7 +300,7 @@ class ToolPresetController(
             result.onSuccess { saved ->
                 notifyUser(UiText.Res(R.string.preset_msg_updated, listOf(saved.name)))
             }.onFailure { err ->
-                notifyUser(UiText.Plain(err.message ?: "Failed to update preset"))
+                notifyUser(PresetValidator.errorToUiText(err, "Failed to update preset"))
             }
         }
     }
@@ -312,7 +312,7 @@ class ToolPresetController(
             result.onSuccess { copy ->
                 notifyUser(UiText.Res(R.string.preset_msg_saved, listOf(copy.name)))
             }.onFailure { err ->
-                notifyUser(UiText.Plain(err.message ?: "Failed to duplicate preset"))
+                notifyUser(PresetValidator.errorToUiText(err, "Failed to duplicate preset"))
             }
         }
     }
@@ -326,7 +326,7 @@ class ToolPresetController(
                     notifyUser(UiText.Res(R.string.preset_msg_deleted, listOf(preset.name)))
                 }
                 .onFailure { err ->
-                    notifyUser(UiText.Plain(err.message ?: "Failed to delete preset"))
+                    notifyUser(PresetValidator.errorToUiText(err, "Failed to delete preset"))
                 }
         }
     }

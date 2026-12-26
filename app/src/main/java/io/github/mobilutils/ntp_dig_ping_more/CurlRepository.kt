@@ -124,11 +124,10 @@ data class CurlResolveRule(
             val normalizedHost = if (rawHost == "*") {
                 "*"
             } else {
-                val h = rawHost.removePrefix("[").removeSuffix("]").trim()
-                if (h.isEmpty() || h.any { it.isWhitespace() } || h.contains('/')) {
-                    throw CurlBadTargetException("Invalid host in --resolve: $rawHost")
+                val h = rawHost.removePrefix("[").removeSuffix("]")
+                HostValidator.validateTargetHost(h).getOrElse { err ->
+                    throw CurlBadTargetException(err.message ?: "Invalid host in --resolve: $rawHost")
                 }
-                h
             }
 
             val port = portStr.toIntOrNull()?.takeIf { it in 1..65535 }
@@ -301,6 +300,9 @@ class CurlRepository(
          * optional scheme override.
          */
         fun parseTarget(rawInput: String): ParsedCurlTarget {
+            if (rawInput.any { HostValidator.isControlChar(it) }) {
+                throw CurlBadTargetException("Target URL must not contain control characters")
+            }
             val trimmed = rawInput.trim()
             if (trimmed.isEmpty()) {
                 throw CurlBadTargetException("Empty target URL or host")
@@ -345,7 +347,13 @@ class CurlRepository(
                 throw CurlBadTargetException("Missing host in target: $rawInput")
             }
 
-            val (host, port) = parseAuthority(cleanAuthority)
+            val (rawParsedHost, port) = parseAuthority(cleanAuthority)
+            val host = HostValidator.validateTargetHost(rawParsedHost).getOrElse { err ->
+                throw CurlBadTargetException(err.message ?: "Invalid host in target: $rawParsedHost")
+            }
+            if (!isValidRequestTarget(path)) {
+                throw CurlBadTargetException("Target URL path must not contain whitespace or control characters")
+            }
             return ParsedCurlTarget(
                 host = host,
                 port = port,
@@ -362,6 +370,9 @@ class CurlRepository(
          * with optional `http://`/`https://` scheme and `#fragment`, plus IPv4/IPv6 literals.
          */
         fun parseResolveTarget(rawInput: String): ResolveTargetParseResult {
+            if (rawInput.any { HostValidator.isControlChar(it) }) {
+                return ResolveTargetParseResult.Error.InvalidHost(HostValidator.sanitizeForDisplay(rawInput))
+            }
             val trimmed = rawInput.trim()
             if (trimmed.isEmpty()) return ResolveTargetParseResult.Error.MissingFormat
 
@@ -417,7 +428,7 @@ class CurlRepository(
 
             // 2. Try host/path:port:ip[,ip]
             val cleanHost = beforePath.removePrefix("[").removeSuffix("]").trim()
-            if (cleanHost.isEmpty() || cleanHost == "*" || cleanHost.any { it.isWhitespace() }) {
+            if (cleanHost == "*" || !HostValidator.isValidTargetHost(cleanHost)) {
                 return ResolveTargetParseResult.Error.InvalidHost(beforePath)
             }
 
@@ -437,6 +448,9 @@ class CurlRepository(
                     val port = portPart.toIntOrNull()?.takeIf { it in 1..65535 }
                         ?: return ResolveTargetParseResult.Error.InvalidPort(portPart)
                     val normPath = if (pathPart.startsWith("?")) "/$pathPart" else pathPart.ifEmpty { "/" }
+                    if (!isValidRequestTarget(normPath)) {
+                        return ResolveTargetParseResult.Error.MissingFormat
+                    }
                     return ResolveTargetParseResult.Success(
                         host = cleanHost,
                         port = port,
@@ -514,8 +528,11 @@ class CurlRepository(
             }
 
             val cleanHost = rawHost.removePrefix("[").removeSuffix("]").trim()
-            if (cleanHost.isEmpty() || cleanHost == "*" || cleanHost.any { it.isWhitespace() } || cleanHost.contains('/')) {
+            if (cleanHost == "*" || !HostValidator.isValidTargetHost(cleanHost)) {
                 return ResolveTargetParseResult.Error.InvalidHost(rawHost)
+            }
+            if (!isValidRequestTarget(path)) {
+                return ResolveTargetParseResult.Error.MissingFormat
             }
 
             val portPart = restAfterHost.substring(0, secondColon).trim()
@@ -652,8 +669,41 @@ class CurlRepository(
             return authority to null
         }
 
-        internal fun sanitizeHeaderToken(value: String): String =
-            value.replace("\r", "").replace("\n", "").trim()
+        private val HTTP_TCHAR_EXTRA: Set<Char> = setOf(
+            '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~',
+        )
+
+        /**
+         * Returns `true` when [value] is a valid RFC 9110 `token` (`1*tchar`), suitable for HTTP
+         * methods and header field names.
+         */
+        internal fun isValidHttpToken(value: String): Boolean =
+            value.isNotEmpty() && value.all { ch ->
+                (ch in 'A'..'Z') || (ch in 'a'..'z') || (ch in '0'..'9') || (ch in HTTP_TCHAR_EXTRA)
+            }
+
+        /**
+         * Returns `true` when [value] is non-empty and free of whitespace and control characters,
+         * suitable for an HTTP/1.1 `request-target` (`origin-form` or `absolute-form`).
+         */
+        internal fun isValidRequestTarget(value: String): Boolean =
+            value.isNotEmpty() && value.none { it.isWhitespace() || HostValidator.isControlChar(it) }
+
+        /**
+         * Strips CR (`\r`), LF (`\n`), NUL, DEL (`0x7F`), and all C0/Unicode control characters
+         * except horizontal tab (`\t`), then trims leading/trailing spaces and tabs.
+         */
+        internal fun sanitizeHeaderToken(value: String): String = buildString(value.length) {
+            for (ch in value) {
+                val code = ch.code
+                if ((code in 0x00..0x08) || (code in 0x0A..0x1F) || code == 0x7F ||
+                    (ch != '\t' && ch.category == CharCategory.CONTROL)
+                ) {
+                    continue
+                }
+                append(ch)
+            }
+        }.trim { it == ' ' || it == '\t' }
 
         internal fun stripSensitiveHeadersOnRedirect(
             headers: List<Pair<String, String>>,
@@ -722,8 +772,17 @@ class CurlRepository(
 
         try {
             ensureActive()
+            if (request.host.any { HostValidator.isControlChar(it) }) {
+                throw CurlBadTargetException("Target host must not contain control characters")
+            }
             if (currentHost.isEmpty()) {
                 throw CurlBadTargetException("Empty host")
+            }
+            if (request.path.isNotEmpty() && !isValidRequestTarget(request.path)) {
+                throw CurlBadTargetException("Request path must not contain whitespace or control characters")
+            }
+            if (request.method != null && request.method.any { HostValidator.isControlChar(it) }) {
+                throw CurlBadTargetException("Invalid HTTP method: ${HostValidator.sanitizeForDisplay(request.method)}")
             }
 
             if (request.verbose && request.resolveRules.isNotEmpty()) {
@@ -735,6 +794,19 @@ class CurlRepository(
             while (true) {
                 ensureActive()
                 checkDeadline()
+
+                currentHost = HostValidator.validateTargetHost(currentHost).getOrElse { err ->
+                    throw CurlBadTargetException(err.message ?: "Invalid target host")
+                }
+                if (currentPort !in 1..65535) {
+                    throw CurlBadTargetException("Invalid port: $currentPort")
+                }
+                if (!currentPath.startsWith("/") || !isValidRequestTarget(currentPath)) {
+                    throw CurlBadTargetException("Request path must not contain whitespace or control characters")
+                }
+                if (!isValidHttpToken(currentMethod)) {
+                    throw CurlBadTargetException("Invalid HTTP method: ${HostValidator.sanitizeForDisplay(currentMethod)}")
+                }
 
                 val hopUrl = buildUrlString(currentHttps, currentHost, currentPort, currentPath)
                 val matchedResolveRule = findMatchingResolveRule(request.resolveRules, currentHost, currentPort)
@@ -1510,7 +1582,7 @@ class CurlRepository(
 
     // ── Request builder ───────────────────────────────────────────────────────
 
-    private fun buildRequestLines(
+    internal fun buildRequestLines(
         method: String,
         requestTarget: String,
         host: String,
@@ -1520,18 +1592,41 @@ class CurlRepository(
         userAgent: String,
         userHeaders: List<Pair<String, String>>,
     ): List<String> {
+        if (!isValidHttpToken(method)) {
+            throw CurlBadTargetException("Invalid HTTP method: ${HostValidator.sanitizeForDisplay(method)}")
+        }
+        if (!isValidRequestTarget(requestTarget)) {
+            throw CurlBadTargetException("Invalid HTTP request-target: contains whitespace or control characters")
+        }
+        val validHost = HostValidator.validateTargetHost(host).getOrElse { err ->
+            throw CurlBadTargetException(err.message ?: "Invalid HTTP host")
+        }
+
         val sanitizedUserHeaders = userHeaders.mapNotNull { (rawName, rawValue) ->
-            val name = sanitizeHeaderToken(rawName)
-            if (name.isEmpty()) null else name to sanitizeHeaderToken(rawValue)
+            if (rawName.any { HostValidator.isControlChar(it) }) {
+                throw CurlBadTargetException("Invalid HTTP header name: ${HostValidator.sanitizeForDisplay(rawName)}")
+            }
+            val name = rawName.trim { it == ' ' || it == '\t' }
+            if (name.isEmpty()) {
+                null
+            } else {
+                if (!isValidHttpToken(name)) {
+                    throw CurlBadTargetException("Invalid HTTP header name: ${HostValidator.sanitizeForDisplay(name)}")
+                }
+                name to sanitizeHeaderToken(rawValue)
+            }
         }
         val userHeaderNamesLower = sanitizedUserHeaders.map { it.first.lowercase(Locale.US) }.toSet()
+        val sanitizedUserAgent = sanitizeHeaderToken(userAgent)
+            .ifEmpty { sanitizeHeaderToken(defaultUserAgent) }
+            .ifEmpty { "ntp_dig_ping_more/1.0" }
 
         val lines = mutableListOf<String>()
         lines.add("$method $requestTarget HTTP/1.1")
 
         val defaultHeaders = buildList {
-            add("Host" to DnsResolutionHelper.buildHostHeader(host, port, if (https) "https" else "http"))
-            add("User-Agent" to userAgent)
+            add("Host" to DnsResolutionHelper.buildHostHeader(validHost, port, if (https) "https" else "http"))
+            add("User-Agent" to sanitizedUserAgent)
             add("Accept" to "*/*")
             if (compressed) {
                 add("Accept-Encoding" to "gzip, deflate")
@@ -1758,19 +1853,33 @@ class CurlRepository(
     )
 
     private fun resolveRedirectTarget(currentUrl: String, location: String): RedirectTarget {
+        val cleanLoc = location.trim { it == ' ' || it == '\t' }
+        if (cleanLoc.isEmpty() || cleanLoc.any { it.isWhitespace() || HostValidator.isControlChar(it) }) {
+            throw CurlBadTargetException("Invalid redirect Location: contains whitespace or control characters")
+        }
         val resolved = runCatching {
-            URI(currentUrl).resolve(location.trim()).toURL()
+            URI(currentUrl).resolve(cleanLoc).toURL()
         }.getOrElse {
-            URL(URL(currentUrl), location.trim())
+            URL(URL(currentUrl), cleanLoc)
         }
         val scheme = resolved.protocol.lowercase(Locale.US)
         if (scheme != "http" && scheme != "https") {
             throw CurlBadTargetException("Unsupported redirect scheme: $scheme")
         }
         val https = scheme == "https"
-        val rawHost = resolved.host.removePrefix("[").removeSuffix("]")
+        val rawHost = HostValidator.validateTargetHost(
+            resolved.host.removePrefix("[").removeSuffix("]")
+        ).getOrElse { err ->
+            throw CurlBadTargetException(err.message ?: "Invalid redirect target host")
+        }
         val port = resolved.port.takeIf { it in 1..65535 }
+        if (resolved.port != -1 && port == null) {
+            throw CurlBadTargetException("Invalid redirect port: ${resolved.port}")
+        }
         val file = resolved.file.ifEmpty { "/" }.let { if (it.startsWith("/")) it else "/$it" }
+        if (!isValidRequestTarget(file)) {
+            throw CurlBadTargetException("Invalid redirect target path: contains whitespace or control characters")
+        }
         return RedirectTarget(https = https, host = rawHost, port = port, path = file)
     }
 
@@ -1847,7 +1956,7 @@ class CurlRepository(
             5 to "Proxy error: ${error.message}"
         is ConnectException ->
             7 to "curl: (7) Failed to connect to $host port $port"
-        is CurlBadTargetException ->
+        is CurlBadTargetException, is HostValidationException ->
             3 to "curl: (3) ${error.message}"
         else ->
             56 to "curl: (56) ${error.localizedMessage ?: error.message ?: "Transfer failed"}"

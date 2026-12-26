@@ -113,6 +113,7 @@ import io.github.mobilutils.ntp_dig_ping_more.PortSpecParser
 import io.github.mobilutils.ntp_dig_ping_more.R
 import io.github.mobilutils.ntp_dig_ping_more.ResolveTargetParseResult
 import io.github.mobilutils.ntp_dig_ping_more.SensitiveHeaderHelper
+import io.github.mobilutils.ntp_dig_ping_more.UiText
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogExporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -1723,7 +1724,7 @@ private fun PresetFormDialog(
         )
     }
     var curlUserAgent by remember(editingPreset) { mutableStateOf(initCurl?.userAgent ?: "") }
-    var validationError by remember { mutableStateOf<String?>(null) }
+    var validationError by remember { mutableStateOf<UiText?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2069,7 +2070,7 @@ private fun PresetFormDialog(
 
                 validationError?.let { err ->
                     Text(
-                        text = err,
+                        text = err.resolve(),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -2149,7 +2150,7 @@ private fun PresetFormDialog(
                             }
                         }
                     }.getOrElse { err ->
-                        validationError = err.message ?: "Invalid configuration"
+                        validationError = PresetValidator.errorToUiText(err, "Invalid configuration")
                         return@TextButton
                     }
 
@@ -2165,7 +2166,9 @@ private fun PresetFormDialog(
                     )
                     val validation = PresetValidator.validate(checkCandidate)
                     if (validation.isFailure) {
-                        validationError = validation.exceptionOrNull()?.message ?: "Validation failed"
+                        validationError = validation.exceptionOrNull()
+                            ?.let { PresetValidator.errorToUiText(it, "Validation failed") }
+                            ?: UiText.Plain("Validation failed")
                         return@TextButton
                     }
 

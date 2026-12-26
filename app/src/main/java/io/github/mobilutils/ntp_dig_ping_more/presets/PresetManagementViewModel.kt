@@ -302,7 +302,7 @@ class PresetManagementViewModel(
                 )
             }.onFailure { err ->
                 _snackbarEvents.tryEmit(
-                    PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to save preset"))
+                    PresetMgmtSnackbar(PresetValidator.errorToUiText(err, "Failed to save preset"))
                 )
             }
         }
@@ -333,7 +333,7 @@ class PresetManagementViewModel(
                 )
             }.onFailure { err ->
                 _snackbarEvents.tryEmit(
-                    PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to update preset"))
+                    PresetMgmtSnackbar(PresetValidator.errorToUiText(err, "Failed to update preset"))
                 )
             }
         }
@@ -366,7 +366,7 @@ class PresetManagementViewModel(
                 }
                 .onFailure { err ->
                     _snackbarEvents.tryEmit(
-                        PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to duplicate preset"))
+                        PresetMgmtSnackbar(PresetValidator.errorToUiText(err, "Failed to duplicate preset"))
                     )
                 }
         }
@@ -383,7 +383,7 @@ class PresetManagementViewModel(
                 }
                 .onFailure { err ->
                     _snackbarEvents.tryEmit(
-                        PresetMgmtSnackbar(UiText.Plain(err.message ?: "Failed to duplicate preset"))
+                        PresetMgmtSnackbar(PresetValidator.errorToUiText(err, "Failed to duplicate preset"))
                     )
                 }
         }

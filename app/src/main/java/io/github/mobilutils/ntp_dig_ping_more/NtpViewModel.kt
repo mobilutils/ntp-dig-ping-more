@@ -107,9 +107,16 @@ class SimpleNtpViewModel(
             viewModelScope.launch {
                 presetRepository?.awaitReadyForMdmDefaults()
                 repo.collectKey(viewModelScope, { it.ntpServer }) { newServer ->
+                    val validated = HostValidator.validateTargetHost(newServer).getOrElse { err ->
+                        io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger.w(
+                            io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory.MDM,
+                            "Ignoring invalid MDM ntp_default_server: ${err.message}",
+                        )
+                        return@collectKey
+                    }
                     if (!presetController.hasActiveSelection) {
                         _uiState.update { current ->
-                            if (newServer != current.serverAddress) current.copy(serverAddress = newServer) else current
+                            if (validated != current.serverAddress) current.copy(serverAddress = validated) else current
                         }
                     }
                 }
@@ -170,8 +177,24 @@ class SimpleNtpViewModel(
     }
 
     private fun checkReachability(replayEntry: NtpHistoryEntry?) {
-        val host = _uiState.value.serverAddress.trim()
-        if (host.isEmpty()) return
+        val rawHost = _uiState.value.serverAddress
+        if (rawHost.isBlank()) return
+        val host = HostValidator.validateTargetHost(rawHost).getOrElse { err ->
+            val hv = err as? HostValidationException
+            val msg = err.message ?: "Invalid host"
+            io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger.e(
+                io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory.NTP,
+                "NTP rejected invalid host: $msg",
+            )
+            checkJob?.cancel()
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                result = NtpResult.Error(msg, hv?.let(HostValidator::toUiText)),
+                resultIsIpv6 = false,
+                resultIsForcedIpv4 = false,
+            )
+            return
+        }
         val port = _uiState.value.port.toIntOrNull()?.takeIf { it in 1..65535 } ?: 123
 
         // Cancel any previous in-flight request.

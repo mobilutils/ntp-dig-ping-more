@@ -161,6 +161,12 @@ internal object TlsSupport {
         readTimeoutMs: Int = DEFAULT_READ_TIMEOUT_MS,
         onSocketCreated: ((Socket) -> Unit)? = null,
     ): SSLSocket {
+        val safeTargetHost = HostValidator.requireValidTargetHost(targetHost)
+        if (targetPort !in 1..65535) {
+            throw IllegalArgumentException("Invalid CONNECT target port: $targetPort")
+        }
+        val unwrappedTargetHost = safeTargetHost.removePrefix("[").removeSuffix("]")
+
         val proxyAddr = proxy.address() as InetSocketAddress
         val proxyHostIsLiteral = DnsResolutionHelper.parseLiteralAddress(proxyAddr.hostString) != null
         val activeDns = if (!proxyHostIsLiteral) hostResolver.safeActiveDnsServer() else null
@@ -184,10 +190,10 @@ internal object TlsSupport {
             )
             rawSocket.soTimeout = readTimeoutMs.coerceAtLeast(1)
 
-            val formattedTarget = if (targetHost.contains(":") && !targetHost.startsWith("[")) {
-                "[$targetHost]"
+            val formattedTarget = if (unwrappedTargetHost.contains(":")) {
+                "[$unwrappedTargetHost]"
             } else {
-                targetHost
+                unwrappedTargetHost
             }
             val connectRequest = "CONNECT $formattedTarget:$targetPort HTTP/1.1\r\n" +
                 "Host: $formattedTarget:$targetPort\r\n" +
@@ -217,12 +223,12 @@ internal object TlsSupport {
 
             val sslSocket = sslFactory.createSocket(
                 rawSocket,
-                targetHost,
+                unwrappedTargetHost,
                 targetPort,
                 /* autoClose = */ true,
             ) as SSLSocket
             onSocketCreated?.invoke(sslSocket)
-            DnsResolutionHelper.applySniHostName(sslSocket, targetHost)
+            DnsResolutionHelper.applySniHostName(sslSocket, unwrappedTargetHost)
             sslSocket.soTimeout = readTimeoutMs.coerceAtLeast(1)
             sslSocket.useClientMode = true
             return sslSocket

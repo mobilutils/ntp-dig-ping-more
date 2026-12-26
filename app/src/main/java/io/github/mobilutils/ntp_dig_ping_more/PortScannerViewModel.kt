@@ -103,9 +103,16 @@ class PortScannerViewModel(
             viewModelScope.launch {
                 presetRepository?.awaitReadyForMdmDefaults()
                 repo.collectKey(viewModelScope, { it.portScannerHost }) { newHost ->
+                    val validated = HostValidator.validateTargetHost(newHost).getOrElse { err ->
+                        io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger.w(
+                            io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory.MDM,
+                            "Ignoring invalid MDM port_scanner_default_host: ${err.message}",
+                        )
+                        return@collectKey
+                    }
                     if (!presetController.hasActiveSelection) {
                         _uiState.update { current ->
-                            if (newHost != current.host) current.copy(host = newHost) else current
+                            if (validated != current.host) current.copy(host = validated) else current
                         }
                     }
                 }
@@ -177,10 +184,28 @@ class PortScannerViewModel(
     }
 
     private fun startScan(replayEntry: PortScannerHistoryEntry?) {
-        val host = _uiState.value.host.trim()
+        val rawHost = _uiState.value.host
         val rawPortsSpec = _uiState.value.portsSpec
         val protocol = _uiState.value.protocol
-        if (host.isBlank() || _uiState.value.isRunning) {
+        if (rawHost.isBlank() || _uiState.value.isRunning) {
+            return
+        }
+        val host = HostValidator.validateTargetHost(rawHost).getOrElse { err ->
+            val hv = err as? HostValidationException
+            val msg = err.message ?: "Invalid host"
+            io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger.e(
+                io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory.PORT_SCAN,
+                "Port scan rejected invalid host: $msg",
+            )
+            _uiState.value = _uiState.value.copy(
+                isRunning = false,
+                isScanFinished = true,
+                progress = 0f,
+                discoveredPorts = emptyList(),
+                errorMessage = msg,
+                errorUiText = hv?.let(HostValidator::toUiText) ?: UiText.Plain(msg),
+                resolvedIp = null,
+            )
             return
         }
 

@@ -187,7 +187,10 @@ object BulkPresetExpander {
         remainingTokens: List<String>,
         originalLabel: String,
     ): Result<String> {
-        if (preset.feature != PresetFeature.DIG &&
+        val validatedPreset = PresetValidator.validate(preset).getOrElse { err ->
+            return Result.failure(err)
+        }
+        if (validatedPreset.feature != PresetFeature.DIG &&
             remainingTokens.contains("--ipv4") &&
             remainingTokens.contains("--ipv6")
         ) {
@@ -196,14 +199,14 @@ object BulkPresetExpander {
             )
         }
 
-        return when (val cfg = preset.configuration) {
-            is PingPresetConfig -> Result.success(expandPing(preset, cfg, remainingTokens))
-            is NtpPresetConfig -> Result.success(expandNtp(preset, cfg, remainingTokens))
+        return when (val cfg = validatedPreset.configuration) {
+            is PingPresetConfig -> Result.success(expandPing(validatedPreset, cfg, remainingTokens))
+            is NtpPresetConfig -> Result.success(expandNtp(validatedPreset, cfg, remainingTokens))
             is DigPresetConfig -> Result.success(expandDig(cfg, remainingTokens))
-            is PortScanPresetConfig -> Result.success(expandPortScan(preset, cfg, remainingTokens))
-            is HttpsCertPresetConfig -> Result.success(expandCheckcert(preset, cfg, remainingTokens))
-            is TraceroutePresetConfig -> Result.success(expandTracert(preset, cfg, remainingTokens))
-            is CurlPresetConfig -> expandCurl(preset, cfg, remainingTokens, originalLabel)
+            is PortScanPresetConfig -> Result.success(expandPortScan(validatedPreset, cfg, remainingTokens))
+            is HttpsCertPresetConfig -> Result.success(expandCheckcert(validatedPreset, cfg, remainingTokens))
+            is TraceroutePresetConfig -> Result.success(expandTracert(validatedPreset, cfg, remainingTokens))
+            is CurlPresetConfig -> expandCurl(validatedPreset, cfg, remainingTokens, originalLabel)
         }
     }
 

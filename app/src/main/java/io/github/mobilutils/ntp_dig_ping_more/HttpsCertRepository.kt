@@ -238,6 +238,11 @@ class HttpsCertRepository(
 
         // Check for cancellation before SSL context setup
         ensureActive()
+        val host = HostValidator.validateTargetHost(host).getOrElse { err ->
+            val msg = err.message ?: "Invalid host"
+            AppLogger.e(LogCategory.HTTPS_CERT, "Cert rejected invalid host: $msg")
+            return@withContext HttpsCertResult.Error(msg)
+        }
 
         // ── Build the recording SSLContext ────────────────────────────────
         val systemTmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())

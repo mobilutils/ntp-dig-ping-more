@@ -964,12 +964,33 @@ class BulkActionsRepository(
                     parts.getOrNull(i)
                 }
 
-                if (extractedHost.isNullOrBlank() || isFlagLikeHost(extractedHost)) {
-                    val msg = if (extractedHost != null && isFlagLikeHost(extractedHost)) {
-                        "Invalid host '$extractedHost': host must not start with '-'"
-                    } else {
-                        "Missing target host for ping"
+                val validatedHost = if (extractedHost.isNullOrBlank()) {
+                    null
+                } else {
+                    HostValidator.validateTargetHost(extractedHost).getOrElse { err ->
+                        val msg = err.message ?: "Invalid host '$extractedHost'"
+                        return@withContext BulkCommandError(
+                            commandName = name,
+                            command = cmd,
+                            errorMessage = msg,
+                            isIpv6 = hasIpv6,
+                            executedAtMs = startedAt,
+                            durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+                            telemetry = BulkCommandTelemetry(
+                                tool = "ping",
+                                protocol = baseProtocol,
+                                networkType = networkType,
+                                errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                                returnedSummary = msg,
+                                toolParameters = extractToolParametersForPing(rawParts, null),
+                                invokedCommand = cmd,
+                                appliedGlobalParams = buildGlobalParamsList(isIpv6 = hasIpv6),
+                            ),
+                        )
                     }
+                }
+                if (validatedHost == null) {
+                    val msg = "Missing target host for ping"
                     return@withContext BulkCommandError(
                         commandName = name,
                         command = cmd,
@@ -989,7 +1010,7 @@ class BulkActionsRepository(
                         ),
                     )
                 }
-                host = extractedHost
+                host = validatedHost
                 toolParams = extractToolParametersForPing(rawParts, host)
                 forcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(host, addressFamily)
 
@@ -1075,7 +1096,7 @@ class BulkActionsRepository(
                 } else {
                     null
                 }
-                val pingTarget = resolvedTarget?.hostAddress ?: host
+                val pingTarget = HostValidator.requireValidTargetHost(resolvedTarget?.hostAddress ?: host)
                 val isIpv6Target = resolvedTarget is Inet6Address
                 val effectiveProtocol = if (isIpv6Target || hasIpv6) BulkProtocol.ICMPV6 else BulkProtocol.ICMP
 
@@ -1084,6 +1105,7 @@ class BulkActionsRepository(
                     pingArgs.add("-W")
                     pingArgs.add(timeout.toString())
                 }
+                pingArgs.add("--")
                 pingArgs.add(pingTarget)
 
                 val process = if (isIpv6Target) {
@@ -2180,18 +2202,44 @@ class BulkActionsRepository(
                     var i = 1
                     val valueFlags = setOf("-p", "-t")
                     while (i < parts.size) {
+                        if (parts[i] == "--") {
+                            i++
+                            break
+                        }
                         if (parts[i] in valueFlags && i + 1 < parts.size) i += 2
                         else if (parts[i].startsWith("-")) i++
                         else break
                     }
                     parts.getOrNull(i)
                 }
-                if (extractedHost.isNullOrBlank() || isFlagLikeHost(extractedHost)) {
-                    val msg = if (extractedHost != null && isFlagLikeHost(extractedHost)) {
-                        "Invalid host '$extractedHost': host must not start with '-'"
-                    } else {
-                        "Missing target host for checkcert"
+                val validatedHost = if (extractedHost.isNullOrBlank()) {
+                    null
+                } else {
+                    HostValidator.validateTargetHost(extractedHost).getOrElse { err ->
+                        val msg = err.message ?: "Invalid host '$extractedHost'"
+                        return@withContext BulkCommandError(
+                            commandName = name,
+                            command = cmd,
+                            errorMessage = msg,
+                            isProxyfied = bulkProxyResolver != null,
+                            isIpv6 = hasIpv6,
+                            executedAtMs = startedAt,
+                            durationMs = 0L,
+                            telemetry = BulkCommandTelemetry(
+                                tool = "checkcert",
+                                port = port.toString(),
+                                protocol = BulkProtocol.TLS,
+                                networkType = networkType,
+                                errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                                returnedSummary = msg,
+                                toolParameters = extractRawFlags(rawParts),
+                                invokedCommand = cmd,
+                            ),
+                        )
                     }
+                }
+                if (validatedHost == null) {
+                    val msg = "Missing target host for checkcert"
                     return@withContext BulkCommandError(
                         commandName = name,
                         command = cmd,
@@ -2212,7 +2260,7 @@ class BulkActionsRepository(
                         ),
                     )
                 }
-                host = extractedHost
+                host = validatedHost
                 toolParams = extractToolParametersExcludingHost(cmd, host)
                 forcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(host, addressFamily)
 
@@ -2930,7 +2978,7 @@ class BulkActionsRepository(
                 } else {
                     null
                 }
-                val pingTarget = resolvedTarget?.hostAddress ?: host
+                val pingTarget = HostValidator.requireValidTargetHost(resolvedTarget?.hostAddress ?: host)
                 val isIpv6Target = resolvedTarget is Inet6Address
                 val effectiveProtocol = if (isIpv6Target || hasIpv6) BulkProtocol.ICMPV6 else BulkProtocol.ICMP
 
@@ -2957,16 +3005,16 @@ class BulkActionsRepository(
                         val proc = if (isIpv6Target) {
                             try {
                                 ProcessBuilder(
-                                    listOf("ping6", "-c", "1", "-t", ttl.toString(), "-W", "2", pingTarget)
+                                    listOf("ping6", "-c", "1", "-t", ttl.toString(), "-W", "2", "--", pingTarget)
                                 ).redirectErrorStream(true).start()
                             } catch (_: IOException) {
                                 ProcessBuilder(
-                                    listOf("ping", "-6", "-c", "1", "-t", ttl.toString(), "-W", "2", pingTarget)
+                                    listOf("ping", "-6", "-c", "1", "-t", ttl.toString(), "-W", "2", "--", pingTarget)
                                 ).redirectErrorStream(true).start()
                             }
                         } else {
                             ProcessBuilder(
-                                listOf("ping", "-c", "1", "-t", ttl.toString(), "-W", "2", pingTarget)
+                                listOf("ping", "-c", "1", "-t", ttl.toString(), "-W", "2", "--", pingTarget)
                             ).redirectErrorStream(true).start()
                         }
                         val combined = proc.inputStream.bufferedReader().readText()
@@ -4322,6 +4370,10 @@ class BulkActionsRepository(
                         explicitTimeoutSec = rawT.toIntOrNull()?.takeIf { it > 0 }
                             ?: return PortScanCommandParseResult.Error("Invalid timeout value '$rawT'", hasIpv6, hasIpv4)
                     }
+                    tok == "--" -> {
+                        positional.addAll(parts.subList(i + 1, parts.size))
+                        break
+                    }
                     tok.startsWith("-") -> {
                         return PortScanCommandParseResult.Error("Unsupported port-scan flag: $tok", hasIpv6, hasIpv4)
                     }
@@ -4332,7 +4384,7 @@ class BulkActionsRepository(
                 i++
             }
 
-            val (portsSpec, host) = if (explicitPortsSpec != null) {
+            val (portsSpec, rawHost) = if (explicitPortsSpec != null) {
                 if (positional.size != 1) {
                     return PortScanCommandParseResult.Error(
                         "Usage: port-scan [-p ports] [-u|--udp] [-t timeout] [--ipv4|--ipv6] <host>",
@@ -4351,6 +4403,10 @@ class BulkActionsRepository(
                         hasIpv4,
                     )
                 }
+            }
+
+            val host = HostValidator.validateTargetHost(rawHost).getOrElse { err ->
+                return PortScanCommandParseResult.Error(err.message ?: "Invalid host '$rawHost'", hasIpv6, hasIpv4)
             }
 
             val parsedPorts = when (val res = PortSpecParser.parse(portsSpec)) {
@@ -4512,7 +4568,14 @@ class BulkActionsRepository(
                         if (host.isEmpty()) {
                             return DigCommandParseResult.Error("Missing DNS server host after '@'")
                         }
-                        server = host
+                        val validServer = HostValidator.validateDnsServerHost(host).getOrElse { err ->
+                            return DigCommandParseResult.Error(err.message ?: "Invalid DNS server '$host'")
+                        }
+                        server = validServer
+                    }
+                    tok == "--" -> {
+                        positional.addAll(parts.subList(i + 1, parts.size))
+                        break
                     }
                     tok.startsWith("-") -> {
                         return DigCommandParseResult.Error("Unknown option '$tok' for dig")
@@ -4524,8 +4587,11 @@ class BulkActionsRepository(
                 i++
             }
 
-            val fqdn = positional.firstOrNull()
+            val rawFqdn = positional.firstOrNull()
                 ?: return DigCommandParseResult.Error("Missing target FQDN for dig")
+            val fqdn = HostValidator.validateTargetHost(rawFqdn).getOrElse { err ->
+                return DigCommandParseResult.Error(err.message ?: "Invalid FQDN '$rawFqdn'")
+            }
 
             for (extra in positional.drop(1)) {
                 val mapped = DigRecordType.parseOrNull(extra)
@@ -4630,6 +4696,17 @@ class BulkActionsRepository(
                             return NtpCommandParseResult.Error("Missing argument for -t", hasIpv6, hasIpv4)
                         }
                     }
+                    tok == "--" -> {
+                        val rest = parts.subList(i + 1, parts.size)
+                        if (rest.isEmpty()) {
+                            return NtpCommandParseResult.Error("Missing server host after '--'", hasIpv6, hasIpv4)
+                        }
+                        if (server != null || rest.size > 1) {
+                            return NtpCommandParseResult.Error("Unexpected extra argument: ${rest.last()}", hasIpv6, hasIpv4)
+                        }
+                        server = rest[0]
+                        break
+                    }
                     tok.startsWith("-") -> {
                         return NtpCommandParseResult.Error("Unsupported ntp flag: $tok", hasIpv6, hasIpv4)
                     }
@@ -4644,8 +4721,12 @@ class BulkActionsRepository(
                 i++
             }
 
+            val validatedServer = HostValidator.validateTargetHost(server ?: "pool.ntp.org").getOrElse { err ->
+                return NtpCommandParseResult.Error(err.message ?: "Invalid NTP server", hasIpv6, hasIpv4)
+            }
+
             return NtpCommandParseResult.Success(
-                server = server ?: "pool.ntp.org",
+                server = validatedServer,
                 port = port,
                 isIpv6 = hasIpv6,
                 isForcedIpv4 = hasIpv4,
@@ -4678,10 +4759,24 @@ class BulkActionsRepository(
             var explicitMaxHops: Int? = null
             var legacyTHops: Int? = null
             var host: String? = null
+            var legacyNumericFlag: String? = null
+            val legacyNumericHopRegex = Regex("^-[0-9]+$")
             var i = 1
             while (i < parts.size) {
                 val tok = parts[i]
                 when {
+                    tok == "--" -> {
+                        val afterDashDash = parts.getOrNull(++i)
+                            ?: return TracertCommandParseResult.Error(
+                                "Usage: tracert [-m maxHops] [-t timeout] [--ipv4|--ipv6] <host>",
+                                hasIpv6,
+                                hasIpv4,
+                            )
+                        if (host == null) {
+                            host = afterDashDash
+                        }
+                        break
+                    }
                     tok == "-m" || tok == "--max-hops" -> {
                         val rawHops = parts.getOrNull(++i)
                             ?: return TracertCommandParseResult.Error("Missing argument for $tok", hasIpv6, hasIpv4)
@@ -4705,7 +4800,17 @@ class BulkActionsRepository(
                         }
                     }
                     tok.startsWith("-") -> {
-                        // Preserve compatibility with legacy flags such as "-5" in bundled sample files
+                        if (legacyNumericHopRegex.matches(tok)) {
+                            // Preserve compatibility with legacy flags such as "-5" in bundled sample files
+                            // when a valid non-flag host is also supplied.
+                            if (legacyNumericFlag == null) legacyNumericFlag = tok
+                        } else {
+                            return TracertCommandParseResult.Error(
+                                HostValidator.diagnosticMessage(tok, HostValidationFailureReason.LEADING_HYPHEN),
+                                hasIpv6,
+                                hasIpv4,
+                            )
+                        }
                     }
                     else -> {
                         if (host == null) {
@@ -4716,12 +4821,28 @@ class BulkActionsRepository(
                 i++
             }
 
-            val resolvedHost = host
+            if (host == null && legacyNumericFlag != null) {
+                return TracertCommandParseResult.Error(
+                    HostValidator.diagnosticMessage(legacyNumericFlag, HostValidationFailureReason.LEADING_HYPHEN),
+                    hasIpv6,
+                    hasIpv4,
+                )
+            }
+
+            val rawHost = host
                 ?: return TracertCommandParseResult.Error(
                     "Usage: tracert [-m maxHops] [-t timeout] [--ipv4|--ipv6] <host>",
                     hasIpv6,
                     hasIpv4,
                 )
+
+            val resolvedHost = HostValidator.validateTargetHost(rawHost).getOrElse { err ->
+                return TracertCommandParseResult.Error(
+                    err.message ?: "Invalid host '$rawHost'",
+                    hasIpv6,
+                    hasIpv4,
+                )
+            }
 
             val maxHops = explicitMaxHops ?: legacyTHops ?: 30
             return TracertCommandParseResult.Success(

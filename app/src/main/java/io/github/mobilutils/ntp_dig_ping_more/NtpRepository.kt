@@ -56,7 +56,10 @@ sealed class NtpResult {
     /**
      * Any other I/O or unexpected error.
      */
-    data class Error(val message: String) : NtpResult()
+    data class Error(
+        val message: String,
+        val uiMessage: UiText? = null,
+    ) : NtpResult()
 }
 
 /**
@@ -102,6 +105,14 @@ class NtpRepository(
         port: Int,
         addressFamily: DnsAddressFamily,
     ): NtpResult = withContext(Dispatchers.IO) {
+        val host = HostValidator.validateTargetHost(host).getOrElse { err ->
+            val msg = err.message ?: "Invalid host"
+            AppLogger.e(LogCategory.NTP, "NTP rejected invalid host: $msg")
+            return@withContext NtpResult.Error(
+                message = msg,
+                uiMessage = (err as? HostValidationException)?.let(HostValidator::toUiText),
+            )
+        }
         val client = NTPUDPClient()
         client.setDefaultTimeout(TIMEOUT)   // Duration overload – not deprecated
         try {

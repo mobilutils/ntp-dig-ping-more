@@ -57,8 +57,8 @@ android {
         applicationId = "io.github.mobilutils.ntp_dig_ping_more"
         minSdk = 26
         targetSdk { version = release(rootProject.extra["defaultTargetSdkVersion"] as Int) }
-        versionCode = 85
-        versionName = "3.98"
+        versionCode = 86
+        versionName = "3.99"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val captureScreenshots = project.findProperty("android.testInstrumentationRunnerArguments.captureScreenshots")

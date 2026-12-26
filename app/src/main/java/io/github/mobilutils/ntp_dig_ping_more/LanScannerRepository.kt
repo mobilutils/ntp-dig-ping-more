@@ -77,8 +77,9 @@ class LanScannerRepository(private val context: Context) {
      * which is often more reliable than InetAddress.isReachable on Android.
      */
     suspend fun ping(ip: String): Int? = withContext(Dispatchers.IO) {
+        val safeIp = HostValidator.validateTargetHost(ip).getOrElse { return@withContext null }
         try {
-            val process = Runtime.getRuntime().exec(arrayOf("ping", "-c", "1", "-W", "1", ip))
+            val process = Runtime.getRuntime().exec(arrayOf("ping", "-c", "1", "-W", "1", "--", safeIp))
             val reader = BufferedReader(InputStreamReader(process.inputStream))
             var timeMs: Int? = null
             var line: String?

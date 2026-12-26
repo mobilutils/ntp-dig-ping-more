@@ -126,8 +126,15 @@ class HttpsCertViewModel(
             viewModelScope.launch {
                 presetRepository?.awaitReadyForMdmDefaults()
                 repo.collectKey(viewModelScope, { it.httpsCertHost }) { newHost ->
-                    if (!presetController.hasActiveSelection && _host.value != newHost) {
-                        _host.value = newHost
+                    val validated = HostValidator.validateTargetHost(newHost).getOrElse { err ->
+                        io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger.w(
+                            io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory.MDM,
+                            "Ignoring invalid MDM https_cert_default_host: ${err.message}",
+                        )
+                        return@collectKey
+                    }
+                    if (!presetController.hasActiveSelection && _host.value != validated) {
+                        _host.value = validated
                     }
                 }
                 repo.collectKey(viewModelScope, { it.httpsCertPort }) { newPort ->
@@ -182,10 +189,22 @@ class HttpsCertViewModel(
     }
 
     private fun fetchCert(replayEntry: HttpsCertHistoryEntry?) {
-        val h = _host.value.trim()
+        val rawHost = _host.value
         val p = _port.value.trim().toIntOrNull()
 
-        if (h.isBlank()) return
+        if (rawHost.isBlank()) return
+        val h = HostValidator.validateTargetHost(rawHost).getOrElse { err ->
+            val hv = err as? HostValidationException
+            val msg = err.message ?: "Invalid host"
+            io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger.e(
+                io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory.HTTPS_CERT,
+                "Cert rejected invalid host: $msg",
+            )
+            _uiState.value = HttpsCertUiState.Error(
+                hv?.let(HostValidator::toUiText) ?: UiText.Plain(msg)
+            )
+            return
+        }
         if (p == null || p !in 1..65535) {
             _uiState.value = HttpsCertUiState.Error(
                 UiText.Res(R.string.https_cert_error_invalid_port_range)

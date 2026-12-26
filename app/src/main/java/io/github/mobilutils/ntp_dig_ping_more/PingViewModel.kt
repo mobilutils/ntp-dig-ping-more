@@ -148,9 +148,16 @@ class PingViewModel(
             viewModelScope.launch {
                 presetRepository?.awaitReadyForMdmDefaults()
                 repo.collectKey(viewModelScope, { it.pingHost }) { newHost ->
+                    val validated = HostValidator.validateTargetHost(newHost).getOrElse { err ->
+                        AppLogger.w(
+                            LogCategory.MDM,
+                            "Ignoring invalid MDM ping_default_host: ${err.message}",
+                        )
+                        return@collectKey
+                    }
                     if (!presetController.hasActiveSelection) {
                         _uiState.update { current ->
-                            if (newHost != current.host) current.copy(host = newHost) else current
+                            if (validated != current.host) current.copy(host = validated) else current
                         }
                     }
                 }
@@ -177,8 +184,22 @@ class PingViewModel(
     }
 
     private fun startPing(replayEntry: PingHistoryEntry?) {
-        val host = _uiState.value.host.trim()
-        if (host.isBlank() || _uiState.value.isRunning) return
+        val rawHost = _uiState.value.host
+        if (rawHost.isBlank() || _uiState.value.isRunning) return
+        val host = HostValidator.validateTargetHost(rawHost).getOrElse { err ->
+            val hv = err as? HostValidationException
+            val msg = err.message ?: "Invalid host"
+            AppLogger.e(LogCategory.PING, "Ping rejected invalid host: $msg")
+            _uiState.value = _uiState.value.copy(
+                isRunning = false,
+                outputLines = emptyList(),
+                stats = PingStats(),
+                dnsTraceLine = null,
+                timeoutMessage = null,
+                errorMessage = hv?.let(HostValidator::toUiText) ?: UiText.Plain(msg),
+            )
+            return
+        }
 
         activeRunIpv6 = replayEntry?.isIpv6 ?: DnsResolutionHelper.isEffectiveIpv6(host, false)
         activeRunForcedIpv4 = replayEntry?.forceIpv4 ?: false
@@ -238,22 +259,22 @@ class PingViewModel(
                             ),
                         )
                     }
-                    val pingTarget = resolvedTarget?.hostAddress ?: host
+                    val pingTarget = HostValidator.requireValidTargetHost(resolvedTarget?.hostAddress ?: host)
                     val isIpv6Target = resolvedTarget is Inet6Address
 
                     val process = withContext(ioDispatcher) {
                         if (isIpv6Target) {
                             try {
-                                ProcessBuilder("ping6", "-c", "100", pingTarget)
+                                ProcessBuilder("ping6", "-c", "100", "--", pingTarget)
                                     .redirectErrorStream(true)
                                     .start()
                             } catch (_: IOException) {
-                                ProcessBuilder("ping", "-6", "-c", "100", pingTarget)
+                                ProcessBuilder("ping", "-6", "-c", "100", "--", pingTarget)
                                     .redirectErrorStream(true)
                                     .start()
                             }
                         } else {
-                            ProcessBuilder("ping", "-c", "100", pingTarget)
+                            ProcessBuilder("ping", "-c", "100", "--", pingTarget)
                                 .redirectErrorStream(true)
                                 .start()
                         }

@@ -9,7 +9,7 @@ description: Architecture of the central Presets store, shared schemaVersion 1 J
 
 | File | Responsibility |
 |---|---|
-| `PresetModels.kt` | `Preset`, `PresetEnvironment`, `PresetWorkflow`, `WorkflowStep`, `EnvironmentOverride`, `PresetSource` (`MDM`, `LOCAL`, `IMPORTED`), `PresetFeature` canonical Bulk keys + import aliases, per-tool sealed configs, `PresetValidator` |
+| `PresetModels.kt` | `Preset`, `PresetEnvironment`, `PresetWorkflow`, `WorkflowStep`, `EnvironmentOverride`, `PresetSource` (`MDM`, `LOCAL`, `IMPORTED`), `PresetFeature` canonical Bulk keys + import aliases, per-tool sealed configs, `PresetValidator` (enforcing `HostValidator` across all 7 tool features, including Curl targets/paths/`--resolve` rules) |
 | `PresetStore.kt` | Atomic JSON persistence in `filesDir/presets/personal.json` (`presets`, `environments`, `workflows`) with `.tmp` flush + `.bak` backup & `restoreBundleFromBackup()` |
 | `PresetSelectionStore.kt` | DataStore Preferences persistence of active per-feature selection (`PresetRef`), pinned refs, MRU chip order, and active `PresetEnvironment` ref |
 | `PresetRepository.kt` | Process-wide thread-safe catalog (`StateFlow<PresetCatalog>`), preset, environment & workflow CRUD with MDM immutability lock, per-feature `featureReapplyVersions` isolation, derived `dirtyFeatures` tracking, `applyImport()` (with same-import reference rewriting), `undoLastImport()`, `loadSamplePack()`, `loadSampleEnvironment()`, `loadSampleWorkflow()`, and `awaitReadyForMdmDefaults()` |

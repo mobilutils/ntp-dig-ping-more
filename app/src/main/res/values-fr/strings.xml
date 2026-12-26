@@ -960,4 +960,9 @@
     <string name="bulk_source_environment">Env : %1$s</string>
     <string name="bulk_source_workflow">Workflow : %1$s</string>
 
+    <!-- Validation de sécurité de l'hôte cible -->
+    <string name="error_invalid_host_leading_hyphen">Hôte « %1$s » invalide : l\'hôte ne doit pas commencer par « - »</string>
+    <string name="error_invalid_host_format">Hôte « %1$s » invalide : contient des espaces, séparateurs de chemin ou caractères non autorisés</string>
+    <string name="preset_error_host_required">L\'hôte cible ne doit pas être vide</string>
+
 </resources>

@@ -102,17 +102,31 @@ class DigViewModel(
             viewModelScope.launch {
                 presetRepository?.awaitReadyForMdmDefaults()
                 repo.collectKey(viewModelScope, { it.digServer }) { newServer ->
+                    val validated = HostValidator.validateDnsServerHost(newServer).getOrElse { err ->
+                        io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger.w(
+                            io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory.MDM,
+                            "Ignoring invalid MDM dig_default_server: ${err.message}",
+                        )
+                        return@collectKey
+                    }
                     hasMdmDigServer = true
                     if (!presetController.hasActiveSelection) {
                         _uiState.update { current ->
-                            if (newServer != current.dnsServer) current.copy(dnsServer = newServer) else current
+                            if (validated != current.dnsServer) current.copy(dnsServer = validated) else current
                         }
                     }
                 }
                 repo.collectKey(viewModelScope, { it.digFqdn }) { newFqdn ->
+                    val validated = HostValidator.validateTargetHost(newFqdn).getOrElse { err ->
+                        io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger.w(
+                            io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory.MDM,
+                            "Ignoring invalid MDM dig_default_fqdn: ${err.message}",
+                        )
+                        return@collectKey
+                    }
                     if (!presetController.hasActiveSelection) {
                         _uiState.update { current ->
-                            if (newFqdn != current.fqdn) current.copy(fqdn = newFqdn) else current
+                            if (validated != current.fqdn) current.copy(fqdn = validated) else current
                         }
                     }
                 }
@@ -190,9 +204,41 @@ class DigViewModel(
      * [DigUiState.dnsServer].  Cancels any in-flight query first.
      */
     fun runDigQuery() {
-        val typedServer = _uiState.value.dnsServer.trim()
-        val fqdn   = _uiState.value.fqdn.trim()
-        if (fqdn.isBlank()) return
+        val rawServer = _uiState.value.dnsServer
+        val rawFqdn   = _uiState.value.fqdn
+        if (rawFqdn.isBlank()) return
+        val fqdn = HostValidator.validateTargetHost(rawFqdn).getOrElse { err ->
+            val hv = err as? HostValidationException
+            val msg = err.message ?: "Invalid FQDN"
+            io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger.e(
+                io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory.DNS,
+                "DIG rejected invalid FQDN: $msg",
+            )
+            queryJob?.cancel()
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                result = DigResult.Error(msg, hv?.let(HostValidator::toUiText)),
+            )
+            return
+        }
+        val typedServer = if (rawServer.isBlank()) {
+            ""
+        } else {
+            HostValidator.validateDnsServerHost(rawServer).getOrElse { err ->
+                val hv = err as? HostValidationException
+                val msg = err.message ?: "Invalid DNS server"
+                io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger.e(
+                    io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory.DNS,
+                    "DIG rejected invalid DNS server: $msg",
+                )
+                queryJob?.cancel()
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    result = DigResult.Error(msg, hv?.let(HostValidator::toUiText)),
+                )
+                return
+            }
+        }
         val recordTypes = DigRecordType.canonicalOrder(_uiState.value.selectedRecordTypes)
 
         queryJob?.cancel()

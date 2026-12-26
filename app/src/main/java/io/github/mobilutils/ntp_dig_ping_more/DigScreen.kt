@@ -554,7 +554,7 @@ private fun DigResultCard(result: DigResult) {
                 is DigResult.Error -> {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = result.message,
+                        text = result.uiMessage?.resolve() ?: result.message,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                     )
