@@ -434,4 +434,58 @@ class PingViewModelStatsTest {
         assertFalse(state.isIpv6)
         assertTrue(state.history.first().forceIpv4)
     }
+
+    @Test
+    fun `startPing rejects leading-hyphen and CRLF hosts with localized error`() = runTest {
+        val historyStore = mockk<PingHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val vm = PingViewModel(
+            historyStore = historyStore,
+            settingsRepository = fakeSettingsRepository(),
+            ioDispatcher = testDispatcher,
+        )
+
+        vm.onHostChange("-f")
+        vm.startPing()
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isRunning)
+        assertTrue(vm.uiState.value.errorMessage is UiText.Res)
+        assertEquals(R.string.error_invalid_host_leading_hyphen, (vm.uiState.value.errorMessage as UiText.Res).resId)
+        assertTrue(vm.uiState.value.history.isEmpty())
+
+        vm.onHostChange("example.com\r\n")
+        vm.startPing()
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isRunning)
+        assertTrue(vm.uiState.value.errorMessage is UiText.Res)
+        assertEquals(R.string.error_invalid_host_format, (vm.uiState.value.errorMessage as UiText.Res).resId)
+        assertTrue(vm.uiState.value.history.isEmpty())
+    }
+
+    @Test
+    fun `MDM invalid pingHost is skipped while valid pingHost still applies`() = runTest {
+        val historyStore = mockk<PingHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val mdmFlow = MutableStateFlow(ManagedConfig(pingHost = "-f"))
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns mdmFlow
+        }
+
+        val vm = PingViewModel(
+            historyStore = historyStore,
+            settingsRepository = fakeSettingsRepository(),
+            managedConfigRepository = mdmRepo,
+            ioDispatcher = testDispatcher,
+        )
+        advanceUntilIdle()
+        assertEquals("", vm.uiState.value.host)
+
+        mdmFlow.value = ManagedConfig(pingHost = "9.9.9.9")
+        advanceUntilIdle()
+        assertEquals("9.9.9.9", vm.uiState.value.host)
+    }
 }

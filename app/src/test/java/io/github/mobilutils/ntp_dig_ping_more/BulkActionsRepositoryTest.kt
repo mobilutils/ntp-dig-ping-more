@@ -764,6 +764,31 @@ class BulkActionsRepositoryTest {
 
         val certDash = repo.executeSingleCommand("cert_dash", "checkcert -p 443 -badhost") as BulkCommandError
         assertEquals(listOf(BulkErrorState.INVALID_ARGS.name), certDash.telemetry?.errorStates)
+
+        val pingSlash = repo.executeSingleCommand("ping_slash", "ping -c 1 example.com/bad") as BulkCommandError
+        assertEquals(listOf(BulkErrorState.INVALID_ARGS.name), pingSlash.telemetry?.errorStates)
+
+        val traceDash = repo.executeSingleCommand("trace_dash", "tracert -f example.com") as BulkCommandError
+        assertEquals(listOf(BulkErrorState.INVALID_ARGS.name), traceDash.telemetry?.errorStates)
+
+        val traceDashOnly = repo.executeSingleCommand("trace_only_num", "tracert -5") as BulkCommandError
+        assertEquals(listOf(BulkErrorState.INVALID_ARGS.name), traceDashOnly.telemetry?.errorStates)
+
+        val traceAfterDd = repo.executeSingleCommand("trace_dd", "tracert -- -f") as BulkCommandError
+        assertEquals(listOf(BulkErrorState.INVALID_ARGS.name), traceAfterDd.telemetry?.errorStates)
+
+        val legacyTrace = BulkActionsRepository.parseTracertCommand("tracert 1.1.1.1 -5")
+        assertTrue(legacyTrace is BulkActionsRepository.Companion.TracertCommandParseResult.Success)
+        assertEquals("1.1.1.1", (legacyTrace as BulkActionsRepository.Companion.TracertCommandParseResult.Success).host)
+
+        val ntpDash = repo.executeSingleCommand("ntp_dash", "ntp -- -badhost") as BulkCommandError
+        assertEquals(listOf(BulkErrorState.INVALID_ARGS.name), ntpDash.telemetry?.errorStates)
+
+        val digDash = repo.executeSingleCommand("dig_dash", "dig -- -bad.example") as BulkCommandError
+        assertEquals(listOf(BulkErrorState.INVALID_ARGS.name), digDash.telemetry?.errorStates)
+
+        val scanDash = repo.executeSingleCommand("scan_dash", "port-scan -p 80 -- -bad.example") as BulkCommandError
+        assertEquals(listOf(BulkErrorState.INVALID_ARGS.name), scanDash.telemetry?.errorStates)
     }
 
     @Test

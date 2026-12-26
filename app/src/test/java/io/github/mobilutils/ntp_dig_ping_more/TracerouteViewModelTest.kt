@@ -594,4 +594,39 @@ class TracerouteViewModelTest {
         advanceUntilIdle()
         assertEquals("", viewModel.uiState.value.maxHopsInput)
     }
+
+    @Test
+    fun `startTraceroute rejects leading-hyphen and control-char hosts without probing`() = runTest {
+        var probed = false
+        val viewModel = TracerouteViewModel(
+            historyStore = mockk<TracerouteHistoryStore>(relaxed = true).also {
+                coEvery { it.historyFlow } returns flowOf(emptyList())
+            },
+            settingsRepository = fakeSettingsRepository(),
+            ioDispatcher = testDispatcher,
+        ).apply {
+            probeHopOverride = { _, _ ->
+                probed = true
+                TracerouteViewModel.HopResult("1 * * *", isReachable = false, isDestination = false)
+            }
+        }
+
+        viewModel.onHostChange("-f")
+        viewModel.startTraceroute()
+        advanceUntilIdle()
+
+        assertFalse(probed)
+        assertFalse(viewModel.uiState.value.isRunning)
+        assertTrue(viewModel.uiState.value.errorMessage is UiText.Res)
+        assertEquals(R.string.error_invalid_host_leading_hyphen, (viewModel.uiState.value.errorMessage as UiText.Res).resId)
+
+        viewModel.onHostChange("example.com/bad")
+        viewModel.startTraceroute()
+        advanceUntilIdle()
+
+        assertFalse(probed)
+        assertFalse(viewModel.uiState.value.isRunning)
+        assertTrue(viewModel.uiState.value.errorMessage is UiText.Res)
+        assertEquals(R.string.error_invalid_host_format, (viewModel.uiState.value.errorMessage as UiText.Res).resId)
+    }
 }

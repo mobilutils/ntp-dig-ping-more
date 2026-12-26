@@ -168,8 +168,22 @@ class TracerouteViewModel(
     }
 
     private fun startTraceroute(replayEntry: TracerouteHistoryEntry?) {
-        val host = _uiState.value.host.trim()
-        if (host.isBlank() || _uiState.value.isRunning) return
+        val rawHost = _uiState.value.host
+        if (rawHost.isBlank() || _uiState.value.isRunning) return
+        val host = HostValidator.validateTargetHost(rawHost).getOrElse { err ->
+            val hv = err as? HostValidationException
+            val msg = err.message ?: "Invalid host"
+            AppLogger.e(LogCategory.TRACEROUTE, "Traceroute rejected invalid host: $msg")
+            _uiState.value = _uiState.value.copy(
+                isRunning = false,
+                outputLines = emptyList(),
+                headerLine = null,
+                dnsTraceLine = null,
+                timeoutMessage = null,
+                errorMessage = hv?.let(HostValidator::toUiText) ?: UiText.Plain(msg),
+            )
+            return
+        }
 
         val effectiveMaxHops = if (replayEntry != null) {
             replayEntry.maxHops.coerceIn(
@@ -412,23 +426,24 @@ class TracerouteViewModel(
      * Blocks the calling IO thread until the ping finishes (≤ 2 s per hop).
      */
     private fun probeHop(host: String, ttl: Int, isIpv6: Boolean = false): HopResult {
-        probeHopOverride?.let { return it(host, ttl) }
+        val safeHost = HostValidator.requireValidTargetHost(host)
+        probeHopOverride?.let { return it(safeHost, ttl) }
         val paddedTtl = ttl.toString().padStart(2)
         return try {
             val t0 = System.currentTimeMillis()
             val process = if (isIpv6) {
                 try {
                     Runtime.getRuntime().exec(
-                        arrayOf("ping6", "-c", "1", "-t", ttl.toString(), "-W", "2", host)
+                        arrayOf("ping6", "-c", "1", "-t", ttl.toString(), "-W", "2", "--", safeHost)
                     )
                 } catch (_: IOException) {
                     Runtime.getRuntime().exec(
-                        arrayOf("ping", "-6", "-c", "1", "-t", ttl.toString(), "-W", "2", host)
+                        arrayOf("ping", "-6", "-c", "1", "-t", ttl.toString(), "-W", "2", "--", safeHost)
                     )
                 }
             } else {
                 Runtime.getRuntime().exec(
-                    arrayOf("ping", "-c", "1", "-t", ttl.toString(), "-W", "2", host)
+                    arrayOf("ping", "-c", "1", "-t", ttl.toString(), "-W", "2", "--", safeHost)
                 )
             }
             val stdout = process.inputStream.bufferedReader().readText()

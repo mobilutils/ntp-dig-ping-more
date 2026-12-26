@@ -83,7 +83,10 @@ sealed class DigResult {
     object NoNetwork : DigResult()
 
     /** Any other failure. */
-    data class Error(val message: String) : DigResult()
+    data class Error(
+        val message: String,
+        val uiMessage: UiText? = null,
+    ) : DigResult()
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -135,7 +138,26 @@ class DigRepository(
         source: DnsServerSource?,
     ): DigResult =
         withContext(Dispatchers.IO) {
-            val server = dnsServerHost.ifBlank { "8.8.8.8" }
+            val fqdn = HostValidator.validateTargetHost(fqdn).getOrElse { err ->
+                val msg = err.message ?: "Invalid FQDN"
+                AppLogger.e(LogCategory.DNS, "DIG rejected invalid FQDN: $msg")
+                return@withContext DigResult.Error(
+                    message = msg,
+                    uiMessage = (err as? HostValidationException)?.let(HostValidator::toUiText),
+                )
+            }
+            val server = if (dnsServerHost.isBlank()) {
+                "8.8.8.8"
+            } else {
+                HostValidator.validateDnsServerHost(dnsServerHost).getOrElse { err ->
+                    val msg = err.message ?: "Invalid DNS server"
+                    AppLogger.e(LogCategory.DNS, "DIG rejected invalid DNS server: $msg")
+                    return@withContext DigResult.Error(
+                        message = msg,
+                        uiMessage = (err as? HostValidationException)?.let(HostValidator::toUiText),
+                    )
+                }
+            }
             val parsedSpec = source?.let { DnsServerSpec.parse(server, it) }
             val sourceTag = parsedSpec?.formatFailureSource()
             val effectiveTypes = DigRecordType.canonicalOrder(recordTypes)

@@ -184,18 +184,35 @@ object BulkCurlCommandParser {
                 }
 
                 tok == "-X" || tok == "--request" -> {
-                    val value = tokens.getOrNull(++i)?.trim()
-                    if (value.isNullOrEmpty()) {
+                    val rawValue = tokens.getOrNull(++i)
+                        ?: return BulkCurlParseResult.Error("Missing argument for $tok")
+                    if (rawValue.any { HostValidator.isControlChar(it) }) {
+                        return BulkCurlParseResult.Error("Invalid HTTP method: ${HostValidator.sanitizeForDisplay(rawValue)}")
+                    }
+                    val value = rawValue.trim()
+                    if (value.isEmpty()) {
                         return BulkCurlParseResult.Error("Missing argument for $tok")
                     }
-                    method = value.uppercase(Locale.US)
+                    val candidate = value.uppercase(Locale.US)
+                    if (!CurlRepository.isValidHttpToken(candidate)) {
+                        return BulkCurlParseResult.Error("Invalid HTTP method: ${HostValidator.sanitizeForDisplay(value)}")
+                    }
+                    method = candidate
                 }
                 tok.startsWith("--request=") -> {
-                    val value = tok.substringAfter('=').trim()
+                    val rawValue = tok.substringAfter('=')
+                    if (rawValue.any { HostValidator.isControlChar(it) }) {
+                        return BulkCurlParseResult.Error("Invalid HTTP method: ${HostValidator.sanitizeForDisplay(rawValue)}")
+                    }
+                    val value = rawValue.trim()
                     if (value.isEmpty()) {
                         return BulkCurlParseResult.Error("Empty method for --request")
                     }
-                    method = value.uppercase(Locale.US)
+                    val candidate = value.uppercase(Locale.US)
+                    if (!CurlRepository.isValidHttpToken(candidate)) {
+                        return BulkCurlParseResult.Error("Invalid HTTP method: ${HostValidator.sanitizeForDisplay(value)}")
+                    }
+                    method = candidate
                 }
 
                 tok == "-H" || tok == "--header" -> {
@@ -205,7 +222,12 @@ object BulkCurlCommandParser {
                     if (colon <= 0) {
                         return BulkCurlParseResult.Error("Invalid header format (expected Name: value): $rawHeader")
                     }
-                    headers.add(rawHeader.substring(0, colon).trim() to rawHeader.substring(colon + 1).trim())
+                    val rawName = rawHeader.substring(0, colon)
+                    val cleanName = rawName.trim { it == ' ' || it == '\t' }
+                    if (rawName.any { HostValidator.isControlChar(it) } || !CurlRepository.isValidHttpToken(cleanName)) {
+                        return BulkCurlParseResult.Error("Invalid HTTP header name: ${HostValidator.sanitizeForDisplay(rawName)}")
+                    }
+                    headers.add(cleanName to CurlRepository.sanitizeHeaderToken(rawHeader.substring(colon + 1)))
                 }
                 tok.startsWith("--header=") -> {
                     val rawHeader = tok.substringAfter('=')
@@ -213,7 +235,12 @@ object BulkCurlCommandParser {
                     if (colon <= 0) {
                         return BulkCurlParseResult.Error("Invalid header format (expected Name: value): $rawHeader")
                     }
-                    headers.add(rawHeader.substring(0, colon).trim() to rawHeader.substring(colon + 1).trim())
+                    val rawName = rawHeader.substring(0, colon)
+                    val cleanName = rawName.trim { it == ' ' || it == '\t' }
+                    if (rawName.any { HostValidator.isControlChar(it) } || !CurlRepository.isValidHttpToken(cleanName)) {
+                        return BulkCurlParseResult.Error("Invalid HTTP header name: ${HostValidator.sanitizeForDisplay(rawName)}")
+                    }
+                    headers.add(cleanName to CurlRepository.sanitizeHeaderToken(rawHeader.substring(colon + 1)))
                 }
 
                 tok == "-A" || tok == "--user-agent" -> {

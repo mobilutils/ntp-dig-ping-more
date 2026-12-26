@@ -2,12 +2,16 @@ package io.github.mobilutils.ntp_dig_ping_more.presets
 
 import io.github.mobilutils.ntp_dig_ping_more.BulkCurlCommandParser
 import io.github.mobilutils.ntp_dig_ping_more.CurlRepository
+import io.github.mobilutils.ntp_dig_ping_more.CurlResolveRule
 import io.github.mobilutils.ntp_dig_ping_more.DigRecordType
+import io.github.mobilutils.ntp_dig_ping_more.HostValidationException
+import io.github.mobilutils.ntp_dig_ping_more.HostValidator
 import io.github.mobilutils.ntp_dig_ping_more.PortScannerProtocol
 import io.github.mobilutils.ntp_dig_ping_more.PortSpecParseResult
 import io.github.mobilutils.ntp_dig_ping_more.PortSpecParser
 import io.github.mobilutils.ntp_dig_ping_more.ResolveTargetParseResult
 import io.github.mobilutils.ntp_dig_ping_more.SensitiveHeaderHelper
+import io.github.mobilutils.ntp_dig_ping_more.UiText
 import java.security.SecureRandom
 
 enum class PresetSource {
@@ -599,6 +603,10 @@ object PresetValidator {
     fun parseTagsInput(raw: String): List<String> =
         normalizeTags(raw.split(','))
 
+    fun errorToUiText(err: Throwable, fallback: String): UiText =
+        (err as? HostValidationException)?.let(HostValidator::toUiText)
+            ?: UiText.Plain(err.message ?: fallback)
+
     fun validate(preset: Preset): Result<Preset> {
         if (!isValidId(preset.id)) {
             return Result.failure(IllegalArgumentException("Invalid preset id: ${preset.id}"))
@@ -619,37 +627,52 @@ object PresetValidator {
 
         val cleanConfig = when (val cfg = preset.configuration) {
             is NtpPresetConfig -> {
-                val cleanServer = cfg.server.trim()
-                if (cleanServer.isEmpty() || cfg.port !in 1..65535) {
+                if (cfg.server.isBlank() || cfg.port !in 1..65535) {
                     return Result.failure(IllegalArgumentException("Invalid NTP configuration"))
+                }
+                val cleanServer = HostValidator.validateTargetHost(cfg.server).getOrElse {
+                    return Result.failure(it)
                 }
                 cfg.copy(server = cleanServer)
             }
             is DigPresetConfig -> {
-                val cleanFqdn = cfg.fqdn.trim()
-                if (cleanFqdn.isEmpty()) {
+                if (cfg.fqdn.isBlank()) {
                     return Result.failure(IllegalArgumentException("DIG FQDN must not be blank"))
+                }
+                val cleanFqdn = HostValidator.validateTargetHost(cfg.fqdn).getOrElse {
+                    return Result.failure(it)
+                }
+                val cleanServer = if (cfg.server.isBlank()) {
+                    ""
+                } else {
+                    HostValidator.validateDnsServerHost(cfg.server).getOrElse {
+                        return Result.failure(it)
+                    }
                 }
                 if (cfg.recordTypes.isEmpty()) {
                     return Result.failure(IllegalArgumentException("DIG recordTypes must not be empty"))
                 }
                 cfg.copy(
-                    server = cfg.server.trim(),
+                    server = cleanServer,
                     fqdn = cleanFqdn,
                     recordTypes = DigRecordType.canonicalOrder(cfg.recordTypes),
                 )
             }
             is PingPresetConfig -> {
-                val cleanHost = cfg.host.trim()
-                if (cleanHost.isEmpty()) {
+                if (cfg.host.isBlank()) {
                     return Result.failure(IllegalArgumentException("Ping host must not be blank"))
+                }
+                val cleanHost = HostValidator.validateTargetHost(cfg.host).getOrElse {
+                    return Result.failure(it)
                 }
                 cfg.copy(host = cleanHost)
             }
             is PortScanPresetConfig -> {
-                val cleanHost = cfg.host.trim()
-                if (cleanHost.isEmpty()) {
+                if (cfg.host.isBlank()) {
                     return Result.failure(IllegalArgumentException("Port scanner host must not be blank"))
+                }
+                val cleanHost = HostValidator.validateTargetHost(cfg.host).getOrElse {
+                    return Result.failure(it)
                 }
                 val parsed = PortSpecParser.parse(cfg.ports.trim())
                 if (parsed !is PortSpecParseResult.Valid) {
@@ -658,16 +681,20 @@ object PresetValidator {
                 cfg.copy(host = cleanHost, ports = parsed.canonicalSpec)
             }
             is HttpsCertPresetConfig -> {
-                val cleanHost = cfg.host.trim()
-                if (cleanHost.isEmpty() || cfg.port !in 1..65535) {
+                if (cfg.host.isBlank() || cfg.port !in 1..65535) {
                     return Result.failure(IllegalArgumentException("Invalid HTTPS cert configuration"))
+                }
+                val cleanHost = HostValidator.validateTargetHost(cfg.host).getOrElse {
+                    return Result.failure(it)
                 }
                 cfg.copy(host = cleanHost)
             }
             is TraceroutePresetConfig -> {
-                val cleanTarget = cfg.target.trim()
-                if (cleanTarget.isEmpty()) {
+                if (cfg.target.isBlank()) {
                     return Result.failure(IllegalArgumentException("Traceroute target must not be blank"))
+                }
+                val cleanTarget = HostValidator.validateTargetHost(cfg.target).getOrElse {
+                    return Result.failure(it)
                 }
                 val rawHops = cfg.maxHops
                 if (rawHops != null && rawHops !in TraceroutePresetConfig.MIN_MAX_HOPS..TraceroutePresetConfig.MAX_MAX_HOPS) {
@@ -680,18 +707,63 @@ object PresetValidator {
                 cfg.copy(target = cleanTarget, maxHops = cfg.normalizedMaxHops())
             }
             is CurlPresetConfig -> {
+                if (cfg.target.any { HostValidator.isControlChar(it) }) {
+                    return Result.failure(
+                        IllegalArgumentException("Curl target must not contain control characters")
+                    )
+                }
                 val cleanTarget = cfg.target.trim().replaceFirst(Regex("^(?i)https?://"), "")
                 if (cleanTarget.isEmpty()) {
                     return Result.failure(IllegalArgumentException("Curl target must not be blank"))
                 }
-                if (cfg.resolveTargetMode && CurlRepository.parseResolveTarget(cfg.target) is ResolveTargetParseResult.Error) {
-                    return Result.failure(
-                        IllegalArgumentException("Invalid Curl --resolve target (expected host[:/path]:port:ip[,ip2]): $cleanTarget")
-                    )
+                if (cfg.resolveTargetMode) {
+                    val parsedResolve = CurlRepository.parseResolveTarget(cfg.target)
+                    if (parsedResolve !is ResolveTargetParseResult.Success) {
+                        return Result.failure(
+                            IllegalArgumentException("Invalid Curl --resolve target (expected host[:/path]:port:ip[,ip2]): $cleanTarget")
+                        )
+                    }
+                    HostValidator.validateTargetHost(parsedResolve.host).getOrElse {
+                        return Result.failure(it)
+                    }
+                    if (parsedResolve.path.any { it.isWhitespace() || HostValidator.isControlChar(it) }) {
+                        return Result.failure(
+                            IllegalArgumentException("Curl request path must not contain whitespace or control characters")
+                        )
+                    }
+                } else {
+                    val parsedTarget = runCatching { CurlRepository.parseTarget(cfg.target) }.getOrElse { err ->
+                        return Result.failure(
+                            err as? HostValidationException
+                                ?: IllegalArgumentException(err.message ?: "Invalid Curl target: $cleanTarget")
+                        )
+                    }
+                    HostValidator.validateTargetHost(parsedTarget.host).getOrElse {
+                        return Result.failure(it)
+                    }
+                    if (parsedTarget.path.any { it.isWhitespace() || HostValidator.isControlChar(it) }) {
+                        return Result.failure(
+                            IllegalArgumentException("Curl request path must not contain whitespace or control characters")
+                        )
+                    }
+                }
+                val cleanRules = cfg.resolveRules.map { it.trim() }.filter { it.isNotEmpty() }
+                for (ruleSpec in cleanRules) {
+                    val parsedRule = runCatching { CurlResolveRule.parse(ruleSpec) }.getOrElse { err ->
+                        return Result.failure(
+                            err as? HostValidationException
+                                ?: IllegalArgumentException(err.message ?: "Invalid --resolve rule: $ruleSpec")
+                        )
+                    }
+                    if (parsedRule.host != "*") {
+                        HostValidator.validateTargetHost(parsedRule.host).getOrElse {
+                            return Result.failure(it)
+                        }
+                    }
                 }
                 cfg.copy(
                     target = cleanTarget,
-                    resolveRules = cfg.resolveRules.map { it.trim() }.filter { it.isNotEmpty() },
+                    resolveRules = cleanRules,
                     headers = cfg.headers.mapNotNull { (k, v) ->
                         val cleanK = k.trim()
                         if (cleanK.isEmpty()) null else cleanK to v.trim()

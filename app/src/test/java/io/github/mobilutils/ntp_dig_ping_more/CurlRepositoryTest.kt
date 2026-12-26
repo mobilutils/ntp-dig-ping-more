@@ -886,4 +886,70 @@ class CurlRepositoryTest {
         assertEquals(listOf("proxy.corp.internal"), lookedUp)
         assertTrue(res.toPlainText().contains("--dns-server 1.0.0.1:53"))
     }
+
+    @Test
+    fun `buildRequestLines sanitizes User-Agent and headers and rejects invalid method, target, and header names`() {
+        val repo = CurlRepository(hostResolver = localLoopbackResolver())
+        val lines = repo.buildRequestLines(
+            method = "GET",
+            requestTarget = "/ok?a=1",
+            host = "example.com",
+            port = 443,
+            https = true,
+            compressed = false,
+            userAgent = "MyAgent/1.0\r\nX-Injected: evil\u0000\u007F",
+            userHeaders = listOf("X-Custom" to "a\r\nb\tc\u0000\u007F"),
+        )
+        assertEquals("GET /ok?a=1 HTTP/1.1", lines.first())
+        assertTrue(lines.contains("User-Agent: MyAgent/1.0X-Injected: evil"))
+        assertTrue(lines.contains("X-Custom: ab\tc"))
+        assertFalse(lines.any { it.contains('\r') || it.contains('\n') || it.contains('\u0000') || it.contains('\u007F') })
+
+        val invalidMethod = runCatching {
+            repo.buildRequestLines("GET / HTTP/1.1", "/", "example.com", 443, true, false, "UA", emptyList())
+        }
+        assertTrue(invalidMethod.isFailure)
+
+        val invalidTarget = runCatching {
+            repo.buildRequestLines("GET", "/bad target\r\n", "example.com", 443, true, false, "UA", emptyList())
+        }
+        assertTrue(invalidTarget.isFailure)
+
+        val invalidHeaderName = runCatching {
+            repo.buildRequestLines("GET", "/", "example.com", 443, true, false, "UA", listOf("Bad Header" to "v"))
+        }
+        assertTrue(invalidHeaderName.isFailure)
+
+        val invalidHost = runCatching {
+            repo.buildRequestLines("GET", "/", "-bad.example", 443, true, false, "UA", emptyList())
+        }
+        assertTrue(invalidHost.isFailure)
+    }
+
+    @Test
+    fun `execute rejects CRLF redirect Location and whitespace request path`() = withServer(
+        handler = { server ->
+            val client = server.accept()
+            readHttpRequestHeaders(client)
+            client.getOutputStream().apply {
+                write("HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1/next path\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray(Charsets.US_ASCII))
+                flush()
+            }
+            client.close()
+        }
+    ) { port ->
+        val repo = CurlRepository(hostResolver = localLoopbackResolver())
+
+        val badPath = repo.execute(CurlRequest(host = "127.0.0.1", port = port, path = "/a\r\nb", https = false))
+        assertEquals(3, badPath.curlExitCode)
+
+        val badMethod = repo.execute(CurlRequest(host = "127.0.0.1", port = port, method = "GET\r\n", https = false))
+        assertEquals(3, badMethod.curlExitCode)
+
+        val badRedirect = repo.execute(
+            CurlRequest(host = "127.0.0.1", port = port, path = "/redir", https = false, followRedirects = true)
+        )
+        assertEquals(3, badRedirect.curlExitCode)
+        assertTrue(badRedirect.toPlainText().contains("Invalid redirect Location"))
+    }
 }

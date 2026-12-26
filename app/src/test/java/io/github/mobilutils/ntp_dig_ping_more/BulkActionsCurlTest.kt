@@ -256,4 +256,18 @@ class BulkActionsCurlTest {
         assertTrue(BulkCurlCommandParser.parse("curl --dns-server dns.google https://example.com") is BulkCurlParseResult.Error)
         assertTrue(BulkCurlCommandParser.parse("curl --dns-server 1.0.0.1 --dns-server 8.8.8.8 https://example.com") is BulkCurlParseResult.Error)
     }
+
+    @Test
+    fun `rejects CRLF and invalid RFC 9110 tokens in method and header names and strips controls in header values`() {
+        assertTrue(BulkCurlCommandParser.parse("curl -X \"GET / HTTP/1.1\" https://example.com") is BulkCurlParseResult.Error)
+        assertTrue(BulkCurlCommandParser.parse("curl -X \"GET\r\nEvil\" https://example.com") is BulkCurlParseResult.Error)
+        assertTrue(BulkCurlCommandParser.parse("curl --request=\"POST;bad\" https://example.com") is BulkCurlParseResult.Error)
+        assertTrue(BulkCurlCommandParser.parse("curl -H \"Bad Header: value\" https://example.com") is BulkCurlParseResult.Error)
+        assertTrue(BulkCurlCommandParser.parse("curl -H \"X-Evil\r\n: value\" https://example.com") is BulkCurlParseResult.Error)
+        assertTrue(BulkCurlCommandParser.parse("curl --header=\"Bad(Name): value\" https://example.com") is BulkCurlParseResult.Error)
+
+        val ok = BulkCurlCommandParser.parse("curl -H \"X-Test: val\r\n\u0000\u007F\tend\" https://example.com")
+            as BulkCurlParseResult.Success
+        assertEquals(listOf("X-Test" to "val\tend"), ok.request.headers)
+    }
 }

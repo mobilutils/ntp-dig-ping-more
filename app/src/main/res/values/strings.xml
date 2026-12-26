@@ -965,4 +965,9 @@
     <string name="bulk_source_environment">Env: %1$s</string>
     <string name="bulk_source_workflow">Workflow: %1$s</string>
 
+    <!-- Target host security validation -->
+    <string name="error_invalid_host_leading_hyphen">Invalid host \"%1$s\": host must not start with \'-\'</string>
+    <string name="error_invalid_host_format">Invalid host \"%1$s\": contains spaces, path separators, or disallowed characters</string>
+    <string name="preset_error_host_required">Target host must not be blank</string>
+
 </resources>

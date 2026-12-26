@@ -1146,7 +1146,7 @@ fun NtpCheckScreen(
                                 color = MaterialTheme.colorScheme.error,
                             )
                         is NtpResult.Error ->
-                            Text(r.message, color = MaterialTheme.colorScheme.error)
+                            Text(r.uiMessage?.resolve() ?: r.message, color = MaterialTheme.colorScheme.error)
                         else -> {}
                     }
                 },
@@ -1344,7 +1344,7 @@ private fun ResultCard(
             if (result is NtpResult.Error) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = result.message,
+                    text = result.uiMessage?.resolve() ?: result.message,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                 )
