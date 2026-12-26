@@ -421,7 +421,10 @@ class MainActivity : ComponentActivity() {
         }
 
         if (!initialIntentHandled) {
-            handleBulkLaunchIntent(intent)
+            // Keep intent.data intact in onCreate so Intent.filterEquals() callers (e.g. ActivityScenario)
+            // still recognize lifecycle transitions; auto_run is stripped and initialIntentHandled is
+            // saved in onSaveInstanceState to prevent replay across recreation.
+            handleBulkLaunchIntent(intent, sanitizeData = false)
             initialIntentHandled = true
         }
 
@@ -446,8 +449,8 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private fun handleBulkLaunchIntent(intent: Intent?) {
-        val launch = PendingBulkIntentLaunchStore.postFromIntent(intent)
+    private fun handleBulkLaunchIntent(intent: Intent?, sanitizeData: Boolean = true) {
+        val launch = PendingBulkIntentLaunchStore.postFromIntent(intent, sanitizeData = sanitizeData)
         if (launch != null) {
             setIntent(intent)
         }
@@ -466,10 +469,13 @@ fun AppRoot() {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDest = navBackStackEntry?.destination
 
-    // Navigate to BulkActions once per incoming Bulk Actions intent (cold start or onNewIntent)
+    // Navigate to BulkActions once per incoming Bulk Actions intent (cold start or onNewIntent).
+    // Wait until NavHost has attached its graph (currentDest != null) before consuming or navigating.
     val pendingBulkNavId by PendingBulkIntentLaunchStore.pendingNavigation.collectAsState()
-    LaunchedEffect(pendingBulkNavId) {
+    val isNavGraphReady = currentDest != null
+    LaunchedEffect(pendingBulkNavId, isNavGraphReady) {
         val requestId = pendingBulkNavId ?: return@LaunchedEffect
+        if (!isNavGraphReady) return@LaunchedEffect
         if (PendingBulkIntentLaunchStore.consumeNavigation(requestId)) {
             if (navController.currentDestination?.route != AppScreen.BulkActions.route) {
                 val poppedToExisting = navController.popBackStack(
