@@ -2,8 +2,8 @@ package io.github.mobilutils.ntp_dig_ping_more
 
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfig
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
@@ -50,12 +50,13 @@ class AppRestrictionsXmlSchemaTest {
             xmlTypes[key] = type!!
         }
 
-        // 23 restrictions defined in app_restrictions.xml
-        assertEquals(23, xmlKeys.size)
+        // 22 restrictions defined in app_restrictions.xml (unimplemented bulk_actions_url removed)
+        assertEquals(22, xmlKeys.size)
+        assertFalse("Unimplemented bulk_actions_url must not be exposed", xmlKeys.contains("bulk_actions_url"))
 
         // Verify mapped fields in ViewModel
         val mappedFields = ShowMDMConfigurationsViewModel.mapConfigToFields(ManagedConfig())
-        assertEquals(23, mappedFields.size)
+        assertEquals(22, mappedFields.size)
 
         val mappedKeys = mappedFields.map { it.key }
         assertEquals("Mapped keys must match XML keys in order", xmlKeys, mappedKeys)

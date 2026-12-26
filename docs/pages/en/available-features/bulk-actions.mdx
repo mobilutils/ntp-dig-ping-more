@@ -38,6 +38,7 @@ Looking for JSON schemas, all 12 pseudo-commands, ADB automation, or bundled sam
 
 | Control / Behavior | Details |
 |---|---|
+| **Load bulk actions sent by MDM** | Loads an inline `bulk_actions_json` payload pushed by your MDM console. When `bulk_actions_auto_run` is also enabled, the app opens **Bulk Actions** automatically on startup (once per session or policy update) and runs the batch with a **Running MDM-configured diagnostics** indicator. |
 | **Validate Config** | Checks JSON structure and `output-file` writability, suggesting a fallback path if needed. |
 | **CSV output** toggle | Exports results as CSV instead of plain text (persisted preference; also activated by `"output-as-csv": true` in the JSON header). |
 | **Write to File** | Launches the system file picker for manual save location selection. |

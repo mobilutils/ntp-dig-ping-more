@@ -75,6 +75,7 @@ data class BulkUiState(
     val outputFilePath: String? = null,
     val loadMdmChecked: Boolean = false,
     val hasMdmBulkActions: Boolean = false,
+    val isMdmAutoRun: Boolean = false,
     val keepScreenOn: Boolean = false,
 )
 
@@ -89,6 +90,7 @@ class BulkActionsViewModel(
     private val presetRepository: PresetRepository? = null,
     private val settingsRepository: SettingsRepository? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val mdmAutoRunTracker: MdmBulkAutoRunTracker = MdmBulkAutoRunTracker(),
 ) : ViewModel() {
 
     private class ExecutionRunState(
@@ -141,6 +143,16 @@ class BulkActionsViewModel(
             }
         }
 
+        // Synchronously consume any pre-posted compiled Preset/Environment launch (and suppress
+        // startup MDM auto-run when an explicit Intent or Preset launch is pending) so initial UI
+        // frame and coroutine scheduling are deterministic and race-free.
+        if (PendingBulkIntentLaunchStore.pendingLaunch.value != null) {
+            suppressActiveMdmAutoRunRevision()
+        }
+        PendingBulkLaunchStore.consume()?.let { initialLaunch ->
+            loadCompiledLaunch(initialLaunch)
+        }
+
         viewModelScope.launch {
             PendingBulkLaunchStore.pending.collect { pending ->
                 if (pending != null) {
@@ -174,17 +186,64 @@ class BulkActionsViewModel(
                     .collect { (bulkActionsJson, bulkActionsAutoRun) ->
                         val hasMdm = !bulkActionsJson.isNullOrBlank()
                         _uiState.value = _uiState.value.copy(hasMdmBulkActions = hasMdm)
-                        if (bulkActionsAutoRun && hasMdm) {
+                        val hasExplicitLaunchPending =
+                            PendingBulkIntentLaunchStore.pendingLaunch.value != null ||
+                                PendingBulkLaunchStore.pending.value != null
+                        if (hasExplicitLaunchPending) {
+                            mdmAutoRunTracker.suppressCurrentRevision(bulkActionsJson, bulkActionsAutoRun)
+                            return@collect
+                        }
+                        if (mdmAutoRunTracker.canExecute(bulkActionsJson, bulkActionsAutoRun)) {
                             presetRepository?.awaitReadyForMdmDefaults()
-                            setLoadMdmChecked(true)
-                            if (_uiState.value.configLoaded) {
-                                onRunClicked()
+                            val explicitLaunchArrived =
+                                PendingBulkIntentLaunchStore.pendingLaunch.value != null ||
+                                    PendingBulkLaunchStore.pending.value != null
+                            if (explicitLaunchArrived) {
+                                mdmAutoRunTracker.suppressCurrentRevision(bulkActionsJson, bulkActionsAutoRun)
+                                return@collect
                             }
-                        } else if (_uiState.value.loadMdmChecked) {
-                            loadMdmConfig(bulkActionsJson)
+                            if (mdmAutoRunTracker.consumeExecution(bulkActionsJson, bulkActionsAutoRun)) {
+                                startMdmAutoRun(bulkActionsJson)
+                            }
+                        } else {
+                            if (!bulkActionsAutoRun || !hasMdm) {
+                                mdmAutoRunTracker.onPolicyObserved(bulkActionsJson, bulkActionsAutoRun)
+                            }
+                            if (_uiState.value.loadMdmChecked) {
+                                loadMdmConfig(bulkActionsJson)
+                            }
                         }
                     }
             }
+        }
+    }
+
+    private fun suppressActiveMdmAutoRunRevision() {
+        val currentMdm = managedConfigRepository?.configFlow?.value ?: return
+        mdmAutoRunTracker.suppressCurrentRevision(
+            bulkActionsJson = currentMdm.bulkActionsJson,
+            bulkActionsAutoRun = currentMdm.bulkActionsAutoRun,
+        )
+    }
+
+    private fun startMdmAutoRun(rawJson: String?) {
+        fileLoadJob?.cancel()
+        if (_uiState.value.isExecuting) {
+            currentRunState?.superseded?.set(true)
+            executionJob?.cancel()
+            _uiState.value = _uiState.value.copy(isExecuting = false)
+        }
+        _uiState.value = _uiState.value.copy(
+            loadMdmChecked = true,
+            isMdmAutoRun = true,
+        )
+        clearResultsInternal(preserveMdmAutoRun = true)
+        loadMdmConfig(rawJson)
+        if (_uiState.value.configLoaded) {
+            AppLogger.i(LogCategory.MDM, "Auto-running MDM-configured Bulk Actions diagnostics")
+            onRunClicked(isMdmAutoRun = true)
+        } else {
+            _uiState.value = _uiState.value.copy(isMdmAutoRun = false)
         }
     }
 
@@ -193,13 +252,17 @@ class BulkActionsViewModel(
      * Environment Run-all, or an Ordered Workflow and optionally triggers execution.
      */
     fun loadCompiledLaunch(launch: CompiledBulkLaunch) {
+        suppressActiveMdmAutoRunRevision()
         fileLoadJob?.cancel()
         if (_uiState.value.isExecuting) {
             currentRunState?.superseded?.set(true)
             executionJob?.cancel()
             _uiState.value = _uiState.value.copy(isExecuting = false)
         }
-        _uiState.value = _uiState.value.copy(loadMdmChecked = false)
+        _uiState.value = _uiState.value.copy(
+            loadMdmChecked = false,
+            isMdmAutoRun = false,
+        )
         loadConfig(launch.config, sourceName = launch.sourceLabel)
         if (launch.autoRun) {
             onRunClicked()
@@ -220,6 +283,7 @@ class BulkActionsViewModel(
         } catch (_: Exception) {
             return
         } ?: return
+        suppressActiveMdmAutoRunRevision()
         val fileName = uri.lastPathSegment?.takeIf { it.isNotBlank() } ?: "config.json"
         if (launch.autoRun) {
             onLoadAndRun(uri, fileName)
@@ -234,7 +298,10 @@ class BulkActionsViewModel(
      * When unchecked, unloads the MDM configuration if currently loaded.
      */
     fun setLoadMdmChecked(checked: Boolean) {
-        _uiState.value = _uiState.value.copy(loadMdmChecked = checked)
+        _uiState.value = _uiState.value.copy(
+            loadMdmChecked = checked,
+            isMdmAutoRun = false,
+        )
         if (checked) {
             onClearResults()
             loadMdmConfig()
@@ -251,6 +318,7 @@ class BulkActionsViewModel(
                     validatedOutputFile = null,
                     outputFilePath = null,
                     validationMessage = null,
+                    isMdmAutoRun = false,
                 )
             }
         }
@@ -364,6 +432,7 @@ class BulkActionsViewModel(
      * `auto_run`). Cancels any in-flight execution, parses the file, and loads it into UI state.
      */
     fun onFileSelected(uri: Uri, fileName: String) {
+        suppressActiveMdmAutoRunRevision()
         val previousExecution = executionJob
         val previousRunState = currentRunState
         previousRunState?.superseded?.set(true)
@@ -374,6 +443,7 @@ class BulkActionsViewModel(
 
         _uiState.value = _uiState.value.copy(
             loadMdmChecked = false,
+            isMdmAutoRun = false,
             isExecuting = false,
         )
         if (previousExecution != null) {
@@ -428,6 +498,7 @@ class BulkActionsViewModel(
      * execution under [executionJob] so [onStopClicked] immediately cancels in-flight commands.
      */
     fun onLoadAndRun(uri: Uri, fileName: String): Job {
+        suppressActiveMdmAutoRunRevision()
         fileLoadJob?.cancel()
         val previousJob = executionJob
         val previousRunState = currentRunState
@@ -444,6 +515,7 @@ class BulkActionsViewModel(
             progress = 0f,
             currentCommand = null,
             loadMdmChecked = false,
+            isMdmAutoRun = false,
         )
 
         val job = viewModelScope.launch {
@@ -514,6 +586,7 @@ class BulkActionsViewModel(
                 loadConfig(config, sourceName = fileName, configUri = uri.toString())
                 _uiState.value = _uiState.value.copy(
                     loadMdmChecked = false,
+                    isMdmAutoRun = false,
                     isExecuting = true,
                     results = emptyList(),
                     comparisonTables = emptyList(),
@@ -544,7 +617,7 @@ class BulkActionsViewModel(
     }
 
     /** Starts executing all commands in the loaded config. */
-    fun onRunClicked() {
+    fun onRunClicked(isMdmAutoRun: Boolean = false) {
         if (_uiState.value.isExecuting) return
 
         val previousJob = executionJob
@@ -558,6 +631,7 @@ class BulkActionsViewModel(
         createRunningFile(runState.runId)
         _uiState.value = _uiState.value.copy(
             isExecuting = true,
+            isMdmAutoRun = isMdmAutoRun,
             results = emptyList(),
             comparisonTables = emptyList(),
             progress = 0f,
@@ -809,6 +883,10 @@ class BulkActionsViewModel(
 
     /** Clears all results and progress. */
     fun onClearResults() {
+        clearResultsInternal(preserveMdmAutoRun = false)
+    }
+
+    private fun clearResultsInternal(preserveMdmAutoRun: Boolean) {
         _uiState.value = _uiState.value.copy(
             results = emptyList(),
             comparisonTables = emptyList(),
@@ -816,6 +894,7 @@ class BulkActionsViewModel(
             currentCommand = null,
             autoSaved = false,
             autoSavedPath = null,
+            isMdmAutoRun = if (preserveMdmAutoRun) _uiState.value.isMdmAutoRun else false,
         )
         deleteRunningFile()
     }
@@ -1259,6 +1338,7 @@ class BulkActionsViewModel(
                         managedConfigRepository = ManagedConfigRepository(appContext),
                         presetRepository = PresetRepository.getInstance(appContext),
                         settingsRepository = settingsRepo,
+                        mdmAutoRunTracker = PendingMdmBulkAutoRunStore.tracker,
                     ) as T
                 }
             }

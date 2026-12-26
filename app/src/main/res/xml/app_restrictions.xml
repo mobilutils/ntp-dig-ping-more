@@ -146,12 +146,6 @@
         android:defaultValue="" />
 
     <restriction
-        android:key="bulk_actions_url"
-        android:title="@string/mdm_bulk_url_title"
-        android:restrictionType="string"
-        android:defaultValue="" />
-
-    <restriction
         android:key="bulk_actions_auto_run"
         android:title="@string/mdm_bulk_auto_run_title"
         android:restrictionType="bool"

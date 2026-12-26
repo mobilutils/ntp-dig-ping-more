@@ -28,7 +28,7 @@ The app reads the restrictions at launch and reacts to changes in real time.
 | **Port Scanner** | Default scan host |
 | **HTTPS Certificate** | Default host and port for TLS inspection |
 | **Settings (IPv6 & Proxy PAC)** | Force IPv6 DNS resolution (`AAAA`), enable proxy, PAC script URL, logging toggle |
-| **Bulk Actions** | Full JSON config payload or a URL to fetch it from, plus auto-run on launch |
+| **Bulk Actions** | Full inline JSON config payload (`bulk_actions_json`), automatic startup execution (`bulk_actions_auto_run`), and keep-screen-on override |
 | **Managed Presets** | Pre-configured, read-only tool presets (`presets_json`) pushed across NTP, DIG, Ping, Port Scanner, HTTPS Cert, Traceroute, and cURL |
 
 All settings are **overridable defaults** — users retain full control and can
@@ -71,8 +71,7 @@ for NTP DIG PING MORE, then set:
 ### Deploy
 
 Push the configuration to your device group.  
-The app will parse the inline JSON and automatically run all commands on next launch —
-no user interaction required.
+On launch (and whenever you push an updated `bulk_actions_json` payload), the app automatically opens **Bulk Actions** once per session/policy revision, displays a **Running MDM-configured diagnostics** banner, and executes all commands without user interaction.
 
 If you also push `presets_json` in the same policy and reference those preset IDs inside `bulk_actions_json` using `--preset <id>` (for example `"api_check": "curl --preset corp-health"`), the app automatically waits for the managed presets to initialize before running the auto-run batch.
 
@@ -134,14 +133,8 @@ If you also push `presets_json` in the same policy and reference those preset ID
 | Key | Type | Description |
 |---|---|---|
 | `bulk_actions_json` | String | Complete Bulk Actions JSON payload (inline — no file transfer needed) |
-| `bulk_actions_url` | String | URL to fetch the JSON config from at startup |
-| `bulk_actions_auto_run` | Boolean | Auto-execute on launch without user interaction |
+| `bulk_actions_auto_run` | Boolean | Automatically opens Bulk Actions on startup (once per session or updated policy payload) and executes the configured batch with a **Running MDM-configured diagnostics** indicator |
 | `bulk_actions_keep_screen_on` | Boolean | Keep the device screen awake while Bulk Actions is visible and running (`FLAG_KEEP_SCREEN_ON`, default `false`) |
-
-<Callout type="warning">
-`bulk_actions_json` takes precedence over `bulk_actions_url`.  
-If both are set, the inline JSON is used and the URL is ignored.
-</Callout>
 
 ### Managed Presets (`presets_json`)
 
@@ -196,11 +189,8 @@ A: Yes. All restrictions are *overridable defaults* — they pre-fill fields but
 **Q: What happens on a factory reset or fresh install?**  
 A: The app immediately reads the managed configuration on first launch. Pre-filled values appear before the user opens any screen.
 
-**Q: Can I use both `bulk_actions_json` and `bulk_actions_url`?**  
-A: Yes, but `bulk_actions_json` always wins. Use `bulk_actions_url` as a fallback for long JSON payloads that would be cumbersome to paste into the MDM console.
-
 **Q: Is network access required for the inline JSON mode?**  
 A: No. `bulk_actions_json` is read entirely from the MDM bundle — no network request is made to load the configuration. Network access is only needed when the commands themselves execute (NTP checks, DIG queries, etc.).
 
 **Q: What happens if the JSON in `bulk_actions_json` is invalid?**  
-A: The parse error is silently discarded to avoid crashing the app on startup. The user sees the Bulk Actions screen in its default empty state. Verify your JSON with a linter before deploying.
+A: The app catches the parse error without crashing and displays an inline configuration error card on the **Bulk Actions** screen so administrators and testers can diagnose the malformed payload immediately. Verify your JSON with a linter before deploying.

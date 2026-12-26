@@ -3,6 +3,9 @@ package io.github.mobilutils.ntp_dig_ping_more
 import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.mobilutils.ntp_dig_ping_more.presets.CompiledBulkLaunch
+import io.github.mobilutils.ntp_dig_ping_more.presets.PendingBulkLaunchStore
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.mockk.coEvery
@@ -19,6 +22,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -56,9 +60,17 @@ class BulkActionsViewModelTest {
         )
     }
 
+    private fun clearViewModel(target: ViewModel) {
+        target.viewModelScope.cancel()
+        ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(target)
+    }
+
     @After
     fun tearDown() {
+        clearViewModel(viewModel)
         PendingBulkIntentLaunchStore.clear()
+        PendingBulkLaunchStore.consume()
+        PendingMdmBulkAutoRunStore.clear()
         unmockkObject(BulkConfigParser)
         Dispatchers.resetMain()
     }
@@ -355,9 +367,119 @@ class BulkActionsViewModelTest {
 
         val state = vm.uiState.value
         assertTrue(state.loadMdmChecked)
+        assertTrue(state.isMdmAutoRun)
         assertTrue(state.configLoaded)
         assertEquals(1, state.results.size)
         assertEquals("cmd_auto", state.results[0].commandName)
+    }
+
+    @Test
+    fun `mdmAutoRun_withSharedSessionTracker_runsOnceAndDoesNotReplayOnRevisitUntilPolicyChanges`() = runTest {
+        val jsonV1 = """{"run":{"cmd_v1":"ping -c 1 127.0.0.1"}}"""
+        val jsonV2 = """{"run":{"cmd_v2":"ping -c 1 1.1.1.1"}}"""
+        every { BulkConfigParser.parse(jsonV1) } returns BulkConfig(
+            outputFile = null,
+            commands = mapOf("cmd_v1" to "ping -c 1 127.0.0.1"),
+        )
+        every { BulkConfigParser.parse(jsonV2) } returns BulkConfig(
+            outputFile = null,
+            commands = mapOf("cmd_v2" to "ping -c 1 1.1.1.1"),
+        )
+
+        val sharedTracker = MdmBulkAutoRunTracker()
+        val mdmFlow = MutableStateFlow(ManagedConfig(bulkActionsJson = jsonV1, bulkActionsAutoRun = true))
+        val mockMdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns mdmFlow
+        }
+        val mockBulkRepo = mockk<BulkActionsRepository>(relaxed = true)
+        coEvery { mockBulkRepo.executeSingleCommand("cmd_v1", any(), any()) } returns
+            BulkCommandSuccess("cmd_v1", "ping -c 1 127.0.0.1", listOf("ok"), 5L)
+        coEvery { mockBulkRepo.executeSingleCommand("cmd_v2", any(), any()) } returns
+            BulkCommandSuccess("cmd_v2", "ping -c 1 1.1.1.1", listOf("ok"), 5L)
+
+        // Simulate AppRoot consuming startup navigation before BulkActionsViewModel is created
+        val rev1 = sharedTracker.onPolicyObserved(jsonV1, bulkActionsAutoRun = true)!!
+        assertTrue(sharedTracker.consumeNavigation(rev1))
+
+        // First ViewModel instance on startup executes jsonV1 once
+        val vmStartup = BulkActionsViewModel(
+            context = mockk(relaxed = true),
+            repository = mockBulkRepo,
+            managedConfigRepository = mockMdmRepo,
+            mdmAutoRunTracker = sharedTracker,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vmStartup.uiState.value.isMdmAutoRun)
+        coVerify(exactly = 1) { mockBulkRepo.executeSingleCommand("cmd_v1", any(), any()) }
+
+        // Simulate BulkActionsScreen back-stack entry clearing when user switches to another tab
+        clearViewModel(vmStartup)
+
+        // User later manually revisits More -> Bulk Actions (new ViewModel instance, same session tracker)
+        val vmRevisit = BulkActionsViewModel(
+            context = mockk(relaxed = true),
+            repository = mockBulkRepo,
+            managedConfigRepository = mockMdmRepo,
+            mdmAutoRunTracker = sharedTracker,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse("Manual revisit in same session must not re-trigger MDM auto-run", vmRevisit.uiState.value.isMdmAutoRun)
+        assertTrue(vmRevisit.uiState.value.hasMdmBulkActions)
+        coVerify(exactly = 1) { mockBulkRepo.executeSingleCommand("cmd_v1", any(), any()) }
+
+        // Live MDM push with updated bulk_actions_json triggers new revision once
+        mdmFlow.value = ManagedConfig(bulkActionsJson = jsonV2, bulkActionsAutoRun = true)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vmRevisit.uiState.value.isMdmAutoRun)
+        assertEquals("cmd_v2", vmRevisit.uiState.value.results.single().commandName)
+        coVerify(exactly = 1) { mockBulkRepo.executeSingleCommand("cmd_v2", any(), any()) }
+        clearViewModel(vmRevisit)
+    }
+
+    @Test
+    fun `mdmAutoRun_yieldsToPendingCompiledBulkLaunch`() = runTest {
+        // Clear the default setup() ViewModel so its active collector does not steal PendingBulkLaunchStore
+        clearViewModel(viewModel)
+
+        val mdmJson = """{"run":{"mdm_cmd":"ping -c 1 10.0.0.1"}}"""
+        every { BulkConfigParser.parse(mdmJson) } returns BulkConfig(
+            outputFile = null,
+            commands = mapOf("mdm_cmd" to "ping -c 1 10.0.0.1"),
+        )
+        val presetConfig = BulkConfig(
+            outputFile = null,
+            commands = mapOf("preset_cmd" to "ntp pool.ntp.org"),
+        )
+        PendingBulkLaunchStore.post(
+            CompiledBulkLaunch(
+                config = presetConfig,
+                sourceLabel = "Environment: Prod",
+                autoRun = true,
+            )
+        )
+
+        val mdmFlow = MutableStateFlow(ManagedConfig(bulkActionsJson = mdmJson, bulkActionsAutoRun = true))
+        val mockMdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns mdmFlow
+        }
+        val mockBulkRepo = mockk<BulkActionsRepository>(relaxed = true)
+        coEvery { mockBulkRepo.executeSingleCommand("preset_cmd", any(), any()) } returns
+            BulkCommandSuccess("preset_cmd", "ntp pool.ntp.org", listOf("ok"), 5L)
+
+        val vm = BulkActionsViewModel(
+            context = mockk(relaxed = true),
+            repository = mockBulkRepo,
+            managedConfigRepository = mockMdmRepo,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.loadMdmChecked)
+        assertFalse(vm.uiState.value.isMdmAutoRun)
+        assertEquals("Environment: Prod", vm.uiState.value.configFileName)
+        assertEquals("preset_cmd", vm.uiState.value.results.single().commandName)
+        coVerify(exactly = 0) { mockBulkRepo.executeSingleCommand("mdm_cmd", any(), any()) }
+        coVerify(exactly = 1) { mockBulkRepo.executeSingleCommand("preset_cmd", any(), any()) }
+        clearViewModel(vm)
     }
 
     @Test
