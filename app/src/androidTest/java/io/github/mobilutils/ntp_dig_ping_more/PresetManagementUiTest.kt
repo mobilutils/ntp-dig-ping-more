@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -78,11 +79,12 @@ class PresetManagementUiTest {
         assertEquals(7, vm.uiState.value.personalCount)
         composeRule.onNodeWithText("NTP Pool (Public)").assertIsDisplayed()
 
-        // Search filter narrows down to matching preset
+        // Search filter narrows down to matching preset (ViewModel debounces 150ms on coroutine timer)
         val searchHint = context.getString(R.string.preset_mgmt_search_hint)
         composeRule.onNodeWithText(searchHint).performTextReplacement("Cloudflare")
-        composeRule.mainClock.advanceTimeBy(300)
-        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 2_000) {
+            composeRule.onAllNodesWithText("NTP Pool (Public)").fetchSemanticsNodes().isEmpty()
+        }
         composeRule.onNodeWithText("Ping 1.1.1.1").assertIsDisplayed()
         composeRule.onNodeWithText("NTP Pool (Public)").assertDoesNotExist()
     }

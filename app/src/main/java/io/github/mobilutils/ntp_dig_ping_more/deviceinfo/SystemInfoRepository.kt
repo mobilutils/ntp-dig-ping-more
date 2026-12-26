@@ -528,14 +528,25 @@ class SystemInfoRepository(
 
     /**
      * Checks if Android Private DNS (DNS-over-TLS) is active on the network.
+     * Private DNS was introduced in Android 9 (API 28); returns false on API 26–27.
      */
     @SuppressLint("MissingPermission")
     fun isPrivateDnsActive(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
         return try {
             val network = connectivityManager.activeNetwork
             val linkProps = connectivityManager.getLinkProperties(network)
-            linkProps?.privateDnsServerName != null ||
-                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && linkProps?.isPrivateDnsActive == true)
+            isPrivateDnsActiveForApi(
+                sdkInt = Build.VERSION.SDK_INT,
+                getPrivateDnsServerName = { linkProps?.privateDnsServerName },
+                getIsPrivateDnsActive = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        linkProps?.isPrivateDnsActive == true
+                    } else {
+                        false
+                    }
+                },
+            )
         } catch (_: Exception) {
             false
         }
@@ -893,5 +904,21 @@ class SystemInfoRepository(
             unitIndex++
         }
         return String.format(Locale.US, "%.1f %s", value, units[unitIndex])
+    }
+
+    companion object {
+        /**
+         * Evaluates Private DNS status for the given Android API level without
+         * invoking API 28+ or API 29+ accessors on older releases.
+         */
+        internal fun isPrivateDnsActiveForApi(
+            sdkInt: Int,
+            getPrivateDnsServerName: () -> String?,
+            getIsPrivateDnsActive: () -> Boolean,
+        ): Boolean {
+            if (sdkInt < Build.VERSION_CODES.P) return false
+            return getPrivateDnsServerName() != null ||
+                (sdkInt >= Build.VERSION_CODES.Q && getIsPrivateDnsActive())
+        }
     }
 }
