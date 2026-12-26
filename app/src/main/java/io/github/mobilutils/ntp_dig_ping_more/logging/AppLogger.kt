@@ -2,11 +2,12 @@ package io.github.mobilutils.ntp_dig_ping_more.logging
 
 import android.util.Log
 import io.github.mobilutils.ntp_dig_ping_more.SensitiveHeaderHelper
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -134,9 +135,10 @@ class AppLogger internal constructor(
         internal fun parseDiskEntries(
             lines: List<String>,
             idGenerator: AtomicLong,
+            maxEntries: Int? = MAX_ENTRIES,
         ): List<LogEntry> {
             if (lines.isEmpty()) return emptyList()
-            val parsed = ArrayList<LogEntry>(minOf(lines.size, MAX_ENTRIES))
+            val parsed = ArrayList<LogEntry>(minOf(lines.size, maxEntries ?: lines.size))
             val formatter = SimpleDateFormat(TIMESTAMP_FMT, Locale.US)
 
             var currentHeader: MatchResult? = null
@@ -180,8 +182,8 @@ class AppLogger internal constructor(
             }
             flushCurrent()
 
-            return if (parsed.size > MAX_ENTRIES) {
-                parsed.takeLast(MAX_ENTRIES)
+            return if (maxEntries != null && parsed.size > maxEntries) {
+                parsed.takeLast(maxEntries)
             } else {
                 parsed
             }
@@ -198,11 +200,19 @@ class AppLogger internal constructor(
     @Volatile
     var verboseEnabled: Boolean = false
 
+    private sealed interface DiskOp {
+        data object LoadFromDisk : DiskOp
+        data class Append(val entry: LogEntry) : DiskOp
+        data object Clear : DiskOp
+        data class Rewrite(val entries: List<LogEntry>) : DiskOp
+        data class Flush(val done: CompletableDeferred<Unit>) : DiskOp
+    }
+
     private val idCounter = AtomicLong(0L)
     private val buffer = ArrayDeque<LogEntry>(MAX_ENTRIES)
     private val writeScope = CoroutineScope(ioDispatcher + SupervisorJob())
     private val mutex = Mutex()
-    private val pendingJobs = mutableSetOf<Job>()
+    private val diskChannel = Channel<DiskOp>(Channel.UNLIMITED)
     private var diskEntryCount = 0
 
     private val _entriesFlow = MutableStateFlow<List<LogEntry>>(emptyList())
@@ -216,11 +226,34 @@ class AppLogger internal constructor(
 
     init {
         if (loadExistingOnInit) {
-            trackJob(
-                writeScope.launch {
-                    loadFromDisk()
+            diskChannel.trySend(DiskOp.LoadFromDisk)
+        }
+        writeScope.launch {
+            for (op in diskChannel) {
+                when (op) {
+                    DiskOp.LoadFromDisk -> loadFromDisk()
+                    is DiskOp.Append -> runCatching {
+                        mutex.withLock {
+                            appendAndRollLocked(op.entry)
+                        }
+                    }
+                    DiskOp.Clear -> runCatching {
+                        mutex.withLock {
+                            if (logFile.exists()) {
+                                logFile.writeText("", Charsets.UTF_8)
+                            }
+                            diskEntryCount = 0
+                            _logFileSizeBytesFlow.value = if (logFile.exists()) logFile.length() else 0L
+                        }
+                    }
+                    is DiskOp.Rewrite -> runCatching {
+                        mutex.withLock {
+                            rewriteFileLocked(op.entries)
+                        }
+                    }
+                    is DiskOp.Flush -> op.done.complete(Unit)
                 }
-            )
+            }
         }
     }
 
@@ -270,14 +303,15 @@ class AppLogger internal constructor(
             if (level == LogLevel.DEBUG && !verboseEnabled) return
         }
 
-        val entry = createEntry(level, category, message, details)
-
+        val entry: LogEntry
         synchronized(buffer) {
+            entry = createEntry(level, category, message, details)
             if (buffer.size >= MAX_ENTRIES) {
                 buffer.removeFirst()
             }
             buffer.addLast(entry)
             _entriesFlow.value = buffer.toList()
+            diskChannel.trySend(DiskOp.Append(entry))
         }
 
         if (level == LogLevel.ERROR) {
@@ -285,16 +319,6 @@ class AppLogger internal constructor(
         }
 
         mirrorToLogcat(entry)
-
-        trackJob(
-            writeScope.launch {
-                runCatching {
-                    mutex.withLock {
-                        appendAndRollLocked(entry)
-                    }
-                }
-            }
-        )
     }
 
     /**
@@ -329,24 +353,11 @@ class AppLogger internal constructor(
             val copy = buffer.toList()
             buffer.clear()
             _entriesFlow.value = emptyList()
+            diskChannel.trySend(DiskOp.Clear)
             copy
         }
         _hasUnreadErrorFlow.value = false
         _logFileSizeBytesFlow.value = 0L
-
-        trackJob(
-            writeScope.launch {
-                runCatching {
-                    mutex.withLock {
-                        if (logFile.exists()) {
-                            logFile.writeText("", Charsets.UTF_8)
-                        }
-                        diskEntryCount = 0
-                        _logFileSizeBytesFlow.value = if (logFile.exists()) logFile.length() else 0L
-                    }
-                }
-            }
-        )
         return previous
     }
 
@@ -355,7 +366,6 @@ class AppLogger internal constructor(
      */
     fun restoreSnapshot(snapshot: List<LogEntry>) {
         if (snapshot.isEmpty()) return
-        val restored: List<LogEntry>
         synchronized(buffer) {
             val combined = (snapshot + buffer.toList())
                 .distinctBy { it.id }
@@ -363,19 +373,10 @@ class AppLogger internal constructor(
                 .takeLast(MAX_ENTRIES)
             buffer.clear()
             combined.forEach { buffer.addLast(it) }
-            restored = buffer.toList()
+            val restored = buffer.toList()
             _entriesFlow.value = restored
+            diskChannel.trySend(DiskOp.Rewrite(restored))
         }
-
-        trackJob(
-            writeScope.launch {
-                runCatching {
-                    mutex.withLock {
-                        rewriteFileLocked(restored)
-                    }
-                }
-            }
-        )
     }
 
     /**
@@ -432,28 +433,15 @@ class AppLogger internal constructor(
     }
 
     /**
-     * Test-only helper that awaits all currently queued async file I/O jobs.
+     * Test-only helper that awaits all currently queued async file I/O operations.
      */
     internal suspend fun awaitIdle() {
-        while (true) {
-            val snapshot = synchronized(pendingJobs) { pendingJobs.toList() }
-            if (snapshot.isEmpty()) break
-            snapshot.forEach { it.join() }
-        }
+        val done = CompletableDeferred<Unit>()
+        diskChannel.trySend(DiskOp.Flush(done))
+        done.await()
     }
 
     // ── Private helpers ──────────────────────────────────────────────────────
-
-    private fun trackJob(job: Job) {
-        synchronized(pendingJobs) {
-            pendingJobs.add(job)
-        }
-        job.invokeOnCompletion {
-            synchronized(pendingJobs) {
-                pendingJobs.remove(job)
-            }
-        }
-    }
 
     private fun createEntry(
         level: LogLevel,
@@ -552,7 +540,7 @@ class AppLogger internal constructor(
 
         if (diskEntryCount > MAX_ENTRIES) {
             val lines = logFile.readLines(Charsets.UTF_8)
-            val parsed = parseDiskEntries(lines, AtomicLong(0L))
+            val parsed = parseDiskEntries(lines, AtomicLong(0L), maxEntries = null)
             if (parsed.size > MAX_ENTRIES) {
                 rewriteFileLocked(parsed.takeLast(MAX_ENTRIES))
                 return

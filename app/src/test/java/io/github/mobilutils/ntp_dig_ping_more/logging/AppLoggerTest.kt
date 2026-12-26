@@ -113,10 +113,15 @@ class AppLoggerTest {
         assertEquals("MSG_15", memEntries.first().message)
         assertEquals("MSG_${total - 1}", memEntries.last().message)
 
-        val diskParsed = AppLogger.parseDiskEntries(logFile.readLines(Charsets.UTF_8), AtomicLong(0L))
+        val diskParsed = AppLogger.parseDiskEntries(
+            lines = logFile.readLines(Charsets.UTF_8),
+            idGenerator = AtomicLong(0L),
+            maxEntries = null,
+        )
         assertEquals(AppLogger.MAX_ENTRIES, diskParsed.size)
         assertEquals("MSG_15", diskParsed.first().message)
         assertEquals("MSG_${total - 1}", diskParsed.last().message)
+        assertEquals(memEntries.map { it.message }, diskParsed.map { it.message })
     }
 
     @Test
