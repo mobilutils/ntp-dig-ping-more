@@ -1,6 +1,6 @@
 # Documentation Contributor Guide (`docs/`)
 
-This site is built with **Nextra 2** / **Next.js 14** (`output: 'export'`) and deployed to GitHub Pages under `basePath: /ntp-dig-ping-more` whenever a `ghpages/*` branch changes `docs/**`, `scripts/config-files_bulk-actions/**`, or `.github/workflows/deploy-docs-to-github-pages.yml`.
+This site is built with **Nextra 2** / **Next.js 14** (`output: 'export'`) and deployed to GitHub Pages under `basePath: /ntp-dig-ping-more` whenever a `ghpages/*` or `docs/*` branch changes `docs/**`, `scripts/config-files_bulk-actions/**`, or `.github/workflows/deploy-docs-to-github-pages.yml`.
 
 ## Structure & Naming Rules
 

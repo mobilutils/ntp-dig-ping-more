@@ -1,0 +1,154 @@
+---
+title: Contributing
+description: How to contribute to Network Utilities Checker (NTP DIG PING MORE) — issue policy, development setup, branch/PR conventions, localization, documentation, and release workflow
+---
+
+# Contributing
+
+Thank you for your interest in contributing to **Network Utilities Checker** (`io.github.mobilutils.ntp_dig_ping_more`). Whether you are reporting a bug, improving documentation, adding a diagnostic flag, or building a new feature, this page explains how we operate.
+
+For the full repository guide including detailed Android code architecture and testing conventions, see [`CONTRIBUTING.md`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/CONTRIBUTING.md) on GitHub and the [Developer Guide](/en/developers).
+
+---
+
+## Ways to Contribute & Issue Policy
+
+- **Bug reports & small fixes:** Feel free to open a Pull Request directly for clear bug fixes, lint or test fixes, and documentation improvements. When reporting a bug via [GitHub Issues](https://github.com/mobilutils/ntp-dig-ping-more/issues), include your Android version / API level, device model, app version, reproduction steps, and sanitized logs exported from **...More → App Logs** or **Settings → Diagnostics & Logging**.
+- **New features & UX/CLI changes:** Please **open an issue first** to align on scope before investing significant implementation time—especially when adding new screens, Bulk Actions pseudo-commands or flags, Android permissions, or MDM Managed Configuration keys.
+- **Security issues:** Please do **not** open public GitHub issues for security vulnerabilities. Report them privately by email to [ntp-dig-ping-more@googlegroups.com](mailto:ntp-dig-ping-more@googlegroups.com) with reproduction details, affected version, and impact so we can investigate and coordinate a fix before disclosure.
+
+---
+
+## Core Product Principles
+
+Every change must preserve the guarantees our users and enterprise IT administrators rely on:
+
+1. **Client-Side Only & Privacy-First:** No proprietary backend, no telemetry, and no third-party advertising, analytics, or crash-reporting SDKs. Diagnostic history, settings, presets, and rolling logs remain strictly on-device. See the [Privacy Policy](/en/privacy-policy).
+2. **Minimal Permissions & Graceful Degradation:** Never add location or invasive permissions. Optional runtime permissions (such as phone state for carrier details) must stay non-blocking when denied.
+3. **Android 8.0+ Compatibility (`minSdk 26` to `targetSdk 37`):** The app supports Android 8.0 through Android 16+, including enterprise rugged devices and Android Enterprise Work Profiles. Guard any newer Android platform API calls with version checks.
+4. **Enterprise & Automation Parity:** Interactive tools, **Presets**, **Bulk Actions** JSON configs, and **MDM Managed Configuration** work together cohesively. When adding a global network or tool setting, consider whether it also belongs in Bulk Actions flags and MDM restrictions.
+5. **Log Sanitization:** Preserve automatic secret redaction (`Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, `X-Auth-Token`, inline URL credentials) and exclude hardware identifiers (IMEI, ICCID, serial) from exported diagnostics.
+
+---
+
+## Development Setup & Key Commands
+
+### Prerequisites
+
+- **Android Studio** (Hedgehog 2023.1.1 or newer; latest stable recommended)
+- **JDK 17** (CI builds with Temurin JDK 17)
+- **Android SDK** (`compileSdk 37`, `buildTools 36.0.0`, emulator or physical device on API 26+)
+- **Node.js 22+** and npm (only required when editing this documentation site)
+
+### Common Commands
+
+```bash
+# Build debug APK (uses "-dev" versionNameSuffix)
+./gradlew assembleDebug
+
+# Install debug APK on a connected device or emulator
+./gradlew installDebug
+
+# Run Android Lint (must pass with zero blocking errors)
+./gradlew :app:lintDebug
+
+# Run the JVM unit test suite
+./gradlew test
+
+# Generate JaCoCo unit test coverage report (HTML + XML)
+./gradlew jacocoUnitTestReport
+
+# Run connected instrumented UI tests (requires unlocked device or emulator)
+./gradlew connectedDebugAndroidTest
+```
+
+Local release signing files (`app/signing.properties` and `.keystore/my-release.keystore`) are gitignored and never committed (CI signs release builds via GitHub Secrets). Debug builds work out of the box without them.
+
+For architecture, implementation conventions, and per-feature technical internals, see the [Developer Guide](/en/developers) and [Testing documentation](/en/developers/tests/automated-testing-guide).
+
+---
+
+## Branching, Commits & Pull Requests
+
+### Branch Naming
+
+Create a focused topic branch off `main` using one of our standard prefixes:
+
+- `feat/<short-slug>-issue-<N>` — new feature or enhancement
+- `fix/<short-slug>-issue-<N>` — bug fix
+- `docs/<short-slug>` or `ghpages/<short-slug>` — documentation updates (pushing `docs/*` or `ghpages/*` branches to `origin` when `docs/**` or `scripts/config-files_bulk-actions/**` changed builds, link-checks, **and deploys** to GitHub Pages; `workflow_dispatch` is also available)
+- `ci/<short-slug>`, `chore/<short-slug>`, `test/<short-slug>` — CI pipelines, scripts, or test-only changes
+
+### Commit Messages
+
+We follow **Conventional Commits** with concise, imperative subjects and issue references:
+
+```text
+feat(settings): add custom DNS enable/disable toggle and MDM parity (closes #205)
+fix(deviceinfo): guard Private DNS API 28+ call (closes #209)
+test(androidTest): fix selector collisions and debounce wait in connected UI tests
+docs(release-notes): add PR #230 link to v3.95.md
+```
+
+### Pull Request Checklist
+
+- [ ] `./gradlew assembleDebug :app:lintDebug test` passes cleanly.
+- [ ] If UI, navigation, or screen state changed, `./gradlew connectedDebugAndroidTest` passes on a device or emulator.
+- [ ] Both English and French in-app string resources are updated for any user-visible text.
+- [ ] Relevant documentation (`README.md`, EN and FR docs pages, plus `docs/public/presets.schema.json` or `docs/data/*.json` when presets or Bulk Actions commands/samples change) is updated and `npm --prefix docs run check` passes.
+- [ ] The PR description links the related issue (`Closes #NNN`), summarizes what changed and why, and lists verification steps run.
+
+---
+
+## Compatibility & Testing Highlights
+
+- **Platform API Guards:** Newer Android APIs (API 28+, 29+, 33+) must be guarded behind runtime version checks so Android 8.0/8.1 devices never fail lint or crash at runtime.
+- **Scoped Storage & ADB Automation (Android 13+):** Interactive imports and exports use the Storage Access Framework (SAF) or temporary share cache paths. Headless Bulk Actions ADB workflows push/pull via `run-as` in private app storage and pass boolean extras with `--ez auto_run true` (never `--es`). See the [Bulk Actions quickstart](/en/bulk-actions/bulk-actions-create-use-jsonconfig).
+- **Unit, Instrumented & Screenshot Tooling:** Add unit tests covering happy paths, edge cases, and error states for every fix or feature. Keep connected UI tests resilient to pre-existing device history and search debounce delays. When UI changes alter documented screens, refresh EN/FR docs and Play Store screenshots via `./scripts/CAPTURE-SCREENSHOTS.sh`.
+
+---
+
+## Bilingual Localization (EN / FR) & MDM Parity
+
+- **In-App Strings:** The app supports `System default`, `English`, and `Français`. Update both `app/src/main/res/values/strings.xml` and `app/src/main/res/values-fr/strings.xml` whenever you add or change user-facing text (escape apostrophes as `\'` in Android XML).
+- **Presets Schema Parity:** When adding tool flags or evolving preset fields, keep `docs/public/presets.schema.json` and `docs/public/sample-presets.json` synchronized and backward-compatible.
+- **MDM Managed Configuration:** When adding or updating a restriction key, update `app/src/main/res/xml/app_restrictions.xml`, localized labels, tests, `README.md`, the [MDM Guide](/en/mdm-managed-configuration-explained), and the [MDM Developer Reference](/en/developers/managed-configuration-mdm).
+
+---
+
+## Documentation Pipeline
+
+This site is built with **Nextra 2 / Next.js 14** (`docs/`) and deployed to GitHub Pages. Full authoring rules live in [`docs/README.md`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/docs/README.md) and the [Local Docs guide](/en/developers/local-docs):
+
+1. **Naming & Headings:** Use kebab-case slugs only, include `title` and `description` frontmatter on every page, and avoid numbered prefixes on headings so anchors stay stable.
+2. **EN / FR Parity:** User-facing pages share identical slugs under `en/` and `fr/`. Technical internals belong exclusively under `/en/developers/` (EN-only by design).
+3. **Generated Files & Blocks:** Never hand-edit generated files (`docs/locales.ts`, the generated cheat sheet, or regions inside `BEGIN/END GENERATED` markers). Update `docs/data/pseudo-commands.json`, `docs/data/sample-files.json`, or `scripts/config-files_bulk-actions/*.json` and run `npm --prefix docs run gen`.
+4. **Local Verification:**
+
+```bash
+npm --prefix docs ci
+npm --prefix docs run gen
+npm --prefix docs run check
+BASE_PATH=/ntp-dig-ping-more npm --prefix docs run build
+```
+
+If adding or renaming `_meta.js` entries leaves a stale local sidebar, clear `rm -rf docs/.next` before rebuilding. CI also runs a link checker across both `/en/` and `/fr/` exports.
+
+---
+
+## AI-Assisted Contributions
+
+We welcome thoughtful use of AI coding assistants, provided human engineering judgment remains in the loop:
+
+- **Human Review Required:** Read, understand, and verify every line of code, test, and prose before opening a PR. Never submit unverified or invented flags, APIs, or behavior.
+- **Fact-Based Docs & Release Notes:** Describe only what diffs and code actually implement.
+- **Run the Checks:** Confirm that build, lint, tests, and docs checks genuinely pass locally.
+- **Focused Scope:** Keep PRs small, cohesive, and free of unrelated churn or scratch files.
+
+---
+
+## Release Process (Maintainers)
+
+1. Bump `versionCode` and `versionName` in `app/build.gradle.kts` (and update version references in `README.md` if needed).
+2. Copy `release-notes/TEMPLATE.md` to `release-notes/vX.YY.md` and write factual release notes covering every commit and PR since the previous tag (`git describe --tags --abbrev=0 HEAD^`). Tags do not follow strict 3-part SemVer (for example, `v2.9`, `v3.0`, `v3.89`, `v3.95`), so avoid lexical tag sorting.
+3. Include the version bump and `release-notes/vX.YY.md` in the release (or feature/fix) PR—updating the PR `#NNN` link once opened—merge it into `main`, and push the tag (`git tag vX.YY && git push origin vX.YY`). GitHub Actions builds and signs `release-signed.apk` and `release-signed.aab` and publishes the GitHub Release from `release-notes/vX.YY.md`. Never rewrite published tags.

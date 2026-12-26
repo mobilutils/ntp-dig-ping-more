@@ -170,7 +170,7 @@ Options (both scripts share the same flags):
 
 The script handles emulator startup, push, launch, wait for marker file `.running-tasks` to be created, then to be removed, finally pull the resulting file automatically.
 
-See [notes/20260501_BulkActions-ADB-Script-fixed.md](notes/20260501_BulkActions-ADB-Script-fixed.md) for the full root-cause analysis of every fix applied.
+See the [Bulk Actions quickstart](docs/pages/en/bulk-actions/bulk-actions-create-use-jsonconfig.mdx) and the automation scripts in [`scripts/`](scripts/) (`BULKACTIONS-ADB-SCRIPT.sh`, `.bat`, `.ps1`) for details.
 
 ---
 
@@ -344,7 +344,7 @@ This project includes a unit test suite (577 tests) covering business logic, Vie
 ./gradlew testDebugUnitTest --tests "io.github.mobilutils.ntp_dig_ping_more.ProxyResolverTest"
 ```
 
-See [TESTING.md](TESTING.md) for details.
+See [automated-testing-guide.md](docs/pages/en/developers/tests/automated-testing-guide.md) for details.
 
 ## Permissions
 
@@ -384,6 +384,13 @@ qwen3.6:35b:
 - qwen3.6:35b-a3b-coding-mxfp8 
 - qwen3.6:35b-a3b-mlx-bf16
 - qwen3-coder-next:q4_K_M 
+
+## Contributing
+
+Contributions are welcome! Please read our contributing guidelines before opening a PR:
+
+- **English:** [CONTRIBUTING.md](CONTRIBUTING.md) ([GitHub Pages](https://mobilutils.github.io/ntp-dig-ping-more/en/contributing))
+- **Français :** [CONTRIBUTING.fr.md](CONTRIBUTING.fr.md) ([GitHub Pages](https://mobilutils.github.io/ntp-dig-ping-more/fr/contributing))
 
 ## Releasing
 

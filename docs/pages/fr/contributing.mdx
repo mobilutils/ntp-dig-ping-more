@@ -1,0 +1,154 @@
+---
+title: Contribuer
+description: Comment contribuer à Network Utilities Checker (NTP DIG PING MORE) — politique d'issues, environnement, conventions branches/PR, localisation, documentation et releases
+---
+
+# Contribuer
+
+Merci de votre intérêt pour **Network Utilities Checker** (`io.github.mobilutils.ntp_dig_ping_more`). Que vous souhaitiez signaler un bug, améliorer la documentation, ajouter une option de diagnostic ou développer une nouvelle fonctionnalité, cette page explique notre fonctionnement.
+
+Pour le guide complet du dépôt incluant l'architecture Android détaillée et les conventions de test, consultez [`CONTRIBUTING.fr.md`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/CONTRIBUTING.fr.md) sur GitHub ainsi que le [Guide développeur (EN)](/en/developers).
+
+---
+
+## Comment contribuer & politique d'Issues
+
+- **Signalements de bugs & correctifs ciblés :** Vous pouvez ouvrir directement une Pull Request pour un correctif de bug clair, une correction de lint ou de test, ou une amélioration documentaire. Lorsque vous ouvrez un ticket sur [GitHub Issues](https://github.com/mobilutils/ntp-dig-ping-more/issues), précisez la version d'Android (niveau d'API), le modèle d'appareil, la version de l'application, les étapes de reproduction et des journaux anonymisés exportés depuis **...Plus → Journaux** (`App Logs`) ou **Paramètres → Diagnostics et journaux**.
+- **Nouvelles fonctionnalités & évolutions UX/CLI :** Merci d'**ouvrir une Issue au préalable** afin de valider le périmètre avant tout développement conséquent — en particulier pour l'ajout d'un nouvel écran, d'une pseudo-commande ou option **Actions en Lots**, d'une permission Android ou d'une clé de configuration managée **MDM**.
+- **Problèmes de sécurité :** Merci de ne **pas** signaler de vulnérabilité dans une Issue GitHub publique. Envoyez un signalement privé par e-mail à [ntp-dig-ping-more@googlegroups.com](mailto:ntp-dig-ping-more@googlegroups.com) en précisant la version concernée, les étapes de reproduction et l'impact afin que nous puissions corriger le problème avant divulgation.
+
+---
+
+## Principes fondamentaux du projet
+
+Toute modification doit respecter les garanties attendues par nos utilisateurs et les administrateurs IT en entreprise :
+
+1. **100 % côté client & respect de la vie privée :** Aucun serveur backend propriétaire, aucune télémétrie, aucun SDK tiers de publicité, d'analytics ou de rapport de crash. L'historique, les paramètres, les préréglages (*Presets*) et les journaux restent strictement stockés en local sur l'appareil. Consultez la [Politique de Confidentialité](/fr/privacy-policy).
+2. **Permissions minimales & dégradation élégante :** N'ajoutez jamais de permission de localisation ou intrusive. Les permissions optionnelles au runtime (telles que l'état téléphonique pour les informations opérateur) doivent rester non bloquantes en cas de refus.
+3. **Compatibilité Android 8.0+ (`minSdk 26` à `targetSdk 37`) :** L'application fonctionne d'Android 8.0 jusqu'à Android 16+, y compris sur terminaux durcis d'entreprise et profils professionnels (*Android Enterprise Work Profile*). Protégez tout appel à une API Android récente par une vérification de version.
+4. **Cohérence Entreprise & Automatisation :** Les outils interactifs, les **Préréglages**, les configurations JSON **Actions en Lots** et la **Configuration managée MDM** forment un tout cohérent. Lors de l'ajout d'un paramètre réseau global ou d'outil, évaluez sa prise en charge dans les Actions en Lots et MDM.
+5. **Anonymisation des journaux :** Préservez le masquage automatique des secrets (`Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, `X-Auth-Token`, identifiants dans les URL) et excluez les identifiants matériels (IMEI, ICCID, numéro de série) des diagnostics exportés.
+
+---
+
+## Environnement de développement & commandes clés
+
+### Prérequis
+
+- **Android Studio** (Hedgehog 2023.1.1 ou plus récent ; dernière version stable recommandée)
+- **JDK 17** (la CI utilise Temurin JDK 17)
+- **Android SDK** (`compileSdk 37`, `buildTools 36.0.0`, émulateur ou appareil physique sous API 26+)
+- **Node.js 22+** et npm (requis uniquement pour modifier ce site de documentation)
+
+### Commandes courantes
+
+```bash
+# Compiler l'APK de debug (avec suffixe de version "-dev")
+./gradlew assembleDebug
+
+# Installer l'APK de debug sur un appareil ou émulateur connecté
+./gradlew installDebug
+
+# Exécuter Android Lint (aucune erreur bloquante tolérée)
+./gradlew :app:lintDebug
+
+# Exécuter la suite de tests unitaires JVM
+./gradlew test
+
+# Générer le rapport de couverture JaCoCo (HTML + XML)
+./gradlew jacocoUnitTestReport
+
+# Exécuter les tests UI instrumentés (nécessite un appareil ou émulateur déverrouillé)
+./gradlew connectedDebugAndroidTest
+```
+
+Les fichiers locaux de signature Release (`app/signing.properties` et `.keystore/my-release.keystore`) sont ignorés par Git et ne sont jamais versionnés (la CI signe les builds via les GitHub Secrets). Les builds `debug` fonctionnent immédiatement sans eux.
+
+Pour l'architecture détaillée, les conventions d'implémentation et le détail technique par écran, consultez le [Guide développeur (EN)](/en/developers) et la [Documentation des tests (EN)](/en/developers/tests/automated-testing-guide).
+
+---
+
+## Branches, Commits & Pull Requests
+
+### Nommage des branches
+
+Créez une branche dédiée à partir de `main` avec l'un de nos préfixes habituels :
+
+- `feat/<slug-court>-issue-<N>` — nouvelle fonctionnalité ou amélioration
+- `fix/<slug-court>-issue-<N>` — correction de bug
+- `docs/<slug-court>` ou `ghpages/<slug-court>` — documentation (pousser une branche `docs/*` ou `ghpages/*` sur `origin` lorsque `docs/**` ou `scripts/config-files_bulk-actions/**` change compile, vérifie les liens **et déploie** sur GitHub Pages ; `workflow_dispatch` est également disponible)
+- `ci/<slug-court>`, `chore/<slug-court>`, `test/<slug-court>` — pipelines CI, scripts ou tests uniquement
+
+### Messages de commit
+
+Nous suivons la convention **Conventional Commits** en anglais, concis et à l'impératif, en référençant l'issue concernée :
+
+```text
+feat(settings): add custom DNS enable/disable toggle and MDM parity (closes #205)
+fix(deviceinfo): guard Private DNS API 28+ call (closes #209)
+test(androidTest): fix selector collisions and debounce wait in connected UI tests
+docs(release-notes): add PR #230 link to v3.95.md
+```
+
+### Checklist avant Pull Request
+
+- [ ] `./gradlew assembleDebug :app:lintDebug test` passe sans erreur.
+- [ ] Si l'interface, la navigation ou l'état d'un écran a changé, `./gradlew connectedDebugAndroidTest` réussit sur appareil ou émulateur.
+- [ ] Les ressources de texte anglaises et françaises sont toutes deux mises à jour pour tout texte visible par l'utilisateur.
+- [ ] La documentation concernée (`README.md`, pages EN et FR, ainsi que `docs/public/presets.schema.json` ou `docs/data/*.json` si les préréglages ou les commandes/exemples Bulk Actions évoluent) est à jour et `npm --prefix docs run check` réussit.
+- [ ] La description de la PR lie l'issue correspondante (`Closes #NNN`), résume ce qui change et pourquoi, et liste les vérifications effectuées.
+
+---
+
+## Compatibilité & bonnes pratiques de test
+
+- **Garde-fous d'API plateforme :** Les API Android introduites récemment (API 28+, 29+, 33+) doivent être protégées par une vérification de version afin que les appareils Android 8.0/8.1 passent le lint et ne plantent pas à l'exécution.
+- **Stockage restreint & automatisation ADB (Android 13+) :** Les imports/exports interactifs utilisent le *Storage Access Framework* (SAF) ou le cache temporaire de partage. En automatisation ADB headless des Actions en Lots, poussez et récupérez les fichiers via `run-as` dans le stockage privé de l'application et passez l'option booléenne avec `--ez auto_run true` (jamais `--es`). Consultez le [démarrage rapide Actions en Lots](/fr/bulk-actions/bulk-actions-create-use-jsonconfig).
+- **Tests unitaires, instrumentés & captures d'écran :** Ajoutez des tests unitaires couvrant les cas nominaux, les cas limites et les erreurs pour chaque correctif ou fonctionnalité. Gardez les tests UI instrumentés indépendants de l'historique préexistant sur l'appareil et tolérants aux délais de recherche. Lorsqu'un changement d'interface modifie un écran documenté, régénérez les captures EN/FR et Play Store via `./scripts/CAPTURE-SCREENSHOTS.sh`.
+
+---
+
+## Localisation bilingue (EN / FR) & parité MDM
+
+- **Chaînes de l'application :** L'application prend en charge `Système par défaut` (`System default`), `English` et `Français`. Mettez à jour `app/src/main/res/values/strings.xml` et `app/src/main/res/values-fr/strings.xml` à chaque ajout ou modification de texte affiché (pensez à échapper les apostrophes avec `\'` dans le XML Android).
+- **Schéma des Préréglages (*Presets*) :** Lors de l'ajout d'options d'outils ou de l'évolution des champs de préréglages, maintenez synchronisés et rétrocompatibles `docs/public/presets.schema.json` et `docs/public/sample-presets.json`.
+- **Configuration managée MDM :** Lors de l'ajout ou de la modification d'une clé de restriction, mettez à jour `app/src/main/res/xml/app_restrictions.xml`, les libellés traduits, les tests, `README.md`, le [Guide MDM (EN)](/en/mdm-managed-configuration-explained) et la [Référence développeur MDM (EN)](/en/developers/managed-configuration-mdm).
+
+---
+
+## Pipeline de documentation
+
+Ce site est construit avec **Nextra 2 / Next.js 14** (`docs/`) et déployé sur GitHub Pages. Les règles complètes sont décrites dans [`docs/README.md`](https://github.com/mobilutils/ntp-dig-ping-more/blob/main/docs/README.md) et le [guide Local Docs (EN)](/en/developers/local-docs) :
+
+1. **Nommage & titres :** Utilisez uniquement des slugs en kebab-case, renseignez le frontmatter `title` et `description` sur chaque page, et évitez les préfixes numérotés dans les titres pour garder des ancres stables.
+2. **Parité EN / FR :** Les pages destinées aux utilisateurs partagent les mêmes slugs dans `en/` et `fr/`. Les détails techniques internes sont réservés exclusivement à `/en/developers/` (en anglais uniquement).
+3. **Fichiers et blocs générés :** Ne modifiez jamais manuellement les fichiers générés (`docs/locales.ts`, la fiche mémo générée, ni les zones entre marqueurs `BEGIN/END GENERATED`). Modifiez `docs/data/pseudo-commands.json`, `docs/data/sample-files.json` ou `scripts/config-files_bulk-actions/*.json` puis lancez `npm --prefix docs run gen`.
+4. **Vérification locale :**
+
+```bash
+npm --prefix docs ci
+npm --prefix docs run gen
+npm --prefix docs run check
+BASE_PATH=/ntp-dig-ping-more npm --prefix docs run build
+```
+
+Si l'ajout ou le renommage d'entrées `_meta.js` n'apparaît pas dans la barre latérale locale, videz le cache avec `rm -rf docs/.next` avant de recompiler. La CI exécute également une vérification des liens sur les exports `/en/` et `/fr/`.
+
+---
+
+## Contributions assistées par IA
+
+L'utilisation réfléchie d'assistants de programmation IA est la bienvenue, à condition que le jugement et la relecture humains restent systématiques :
+
+- **Relecture humaine obligatoire :** Relisez, comprenez et vérifiez chaque ligne de code, de test et de documentation avant d'ouvrir une PR. Ne soumettez jamais d'options, d'API ou de comportements non vérifiés.
+- **Documentation factuelle :** Ne décrivez que ce que le code et le diff implémentent réellement.
+- **Exécution des contrôles :** Assurez-vous que la compilation, le lint, les tests et les vérifications de documentation réussissent localement.
+- **Périmètre maîtrisé :** Gardez des PR courtes, ciblées et sans fichiers temporaires ni reformatages hors sujet.
+
+---
+
+## Processus de Release (Mainteneurs)
+
+1. Incrémentez `versionCode` et mettez à jour `versionName` dans `app/build.gradle.kts` (ainsi que les références de version dans `README.md` si nécessaire).
+2. Copiez `release-notes/TEMPLATE.md` vers `release-notes/vX.YY.md` et rédigez des notes factuelles couvrant chaque commit et PR depuis le tag précédent (`git describe --tags --abbrev=0 HEAD^`). Les tags ne suivent pas un SemVer strict à 3 segments (ex. `v2.9`, `v3.0`, `v3.89`, `v3.95`) ; évitez donc le tri alphabétique.
+3. Intégrez l'incrément de version et `release-notes/vX.YY.md` dans la PR de release (ou de fonctionnalité/correctif) — en renseignant le numéro de PR `#NNN` une fois ouverte — fusionnez-la dans `main`, puis poussez le tag (`git tag vX.YY && git push origin vX.YY`). GitHub Actions compile et signe `release-signed.apk` et `release-signed.aab` et publie la GitHub Release à partir de `release-notes/vX.YY.md`. Ne réécrivez jamais un tag publié.
