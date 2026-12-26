@@ -1,11 +1,13 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import com.sun.net.httpserver.HttpServer
 import io.github.mobilutils.ntp_dig_ping_more.DnsResolutionHelper
 import io.github.mobilutils.ntp_dig_ping_more.HostResolver
 import io.github.mobilutils.ntp_dig_ping_more.NoAaaaRecordException
 import io.github.mobilutils.ntp_dig_ping_more.proxy.DefaultFileSystemIO
 import io.github.mobilutils.ntp_dig_ping_more.proxy.FileSystemIO
 import io.github.mobilutils.ntp_dig_ping_more.proxy.JsEngine
+import io.github.mobilutils.ntp_dig_ping_more.proxy.PacEvaluationException
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyPacLogger
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolutionResult
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
@@ -579,5 +581,149 @@ class ProxyResolverTest {
         val fail = noAResolver.resolveProxyStrict("http://target.example.com", DnsAddressFamily.IPV4_ONLY)
         assertTrue(fail is ProxyResolutionResult.PacFetchFailed)
         assertTrue((fail as ProxyResolutionResult.PacFetchFailed).reason.contains("No A record"))
+    }
+
+    // ── Issue #212: 1 MB PAC size limit (HTTP + file) & eval failure propagation ─
+
+    @Test
+    fun `fetchPacFromFile enforces 1 MB limit on real files and legacy FileSystemIO mocks`() = runTest {
+        val mockContext = mockk<android.content.Context>(relaxed = true)
+        val fileResolver = ProxyResolver(settingsRepository, jsEngine, appContext = mockContext)
+
+        // 1. Exact 1 MB file succeeds
+        val prefix = "function FindProxyForURL(u, h) { return 'PROXY 10.0.0.1:8080'; } //"
+        val exact1MbContent = prefix + "a".repeat(ProxyResolver.MAX_PAC_SCRIPT_BYTES - prefix.length)
+        assertEquals(ProxyResolver.MAX_PAC_SCRIPT_BYTES, exact1MbContent.toByteArray(Charsets.UTF_8).size)
+        val exactFile = java.io.File.createTempFile("pac-exact-1mb-", ".pac").apply {
+            writeText(exact1MbContent, Charsets.UTF_8)
+            deleteOnExit()
+        }
+        val loadedExact = fileResolver.fetchPacFromFile(exactFile.absolutePath)
+        assertNotNull("Exact 1 MB PAC file should load", loadedExact)
+
+        // 2. 1 MB + 1 byte real file fails via DefaultFileSystemIO
+        fileResolver.clearCache()
+        val overFile = java.io.File.createTempFile("pac-over-1mb-", ".pac").apply {
+            writeText(exact1MbContent + "x", Charsets.UTF_8)
+            deleteOnExit()
+        }
+        assertNull("1 MB + 1 byte PAC file must be rejected", fileResolver.fetchPacFromFile(overFile.absolutePath))
+
+        coEvery { settingsRepository.proxyConfigFlow } returns flowOf(
+            ProxyConfig(enabled = true, pacUrl = overFile.absolutePath)
+        )
+        val strictOver = fileResolver.resolveProxyStrict("http://target.example.com")
+        assertTrue("Expected PacFetchFailed but got $strictOver", strictOver is ProxyResolutionResult.PacFetchFailed)
+        assertTrue((strictOver as ProxyResolutionResult.PacFetchFailed).reason.contains("1 MB"))
+
+        // 3. Legacy FileSystemIO mock returning > 1 MB string is also rejected
+        fileResolver.clearCache()
+        val legacyMockFs = mockk<FileSystemIO>()
+        every { legacyMockFs.exists("/tmp/huge.pac") } returns true
+        every { legacyMockFs.isFile("/tmp/huge.pac") } returns true
+        every { legacyMockFs.canRead("/tmp/huge.pac") } returns true
+        every { legacyMockFs.readText("/tmp/huge.pac") } returns exact1MbContent + "z"
+        assertNull(fileResolver.fetchPacFromFile("/tmp/huge.pac", legacyMockFs))
+    }
+
+    @Test
+    fun `HTTP PAC loading enforces 1 MB cap for both Content-Length and chunked streams`() = runTest {
+        val validBody = "function FindProxyForURL(u, h) { return 'PROXY 10.0.0.2:8080'; }".toByteArray(Charsets.UTF_8)
+        val oversizedBytes = ByteArray(ProxyResolver.MAX_PAC_SCRIPT_BYTES + 1) { 'x'.code.toByte() }
+
+        val server = HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/valid.pac") { exchange ->
+            exchange.sendResponseHeaders(200, validBody.size.toLong())
+            exchange.responseBody.use { it.write(validBody) }
+        }
+        server.createContext("/oversized-length.pac") { exchange ->
+            exchange.sendResponseHeaders(200, oversizedBytes.size.toLong())
+            runCatching { exchange.responseBody.use { it.write(oversizedBytes) } }
+        }
+        server.createContext("/oversized-chunked.pac") { exchange ->
+            // 0 = chunked transfer encoding (Content-Length unknown upfront)
+            exchange.sendResponseHeaders(200, 0L)
+            runCatching { exchange.responseBody.use { it.write(oversizedBytes) } }
+        }
+        server.start()
+
+        try {
+            val port = server.address.port
+            coEvery { jsEngine.evaluatePac(any(), any(), any()) } returns "PROXY 10.0.0.2:8080"
+
+            // Valid HTTP PAC succeeds
+            val okResolver = ProxyResolver(
+                settingsRepository = settingsRepository,
+                jsEngine = jsEngine,
+                staticPacUrl = "http://127.0.0.1:$port/valid.pac",
+            )
+            val okResult = okResolver.resolveProxyStrict("http://example.com")
+            assertTrue("Expected Resolved but got $okResult", okResult is ProxyResolutionResult.Resolved)
+
+            // Oversized Content-Length rejected
+            val lenResolver = ProxyResolver(
+                settingsRepository = settingsRepository,
+                jsEngine = jsEngine,
+                staticPacUrl = "http://127.0.0.1:$port/oversized-length.pac",
+            )
+            val lenStrict = lenResolver.resolveProxyStrict("http://example.com")
+            assertTrue("Expected PacFetchFailed but got $lenStrict", lenStrict is ProxyResolutionResult.PacFetchFailed)
+            assertTrue((lenStrict as ProxyResolutionResult.PacFetchFailed).reason.contains("1 MB"))
+            assertNull(lenResolver.resolveProxy("http://example.com"))
+
+            // Oversized chunked stream rejected
+            val chunkedResolver = ProxyResolver(
+                settingsRepository = settingsRepository,
+                jsEngine = jsEngine,
+                staticPacUrl = "http://127.0.0.1:$port/oversized-chunked.pac",
+            )
+            val chunkedStrict = chunkedResolver.resolveProxyStrict("http://example.com")
+            assertTrue("Expected PacFetchFailed but got $chunkedStrict", chunkedStrict is ProxyResolutionResult.PacFetchFailed)
+            assertTrue((chunkedStrict as ProxyResolutionResult.PacFetchFailed).reason.contains("1 MB"))
+            assertNull(chunkedResolver.resolveProxy("http://example.com"))
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `resolveProxyStrict surfaces PacEvaluationException without caching DIRECT while resolveProxy returns null`() = runTest {
+        val tempPac = java.io.File.createTempFile("test-eval-err-", ".pac").apply {
+            writeText("<html>Captive Portal</html>")
+            deleteOnExit()
+        }
+        val mockContext = mockk<android.content.Context>(relaxed = true)
+        var shouldFail = true
+        val dynamicJsEngine = object : JsEngine {
+            override suspend fun evaluatePac(pacScript: String, targetUrl: String, targetHost: String): String {
+                if (shouldFail) {
+                    throw PacEvaluationException("SyntaxError: Unexpected token '<'")
+                }
+                return "PROXY 10.0.0.9:3128"
+            }
+        }
+        coEvery { settingsRepository.proxyConfigFlow } returns flowOf(
+            ProxyConfig(enabled = true, pacUrl = tempPac.absolutePath)
+        )
+
+        val strictResolver = ProxyResolver(
+            settingsRepository = settingsRepository,
+            jsEngine = dynamicJsEngine,
+            appContext = mockContext,
+        )
+
+        // 1. Strict resolution surfaces PacFetchFailed
+        val failedStrict = strictResolver.resolveProxyStrict("http://corp.example.com")
+        assertTrue(failedStrict is ProxyResolutionResult.PacFetchFailed)
+        assertTrue((failedStrict as ProxyResolutionResult.PacFetchFailed).reason.contains("SyntaxError"))
+
+        // 2. Non-strict resolution falls back to null
+        assertNull(strictResolver.resolveProxy("http://corp.example.com"))
+
+        // 3. Failure was NOT cached as DIRECT: once evaluation succeeds, proxy is returned immediately
+        shouldFail = false
+        val recovered = strictResolver.resolveProxyStrict("http://corp.example.com")
+        assertTrue("Expected Resolved after recovery but got $recovered", recovered is ProxyResolutionResult.Resolved)
+        assertEquals(Proxy.Type.HTTP, (recovered as ProxyResolutionResult.Resolved).proxy.type())
     }
 }

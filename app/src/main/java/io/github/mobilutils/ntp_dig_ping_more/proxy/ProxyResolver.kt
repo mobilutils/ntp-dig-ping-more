@@ -14,7 +14,10 @@ import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Proxy
@@ -82,12 +85,37 @@ interface FileSystemIO {
     fun readText(path: String): String
 }
 
-/** Default production implementation wrapping [java.io.File]. */
-internal object DefaultFileSystemIO : FileSystemIO {
+/**
+ * Extended [FileSystemIO] capable of checking file size and streaming UTF-8 content
+ * with a strict byte ceiling so oversized local files are rejected without OOM.
+ */
+interface BoundedFileSystemIO : FileSystemIO {
+    fun length(path: String): Long
+    fun readTextBounded(path: String, maxBytes: Int): String
+}
+
+/** Thrown when a PAC script over HTTP or on disk exceeds [ProxyResolver.MAX_PAC_SCRIPT_BYTES]. */
+class PacSizeLimitExceededException(message: String) : IOException(message)
+
+/** Default production implementation wrapping [java.io.File] with bounded reads. */
+internal object DefaultFileSystemIO : BoundedFileSystemIO {
     override fun canRead(path: String) = File(path).canRead()
     override fun isFile(path: String) = File(path).isFile
     override fun exists(path: String) = File(path).exists()
     override fun readText(path: String) = File(path).readText(Charsets.UTF_8)
+    override fun length(path: String): Long = File(path).length()
+    override fun readTextBounded(path: String, maxBytes: Int): String {
+        val file = File(path)
+        val fileLen = file.length()
+        if (fileLen > maxBytes) {
+            throw PacSizeLimitExceededException(
+                "PAC file exceeds 1 MB limit ($fileLen bytes)"
+            )
+        }
+        return file.inputStream().use { input ->
+            ProxyResolver.readUtf8Bounded(input, maxBytes)
+        }
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -131,6 +159,9 @@ class ProxyResolver(
 ) {
 
     companion object {
+        /** Maximum allowed PAC script size in bytes (1 MB). */
+        const val MAX_PAC_SCRIPT_BYTES: Int = 1024 * 1024
+
         /** Cache TTL for both the PAC script body and per-host resolutions. */
         private const val PAC_CACHE_TTL_MS = 5 * 60 * 1000L    // 5 minutes
 
@@ -139,6 +170,32 @@ class ProxyResolver(
 
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS    = 10_000
+
+        /**
+         * Reads a UTF-8 string from [input] enforcing an upper ceiling of [maxBytes] bytes.
+         *
+         * @throws PacSizeLimitExceededException as soon as more than [maxBytes] bytes are read.
+         */
+        internal fun readUtf8Bounded(
+            input: InputStream,
+            maxBytes: Int = MAX_PAC_SCRIPT_BYTES,
+        ): String {
+            val out = ByteArrayOutputStream(minOf(maxBytes, 16 * 1024))
+            val buffer = ByteArray(8 * 1024)
+            var total = 0
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                total += read
+                if (total > maxBytes) {
+                    throw PacSizeLimitExceededException(
+                        "PAC script exceeds 1 MB limit (>$maxBytes bytes)"
+                    )
+                }
+                out.write(buffer, 0, read)
+            }
+            return out.toString(Charsets.UTF_8.name())
+        }
 
         /**
          * Creates a [ProxyResolver] that uses a static PAC URL directly,
@@ -212,10 +269,9 @@ class ProxyResolver(
      * (e.g. for per-command `--dns-server` overrides in Bulk Actions) with isolated caches.
      */
     fun withHostResolver(scopedHostResolver: HostResolver): ProxyResolver {
-        val scopedJsEngine = if (jsEngine is AndroidXJsEngine && appContext != null) {
-            AndroidXJsEngine(appContext, hostResolver = scopedHostResolver)
-        } else {
-            jsEngine
+        val scopedJsEngine = when {
+            jsEngine is AndroidXJsEngine -> jsEngine.withHostResolver(scopedHostResolver)
+            else -> jsEngine
         }
         return ProxyResolver(
             settingsRepository = settingsRepository,
@@ -309,10 +365,10 @@ class ProxyResolver(
             }
 
             // Fetch (or use cached) PAC script — dispatch by source type
-            val pacScript = when {
+            val pacLoadResult = when {
                 effectivePacUrl.startsWith("http://") || effectivePacUrl.startsWith("https://") ->
                     try {
-                        fetchPacScript(effectivePacUrl, addressFamily, dnsCacheTag)
+                        loadPacFromHttp(effectivePacUrl, addressFamily, dnsCacheTag)
                     } catch (e: NoIpv6NetworkException) {
                         logIfEnabled("PROXY_ERROR step=fetchPacScript reason=${e.message}")
                         return@withContext null
@@ -326,12 +382,13 @@ class ProxyResolver(
                 else ->
                     // Treat as filesystem path — requires Context for file access
                     if (appContext != null) {
-                        fetchPacFromFile(effectivePacUrl)
+                        loadPacFromFile(effectivePacUrl)
                     } else {
                         logIfEnabled("PAC_FETCH_FAIL reason=no Context for file access")
-                        null
+                        PacLoadResult.Failed("Failed to fetch PAC script from: $effectivePacUrl (no Context for file access)")
                     }
-            } ?: return@withContext null
+            }
+            val pacScript = (pacLoadResult as? PacLoadResult.Loaded)?.script ?: return@withContext null
 
             // Evaluate FindProxyForURL
             val pacResult = try {
@@ -427,10 +484,10 @@ class ProxyResolver(
             }
 
             // Fetch (or use cached) PAC script — dispatch by source type
-            val pacScript = when {
+            val pacLoadResult = when {
                 effectivePacUrl.startsWith("http://") || effectivePacUrl.startsWith("https://") ->
                     try {
-                        fetchPacScript(effectivePacUrl, addressFamily, dnsCacheTag)
+                        loadPacFromHttp(effectivePacUrl, addressFamily, dnsCacheTag)
                     } catch (e: NoIpv6NetworkException) {
                         return@withContext ProxyResolutionResult.PacFetchFailed(
                             e.message ?: "Device has no routable IPv6 address"
@@ -446,16 +503,17 @@ class ProxyResolver(
                     }
                 else ->
                     if (appContext != null) {
-                        fetchPacFromFile(effectivePacUrl)
+                        loadPacFromFile(effectivePacUrl)
                     } else {
                         logIfEnabled("PAC_FETCH_FAIL reason=no Context for file access")
-                        null
+                        PacLoadResult.Failed("Failed to fetch PAC script from: $effectivePacUrl")
                     }
             }
 
-            if (pacScript == null) {
-                return@withContext ProxyResolutionResult.PacFetchFailed(
-                    "Failed to fetch PAC script from: $effectivePacUrl"
+            val pacScript = when (pacLoadResult) {
+                is PacLoadResult.Loaded -> pacLoadResult.script
+                is PacLoadResult.Failed -> return@withContext ProxyResolutionResult.PacFetchFailed(
+                    pacLoadResult.reason
                 )
             }
 
@@ -604,21 +662,29 @@ class ProxyResolver(
         return Proxy(proxy.type(), InetSocketAddress(resolved, addr.port))
     }
 
+    internal sealed class PacLoadResult {
+        data class Loaded(val script: String) : PacLoadResult()
+        data class Failed(val reason: String) : PacLoadResult()
+    }
+
     /**
-     * Fetches the PAC script from [pacUrl], using a 5-minute in-memory cache.
+     * Fetches the PAC script from [pacUrl], enforcing a [maxBytes] (default 1 MB) limit
+     * and using a 5-minute in-memory cache.
      */
-    private suspend fun fetchPacScript(
+    internal suspend fun loadPacFromHttp(
         pacUrl: String,
         addressFamily: DnsAddressFamily = DnsAddressFamily.SYSTEM,
         dnsCacheTag: String = "system",
-    ): String? {
+        maxBytes: Int = MAX_PAC_SCRIPT_BYTES,
+    ): PacLoadResult {
         val now = System.currentTimeMillis()
-        if (cachedPacScript != null &&
+        val cached = cachedPacScript
+        if (cached != null &&
             cachedPacUrl == pacUrl &&
             cachedPacDnsTag == dnsCacheTag &&
             now - pacFetchedAt < PAC_CACHE_TTL_MS
         ) {
-            return cachedPacScript
+            return PacLoadResult.Loaded(cached)
         }
 
         var connection: HttpURLConnection? = null
@@ -636,16 +702,31 @@ class ProxyResolver(
 
             if (connection.responseCode != HttpURLConnection.HTTP_OK) {
                 logIfEnabled("PAC_FETCH_FAIL url=$pacUrl reason=HTTP_${connection.responseCode}")
-                return null
+                return PacLoadResult.Failed(
+                    "Failed to fetch PAC script from: $pacUrl (HTTP ${connection.responseCode})"
+                )
             }
 
-            val script = connection.inputStream.bufferedReader(Charsets.UTF_8).readText()
+            val declaredLength = connection.contentLengthLong
+            if (declaredLength > maxBytes) {
+                logIfEnabled("PAC_FETCH_FAIL url=$pacUrl reason=exceeds_${maxBytes}_bytes (Content-Length=$declaredLength)")
+                return PacLoadResult.Failed(
+                    "Failed to fetch PAC script from $pacUrl: exceeds 1 MB limit ($declaredLength bytes)"
+                )
+            }
+
+            val script = connection.inputStream.use { input ->
+                readUtf8Bounded(input, maxBytes)
+            }
             cachedPacScript = script
             cachedPacUrl = pacUrl
             cachedPacDnsTag = dnsCacheTag
             pacFetchedAt = now
             logIfEnabled("PAC_FETCH_SUCCESS url=$pacUrl")
-            script
+            PacLoadResult.Loaded(script)
+        } catch (e: PacSizeLimitExceededException) {
+            logIfEnabled("PAC_FETCH_FAIL url=$pacUrl reason=${e.message}")
+            PacLoadResult.Failed("Failed to fetch PAC script from $pacUrl: ${e.message}")
         } catch (e: NoIpv6NetworkException) {
             logIfEnabled("PAC_FETCH_FAIL url=$pacUrl reason=${e.message}")
             throw e
@@ -657,47 +738,76 @@ class ProxyResolver(
             throw e
         } catch (e: Exception) {
             logIfEnabled("PAC_FETCH_FAIL url=$pacUrl reason=${e.message}")
-            null
+            PacLoadResult.Failed("Failed to fetch PAC script from: $pacUrl")
         } finally {
             connection?.disconnect()
         }
     }
 
     /**
-     * Fetches a PAC script from an absolute filesystem path.
-     * Uses the same caching contract as fetchPacScript().
+     * Fetches a PAC script from an absolute filesystem path, enforcing a [maxBytes]
+     * (default 1 MB) limit and using the 5-minute in-memory cache.
      *
      * @param filePath Absolute path to the .pac file.
      * @param fs       FileSystemIO abstraction (default: [DefaultFileSystemIO]).
-     * @return The PAC script content, or `null` if the file is inaccessible.
+     * @param maxBytes Maximum allowed byte size (default: [MAX_PAC_SCRIPT_BYTES]).
+     * @return The PAC script content, or `null` if the file is inaccessible or exceeds [maxBytes].
      */
     internal fun fetchPacFromFile(
         filePath: String,
         fs: FileSystemIO = DefaultFileSystemIO,
-    ): String? {
+        maxBytes: Int = MAX_PAC_SCRIPT_BYTES,
+    ): String? = (loadPacFromFile(filePath, fs, maxBytes) as? PacLoadResult.Loaded)?.script
+
+    internal fun loadPacFromFile(
+        filePath: String,
+        fs: FileSystemIO = DefaultFileSystemIO,
+        maxBytes: Int = MAX_PAC_SCRIPT_BYTES,
+    ): PacLoadResult {
         if (!fs.exists(filePath) || !fs.isFile(filePath) || !fs.canRead(filePath)) {
             logIfEnabled("PAC_FETCH_FAIL path=$filePath reason=file not accessible")
-            return null
+            return PacLoadResult.Failed("Failed to fetch PAC script from: $filePath")
         }
 
         val now = System.currentTimeMillis()
-        if (cachedPacScript != null && cachedPacUrl == filePath &&
+        val cached = cachedPacScript
+        if (cached != null && cachedPacUrl == filePath &&
             now - pacFetchedAt < PAC_CACHE_TTL_MS
         ) {
-            return cachedPacScript
+            return PacLoadResult.Loaded(cached)
         }
 
         return try {
-            val script = fs.readText(filePath)
+            val script = if (fs is BoundedFileSystemIO) {
+                val len = fs.length(filePath)
+                if (len > maxBytes) {
+                    throw PacSizeLimitExceededException(
+                        "PAC file exceeds 1 MB limit ($len bytes)"
+                    )
+                }
+                fs.readTextBounded(filePath, maxBytes)
+            } else {
+                val raw = fs.readText(filePath)
+                val utf8Size = raw.toByteArray(Charsets.UTF_8).size
+                if (utf8Size > maxBytes) {
+                    throw PacSizeLimitExceededException(
+                        "PAC file exceeds 1 MB limit ($utf8Size bytes)"
+                    )
+                }
+                raw
+            }
 
             cachedPacScript = script
             cachedPacUrl = filePath
             pacFetchedAt = now
             logIfEnabled("PAC_FETCH_SUCCESS path=$filePath")
-            script
+            PacLoadResult.Loaded(script)
+        } catch (e: PacSizeLimitExceededException) {
+            logIfEnabled("PAC_FETCH_FAIL path=$filePath reason=${e.message}")
+            PacLoadResult.Failed("Failed to fetch PAC script from $filePath: ${e.message}")
         } catch (e: Exception) {
             logIfEnabled("PAC_FETCH_FAIL path=$filePath reason=${e.message}")
-            null
+            PacLoadResult.Failed("Failed to fetch PAC script from: $filePath")
         }
     }
 

@@ -21,6 +21,8 @@ import io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsKeys
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.collectKey
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,7 +31,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.InputStream
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PAC source mode
@@ -146,6 +150,10 @@ class SettingsViewModel(
     private val dnsServerTester: suspend (DnsServerSpec) -> DnsServerTestResult = { spec ->
         DnsResolutionHelper.testDnsServer(spec)
     },
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val pacStreamOpener: ((Uri) -> InputStream?)? = null,
+    private val pacStorageDirProvider: () -> File? = { appContext?.filesDir },
+    private val maxPacFileBytes: Int = ProxyResolver.MAX_PAC_SCRIPT_BYTES,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -157,6 +165,9 @@ class SettingsViewModel(
 
      /** Debounce job for PAC URL validation. */
     private var pacUrlDebounceJob: Job? = null
+
+     /** Job for copying a SAF-selected PAC file off the main thread. */
+    private var pacFileCopyJob: Job? = null
 
      /** Job for the current proxy test, so it can be cancelled if needed. */
     private var testJob: Job? = null
@@ -727,33 +738,60 @@ class SettingsViewModel(
 
      /**
       * Called when the user selects a local PAC file via SAF picker.
-      * Copies the file content into app private storage, then stores the internal path.
+      * Copies the file content into app private storage on [ioDispatcher] while enforcing
+      * [maxPacFileBytes] (1 MB), then stores the internal path.
       */
     fun onPacFileSelected(uri: Uri) {
-        val internalPath = appContext?.let { ctx ->
-            runCatching {
-                 // Copy selected file to private storage
-                val outputFile = File(ctx.filesDir, "saved-pac.pac")
-                ctx.contentResolver.openInputStream(uri)?.use { input ->
-                    outputFile.outputStream().use { output ->
-                        input.copyTo(output)
-                      }
+        pacUrlDebounceJob?.cancel()
+        pacFileCopyJob?.cancel()
+        pacFileCopyJob = viewModelScope.launch {
+            val outcome = withContext(ioDispatcher) {
+                val storageDir = pacStorageDirProvider()
+                    ?: return@withContext PacFileImportOutcome.CopyFailed
+                val openStream = pacStreamOpener ?: { u: Uri ->
+                    appContext?.contentResolver?.openInputStream(u)
+                }
+                val outputFile = File(storageDir, "saved-pac.pac")
+                try {
+                    val stream = openStream(uri)
+                        ?: return@withContext PacFileImportOutcome.CopyFailed
+                    stream.use { input ->
+                        copyPacStreamBounded(input, outputFile, maxPacFileBytes)
                     }
-                outputFile.absolutePath
-               }.getOrNull()
-           }
+                } catch (_: Exception) {
+                    PacFileImportOutcome.CopyFailed
+                }
+            }
 
-         _uiState.value = _uiState.value.copy(
-            proxyPacUrl = internalPath ?: "",       // Store internal path, or empty on failure
-            proxyPacUrlError = if (internalPath == null) R.string.settings_pac_error_copy_failed else null,
-         )
-
-        if (internalPath != null) {
-            proxyResolver.clearCache()
-            viewModelScope.launch {
-                saveCurrentProxyConfig()
-             }
-           }
+            when (outcome) {
+                is PacFileImportOutcome.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            proxyPacUrl = outcome.absolutePath,
+                            proxyPacUrlError = null,
+                        )
+                    }
+                    proxyResolver.clearCache()
+                    saveCurrentProxyConfig()
+                }
+                PacFileImportOutcome.TooLarge -> {
+                    _uiState.update {
+                        it.copy(
+                            proxyPacUrl = "",
+                            proxyPacUrlError = R.string.settings_pac_error_file_too_large,
+                        )
+                    }
+                }
+                PacFileImportOutcome.CopyFailed -> {
+                    _uiState.update {
+                        it.copy(
+                            proxyPacUrl = "",
+                            proxyPacUrlError = R.string.settings_pac_error_copy_failed,
+                        )
+                    }
+                }
+            }
+        }
     }
 
      /**
@@ -967,9 +1005,69 @@ class SettingsViewModel(
          )
      }
 
+    internal sealed class PacFileImportOutcome {
+        data class Success(val absolutePath: String) : PacFileImportOutcome()
+        data object TooLarge : PacFileImportOutcome()
+        data object CopyFailed : PacFileImportOutcome()
+    }
+
      // ── Factory ───────────────────────────────────────────────────────────────
 
     companion object {
+        /**
+         * Copies [input] into [destFile] atomically via a temporary sibling file while enforcing
+         * [maxBytes] (default 1 MB). On overflow or error, deletes the temp file and leaves any
+         * previously saved [destFile] untouched.
+         */
+        internal fun copyPacStreamBounded(
+            input: InputStream,
+            destFile: File,
+            maxBytes: Int = ProxyResolver.MAX_PAC_SCRIPT_BYTES,
+        ): PacFileImportOutcome {
+            val parent = destFile.parentFile
+            if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                return PacFileImportOutcome.CopyFailed
+            }
+            val tmpFile = File(parent ?: File("."), "${destFile.name}.tmp")
+            return try {
+                var totalBytes = 0
+                var exceeded = false
+                tmpFile.outputStream().use { output ->
+                    val buffer = ByteArray(8 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        totalBytes += read
+                        if (totalBytes > maxBytes) {
+                            exceeded = true
+                            break
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                }
+                if (exceeded) {
+                    runCatching { tmpFile.delete() }
+                    return PacFileImportOutcome.TooLarge
+                }
+                if (destFile.exists()) {
+                    runCatching { destFile.delete() }
+                }
+                val moved = tmpFile.renameTo(destFile) || runCatching {
+                    tmpFile.copyTo(destFile, overwrite = true)
+                    tmpFile.delete()
+                    true
+                }.getOrDefault(false)
+                if (moved) {
+                    PacFileImportOutcome.Success(destFile.absolutePath)
+                } else {
+                    runCatching { tmpFile.delete() }
+                    PacFileImportOutcome.CopyFailed
+                }
+            } catch (_: Exception) {
+                runCatching { tmpFile.delete() }
+                PacFileImportOutcome.CopyFailed
+            }
+        }
          /** Creates a factory backed by the application-scoped [SettingsRepository]. */
         fun factory(context: Context): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {

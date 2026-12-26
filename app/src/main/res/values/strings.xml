@@ -285,6 +285,7 @@
     <string name="settings_pac_error_invalid_url">Invalid URL format</string>
     <string name="settings_pac_error_invalid_path">Invalid file path</string>
     <string name="settings_pac_error_copy_failed">Failed to copy file</string>
+    <string name="settings_pac_error_file_too_large">PAC file exceeds the 1 MB size limit</string>
     <string name="settings_proxy_pac_btn_browse">Browse</string>
     <string name="settings_proxy_logging_label">Enable Proxy Logging</string>
     <string name="settings_proxy_logging_desc">Logs PAC fetches, resolutions, and errors to memory &amp; file</string>

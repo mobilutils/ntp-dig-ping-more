@@ -452,10 +452,93 @@ class SettingsViewModelTest {
         assertEquals(PacSourceMode.URL, viewModel.uiState.value.pacSourceMode)
         assertEquals("", viewModel.uiState.value.proxyPacUrl)
     }
-     // ── PAC file selection (copy-to-storage) ─────────────────────────────────
-     // NOTE: onPacFileSelected requires Android ContentResolver APIs (Uri.parse, openInputStream).
-     // These are tested via instrumented tests or cannot be unit-tested without Robolectric.
-     // The copy-to-storage logic is integration-tested through the SettingsScreen composable.
+     // ── PAC file selection (copy-to-storage + 1 MB limit) ────────────────────
+
+    @Test
+    fun `onPacFileSelected copies valid PAC file within 1 MB limit, clears cache, and saves config`() = runTest {
+        val tempDir = java.nio.file.Files.createTempDirectory("settings-pac-ok").toFile().apply { deleteOnExit() }
+        val pacBytes = "function FindProxyForURL(url, host) { return 'PROXY 10.0.0.1:8080'; }".toByteArray(Charsets.UTF_8)
+        val fakeUri = mockk<Uri>(relaxed = true)
+
+        val vm = SettingsViewModel(
+            settingsRepository = settingsRepository,
+            proxyResolver = proxyResolver,
+            proxyPacLogger = proxyPacLogger,
+            appContext = null,
+            ioDispatcher = testDispatcher,
+            pacStreamOpener = { java.io.ByteArrayInputStream(pacBytes) },
+            pacStorageDirProvider = { tempDir },
+            maxPacFileBytes = 1024,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.onPacFileSelected(fakeUri)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val expectedFile = java.io.File(tempDir, "saved-pac.pac")
+        assertTrue(expectedFile.exists())
+        assertEquals(expectedFile.absolutePath, vm.uiState.value.proxyPacUrl)
+        assertNull(vm.uiState.value.proxyPacUrlError)
+        verify { proxyResolver.clearCache() }
+        coVerify { settingsRepository.saveProxyConfig(match { it.pacUrl == expectedFile.absolutePath }) }
+    }
+
+    @Test
+    fun `onPacFileSelected rejects PAC file exceeding size cap, cleans temp file, and preserves previous saved file`() = runTest {
+        val tempDir = java.nio.file.Files.createTempDirectory("settings-pac-oversize").toFile().apply { deleteOnExit() }
+        val existingSaved = java.io.File(tempDir, "saved-pac.pac").apply {
+            writeText("function FindProxyForURL(u, h) { return 'DIRECT'; }")
+        }
+        val oversizedBytes = ByteArray(1025) { 'a'.code.toByte() }
+        val fakeUri = mockk<Uri>(relaxed = true)
+
+        val vm = SettingsViewModel(
+            settingsRepository = settingsRepository,
+            proxyResolver = proxyResolver,
+            proxyPacLogger = proxyPacLogger,
+            appContext = null,
+            ioDispatcher = testDispatcher,
+            pacStreamOpener = { java.io.ByteArrayInputStream(oversizedBytes) },
+            pacStorageDirProvider = { tempDir },
+            maxPacFileBytes = 1024,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.onPacFileSelected(fakeUri)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("", vm.uiState.value.proxyPacUrl)
+        assertEquals(R.string.settings_pac_error_file_too_large, vm.uiState.value.proxyPacUrlError)
+        assertFalse("Temp file must be deleted on overflow", java.io.File(tempDir, "saved-pac.pac.tmp").exists())
+        assertEquals(
+            "Pre-existing saved PAC file must not be corrupted on oversized import",
+            "function FindProxyForURL(u, h) { return 'DIRECT'; }",
+            existingSaved.readText(),
+        )
+    }
+
+    @Test
+    fun `onPacFileSelected sets copy_failed error when stream opener returns null`() = runTest {
+        val tempDir = java.nio.file.Files.createTempDirectory("settings-pac-null").toFile().apply { deleteOnExit() }
+        val fakeUri = mockk<Uri>(relaxed = true)
+
+        val vm = SettingsViewModel(
+            settingsRepository = settingsRepository,
+            proxyResolver = proxyResolver,
+            proxyPacLogger = proxyPacLogger,
+            appContext = null,
+            ioDispatcher = testDispatcher,
+            pacStreamOpener = { null },
+            pacStorageDirProvider = { tempDir },
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.onPacFileSelected(fakeUri)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("", vm.uiState.value.proxyPacUrl)
+        assertEquals(R.string.settings_pac_error_copy_failed, vm.uiState.value.proxyPacUrlError)
+    }
 
      // ── Validation: FILE mode ────────────────────────────────────────────────
 

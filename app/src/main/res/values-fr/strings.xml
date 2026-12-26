@@ -285,6 +285,7 @@
     <string name="settings_pac_error_invalid_url">Format d\'URL invalide</string>
     <string name="settings_pac_error_invalid_path">Chemin de fichier invalide</string>
     <string name="settings_pac_error_copy_failed">Échec de la copie du fichier</string>
+    <string name="settings_pac_error_file_too_large">Le fichier PAC dépasse la limite de 1 Mo</string>
     <string name="settings_proxy_pac_btn_browse">Parcourir</string>
     <string name="settings_proxy_logging_label">Activer les journaux proxy</string>
     <string name="settings_proxy_logging_desc">Enregistre les fetch PAC, résolutions et erreurs en mémoire et dans un fichier</string>
