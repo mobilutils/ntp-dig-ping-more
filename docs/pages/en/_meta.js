@@ -19,6 +19,7 @@ export default {
     title: 'About',
   },
   'privacy-policy': 'Privacy Policy',
+  contributing: 'Contributing',
   github: {
     title: 'GitHub',
     href: 'https://github.com/mobilutils/ntp-dig-ping-more',
