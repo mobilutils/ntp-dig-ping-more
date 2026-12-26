@@ -1,6 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
@@ -9,15 +10,22 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
 import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
 import io.mockk.verify
+import io.mockk.verifyOrder
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import java.io.ByteArrayInputStream
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,6 +58,7 @@ class BulkActionsViewModelTest {
 
     @After
     fun tearDown() {
+        PendingBulkIntentLaunchStore.clear()
         unmockkObject(BulkConfigParser)
         Dispatchers.resetMain()
     }
@@ -852,5 +861,330 @@ class BulkActionsViewModelTest {
         val txtName = BulkActionsViewModel.generateExportFileName(csv = false, nowMs = fixedTs)
         assertTrue(csvName.startsWith("bulk-actions-") && csvName.endsWith(".csv"))
         assertTrue(txtName.startsWith("bulk-actions-") && txtName.endsWith(".txt"))
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // Intent auto_run Job tracking, Stop cancellation, and warm relaunch
+    // ────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `onLoadAndRun_onStopClicked_immediatelyCancelsInFlightCommand`() = runTest {
+        val json = """{"run":{"step1":"sleep 30","step2":"ping -c 1 1.1.1.1"}}"""
+        every { BulkConfigParser.parse(json) } returns BulkConfig(
+            outputFile = null,
+            commands = linkedMapOf(
+                "step1" to "sleep 30",
+                "step2" to "ping -c 1 1.1.1.1",
+            ),
+        )
+
+        val uri = mockk<Uri>()
+        every { uri.toString() } returns "file:///data/user/0/pkg/files/stop_test.json"
+        val mockContext = mockk<Context>(relaxed = true)
+        every { mockContext.contentResolver.openInputStream(uri) } answers {
+            ByteArrayInputStream(json.toByteArray(Charsets.UTF_8))
+        }
+
+        val step1Started = CompletableDeferred<Unit>()
+        var step1Cancelled = false
+        val mockRepo = mockk<BulkActionsRepository>(relaxed = true)
+        coEvery { mockRepo.executeSingleCommand("step1", "sleep 30", any()) } coAnswers {
+            step1Started.complete(Unit)
+            try {
+                delay(30_000L)
+                BulkCommandSuccess("step1", "sleep 30", listOf("done"), 30_000L)
+            } catch (e: CancellationException) {
+                step1Cancelled = true
+                throw e
+            }
+        }
+
+        val vm = BulkActionsViewModel(
+            context = mockContext,
+            repository = mockRepo,
+            ioDispatcher = testDispatcher,
+        )
+
+        val job = vm.onLoadAndRun(uri, "stop_test.json")
+        testDispatcher.scheduler.runCurrent()
+
+        assertTrue("Expected step1 to have started", step1Started.isCompleted)
+        assertTrue("Expected isExecuting=true while step1 is running", vm.uiState.value.isExecuting)
+
+        // Tap Stop during the in-flight auto_run command
+        vm.onStopClicked()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue("Expected in-flight command to be cancelled immediately", step1Cancelled)
+        assertTrue("Expected onLoadAndRun job to complete after Stop", job.isCompleted)
+        assertFalse(vm.uiState.value.isExecuting)
+        assertEquals(2, vm.uiState.value.results.size)
+        assertTrue(vm.uiState.value.results[0] is BulkCommandCancelled)
+        assertTrue(vm.uiState.value.results[1] is BulkCommandCancelled)
+        coVerify(exactly = 0) { mockRepo.executeSingleCommand("step2", any(), any()) }
+    }
+
+    @Test
+    fun `onLoadAndRun_whenAlreadyExecuting_cancelsRunningBatchAndRunsNewBatch`() = runTest {
+        val json1 = """{"dns-server":"1.1.1.1","run":{"old1":"sleep 30","old2":"ping -c 1 1.1.1.1"}}"""
+        val json2 = """{"dns-server":"9.9.9.9","run":{"new1":"ping -c 1 9.9.9.9"}}"""
+        every { BulkConfigParser.parse(json1) } returns BulkConfig(
+            outputFile = null,
+            dnsServer = "1.1.1.1",
+            commands = linkedMapOf(
+                "old1" to "sleep 30",
+                "old2" to "ping -c 1 1.1.1.1",
+            ),
+        )
+        every { BulkConfigParser.parse(json2) } returns BulkConfig(
+            outputFile = null,
+            dnsServer = "9.9.9.9",
+            commands = linkedMapOf("new1" to "ping -c 1 9.9.9.9"),
+        )
+
+        val uri1 = mockk<Uri>()
+        val uri2 = mockk<Uri>()
+        every { uri1.toString() } returns "file:///batch1.json"
+        every { uri2.toString() } returns "file:///batch2.json"
+
+        val mockContext = mockk<Context>(relaxed = true)
+        every { mockContext.contentResolver.openInputStream(uri1) } answers {
+            ByteArrayInputStream(json1.toByteArray(Charsets.UTF_8))
+        }
+        every { mockContext.contentResolver.openInputStream(uri2) } answers {
+            ByteArrayInputStream(json2.toByteArray(Charsets.UTF_8))
+        }
+
+        val old1Started = CompletableDeferred<Unit>()
+        var old1Cancelled = false
+        val mockRepo = mockk<BulkActionsRepository>(relaxed = true)
+        coEvery { mockRepo.executeSingleCommand("old1", "sleep 30", any()) } coAnswers {
+            old1Started.complete(Unit)
+            try {
+                delay(30_000L)
+                BulkCommandSuccess("old1", "sleep 30", listOf("done"), 30_000L)
+            } catch (e: CancellationException) {
+                old1Cancelled = true
+                throw e
+            }
+        }
+        coEvery { mockRepo.executeSingleCommand("new1", "ping -c 1 9.9.9.9", any()) } returns
+            BulkCommandSuccess("new1", "ping -c 1 9.9.9.9", listOf("1 received"), 12L)
+
+        val vm = BulkActionsViewModel(
+            context = mockContext,
+            repository = mockRepo,
+            ioDispatcher = testDispatcher,
+        )
+
+        val job1 = vm.onLoadAndRun(uri1, "batch1.json")
+        testDispatcher.scheduler.runCurrent()
+        assertTrue("Expected batch 1 to be running", old1Started.isCompleted)
+
+        // Warm intent arrives while batch 1 is still executing
+        val job2 = vm.onLoadAndRun(uri2, "batch2.json")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue("Expected batch 1 command to be cancelled", old1Cancelled)
+        assertTrue("Expected batch 1 job to finish", job1.isCompleted)
+        assertTrue("Expected batch 2 job to finish", job2.isCompleted)
+        coVerify(exactly = 0) { mockRepo.executeSingleCommand("old2", any(), any()) }
+        coVerify(exactly = 1) { mockRepo.executeSingleCommand("new1", "ping -c 1 9.9.9.9", any()) }
+
+        // Batch 1 cleanup must complete before Batch 2 configures its DNS server
+        verifyOrder {
+            mockRepo.setupDnsServer("1.1.1.1")
+            mockRepo.clearDnsServer()
+            mockRepo.setupDnsServer("9.9.9.9")
+            mockRepo.clearDnsServer()
+        }
+
+        val state = vm.uiState.value
+        assertFalse(state.isExecuting)
+        assertEquals("batch2.json", state.configFileName)
+        assertEquals("file:///batch2.json", state.configUri)
+        assertEquals(1, state.results.size)
+        assertEquals("new1", state.results[0].commandName)
+        assertTrue(state.results[0] is BulkCommandSuccess)
+    }
+
+    @Test
+    fun `onLoadAndRun_whenStoppedBeforeCoroutineRuns_doesNotExecuteCommands`() = runTest {
+        val json = """{"run":{"step1":"ping -c 1 1.1.1.1"}}"""
+        every { BulkConfigParser.parse(json) } returns BulkConfig(
+            outputFile = null,
+            commands = mapOf("step1" to "ping -c 1 1.1.1.1"),
+        )
+        val uri = mockk<Uri>()
+        every { uri.toString() } returns "file:///early_stop.json"
+        val mockContext = mockk<Context>(relaxed = true)
+        every { mockContext.contentResolver.openInputStream(uri) } answers {
+            ByteArrayInputStream(json.toByteArray(Charsets.UTF_8))
+        }
+        val mockRepo = mockk<BulkActionsRepository>(relaxed = true)
+        val vm = BulkActionsViewModel(
+            context = mockContext,
+            repository = mockRepo,
+            ioDispatcher = testDispatcher,
+        )
+
+        val job = vm.onLoadAndRun(uri, "early_stop.json")
+        vm.onStopClicked()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(job.isCompleted)
+        assertFalse(vm.uiState.value.isExecuting)
+        coVerify(exactly = 0) { mockRepo.executeSingleCommand(any(), any(), any()) }
+    }
+
+    @Test
+    fun `onFileSelected_whenAlreadyExecuting_cancelsRunningBatchAndLoadsNewConfig`() = runTest {
+        val json1 = """{"run":{"slow":"sleep 30"}}"""
+        val json2 = """{"run":{"loaded_cmd":"dig example.com"}}"""
+        every { BulkConfigParser.parse(json1) } returns BulkConfig(
+            outputFile = null,
+            commands = mapOf("slow" to "sleep 30"),
+        )
+        every { BulkConfigParser.parse(json2) } returns BulkConfig(
+            outputFile = null,
+            commands = mapOf("loaded_cmd" to "dig example.com"),
+        )
+
+        val uri1 = mockk<Uri>()
+        val uri2 = mockk<Uri>()
+        every { uri1.toString() } returns "file:///running.json"
+        every { uri2.toString() } returns "file:///load_only.json"
+        val mockContext = mockk<Context>(relaxed = true)
+        every { mockContext.contentResolver.openInputStream(uri1) } answers {
+            ByteArrayInputStream(json1.toByteArray(Charsets.UTF_8))
+        }
+        every { mockContext.contentResolver.openInputStream(uri2) } answers {
+            ByteArrayInputStream(json2.toByteArray(Charsets.UTF_8))
+        }
+
+        val slowStarted = CompletableDeferred<Unit>()
+        var slowCancelled = false
+        val mockRepo = mockk<BulkActionsRepository>(relaxed = true)
+        coEvery { mockRepo.executeSingleCommand("slow", "sleep 30", any()) } coAnswers {
+            slowStarted.complete(Unit)
+            try {
+                delay(30_000L)
+                BulkCommandSuccess("slow", "sleep 30", listOf("done"), 30_000L)
+            } catch (e: CancellationException) {
+                slowCancelled = true
+                throw e
+            }
+        }
+
+        val vm = BulkActionsViewModel(
+            context = mockContext,
+            repository = mockRepo,
+            ioDispatcher = testDispatcher,
+        )
+
+        vm.onLoadAndRun(uri1, "running.json")
+        testDispatcher.scheduler.runCurrent()
+        assertTrue(slowStarted.isCompleted)
+
+        // Warm load-only intent (auto_run = false) arrives while batch 1 is running
+        vm.onFileSelected(uri2, "load_only.json")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue("Expected running batch to be cancelled", slowCancelled)
+        val state = vm.uiState.value
+        assertFalse(state.isExecuting)
+        assertTrue(state.configLoaded)
+        assertEquals("load_only.json", state.configFileName)
+        assertTrue(state.results.isEmpty())
+        coVerify(exactly = 0) { mockRepo.executeSingleCommand("loaded_cmd", any(), any()) }
+    }
+
+    @Test
+    fun `handleIntentLaunch_respectsAutoRunFlag`() = runTest {
+        val runJson = """{"run":{"c_run":"ping -c 1 1.1.1.1"}}"""
+        val loadJson = """{"run":{"c_load":"dig example.com"}}"""
+        every { BulkConfigParser.parse(runJson) } returns BulkConfig(
+            outputFile = null,
+            commands = mapOf("c_run" to "ping -c 1 1.1.1.1"),
+        )
+        every { BulkConfigParser.parse(loadJson) } returns BulkConfig(
+            outputFile = null,
+            commands = mapOf("c_load" to "dig example.com"),
+        )
+
+        val runUri = mockk<Uri>()
+        val loadUri = mockk<Uri>()
+        every { runUri.toString() } returns "file:///data/run.json"
+        every { runUri.lastPathSegment } returns "run.json"
+        every { loadUri.toString() } returns "file:///data/load.json"
+        every { loadUri.lastPathSegment } returns "load.json"
+
+        mockkStatic(Uri::class)
+        try {
+            every { Uri.parse("file:///data/run.json") } returns runUri
+            every { Uri.parse("file:///data/load.json") } returns loadUri
+
+            val mockContext = mockk<Context>(relaxed = true)
+            every { mockContext.contentResolver.openInputStream(runUri) } answers {
+                ByteArrayInputStream(runJson.toByteArray(Charsets.UTF_8))
+            }
+            every { mockContext.contentResolver.openInputStream(loadUri) } answers {
+                ByteArrayInputStream(loadJson.toByteArray(Charsets.UTF_8))
+            }
+            val mockRepo = mockk<BulkActionsRepository>(relaxed = true)
+            coEvery { mockRepo.executeSingleCommand("c_run", "ping -c 1 1.1.1.1", any()) } returns
+                BulkCommandSuccess("c_run", "ping -c 1 1.1.1.1", listOf("ok"), 5L)
+
+            val vm = BulkActionsViewModel(
+                context = mockContext,
+                repository = mockRepo,
+                ioDispatcher = testDispatcher,
+            )
+
+            // autoRun = false -> loads only, does not execute
+            vm.handleIntentLaunch(BulkIntentLaunch(1L, "file:///data/load.json", autoRun = false))
+            testDispatcher.scheduler.advanceUntilIdle()
+            assertTrue(vm.uiState.value.configLoaded)
+            assertEquals("load.json", vm.uiState.value.configFileName)
+            assertTrue(vm.uiState.value.results.isEmpty())
+            coVerify(exactly = 0) { mockRepo.executeSingleCommand("c_load", any(), any()) }
+
+            // autoRun = true -> loads and runs immediately
+            vm.handleIntentLaunch(BulkIntentLaunch(2L, "file:///data/run.json", autoRun = true))
+            testDispatcher.scheduler.advanceUntilIdle()
+            assertTrue(vm.uiState.value.configLoaded)
+            assertEquals("run.json", vm.uiState.value.configFileName)
+            assertEquals(1, vm.uiState.value.results.size)
+            coVerify(exactly = 1) { mockRepo.executeSingleCommand("c_run", "ping -c 1 1.1.1.1", any()) }
+        } finally {
+            unmockkStatic(Uri::class)
+        }
+    }
+
+    @Test
+    fun `onRunClicked_whenStoppedImmediately_doesNotSetErrorValidationMessage`() = runTest {
+        val validJson = """{"run":{"c1":"sleep 30"}}"""
+        every { BulkConfigParser.parse(validJson) } returns BulkConfig(
+            outputFile = null,
+            commands = mapOf("c1" to "sleep 30"),
+        )
+        val mockRepo = mockk<ManagedConfigRepository>(relaxed = true)
+        every { mockRepo.configFlow } returns MutableStateFlow(ManagedConfig(bulkActionsJson = validJson))
+        val mockBulkRepo = mockk<BulkActionsRepository>(relaxed = true)
+        val vm = BulkActionsViewModel(
+            context = mockk(relaxed = true),
+            repository = mockBulkRepo,
+            managedConfigRepository = mockRepo,
+            ioDispatcher = testDispatcher,
+        )
+        vm.setLoadMdmChecked(true)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.onRunClicked()
+        vm.onStopClicked()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isExecuting)
+        assertNull(vm.uiState.value.validationMessage)
     }
 }

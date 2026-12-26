@@ -64,8 +64,7 @@ APP_ID="io.github.mobilutils.ntp_dig_ping_more"
 PRIVATE_DIR="/data/user/0/$APP_ID/files"
 cat config.json | adb shell "run-as $APP_ID sh -c 'cat > $PRIVATE_DIR/config.json'"
 
-# 2. Force-stop & launch with auto_run (boolean --ez, not --es)
-adb shell am force-stop "$APP_ID"
+# 2. Launch with auto_run (boolean --ez, not --es; works cold or warm via onNewIntent)
 adb shell am start -n "$APP_ID/.MainActivity" -d "file://$PRIVATE_DIR/config.json" --ez auto_run true
 
 # 3. Pull generated report

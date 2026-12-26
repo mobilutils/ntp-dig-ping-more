@@ -15,7 +15,7 @@
   "timeoutPrecedence": "Inline `-t N` (or `curl` `-m N` / `--max-time N`, +1.5 s grace) > config `\"timeout\"` > default **30 s**.",
   "adbTrio": {
     "push": "APP_ID=\"io.github.mobilutils.ntp_dig_ping_more\"\nPRIVATE_DIR=\"/data/user/0/$APP_ID/files\"\ncat config.json | adb shell \"run-as $APP_ID sh -c 'cat > $PRIVATE_DIR/config.json'\"",
-    "run": "adb shell am force-stop \"$APP_ID\"\nadb shell am start -n \"$APP_ID/.MainActivity\" -d \"file://$PRIVATE_DIR/config.json\" --ez auto_run true",
+    "run": "adb shell am start -n \"$APP_ID/.MainActivity\" -d \"file://$PRIVATE_DIR/config.json\" --ez auto_run true",
     "pull": "adb shell \"run-as $APP_ID cat $PRIVATE_DIR/results.txt\" > ./results.txt"
   },
   "annotatedExample": "{\n  \"output-file\": \"~/corp_network_audit.txt\",\n  \"output-as-csv\": false,\n  \"timeout\": 20,\n  \"dns-server\": \"1.0.0.1\",\n  \"url-proxypac\": \"http://pac.corp.local/proxy.pac\",\n  \"log-proxy\": true,\n  \"run\": {\n    \"note_start\": \"comment '--- Phase 1: Core Connectivity ---'\",\n    \"dns_lookup\": \"dig @1.1.1.1 example.com\",\n    \"ntp_check\": \"ntp pool.ntp.org\",\n    \"ping_v6\": \"ping -c 3 --ipv6 google.com\",\n    \"web_ports\": \"port-scan -p 80,443 -t 3 example.com\",\n    \"pause_briefly\": \"sleep 2\",\n    \"note_http\": \"comment '--- Phase 2: TLS & HTTP (via PAC) ---'\",\n    \"tls_cert\": \"checkcert -p 443 google.com\",\n    \"http_head\": \"curl -IL --secure -m 10 --dns-server 8.8.8.8 example.com\",\n    \"timesync\": \"google-timesync\",\n    \"route_trace\": \"tracert -t 15 example.com\",\n    \"lan_devices\": \"lan-scan -t 45\",\n    \"device_snapshot\": \"device-info\"\n  }\n}",

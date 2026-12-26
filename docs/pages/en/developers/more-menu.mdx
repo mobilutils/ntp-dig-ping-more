@@ -153,7 +153,7 @@ NavHost(
         })
     }
     composable(AppScreen.BulkActions.route) {
-        BulkActionsScreen(configUri = configUri, autoRun = autoRun)
+        BulkActionsScreen()
     }
 }
 ```
@@ -161,7 +161,7 @@ NavHost(
 **Key observations:**
 - `startDestination` is `AppScreen.NtpCheck.route` ("ntp_check") — the app always starts on NTP Check
 - All 16 screens are registered in the NavHost (`AppLogs` accepts optional `?category={category}` query argument so Settings can open `PROXY`-filtered logs or Quick-Peek can jump straight to **Open Full View**)
-- `BulkActionsScreen` is registered with intent arguments (`configUri` and `autoRun`)
+- `BulkActionsScreen` consumes one-shot intent launches from `PendingBulkIntentLaunchStore` (populated by `MainActivity.onCreate` and `onNewIntent`) so rotation or revisiting Bulk Actions never re-triggers a handled intent
 - The `MoreToolsScreen`'s `onNavigate` callback uses `popUpTo(MoreTools.route)` to prevent back-stack buildup when navigating to an overflow screen
 
 ### More Tab Selection Logic
@@ -582,22 +582,30 @@ This is a known maintenance risk — a new screen added to `AppScreen` but forgo
 
 ## Integration with Bulk Actions ADB Automation
 
-The "More" menu has a **special relationship** with Bulk Actions. When the app is launched via ADB intent extras (for headless automation), the `AppRoot()` composable navigates directly to Bulk Actions on first launch:
+The "More" menu has a **special relationship** with Bulk Actions. When the app receives a Bulk Actions intent (cold start via `onCreate` or warm start via `onNewIntent` on `singleTop` `MainActivity`), `PendingBulkIntentLaunchStore` posts a one-shot launch event and `AppRoot()` navigates directly to Bulk Actions once:
 
 ```kotlin
-if (configUri != null) {
-    LaunchedEffect(configUri, autoRun) {
-        navController.navigate(AppScreen.BulkActions.route) {
-            popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
-            launchSingleTop = true
+val pendingBulkNavId by PendingBulkIntentLaunchStore.pendingNavigation.collectAsState()
+LaunchedEffect(pendingBulkNavId) {
+    val requestId = pendingBulkNavId ?: return@LaunchedEffect
+    if (PendingBulkIntentLaunchStore.consumeNavigation(requestId)) {
+        if (navController.currentDestination?.route != AppScreen.BulkActions.route) {
+            val poppedToExisting = navController.popBackStack(
+                route = AppScreen.BulkActions.route,
+                inclusive = false,
+            )
+            if (!poppedToExisting) {
+                navController.navigate(AppScreen.BulkActions.route) {
+                    popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
         }
     }
 }
 ```
 
-This bypasses the normal navigation flow and goes directly to Bulk Actions **regardless of which tab was active**. The `popUpTo(findStartDestination().id) { inclusive = true }` clears the entire back stack and starts fresh with Bulk Actions as the only destination.
-
-Bulk Actions is registered as a **separate NavHost entry** (after the MoreTools entry) because it needs special arguments (`configUri` and `autoRun`) that other screens don't receive. If Bulk Actions were registered inside the MoreToolsScreen navigation, it would not have access to these intent arguments.
+This bypasses the normal navigation flow and brings Bulk Actions to the front **regardless of which tab was active**, while consuming the navigation and launch events once so screen rotations, locale `recreate()`, or later manual visits to `More → Bulk Actions` never re-trigger a previous intent.
 
 ---
 

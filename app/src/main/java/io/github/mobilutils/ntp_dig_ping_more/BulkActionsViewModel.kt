@@ -26,9 +26,11 @@ import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.collectKey
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,6 +44,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /** Top-level DataStore instance for CSV output preference. */
 private val Context.bulkActionsCsvDataStore: DataStore<Preferences>
@@ -85,7 +88,14 @@ class BulkActionsViewModel(
     private val managedConfigRepository: ManagedConfigRepository? = null,
     private val presetRepository: PresetRepository? = null,
     private val settingsRepository: SettingsRepository? = null,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
+
+    private class ExecutionRunState(
+        val runId: Long,
+        val userStopped: AtomicBoolean = AtomicBoolean(false),
+        val superseded: AtomicBoolean = AtomicBoolean(false),
+    )
 
     internal val _uiState = MutableStateFlow(
         BulkUiState(
@@ -96,8 +106,12 @@ class BulkActionsViewModel(
 
     internal var loadedBulkConfig: BulkConfig? = null
 
+    private val nextRunId = AtomicLong(0L)
+    private val runningFileLock = Any()
+    @Volatile
+    private var currentRunState: ExecutionRunState? = null
     private var executionJob: Job? = null
-    private val cancellationToken = AtomicBoolean(false)
+    private var fileLoadJob: Job? = null
 
     /** Path to a marker file in the app's private directory. Exists while bulk actions are running. */
     private val runningFile: File by lazy {
@@ -179,13 +193,38 @@ class BulkActionsViewModel(
      * Environment Run-all, or an Ordered Workflow and optionally triggers execution.
      */
     fun loadCompiledLaunch(launch: CompiledBulkLaunch) {
+        fileLoadJob?.cancel()
         if (_uiState.value.isExecuting) {
-            onStopClicked()
+            currentRunState?.superseded?.set(true)
+            executionJob?.cancel()
+            _uiState.value = _uiState.value.copy(isExecuting = false)
         }
         _uiState.value = _uiState.value.copy(loadMdmChecked = false)
         loadConfig(launch.config, sourceName = launch.sourceLabel)
         if (launch.autoRun) {
             onRunClicked()
+        } else {
+            currentRunState = null
+            deleteRunningFile()
+        }
+    }
+
+    /**
+     * Handles a one-shot Bulk Actions launch delivered via Activity [Intent] (e.g., ADB automation).
+     * Invalid/unparseable URIs are ignored gracefully so the user can still load a config manually.
+     */
+    fun handleIntentLaunch(launch: BulkIntentLaunch) {
+        if (launch.configUri.isBlank()) return
+        val uri = try {
+            Uri.parse(launch.configUri)
+        } catch (_: Exception) {
+            return
+        } ?: return
+        val fileName = uri.lastPathSegment?.takeIf { it.isNotBlank() } ?: "config.json"
+        if (launch.autoRun) {
+            onLoadAndRun(uri, fileName)
+        } else {
+            onFileSelected(uri, fileName)
         }
     }
 
@@ -321,15 +360,31 @@ class BulkActionsViewModel(
     }
 
     /**
-     * Called when the user selects a JSON config file via the file picker.
-     * Parses the file and loads the config into UI state.
+     * Called when the user selects a JSON config file via the file picker (or an intent without
+     * `auto_run`). Cancels any in-flight execution, parses the file, and loads it into UI state.
      */
     fun onFileSelected(uri: Uri, fileName: String) {
-        _uiState.value = _uiState.value.copy(loadMdmChecked = false)
-        viewModelScope.launch {
+        val previousExecution = executionJob
+        val previousRunState = currentRunState
+        previousRunState?.superseded?.set(true)
+        previousExecution?.cancel()
+        executionJob = null
+        currentRunState = null
+        fileLoadJob?.cancel()
+
+        _uiState.value = _uiState.value.copy(
+            loadMdmChecked = false,
+            isExecuting = false,
+        )
+        if (previousExecution != null) {
+            deleteRunningFile()
+        }
+
+        fileLoadJob = viewModelScope.launch {
+            previousExecution?.cancelAndJoin()
             var json: String? = null
             var readError: String? = null
-            withContext(Dispatchers.IO) {
+            withContext(ioDispatcher) {
                 try {
                     json = context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
                 } catch (e: java.io.IOException) {
@@ -368,79 +423,139 @@ class BulkActionsViewModel(
     }
 
     /**
-     * Loads and runs a config from a URI — used for ADB automation.
-     * Reads the file synchronously, then starts execution, returning a Job that
-     * completes when all commands finish. This avoids the race condition where
-     * [onFileSelected] (async) hasn't finished when [onRunClicked] is called.
+     * Loads and runs a config from a URI — used for ADB / intent automation.
+     * Cancels any in-flight execution first, reads and parses the config file, then starts
+     * execution under [executionJob] so [onStopClicked] immediately cancels in-flight commands.
      */
     fun onLoadAndRun(uri: Uri, fileName: String): Job {
-        return viewModelScope.launch {
-            var json: String? = null
-            var readError: String? = null
-            withContext(Dispatchers.IO) {
-                try {
-                    json = context.contentResolver.openInputStream(uri)?.readBytes()?.decodeToString()
-                } catch (e: java.io.IOException) {
-                    readError = e.message ?: "Permission denied or file not found"
-                    json = ""
+        fileLoadJob?.cancel()
+        val previousJob = executionJob
+        val previousRunState = currentRunState
+        previousRunState?.superseded?.set(true)
+        previousJob?.cancel()
+
+        val runState = ExecutionRunState(runId = nextRunId.incrementAndGet())
+        currentRunState = runState
+
+        _uiState.value = _uiState.value.copy(
+            isExecuting = true,
+            results = emptyList(),
+            comparisonTables = emptyList(),
+            progress = 0f,
+            currentCommand = null,
+            loadMdmChecked = false,
+        )
+
+        val job = viewModelScope.launch {
+            try {
+                previousJob?.cancelAndJoin()
+                if (runState.userStopped.get() || runState.superseded.get()) {
+                    deleteRunningFile(expectedRunId = runState.runId)
+                    return@launch
                 }
-            }
-            if (json.isNullOrBlank()) {
-                loadedBulkConfig = null
+
+                var json: String? = null
+                var readError: String? = null
+                withContext(ioDispatcher) {
+                    try {
+                        json = context.contentResolver.openInputStream(uri)?.use {
+                            it.readBytes().decodeToString()
+                        }
+                    } catch (e: java.io.IOException) {
+                        readError = e.message ?: "Permission denied or file not found"
+                        json = ""
+                    }
+                }
+                if (runState.userStopped.get() || runState.superseded.get()) {
+                    deleteRunningFile(expectedRunId = runState.runId)
+                    return@launch
+                }
+                if (json.isNullOrBlank()) {
+                    loadedBulkConfig = null
+                    if (currentRunState?.runId == runState.runId) {
+                        _uiState.value = _uiState.value.copy(
+                            configLoaded = false,
+                            configFileName = null,
+                            commandCount = 0,
+                            isExecuting = false,
+                            loadMdmChecked = false,
+                            validationMessage = ValidationMessage.Error(
+                                readError ?: "Config file is empty or unreadable: $fileName"
+                            )
+                        )
+                    }
+                    deleteRunningFile(expectedRunId = runState.runId)
+                    return@launch
+                }
+
+                val config = try {
+                    BulkConfigParser.parse(json)
+                } catch (e: IllegalArgumentException) {
+                    loadedBulkConfig = null
+                    if (currentRunState?.runId == runState.runId) {
+                        _uiState.value = _uiState.value.copy(
+                            configLoaded = false,
+                            configFileName = null,
+                            commandCount = 0,
+                            isExecuting = false,
+                            loadMdmChecked = false,
+                            validationMessage = ValidationMessage.Error("Failed to parse config: ${e.message}"),
+                        )
+                    }
+                    deleteRunningFile(expectedRunId = runState.runId)
+                    return@launch
+                }
+
+                if (runState.userStopped.get() || runState.superseded.get()) {
+                    deleteRunningFile(expectedRunId = runState.runId)
+                    return@launch
+                }
+
+                loadConfig(config, sourceName = fileName, configUri = uri.toString())
                 _uiState.value = _uiState.value.copy(
-                    configLoaded = false,
-                    configFileName = null,
-                    commandCount = 0,
                     loadMdmChecked = false,
-                    validationMessage = ValidationMessage.Error(
-                        readError ?: "Config file is empty or unreadable: $fileName"
+                    isExecuting = true,
+                    results = emptyList(),
+                    comparisonTables = emptyList(),
+                    progress = 0f,
+                    currentCommand = null,
+                )
+
+                createRunningFile(runState.runId)
+                executeConfig(config, runState)
+            } catch (e: CancellationException) {
+                if (currentRunState?.runId == runState.runId) {
+                    _uiState.value = _uiState.value.copy(isExecuting = false)
+                }
+                deleteRunningFile(expectedRunId = runState.runId)
+                throw e
+            } catch (e: Exception) {
+                if (currentRunState?.runId == runState.runId) {
+                    _uiState.value = _uiState.value.copy(
+                        isExecuting = false,
+                        validationMessage = ValidationMessage.Error("Execution failed: ${e.message}"),
                     )
-                )
-                return@launch
+                }
+                deleteRunningFile(expectedRunId = runState.runId)
             }
-
-            val config = try {
-                BulkConfigParser.parse(json)
-            } catch (e: IllegalArgumentException) {
-                loadedBulkConfig = null
-                _uiState.value = _uiState.value.copy(
-                    configLoaded = false,
-                    configFileName = null,
-                    commandCount = 0,
-                    loadMdmChecked = false,
-                    validationMessage = ValidationMessage.Error("Failed to parse config: ${e.message}"),
-                )
-                return@launch
-            }
-
-            loadedBulkConfig = config
-            loadConfig(config, sourceName = fileName)
-            _uiState.value = _uiState.value.copy(
-                configUri = uri.toString(),
-                loadMdmChecked = false,
-            )
-
-            // Now run the config
-            cancellationToken.set(false)
-            createRunningFile()
-            _uiState.value = _uiState.value.copy(
-                isExecuting = true,
-                results = emptyList(),
-                comparisonTables = emptyList(),
-                progress = 0f,
-                currentCommand = null,
-            )
-
-            executeConfig(config)
         }
+        executionJob = job
+        return job
     }
 
     /** Starts executing all commands in the loaded config. */
     fun onRunClicked() {
         if (_uiState.value.isExecuting) return
 
-        cancellationToken.set(false)
-        createRunningFile()
+        val previousJob = executionJob
+        val previousRunState = currentRunState
+        previousRunState?.superseded?.set(true)
+        previousJob?.cancel()
+
+        val runState = ExecutionRunState(runId = nextRunId.incrementAndGet())
+        currentRunState = runState
+
+        createRunningFile(runState.runId)
         _uiState.value = _uiState.value.copy(
             isExecuting = true,
             results = emptyList(),
@@ -451,44 +566,69 @@ class BulkActionsViewModel(
 
         executionJob = viewModelScope.launch {
             try {
+                previousJob?.cancelAndJoin()
+                if (runState.userStopped.get() || runState.superseded.get()) {
+                    deleteRunningFile(expectedRunId = runState.runId)
+                    return@launch
+                }
                 val config = loadedBulkConfig ?: run {
                     val configUriStr = _uiState.value.configUri
                     if (configUriStr == null) {
-                        _uiState.value = _uiState.value.copy(isExecuting = false)
+                        if (currentRunState?.runId == runState.runId) {
+                            _uiState.value = _uiState.value.copy(isExecuting = false)
+                        }
+                        deleteRunningFile(expectedRunId = runState.runId)
                         return@launch
                     }
-                    withContext(Dispatchers.IO) {
-                        val json = context.contentResolver.openInputStream(android.net.Uri.parse(configUriStr))?.readBytes()?.decodeToString() ?: ""
+                    withContext(ioDispatcher) {
+                        val json = context.contentResolver.openInputStream(android.net.Uri.parse(configUriStr))?.use {
+                            it.readBytes().decodeToString()
+                        } ?: ""
                         BulkConfigParser.parse(json)
                     }
                 }
-                executeConfig(config)
+                executeConfig(config, runState)
+            } catch (e: CancellationException) {
+                if (currentRunState?.runId == runState.runId) {
+                    _uiState.value = _uiState.value.copy(isExecuting = false)
+                }
+                deleteRunningFile(expectedRunId = runState.runId)
+                throw e
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    isExecuting = false,
-                    validationMessage = ValidationMessage.Error("Execution failed: ${e.message}"),
-                )
+                if (currentRunState?.runId == runState.runId) {
+                    _uiState.value = _uiState.value.copy(
+                        isExecuting = false,
+                        validationMessage = ValidationMessage.Error("Execution failed: ${e.message}"),
+                    )
+                }
+                deleteRunningFile(expectedRunId = runState.runId)
             }
         }
     }
 
-    private suspend fun executeConfig(config: BulkConfig) {
+    private suspend fun executeConfig(config: BulkConfig, runState: ExecutionRunState) {
         val commands = config.commands.toList()
         val total = commands.size
         val defaultTimeoutMs = config.timeoutMs ?: 30_000L
         val allResults = mutableListOf<BulkCommandResult>()
 
-        presetRepository?.awaitReadyForMdmDefaults()
-        val catalogSnapshot = presetRepository?.catalog?.value ?: PresetCatalog()
-
-        // Set up custom DNS server and proxy resolver from config-level headers (if any)
-        repository.setupDnsServer(config.dnsServer)
-        val pacSource = config.fileProxyPac ?: config.urlProxyPac
-        repository.setupProxyResolver(pacSource, forceLogging = config.logProxy == true)
-        AppLogger.i(LogCategory.BULK, "Bulk execution started ($total command(s))")
-
         try {
+            presetRepository?.awaitReadyForMdmDefaults()
+            if (runState.superseded.get()) {
+                throw CancellationException("Bulk execution superseded")
+            }
+            val catalogSnapshot = presetRepository?.catalog?.value ?: PresetCatalog()
+
+            // Set up custom DNS server and proxy resolver from config-level headers (if any)
+            repository.setupDnsServer(config.dnsServer)
+            val pacSource = config.fileProxyPac ?: config.urlProxyPac
+            repository.setupProxyResolver(pacSource, forceLogging = config.logProxy == true)
+            AppLogger.i(LogCategory.BULK, "Bulk execution started ($total command(s))")
+
             commands.forEachIndexed { index, (name, rawCmd) ->
+                if (runState.superseded.get()) {
+                    throw CancellationException("Bulk execution superseded")
+                }
                 val startedAt = System.currentTimeMillis()
                 val networkType = runCatching { LogExporter.detectActiveTransport(context) }.getOrDefault("Unknown")
                 val expansion = BulkPresetExpander.expand(rawCmd, catalogSnapshot)
@@ -544,7 +684,7 @@ class BulkActionsViewModel(
                     if (expandedPresetId != null) add("preset=$expandedPresetId")
                 }
 
-                if (cancellationToken.get()) {
+                if (runState.userStopped.get()) {
                     allResults.add(
                         BulkActionsRepository.buildCancelledResult(
                             name = name,
@@ -579,7 +719,7 @@ class BulkActionsViewModel(
                         extraGlobalParams = extraGlobalParams,
                     )
                 } catch (e: CancellationException) {
-                    if (cancellationToken.get()) {
+                    if (runState.userStopped.get() && !runState.superseded.get()) {
                         BulkActionsRepository.buildCancelledResult(
                             name = name,
                             displayCmd = displayCmd,
@@ -612,6 +752,10 @@ class BulkActionsViewModel(
                 allResults.add(finalResult)
             }
 
+            if (runState.superseded.get()) {
+                throw CancellationException("Bulk execution superseded")
+            }
+
             // Auto-save if output-file is defined (use NonCancellable so partial/cancelled runs still persist cleanly)
             var autoSavedPath: String? = null
             if (config.outputFile != null) {
@@ -636,28 +780,31 @@ class BulkActionsViewModel(
             }
 
             val comparisonTables = BulkComparisonBuilder.buildTables(allResults)
-            _uiState.value = _uiState.value.copy(
-                isExecuting = false,
-                results = allResults,
-                comparisonTables = comparisonTables,
-                progress = 1f,
-                currentCommand = null,
-                autoSaved = autoSavedPath != null,
-                autoSavedPath = autoSavedPath,
-            )
+            if (currentRunState?.runId == runState.runId) {
+                _uiState.value = _uiState.value.copy(
+                    isExecuting = false,
+                    results = allResults,
+                    comparisonTables = comparisonTables,
+                    progress = 1f,
+                    currentCommand = null,
+                    autoSaved = autoSavedPath != null,
+                    autoSavedPath = autoSavedPath,
+                )
+            }
         } finally {
             repository.clearProxyResolver()
             repository.clearDnsServer()
-            deleteRunningFile()
+            deleteRunningFile(expectedRunId = runState.runId)
         }
     }
 
     /** Stops the currently running execution. */
     fun onStopClicked() {
-        cancellationToken.set(true)
+        val runState = currentRunState
+        runState?.userStopped?.set(true)
         executionJob?.cancel()
         _uiState.value = _uiState.value.copy(isExecuting = false)
-        deleteRunningFile()
+        deleteRunningFile(expectedRunId = runState?.runId)
     }
 
     /** Clears all results and progress. */
@@ -965,27 +1112,38 @@ class BulkActionsViewModel(
 
     // ── .running-tasks marker file management ───────────────────────
 
-    /** Creates the .running-tasks marker file in the app's private directory. */
-    private fun createRunningFile() {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                if (runningFile.parentFile?.exists() != true) {
-                    runningFile.parentFile?.mkdirs()
+    /** Creates the .running-tasks marker file in the app's private directory for [runId]. */
+    private fun createRunningFile(runId: Long) {
+        viewModelScope.launch(ioDispatcher) {
+            synchronized(runningFileLock) {
+                if (currentRunState?.runId != runId) return@launch
+                try {
+                    if (runningFile.parentFile?.exists() != true) {
+                        runningFile.parentFile?.mkdirs()
+                    }
+                    runningFile.createNewFile()
+                } catch (_: Exception) {
+                    // Silently ignore — the file is just a marker
                 }
-                runningFile.createNewFile()
-            } catch (_: Exception) {
-                // Silently ignore — the file is just a marker
             }
         }
     }
 
-    /** Deletes the .running-tasks marker file in the app's private directory. */
-    private fun deleteRunningFile() {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                runningFile.delete()
-            } catch (_: Exception) {
-                // Silently ignore
+    /**
+     * Deletes the .running-tasks marker file in the app's private directory.
+     * When [expectedRunId] is provided, skips deletion if a newer execution has superseded it.
+     */
+    private fun deleteRunningFile(expectedRunId: Long? = null) {
+        viewModelScope.launch(ioDispatcher) {
+            synchronized(runningFileLock) {
+                if (expectedRunId != null && currentRunState?.runId != expectedRunId) {
+                    return@launch
+                }
+                try {
+                    runningFile.delete()
+                } catch (_: Exception) {
+                    // Silently ignore
+                }
             }
         }
     }
@@ -1052,8 +1210,9 @@ class BulkActionsViewModel(
 
     override fun onCleared() {
         super.onCleared()
-        cancellationToken.set(true)
+        currentRunState?.userStopped?.set(true)
         executionJob?.cancel()
+        fileLoadJob?.cancel()
         managedConfigRepository?.unregister()
     }
 

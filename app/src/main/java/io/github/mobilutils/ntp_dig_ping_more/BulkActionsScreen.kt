@@ -107,10 +107,7 @@ import java.io.File
 // ────────────────────────────────────────────────────────────────────
 
 @Composable
-fun BulkActionsScreen(
-    configUri: String? = null,
-    autoRun: Boolean = false,
-) {
+fun BulkActionsScreen() {
     val context = LocalContext.current
     val viewModel: BulkActionsViewModel = viewModel(factory = BulkActionsViewModel.factory(context))
     val uiState by viewModel.uiState.collectAsState()
@@ -129,21 +126,12 @@ fun BulkActionsScreen(
         }
     }
 
-    // Auto-load + auto-run config if URI provided via intent (ADB automation)
-    LaunchedEffect(configUri, autoRun) {
-        configUri?.let { uriStr ->
-            try {
-                val uri = android.net.Uri.parse(uriStr)
-                val fileName = uri.lastPathSegment ?: "config.json"
-                if (autoRun) {
-                    viewModel.onLoadAndRun(uri, fileName)
-                } else {
-                    viewModel.onFileSelected(uri, fileName)
-                }
-            } catch (_: Exception) {
-                // Invalid URI — ignore, user can manually load
-            }
-        }
+    // Consume one-shot Bulk Actions launch requests delivered via MainActivity intent (cold or warm).
+    val pendingIntentLaunch by PendingBulkIntentLaunchStore.pendingLaunch.collectAsState()
+    LaunchedEffect(pendingIntentLaunch?.requestId) {
+        val launch = pendingIntentLaunch ?: return@LaunchedEffect
+        val consumed = PendingBulkIntentLaunchStore.consumeLaunch(launch.requestId) ?: return@LaunchedEffect
+        viewModel.handleIntentLaunch(consumed)
     }
 
     // File picker launcher

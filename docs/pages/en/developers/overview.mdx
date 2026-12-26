@@ -8,7 +8,7 @@ This document explains how the app is structured — the MVVM pattern, how data 
 ## Architecture Overview
 
 ```
-MainActivity.kt                  ← Entry point, NavHost, bottom nav bar, intent extras (configUri + autoRun)
+MainActivity.kt                  ← Entry point (singleTop), NavHost, bottom nav bar, onCreate/onNewIntent handoff (PendingBulkIntentLaunchStore)
          │
          └── AppRoot()                ← Composable with NavHost + NavigationBar
               │
