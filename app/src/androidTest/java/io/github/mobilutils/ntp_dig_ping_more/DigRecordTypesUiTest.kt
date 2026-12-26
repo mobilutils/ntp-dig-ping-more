@@ -5,9 +5,13 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -80,24 +84,28 @@ class DigRecordTypesUiTest {
             }
         }
 
+        // Match FilterChip nodes by Role.Checkbox so persisted DIG history rows cannot collide
+        val checkboxRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox)
+        fun chipNode(label: String) = composeRule.onNode(checkboxRole and hasText(label))
+
         // Default selection is A + AAAA; all 8 chips rendered
-        composeRule.onNodeWithText("A").assertIsSelected()
-        composeRule.onNodeWithText("AAAA").assertIsSelected()
-        composeRule.onNodeWithText("MX").assertIsNotSelected()
-        composeRule.onNodeWithText("ANY").assertIsNotSelected()
+        chipNode("A").assertIsSelected()
+        chipNode("AAAA").assertIsSelected()
+        chipNode("MX").assertIsNotSelected()
+        chipNode("ANY").assertIsNotSelected()
 
         // Selecting ANY triggers the 3s RFC 8482 notification
-        composeRule.onNodeWithText("ANY").performClick()
+        chipNode("ANY").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("ANY").assertIsSelected()
+        chipNode("ANY").assertIsSelected()
         composeRule.onNodeWithText(context.getString(R.string.dig_tip_any_rfc8482)).assertIsDisplayed()
 
         // Toggling off A, AAAA keeps ANY as the mandatory single selected type
-        composeRule.onNodeWithText("A").performClick()
-        composeRule.onNodeWithText("AAAA").performClick()
-        composeRule.onNodeWithText("ANY").performClick() // should stay selected (min 1)
+        chipNode("A").performClick()
+        chipNode("AAAA").performClick()
+        chipNode("ANY").performClick() // should stay selected (min 1)
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("ANY").assertIsSelected()
+        chipNode("ANY").assertIsSelected()
 
         // Entering an FQDN and running DIG against OfflineNoDataResolver shows No Matching Records card
         composeRule.onNodeWithText(context.getString(R.string.dig_label_fqdn))

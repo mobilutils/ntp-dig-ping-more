@@ -3,6 +3,7 @@ package io.github.mobilutils.ntp_dig_ping_more
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
@@ -498,16 +499,20 @@ class DnsFamilyUiTest {
             .performScrollTo()
             .assertIsDisplayed()
 
-        composeRule.onNodeWithText("1.0.0.1").performScrollTo().performClick()
+        val checkboxRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox)
+        composeRule.onNode(checkboxRole and hasText("1.0.0.1")).performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        // Toggle OFF: server stays displayed while disabled hint reappears
+        // Toggle OFF: server stays displayed in the input field while disabled hint reappears
         composeRule.onNodeWithText(enableLabel).performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText(disabledHint)
             .performScrollTo()
             .assertIsDisplayed()
-        composeRule.onNodeWithText("1.0.0.1")
+        // When disabled, OutlinedTextField removes SetText; assert EditableText directly.
+        composeRule.onNode(
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("1.0.0.1"))
+        )
             .performScrollTo()
             .assertIsDisplayed()
     }
