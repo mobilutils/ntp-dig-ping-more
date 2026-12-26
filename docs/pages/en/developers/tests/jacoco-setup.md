@@ -56,8 +56,8 @@ tasks.withType<Test> {
 ```
 This will:
 1. Run all unit tests with coverage instrumentation
-2. Generate HTML report at: `app/build/reports/jacoco-unit/html/index.html`
-3. Generate XML report at: `app/build/reports/jacoco-unit/jacoco-unit.xml`
+2. Generate HTML report at: `app/build/reports/jacoco/jacocoUnitTestReport/html/index.html`
+3. Generate XML report at: `app/build/reports/jacoco/jacocoUnitTestReport/jacocoUnitTestReport.xml`
 
 ### Run Tests Only (Without Report)
 ```bash
@@ -75,10 +75,10 @@ After running `./gradlew jacocoUnitTestReport`, open the HTML report:
 
 ```bash
 # macOS
-open app/build/reports/jacoco-unit/html/index.html
+open app/build/reports/jacoco/jacocoUnitTestReport/html/index.html
 
 # Linux
-xdg-open app/build/reports/jacoco-unit/html/index.html
+xdg-open app/build/reports/jacoco/jacocoUnitTestReport/html/index.html
 ```
 
 The report shows:
@@ -106,12 +106,12 @@ The following are automatically excluded from coverage reports:
   uses: actions/upload-artifact@v4
   with:
     name: coverage-report
-    path: app/build/reports/jacoco-unit/html/
+    path: app/build/reports/jacoco/jacocoUnitTestReport/html/
 
 - name: Upload Coverage to Codecov
   uses: codecov/codecov-action@v4
   with:
-    file: app/build/reports/jacoco-unit/jacoco-unit.xml
+    file: app/build/reports/jacoco/jacocoUnitTestReport/jacocoUnitTestReport.xml
     flags: unittests
 ```
 
@@ -154,7 +154,7 @@ If tests fail with OutOfMemoryError:
 If report shows 0% coverage:
 1. Ensure `enableUnitTestCoverage = true` in build type
 2. Clean and rebuild: `./gradlew clean testDebugUnitTest jacocoUnitTestReport`
-3. Check execution data exists: `ls app/build/jacoco/`
+3. Check execution data exists: `ls app/build/outputs/unit_test_code_coverage/debugUnitTest/`
 
 ### Coverage Missing for Specific Classes
 Check the exclusion filters in the JaCoCoReport task. Classes matching exclusion patterns won't be included.
