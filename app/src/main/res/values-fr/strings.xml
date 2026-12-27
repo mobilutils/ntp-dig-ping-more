@@ -231,10 +231,11 @@
     <string name="https_cert_chain_label_subject">Sujet</string>
     <string name="https_cert_chain_label_issuer">Émetteur</string>
     <string name="https_cert_chain_label_valid">Valide</string>
+    <string name="https_cert_chain_validity_range">%1$s au %2$s</string>
     <string name="https_cert_validity_valid">Valide</string>
-    <string name="https_cert_validity_valid_expiring">Valide · expire dans %1$dd</string>
-    <string name="https_cert_validity_expiring_soon">Expire bientôt · %1$dd restants</string>
-    <string name="https_cert_validity_expired">Expiré · il y a %1$dd</string>
+    <string name="https_cert_validity_valid_expiring">Valide · expire dans %1$dj</string>
+    <string name="https_cert_validity_expiring_soon">Expire bientôt · %1$dj restants</string>
+    <string name="https_cert_validity_expired">Expiré · il y a %1$dj</string>
     <string name="https_cert_validity_invalid">Invalide</string>
     <string name="https_cert_san_section_title">Noms alternatifs du sujet (%1$d)</string>
     <string name="https_cert_history_title">Recherches récentes</string>

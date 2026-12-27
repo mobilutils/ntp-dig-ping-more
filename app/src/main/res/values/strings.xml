@@ -231,6 +231,7 @@
     <string name="https_cert_chain_label_subject">Subject</string>
     <string name="https_cert_chain_label_issuer">Issuer</string>
     <string name="https_cert_chain_label_valid">Valid</string>
+    <string name="https_cert_chain_validity_range">%1$s to %2$s</string>
     <string name="https_cert_validity_valid">Valid</string>
     <string name="https_cert_validity_valid_expiring">Valid · expires in %1$dd</string>
     <string name="https_cert_validity_expiring_soon">Expiring Soon · %1$dd left</string>
