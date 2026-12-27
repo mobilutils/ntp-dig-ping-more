@@ -1,6 +1,6 @@
 ---
 title: Informations Appareil
-description: Vue complète en lecture seule de l'identité, du réseau, de la batterie, du stockage, du statut MDM et des certificats CA
+description: Vue complète en lecture seule de l'identité, du réseau, de la batterie, du stockage et du statut MDM
 ---
 
 import { Callout } from 'nextra/components'
@@ -8,7 +8,7 @@ import Img from '../../../components/Img'
 
 # Informations Appareil
 
-Vue complète en lecture seule de l'identité de l'appareil, de sa configuration réseau active, de la batterie, du stockage, du statut MDM/politique d'appareil et des certificats CA installés.
+Vue complète en lecture seule de l'identité de l'appareil, de sa configuration réseau active, de la batterie, du stockage et du statut MDM/politique d'appareil.
 
 ## Capture d'écran
 
@@ -26,7 +26,8 @@ Vue complète en lecture seule de l'identité de l'appareil, de sa configuration
    - **Réseau :** IPv4/IPv6, Masque de sous-réseau, Passerelle par défaut, Serveurs DNS, **DNS personnalisé (App)** (affiché sous les serveurs DNS OS lorsque le DNS personnalisé est activé et configuré dans Paramètres), Serveur NTP, Type de réseau actif
    - **Sans-fil & opérateur :** SSID Wi-Fi (au mieux sur Android 8–9 sans autorisation de localisation ; note de restriction Android 10+ sinon), Nom de l'opérateur mobile
    - **Batterie & mémoire :** Niveau de batterie, Statut de charge, Santé, RAM totale/disponible & Stockage interne
-   - **Sécurité & MDM :** Statut MDM/Politique d'appareil (Propriétaire du périphérique, Propriétaire du profil, Profil géré ou Aucun), diagnostics des préréglages et environnements gérés (compteurs actifs, version de schéma, horodatage, erreur d'analyse `presets_json`), et Certificats CA système et utilisateur installés (sujet, dates de validité, type)
+   - **Sécurité & MDM :** Statut MDM/Politique d'appareil (Propriétaire du périphérique, Propriétaire du profil, Profil géré ou Aucun) et diagnostics des préréglages et environnements gérés (compteurs actifs, version de schéma, horodatage, erreur d'analyse `presets_json`)
+4. Appuyez sur l'icône **Actualiser** dans la barre supérieure pour revérifier les autorisations et recharger toutes les informations.
 
 ## Conseils & limites
 

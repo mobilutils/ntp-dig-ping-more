@@ -43,9 +43,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,94 +72,84 @@ fun ShowMDMConfigurationsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
-    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarHostState = LocalAppSnackbarHostState.current
     val scope = rememberCoroutineScope()
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                // ── Top Summary Header Card ───────────────────────────
-                item(key = "header_card") {
-                    MdmSummaryHeaderCard(
-                        isManaged = uiState.isManaged,
-                        configuredCount = uiState.configuredCount,
-                        totalCount = uiState.totalCount,
-                        onCopyAll = {
-                            val text = viewModel.generateExportText(context)
-                            copyToClipboard(context, "MDM Configuration", text)
-                            scope.launch {
-                                snackbarHostState.showSnackbar(
-                                    context.getString(R.string.mdm_copied_to_clipboard)
-                                )
-                            }
-                        },
-                    )
-                }
-
-                // ── Search & Filter Controls ──────────────────────────
-                item(key = "search_filter_bar") {
-                    MdmSearchAndFilterBar(
-                        searchQuery = uiState.searchQuery,
-                        onSearchQueryChanged = viewModel::setSearchQuery,
-                        selectedFilter = uiState.selectedFilter,
-                        onFilterChanged = viewModel::setFilter,
-                        configuredCount = uiState.configuredCount,
-                        totalCount = uiState.totalCount,
-                    )
-                }
-
-                // ── Empty State ───────────────────────────────────────
-                if (uiState.displayedFields.isEmpty()) {
-                    item(key = "empty_state") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 32.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.common_label_none),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        // ── Top Summary Header Card ───────────────────────────
+        item(key = "header_card") {
+            MdmSummaryHeaderCard(
+                isManaged = uiState.isManaged,
+                configuredCount = uiState.configuredCount,
+                totalCount = uiState.totalCount,
+                onCopyAll = {
+                    val text = viewModel.generateExportText(context)
+                    copyToClipboard(context, "MDM Configuration", text)
+                    scope.launch {
+                        snackbarHostState?.showSnackbar(
+                            context.getString(R.string.mdm_copied_to_clipboard)
+                        )
                     }
-                } else {
-                    // ── Categorized Sections ──────────────────────────
-                    MdmFieldCategory.values().forEach { category ->
-                        val fields = uiState.groupedFields[category] ?: emptyList()
-                        if (fields.isNotEmpty()) {
-                            item(key = "category_header_${category.name}") {
-                                MdmCategoryHeader(
-                                    title = stringResource(category.titleResId),
-                                    itemCount = fields.size,
-                                )
-                            }
+                },
+            )
+        }
 
-                            items(fields, key = { it.key }) { field ->
-                                MdmRestrictionCard(
-                                    field = field,
-                                    onCopy = { textToCopy ->
-                                        copyToClipboard(context, field.key, textToCopy)
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar(
-                                                context.getString(R.string.common_cd_copied) + ": " + field.key
-                                            )
-                                        }
-                                    },
-                                )
-                            }
-                        }
+        // ── Search & Filter Controls ──────────────────────────
+        item(key = "search_filter_bar") {
+            MdmSearchAndFilterBar(
+                searchQuery = uiState.searchQuery,
+                onSearchQueryChanged = viewModel::setSearchQuery,
+                selectedFilter = uiState.selectedFilter,
+                onFilterChanged = viewModel::setFilter,
+                configuredCount = uiState.configuredCount,
+                totalCount = uiState.totalCount,
+            )
+        }
+
+        // ── Empty State ───────────────────────────────────────
+        if (uiState.displayedFields.isEmpty()) {
+            item(key = "empty_state") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.common_label_none),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            // ── Categorized Sections ──────────────────────────
+            MdmFieldCategory.values().forEach { category ->
+                val fields = uiState.groupedFields[category] ?: emptyList()
+                if (fields.isNotEmpty()) {
+                    item(key = "category_header_${category.name}") {
+                        MdmCategoryHeader(
+                            title = stringResource(category.titleResId),
+                            itemCount = fields.size,
+                        )
+                    }
+
+                    items(fields, key = { it.key }) { field ->
+                        MdmRestrictionCard(
+                            field = field,
+                            onCopy = { textToCopy ->
+                                copyToClipboard(context, field.key, textToCopy)
+                                scope.launch {
+                                    snackbarHostState?.showSnackbar(
+                                        context.getString(R.string.common_cd_copied) + ": " + field.key
+                                    )
+                                }
+                            },
+                        )
                     }
                 }
             }

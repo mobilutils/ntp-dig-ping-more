@@ -1,8 +1,5 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -71,6 +68,7 @@ import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogPeekMode
 import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsKeys
+import io.github.mobilutils.ntp_dig_ping_more.ui.theme.findActivity
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -1000,10 +998,4 @@ private fun SettingsSectionCard(
             content()
           }
       }
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }
