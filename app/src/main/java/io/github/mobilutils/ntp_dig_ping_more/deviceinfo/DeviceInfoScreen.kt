@@ -29,11 +29,9 @@ import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.NetworkWifi
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Storage
@@ -43,22 +41,16 @@ import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -80,6 +72,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.mobilutils.ntp_dig_ping_more.DnsServerSource
 import io.github.mobilutils.ntp_dig_ping_more.DnsServerSpec
+import io.github.mobilutils.ntp_dig_ping_more.LocalAppSnackbarHostState
 import io.github.mobilutils.ntp_dig_ping_more.R
 import io.github.mobilutils.ntp_dig_ping_more.presets.ManagedPresetProvider
 import io.github.mobilutils.ntp_dig_ping_more.presets.MdmPresetDiagnostics
@@ -105,9 +98,9 @@ private val phonePermission = Manifest.permission.READ_PHONE_STATE
  * the optional [Manifest.permission.READ_PHONE_STATE] permission. The ViewModel always
  * loads device info even when denied, showing inline notes for affected telephony fields.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DeviceInfoScreen(
+    refreshTrigger: Int = 0,
     viewModel: DeviceInfoViewModel = viewModel(
         factory = DeviceInfoViewModel.factory(LocalContext.current)
     ),
@@ -122,7 +115,7 @@ fun DeviceInfoScreen(
         DnsServerSpec.parse(rawDnsOverride, DnsServerSource.APP_SETTINGS)?.displayString
     }
     val lifecycleOwner = LocalLifecycleOwner.current
-    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarHostState = LocalAppSnackbarHostState.current
 
     // Track whether we should show the non-blocking denied rationale snackbar
     var shouldShowRationale by remember { mutableStateOf(false) }
@@ -151,6 +144,15 @@ fun DeviceInfoScreen(
         }
     }
 
+    // ── Respond to TopAppBar refresh button taps without re-triggering on entry ─
+    var lastHandledRefreshTrigger by remember { mutableIntStateOf(refreshTrigger) }
+    LaunchedEffect(refreshTrigger) {
+        if (refreshTrigger != lastHandledRefreshTrigger) {
+            lastHandledRefreshTrigger = refreshTrigger
+            viewModel.onPermissionsResult(isPhonePermissionGranted())
+        }
+    }
+
     // ── Re-check permission if changed in system Settings ─────────────
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -164,54 +166,32 @@ fun DeviceInfoScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.device_info_title)) },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
-                actions = {
-                    IconButton(onClick = { viewModel.onPermissionsResult(isPhonePermissionGranted()) }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.common_cd_refresh))
-                    }
-                }
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-    ) { innerPadding ->
-        when (val state = uiState) {
-            is DeviceInfoState.Loading -> {
-                LoadingContent(modifier = Modifier.padding(innerPadding))
-            }
-            is DeviceInfoState.Success -> {
-                DeviceInfoContent(
-                    deviceInfo = state.deviceInfo,
-                    presetDiagnostics = presetDiagnostics,
-                    appDnsOverride = appDnsOverride,
-                    modifier = Modifier.padding(innerPadding),
-                )
-            }
-            is DeviceInfoState.Error -> {
-                ErrorContent(
-                    message = state.message,
-                    modifier = Modifier.padding(innerPadding),
-                )
-            }
+    when (val state = uiState) {
+        is DeviceInfoState.Loading -> {
+            LoadingContent()
         }
+        is DeviceInfoState.Success -> {
+            DeviceInfoContent(
+                deviceInfo = state.deviceInfo,
+                presetDiagnostics = presetDiagnostics,
+                appDnsOverride = appDnsOverride,
+            )
+        }
+        is DeviceInfoState.Error -> {
+            ErrorContent(message = state.message)
+        }
+    }
 
-        // Show rationale snackbar if permissions were denied
-        if (shouldShowRationale) {
-            val message = stringResource(R.string.device_info_snackbar_permissions_denied)
-            val actionLabel = stringResource(R.string.device_info_snackbar_dismiss)
-            LaunchedEffect(shouldShowRationale) {
-                snackbarHostState.showSnackbar(
-                    message = message,
-                    actionLabel = actionLabel
-                )
-                shouldShowRationale = false
-            }
+    // Show rationale snackbar if permissions were denied
+    if (shouldShowRationale) {
+        val message = stringResource(R.string.device_info_snackbar_permissions_denied)
+        val actionLabel = stringResource(R.string.device_info_snackbar_dismiss)
+        LaunchedEffect(shouldShowRationale, snackbarHostState) {
+            snackbarHostState?.showSnackbar(
+                message = message,
+                actionLabel = actionLabel
+            )
+            shouldShowRationale = false
         }
     }
 }
@@ -721,104 +701,6 @@ private fun InfoRow(item: InfoItem) {
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1.5f),
-        )
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Certificate card
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun CertificateCard(
-    certificates: List<CertificateInfo>,
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Info,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp),
-                )
-                Text(
-                    text = stringResource(R.string.device_info_section_installed_certs, certificates.size),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            // Limit displayed certificates to avoid UI lag (first 20)
-            val displayCerts = certificates.take(20)
-            displayCerts.forEachIndexed { index, cert ->
-                if (index > 0) {
-                    Spacer(Modifier.height(12.dp))
-                }
-                CertificateRow(cert = cert)
-            }
-
-            if (certificates.size > 20) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.device_info_section_certs_more, certificates.size - 20),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CertificateRow(cert: CertificateInfo) {
-    val typeColor = when (cert.type) {
-        "User" -> MaterialTheme.colorScheme.tertiary
-        "System" -> MaterialTheme.colorScheme.secondary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-    Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = cert.type,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = typeColor,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = cert.subject,
-            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = stringResource(R.string.device_info_cert_valid_range, cert.notBefore, cert.notAfter),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

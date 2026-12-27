@@ -65,6 +65,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -100,6 +101,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -583,6 +585,7 @@ fun AppRoot() {
     )
     val hasUnreadErrors by appLogger.hasUnreadErrorFlow.collectAsState()
     var showQuickLogsSheet by remember { mutableStateOf(false) }
+    var deviceInfoRefreshTrigger by remember { mutableIntStateOf(0) }
     val presetRepository = remember { PresetRepository.getInstance(context) }
     val presetCatalog by presetRepository.catalog.collectAsState()
     val rootCoroutineScope = rememberCoroutineScope()
@@ -686,6 +689,15 @@ fun AppRoot() {
                             contentDescriptionText = stringResource(R.string.cd_proxy_active),
                             modifier = Modifier.padding(end = 8.dp),
                         )
+                    }
+                    if (currentScreen == AppScreen.DeviceInfo) {
+                        IconButton(onClick = { deviceInfoRefreshTrigger++ }) {
+                            Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = stringResource(R.string.common_cd_refresh),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
                     }
                     if (showQuickPeekIcon) {
                         IconButton(onClick = { showQuickLogsSheet = true }) {
@@ -829,7 +841,7 @@ fun AppRoot() {
                 CurlScreen()
             }
             composable(AppScreen.DeviceInfo.route) {
-                DeviceInfoScreen()
+                DeviceInfoScreen(refreshTrigger = deviceInfoRefreshTrigger)
             }
             composable(
                 route = "${AppScreen.Settings.route}?section={section}",

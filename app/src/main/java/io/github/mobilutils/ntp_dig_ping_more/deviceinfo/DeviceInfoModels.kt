@@ -42,16 +42,6 @@ data class DeviceInfo(
 )
 
 /**
- * Represents a single installed certificate (user or system CA).
- */
-data class CertificateInfo(
-    val subject: String,
-    val notBefore: String,
-    val notAfter: String,
-    val type: String, // "System" or "User"
-)
-
-/**
  * Sealed class representing the permission state for the Device Info screen.
  */
 sealed class PermissionState {

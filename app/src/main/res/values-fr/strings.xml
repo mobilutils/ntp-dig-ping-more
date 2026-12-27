@@ -370,8 +370,6 @@
     <string name="device_info_section_battery">Batterie</string>
     <string name="device_info_section_memory_storage">Mémoire et stockage</string>
     <string name="device_info_section_security_mdm">Sécurité et MDM</string>
-    <string name="device_info_section_installed_certs">Certificats installés (%1$d affichés)</string>
-    <string name="device_info_section_certs_more">… et %1$d de plus (non affichés)</string>
     <!-- Device info field labels -->
     <string name="device_info_field_device">Appareil</string>
     <string name="device_info_field_imei">IMEI</string>
@@ -412,7 +410,6 @@
     <string name="device_info_mdm_managed_badge">L\'app est gérée</string>
     <string name="device_info_mdm_managed_default">Géré (restrictions actives)</string>
     <string name="device_info_mdm_not_managed">Non géré</string>
-    <string name="device_info_cert_valid_range">Valide : %1$s → %2$s</string>
 
     <!-- ══════════════════════════════════════════════════════════════ -->
     <!-- More Tools screen                                              -->
@@ -490,10 +487,6 @@
     <string name="bulk_result_expanded_format">Développée : %1$s</string>
     <string name="bulk_result_timeout_message">Commande expirée après %1$s</string>
     <string name="bulk_result_default_timeout">30s</string>
-    <string name="device_info_cert_type_user">Utilisateur</string>
-    <string name="device_info_cert_type_system">Système</string>
-    <string name="device_info_cert_type_other">Autre</string>
-    <string name="device_info_cert_unavailable">Indisponible</string>
     <string name="https_cert_dn_label_cn">CN</string>
     <string name="https_cert_dn_label_o">O</string>
     <string name="https_cert_dn_label_ou">OU</string>

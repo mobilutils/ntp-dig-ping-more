@@ -29,7 +29,6 @@ import androidx.annotation.RequiresApi
 import androidx.annotation.RequiresPermission
 import androidx.core.content.ContextCompat
 import io.github.mobilutils.ntp_dig_ping_more.R
-import io.github.mobilutils.ntp_dig_ping_more.deviceinfo.CertificateInfo
 import io.github.mobilutils.ntp_dig_ping_more.deviceinfo.DeviceInfo
 import java.io.File
 import java.io.FileInputStream
@@ -38,8 +37,6 @@ import java.io.InputStreamReader
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
-import java.security.KeyStore
-import java.security.cert.X509Certificate
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
