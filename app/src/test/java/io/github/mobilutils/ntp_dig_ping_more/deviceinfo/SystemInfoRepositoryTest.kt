@@ -10,10 +10,13 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.telephony.TelephonyManager
+import io.github.mobilutils.ntp_dig_ping_more.R
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -133,5 +136,122 @@ class SystemInfoRepositoryTest {
                 ),
             )
         }
+    }
+
+    @Test
+    fun `getTimeSinceScreenOff returns canonical not exposed value`() {
+        val repository = createRepository(mockk<ConnectivityManager>(relaxed = true))
+        assertEquals(
+            SystemInfoRepository.TIME_SINCE_SCREEN_OFF_NOT_EXPOSED,
+            repository.getTimeSinceScreenOff(),
+        )
+    }
+
+    @Test
+    fun `unknownFallbackLabelRes maps canonical fallbacks and ignores other values`() {
+        assertEquals(
+            R.string.device_info_value_unknown,
+            SystemInfoRepository.unknownFallbackLabelRes(SystemInfoRepository.VALUE_UNKNOWN),
+        )
+        assertEquals(
+            R.string.device_info_value_unknown_device,
+            SystemInfoRepository.unknownFallbackLabelRes(SystemInfoRepository.VALUE_UNKNOWN_DEVICE),
+        )
+        assertNull(SystemInfoRepository.unknownFallbackLabelRes("Google Pixel 7"))
+    }
+
+    @Test
+    fun `timeSinceScreenOffLabelRes maps canonical fallback and ignores other values`() {
+        assertEquals(
+            R.string.device_info_not_exposed_by_os,
+            SystemInfoRepository.timeSinceScreenOffLabelRes(
+                SystemInfoRepository.TIME_SINCE_SCREEN_OFF_NOT_EXPOSED
+            ),
+        )
+        assertNull(SystemInfoRepository.timeSinceScreenOffLabelRes("5m 12s"))
+    }
+
+    @Test
+    fun `batteryHealthLabelRes maps all canonical battery health values`() {
+        val expected = mapOf(
+            SystemInfoRepository.BATTERY_HEALTH_GOOD to R.string.device_info_battery_health_good,
+            SystemInfoRepository.BATTERY_HEALTH_OVERHEAT to R.string.device_info_battery_health_overheat,
+            SystemInfoRepository.BATTERY_HEALTH_DEAD to R.string.device_info_battery_health_dead,
+            SystemInfoRepository.BATTERY_HEALTH_OVER_VOLTAGE to R.string.device_info_battery_health_over_voltage,
+            SystemInfoRepository.BATTERY_HEALTH_UNSPECIFIED_FAILURE to R.string.device_info_battery_health_unspecified_failure,
+            SystemInfoRepository.BATTERY_HEALTH_COLD to R.string.device_info_battery_health_cold,
+            SystemInfoRepository.VALUE_UNKNOWN to R.string.device_info_battery_health_unknown,
+        )
+
+        expected.forEach { (canonical, expectedRes) ->
+            assertEquals(
+                "Unexpected mapping for $canonical",
+                expectedRes,
+                SystemInfoRepository.batteryHealthLabelRes(canonical),
+            )
+        }
+        assertNull(SystemInfoRepository.batteryHealthLabelRes("Custom"))
+    }
+
+    @Test
+    fun `mdmStatusLabelRes maps all canonical MDM status values`() {
+        val expected = mapOf(
+            SystemInfoRepository.MDM_DEVICE_OWNER to R.string.device_info_mdm_device_owner,
+            SystemInfoRepository.MDM_PROFILE_OWNER to R.string.device_info_mdm_profile_owner,
+            SystemInfoRepository.MDM_MANAGED_RESTRICTIONS to R.string.device_info_mdm_managed_default,
+            SystemInfoRepository.MDM_NOT_MANAGED to R.string.device_info_mdm_not_managed,
+        )
+
+        expected.forEach { (canonical, expectedRes) ->
+            assertEquals(
+                "Unexpected mapping for $canonical",
+                expectedRes,
+                SystemInfoRepository.mdmStatusLabelRes(canonical),
+            )
+        }
+        assertNull(SystemInfoRepository.mdmStatusLabelRes("Custom MDM"))
+    }
+
+    @Test
+    fun `activeNetworkTypeLabelRes maps localizable transports and leaves standard names unchanged`() {
+        assertEquals(
+            R.string.device_info_network_none,
+            SystemInfoRepository.activeNetworkTypeLabelRes(SystemInfoRepository.NETWORK_NONE),
+        )
+        assertEquals(
+            R.string.device_info_network_cellular,
+            SystemInfoRepository.activeNetworkTypeLabelRes(SystemInfoRepository.NETWORK_CELLULAR),
+        )
+        assertEquals(
+            R.string.device_info_value_unknown,
+            SystemInfoRepository.activeNetworkTypeLabelRes(SystemInfoRepository.VALUE_UNKNOWN),
+        )
+        listOf(
+            SystemInfoRepository.NETWORK_WIFI,
+            SystemInfoRepository.NETWORK_ETHERNET,
+            SystemInfoRepository.NETWORK_VPN,
+            SystemInfoRepository.NETWORK_BLUETOOTH,
+            SystemInfoRepository.NETWORK_LOWPAN,
+        ).forEach { transport ->
+            assertNull(
+                "Expected pass-through for $transport",
+                SystemInfoRepository.activeNetworkTypeLabelRes(transport),
+            )
+        }
+    }
+
+    @Test
+    fun `isNotExposedByOsValue matches canonical and localized strings only`() {
+        val frLabel = "Non exposé par l'OS"
+        assertTrue(
+            SystemInfoRepository.isNotExposedByOsValue(
+                SystemInfoRepository.TIME_SINCE_SCREEN_OFF_NOT_EXPOSED,
+                frLabel,
+            )
+        )
+        assertTrue(SystemInfoRepository.isNotExposedByOsValue(frLabel, frLabel))
+        assertFalse(SystemInfoRepository.isNotExposedByOsValue(null, frLabel))
+        assertFalse(SystemInfoRepository.isNotExposedByOsValue("", ""))
+        assertFalse(SystemInfoRepository.isNotExposedByOsValue("10m 5s", frLabel))
     }
 }

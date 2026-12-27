@@ -410,6 +410,25 @@
     <string name="device_info_mdm_managed_badge">App is managed</string>
     <string name="device_info_mdm_managed_default">Managed (restrictions active)</string>
     <string name="device_info_mdm_not_managed">Not managed</string>
+    <!-- Device info localized values & fallbacks -->
+    <string name="device_info_value_unknown">Unknown</string>
+    <string name="device_info_value_unknown_device">Unknown Device</string>
+    <string name="device_info_not_exposed_by_os">Not exposed by OS</string>
+    <string name="device_info_battery_health_good">Good</string>
+    <string name="device_info_battery_health_overheat">Overheat</string>
+    <string name="device_info_battery_health_dead">Dead</string>
+    <string name="device_info_battery_health_over_voltage">Over Voltage</string>
+    <string name="device_info_battery_health_unspecified_failure">Unspecified Failure</string>
+    <string name="device_info_battery_health_cold">Cold</string>
+    <string name="device_info_battery_health_unknown">Unknown</string>
+    <string name="device_info_network_none">None</string>
+    <string name="device_info_network_cellular">Cellular</string>
+    <string name="device_info_mdm_device_owner">Device Owner (this app)</string>
+    <string name="device_info_mdm_profile_owner">Profile Owner (this app)</string>
+    <string name="device_info_summary_total">Total: %1$s</string>
+    <string name="device_info_summary_available">Available: %1$s</string>
+    <string name="device_info_summary_used_ram">Used: %1$s</string>
+    <string name="device_info_summary_used_storage">Used: %1$s</string>
 
     <!-- ══════════════════════════════════════════════════════════════ -->
     <!-- More Tools screen                                              -->

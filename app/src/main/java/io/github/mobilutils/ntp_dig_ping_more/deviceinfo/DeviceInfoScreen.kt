@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -263,12 +264,14 @@ private fun ErrorContent(
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun DeviceInfoContent(
+internal fun DeviceInfoContent(
     deviceInfo: DeviceInfo,
     presetDiagnostics: MdmPresetDiagnostics = MdmPresetDiagnostics(),
     appDnsOverride: String? = null,
     modifier: Modifier = Modifier,
 ) {
+    val notExposedComment = stringResource(R.string.device_info_not_exposed_by_os)
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -280,7 +283,12 @@ private fun DeviceInfoContent(
                 title = stringResource(R.string.device_info_section_device),
                 icon = Icons.Filled.Smartphone,
                 items = buildList {
-                    add(InfoItem(stringResource(R.string.device_info_field_device), deviceInfo.deviceName))
+                    add(
+                        InfoItem(
+                            stringResource(R.string.device_info_field_device),
+                            localizedOrRaw(deviceInfo.deviceName, SystemInfoRepository::unknownFallbackLabelRes),
+                        )
+                    )
                     if (deviceInfo.imeiList.isNotEmpty()) {
                         deviceInfo.imeiList.forEachIndexed { index, imei ->
                             add(InfoItem(stringResource(R.string.device_info_field_imei_slot, index + 1), imei))
@@ -303,9 +311,25 @@ private fun DeviceInfoContent(
                 title = stringResource(R.string.device_info_section_time_uptime),
                 icon = Icons.Filled.Timer,
                 items = listOfNotNull(
-                    InfoItem(stringResource(R.string.device_info_field_current_time), deviceInfo.deviceTime),
-                    InfoItem(stringResource(R.string.device_info_field_time_since_boot), deviceInfo.timeSinceReboot),
-                    InfoItem(stringResource(R.string.device_info_field_since_screen_off), deviceInfo.timeSinceScreenOff),
+                    InfoItem(
+                        stringResource(R.string.device_info_field_current_time),
+                        localizedOrRaw(deviceInfo.deviceTime, SystemInfoRepository::unknownFallbackLabelRes),
+                    ),
+                    InfoItem(
+                        stringResource(R.string.device_info_field_time_since_boot),
+                        localizedOrRaw(deviceInfo.timeSinceReboot, SystemInfoRepository::unknownFallbackLabelRes),
+                    ),
+                    InfoItem(
+                        label = stringResource(R.string.device_info_field_since_screen_off),
+                        value = localizedOrRaw(
+                            deviceInfo.timeSinceScreenOff,
+                            SystemInfoRepository::timeSinceScreenOffLabelRes,
+                        ),
+                        isComment = SystemInfoRepository.isNotExposedByOsValue(
+                            deviceInfo.timeSinceScreenOff,
+                            notExposedComment,
+                        ),
+                    ),
                 )
             )
         }
@@ -316,14 +340,26 @@ private fun DeviceInfoContent(
                 title = stringResource(R.string.device_info_section_network),
                 icon = Icons.Filled.Language,
                 items = listOfNotNull(
-                    InfoItem(stringResource(R.string.device_info_field_active_network), deviceInfo.activeNetworkType),
-                    InfoItem(stringResource(R.string.device_info_field_ipv4), deviceInfo.ipv4Address),
-                    InfoItem(stringResource(R.string.device_info_field_ipv6), deviceInfo.ipv6Address),
-                    InfoItem(stringResource(R.string.device_info_field_subnet_mask), deviceInfo.subnetMask),
-                    InfoItem(stringResource(R.string.device_info_field_gateway), deviceInfo.defaultGateway),
-                    InfoItem(stringResource(R.string.device_info_field_dns_servers), deviceInfo.dnsServers.joinToString(", ").takeIf { it.isNotEmpty() }),
-                    appDnsOverride?.let { InfoItem(stringResource(R.string.device_info_field_app_dns_override), it) },
-                    InfoItem(stringResource(R.string.device_info_field_ntp_server), deviceInfo.ntpServer),
+                    InfoItem(
+                        stringResource(R.string.device_info_field_active_network),
+                        localizedOrRaw(
+                            deviceInfo.activeNetworkType,
+                            SystemInfoRepository::activeNetworkTypeLabelRes,
+                        ),
+                    ),
+                    InfoItem(stringResource(R.string.device_info_field_ipv4), deviceInfo.ipv4Address, isMonospace = true),
+                    InfoItem(stringResource(R.string.device_info_field_ipv6), deviceInfo.ipv6Address, isMonospace = true),
+                    InfoItem(stringResource(R.string.device_info_field_subnet_mask), deviceInfo.subnetMask, isMonospace = true),
+                    InfoItem(stringResource(R.string.device_info_field_gateway), deviceInfo.defaultGateway, isMonospace = true),
+                    InfoItem(
+                        stringResource(R.string.device_info_field_dns_servers),
+                        deviceInfo.dnsServers.joinToString(", ").takeIf { it.isNotEmpty() },
+                        isMonospace = true,
+                    ),
+                    appDnsOverride?.let {
+                        InfoItem(stringResource(R.string.device_info_field_app_dns_override), it, isMonospace = true)
+                    },
+                    InfoItem(stringResource(R.string.device_info_field_ntp_server), deviceInfo.ntpServer, isMonospace = true),
                 )
             )
         }
@@ -358,7 +394,10 @@ private fun DeviceInfoContent(
                 items = listOfNotNull(
                     InfoItem(stringResource(R.string.device_info_field_battery_level), deviceInfo.batteryLevel?.let { "$it%" }),
                     InfoItem(stringResource(R.string.device_info_field_charging), deviceInfo.isCharging?.let { if (it) stringResource(R.string.device_info_field_battery_yes) else stringResource(R.string.device_info_field_battery_no) }),
-                    InfoItem(stringResource(R.string.device_info_field_health), deviceInfo.batteryHealth),
+                    InfoItem(
+                        stringResource(R.string.device_info_field_health),
+                        localizedOrRaw(deviceInfo.batteryHealth, SystemInfoRepository::batteryHealthLabelRes),
+                    ),
                 )
             )
         }
@@ -369,22 +408,24 @@ private fun DeviceInfoContent(
                 title = stringResource(R.string.device_info_section_memory_storage),
                 icon = Icons.Filled.Memory,
                 items = listOfNotNull(
-                    InfoItem(stringResource(R.string.device_info_field_ram), 
-                        buildString {
-                            append("Total: ${deviceInfo.totalRam ?: stringResource(R.string.common_label_unavailable)}")
-                            if (deviceInfo.availableRam != null || deviceInfo.usedRam != null) {
-                                append(" | Available: ${deviceInfo.availableRam ?: stringResource(R.string.common_label_unavailable)}")
-                                deviceInfo.usedRam?.let { append(" | Used: $it") }
-                            }
-                        }),
-                    InfoItem(stringResource(R.string.device_info_field_storage),
-                        buildString {
-                            append("Total: ${deviceInfo.totalStorage ?: stringResource(R.string.common_label_unavailable)}")
-                            if (deviceInfo.availableStorage != null || deviceInfo.usedStorage != null) {
-                                append(" | Available: ${deviceInfo.availableStorage ?: stringResource(R.string.common_label_unavailable)}")
-                                deviceInfo.usedStorage?.let { append(" | Used: $it") }
-                            }
-                        }),
+                    InfoItem(
+                        stringResource(R.string.device_info_field_ram),
+                        formatMemoryOrStorageSummary(
+                            total = deviceInfo.totalRam,
+                            available = deviceInfo.availableRam,
+                            used = deviceInfo.usedRam,
+                            usedSummaryRes = R.string.device_info_summary_used_ram,
+                        ),
+                    ),
+                    InfoItem(
+                        stringResource(R.string.device_info_field_storage),
+                        formatMemoryOrStorageSummary(
+                            total = deviceInfo.totalStorage,
+                            available = deviceInfo.availableStorage,
+                            used = deviceInfo.usedStorage,
+                            usedSummaryRes = R.string.device_info_summary_used_storage,
+                        ),
+                    ),
                 )
             )
         }
@@ -484,7 +525,10 @@ private fun MdmStatusCard(
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        text = deviceInfo.mdmStatus ?: "Managed (restrictions active)",
+                        text = localizedOrRaw(
+                            deviceInfo.mdmStatus,
+                            SystemInfoRepository::mdmStatusLabelRes,
+                        ) ?: stringResource(R.string.device_info_mdm_managed_default),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -602,7 +646,40 @@ private fun MdmDiagnosticRow(
 private data class InfoItem(
     val label: String,
     val value: String?,
+    val isComment: Boolean = false,
+    val isMonospace: Boolean = false,
 )
+
+@Composable
+private fun localizedOrRaw(
+    raw: String?,
+    resMapper: (String) -> Int?,
+): String? {
+    if (raw == null) return null
+    val resId = resMapper(raw)
+    return if (resId != null) stringResource(resId) else raw
+}
+
+@Composable
+private fun formatMemoryOrStorageSummary(
+    total: String?,
+    available: String?,
+    used: String?,
+    @StringRes usedSummaryRes: Int,
+): String {
+    val unavailable = stringResource(R.string.common_label_unavailable)
+    val totalValue = localizedOrRaw(total, SystemInfoRepository::unknownFallbackLabelRes) ?: unavailable
+    val parts = mutableListOf(stringResource(R.string.device_info_summary_total, totalValue))
+    if (available != null || used != null) {
+        val availableValue = localizedOrRaw(available, SystemInfoRepository::unknownFallbackLabelRes) ?: unavailable
+        parts.add(stringResource(R.string.device_info_summary_available, availableValue))
+        used?.let { rawUsed ->
+            val usedValue = localizedOrRaw(rawUsed, SystemInfoRepository::unknownFallbackLabelRes) ?: unavailable
+            parts.add(stringResource(usedSummaryRes, usedValue))
+        }
+    }
+    return parts.joinToString(" | ")
+}
 
 /**
  * A card containing a list of [InfoItem]s with a title and icon.
@@ -677,10 +754,12 @@ private fun InfoRow(item: InfoItem) {
         Spacer(Modifier.width(12.dp))
         val phoneDeniedComment = stringResource(R.string.device_info_phone_permission_denied)
         val restrictedAndroid10Comment = stringResource(R.string.device_info_restricted_android_10)
-        val isCommentValue = item.value == null ||
+        val notExposedComment = stringResource(R.string.device_info_not_exposed_by_os)
+        val isCommentValue = item.isComment ||
+            item.value == null ||
             item.value == phoneDeniedComment ||
             item.value == restrictedAndroid10Comment ||
-            item.value == "Not exposed by OS"
+            item.value == notExposedComment
         val displayValue = item.value ?: stringResource(R.string.common_label_unavailable)
         val valueColor = if (isCommentValue)
             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
@@ -690,7 +769,7 @@ private fun InfoRow(item: InfoItem) {
         Text(
             text = displayValue,
             style = MaterialTheme.typography.bodyMedium.copy(
-                fontFamily = if (!isCommentValue && (item.label.contains("IP") || item.label.contains("DNS") || item.label.contains("NTP") || item.label.contains("Mask") || item.label.contains("Gateway")))
+                fontFamily = if (!isCommentValue && item.isMonospace)
                     FontFamily.Monospace
                 else
                     FontFamily.Default,
