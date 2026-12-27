@@ -76,7 +76,12 @@ The **HTTPS Cert** feature performs a real TLS handshake against a target host a
 - `ProxyError(reason, isProxyfied)` — PAC fetch or evaluation failed
 - `Error(message, isProxyfied)` — other handshake or parsing errors
 
-{/* TODO: Document how `HttpsCertUiState.PartialSuccess` maps `CertExpired` and `UntrustedChain` in the Compose UI. */}
+## UI Rendering (`CertResultContent`)
+
+- `ValidityChip` is rendered at the top of `CertResultContent` using theme-adaptive high-contrast colors for both light and dark themes (`VALID` > 365d, `VALID` ≤ 365d countdown, `EXPIRING_SOON`, `EXPIRED`, or `Invalid` whenever `trustWarning != null`, covering both `CertExpired` and `UntrustedChain` `PartialSuccess` states).
+- `PartialSuccess` displays a theme-adaptive `WarningBanner` immediately below `ValidityChip`, followed by `ChainDepthBanner` and `CollapsibleChainSection` when `chain.size > 1`.
+- `CollapsibleChainSection` tracks expansion state reactively per chain via `remember(chain) { mutableStateMapOf(...) }`, labels intermediate entries 1-based (`[Intermediate 1]`, …) and the final entry `[Root]`, and wires each entry's SHA-256 copy icon to the shared `copyToClipboard("sha256_${cert.chainPosition}", cert.sha256Fingerprint)` callback with 2-second checkmark auto-reset.
+- All labels, metadata values, chain headers, empty DN placeholders (`(none)` / `(aucun)`), and validity ranges use EN/FR `strings.xml` resources (French expiry countdowns use `j` for *jours*).
 
 ---
 
@@ -84,8 +89,7 @@ The **HTTPS Cert** feature performs a real TLS handshake against a target host a
 
 - `app/src/test/java/io/github/mobilutils/ntp_dig_ping_more/HttpsCertRepositoryTest.kt`
 - `app/src/test/java/io/github/mobilutils/ntp_dig_ping_more/HttpsCertViewModelTest.kt`
-
-{/* TODO: Summarize test cases and mocked trust-manager coverage. */}
+- `app/src/androidTest/java/io/github/mobilutils/ntp_dig_ping_more/HttpsCertScreenUiTest.kt` — offline Compose UI coverage for chain SHA-256 copy & auto-reset, reactive collapse/expand, 1-based `[Intermediate 1]` labels, theme-adaptive `ValidityChip` states, and French localization
 
 ---
 

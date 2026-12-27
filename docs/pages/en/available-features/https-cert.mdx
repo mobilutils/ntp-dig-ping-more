@@ -31,8 +31,8 @@ Perform a real TLS handshake against any hostname and port (defaults to `google.
 4. Review the parsed details:
    - Subject / Issuer distinguished names (`CN`, `O`, `OU`, `C`) for each certificate in the chain
    - Validity period (`Not Before` / `Not After`) with days until expiry
-   - Validity status: ✅ Valid · ⚠️ Expiring Soon · ❌ Expired · ⚠️ Untrusted
-   - Serial number, SHA-256 and SHA-1 fingerprints (tap to copy)
+   - Validity status badge (`ValidityChip`) at the top of results: `Valid`, `Valid · expires in Xd`, `Expiring Soon · Xd left`, `Expired · Xd ago`, or `Invalid` when the chain has trust/expiry warnings (theme-adaptive in Light and Dark Mode)
+   - Serial number, SHA-256 and SHA-1 fingerprints (tap to copy on leaf, intermediate, and root certificates)
    - Subject Alternative Names (SANs)
    - Key algorithm, key size, signature algorithm, chain depth
 5. Tap any of the last **5 inspected hosts** in history to re-inspect or switch between variants.

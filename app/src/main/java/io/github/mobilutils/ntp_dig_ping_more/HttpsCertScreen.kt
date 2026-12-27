@@ -71,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -294,7 +295,7 @@ fun HttpsCertScreen(
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun CertResultContent(
+internal fun CertResultContent(
     info:    CertificateInfo,
     chain:   List<CertificateInfo>,
     warning: String?,
@@ -323,10 +324,13 @@ private fun CertResultContent(
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
-         // ── Warning banner (expired / untrusted) ───────────────────────
+        // ── Validity / expiry chip ─────────────────────────────────────
+        ValidityChip(info = info, trustWarning = warning)
+
+        // ── Warning banner (expired / untrusted) ───────────────────────
         if (warning != null) {
             WarningBanner(message = warning)
-         }
+        }
 
          // ── Chain depth indicator (only when chain has multiple certs) ──
         if (chain.size > 1) {
@@ -376,19 +380,28 @@ private fun CertResultContent(
             CertRow(label = stringResource(R.string.https_cert_label_algorithm), value = info.keyAlgorithm)
             if (info.keySize > 0) {
                 Spacer(Modifier.height(6.dp))
-                CertRow(label = stringResource(R.string.https_cert_label_key_size), value = "${info.keySize} bits")
+                CertRow(
+                    label = stringResource(R.string.https_cert_label_key_size),
+                    value = stringResource(R.string.https_cert_label_key_size_bits, info.keySize),
+                )
              }
          }
 
          // ── Certificate metadata ───────────────────────────────────────
         CertSection(title = stringResource(R.string.https_cert_section_cert_info), icon = Icons.Filled.Info) {
-            CertRow(label = stringResource(R.string.https_cert_label_version),             value = "X.509 v${info.version}")
+            CertRow(
+                label = stringResource(R.string.https_cert_label_version),
+                value = stringResource(R.string.https_cert_label_version_value, info.version),
+            )
             Spacer(Modifier.height(6.dp))
             CertRow(label = stringResource(R.string.https_cert_label_serial_number),       value = info.serialNumber)
             Spacer(Modifier.height(6.dp))
             CertRow(label = stringResource(R.string.https_cert_label_sig_algorithm),       value = info.signatureAlgorithm)
             Spacer(Modifier.height(6.dp))
-            CertRow(label = stringResource(R.string.https_cert_label_chain_depth),         value = "${info.chainDepth} cert(s)")
+            CertRow(
+                label = stringResource(R.string.https_cert_label_chain_depth),
+                value = stringResource(R.string.https_cert_label_chain_depth_value, info.chainDepth),
+            )
             info.resolvedIp?.let { ip ->
                 Spacer(Modifier.height(6.dp))
                 CertRow(label = stringResource(R.string.common_label_resolved_ip), value = ip)
@@ -429,7 +442,11 @@ private fun CertResultContent(
 
          // ── Additional chain certificates (intermediate / root) ─────────
         if (chain.size > 1) {
-            CollapsibleChainSection(chain = chain.drop(1), copiedKeys = copiedKeys)
+            CollapsibleChainSection(
+                chain = chain.drop(1),
+                copiedKeys = copiedKeys,
+                onCopy = ::copyToClipboard,
+            )
          }
 
          // ── Re-check button ────────────────────────────────────────────
@@ -472,7 +489,7 @@ private fun ChainDepthBanner(depth: Int) {
                 modifier            = Modifier.size(16.dp),
             )
             Text(
-                text        = "Certificate chain: $depth cert(s)",
+                text        = stringResource(R.string.https_cert_chain_depth_banner, depth),
                 style       = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
                 color       = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -487,11 +504,16 @@ private fun ChainDepthBanner(depth: Int) {
 
 @Composable
 private fun CollapsibleChainSection(
-    chain:    List<CertificateInfo>,
-    copiedKeys: MutableMap<String, Boolean>,
+    chain:      List<CertificateInfo>,
+    copiedKeys: Map<String, Boolean>,
+    onCopy:     (key: String, value: String) -> Unit,
 ) {
     // One expanded state per chain cert index (relative to drop(1))
-    val expandedStates = remember { chain.mapIndexed { i, _ -> i to true }.toMap().toMutableMap() }
+    val expandedStates = remember(chain) {
+        mutableStateMapOf<Int, Boolean>().apply {
+            chain.indices.forEach { put(it, true) }
+        }
+    }
 
     Card(
         modifier   = Modifier.fillMaxWidth(),
@@ -521,7 +543,7 @@ private fun CollapsibleChainSection(
                     )
                 }
                 Text(
-                    text        = "Certificate Chain (${chain.size} additional)",
+                    text        = stringResource(R.string.https_cert_chain_section_title, chain.size),
                     style       = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color       = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -538,7 +560,7 @@ private fun CollapsibleChainSection(
                 val isExpanded = expandedStates[idx] ?: true
                 val label = when {
                     idx == chain.size - 1 -> stringResource(R.string.https_cert_chain_label_root)
-                    else                   -> stringResource(R.string.https_cert_chain_label_intermediate, idx)
+                    else                  -> stringResource(R.string.https_cert_chain_label_intermediate, idx + 1)
                 }
 
                 CollapsibleCertEntry(
@@ -547,6 +569,7 @@ private fun CollapsibleChainSection(
                     isExpanded = isExpanded,
                     onToggle   = { expandedStates[idx] = !isExpanded },
                     copiedKeys = copiedKeys,
+                    onCopy     = onCopy,
                 )
             }
         }
@@ -559,7 +582,8 @@ private fun CollapsibleCertEntry(
     cert:       CertificateInfo,
     isExpanded: Boolean,
     onToggle:   () -> Unit,
-    copiedKeys: MutableMap<String, Boolean>,
+    copiedKeys: Map<String, Boolean>,
+    onCopy:     (key: String, value: String) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -588,35 +612,37 @@ private fun CollapsibleCertEntry(
         }
 
         AnimatedVisibility(visible = isExpanded) {
+            val noneLabel = stringResource(R.string.https_cert_dn_none)
+            val sha256Key = "sha256_${cert.chainPosition}"
             Column(modifier = Modifier.padding(top = 4.dp)) {
-                CertRow(label = "Subject", value = dnToString(cert.subject))
+                CertRow(label = stringResource(R.string.https_cert_chain_label_subject), value = dnToString(cert.subject, noneLabel))
                 Spacer(Modifier.height(4.dp))
-                CertRow(label = "Issuer",  value = dnToString(cert.issuer))
+                CertRow(label = stringResource(R.string.https_cert_chain_label_issuer), value = dnToString(cert.issuer, noneLabel))
                 Spacer(Modifier.height(4.dp))
-                CertRow(label = "Valid",     value = "${cert.notBefore} to ${cert.notAfter}")
+                CertRow(
+                    label = stringResource(R.string.https_cert_chain_label_valid),
+                    value = stringResource(R.string.https_cert_chain_validity_range, cert.notBefore, cert.notAfter),
+                )
                 Spacer(Modifier.height(4.dp))
                 CopyableRow(
-                    label    = "SHA-256",
-                    value    = cert.sha256Fingerprint,
-                    copied = copiedKeys["sha256_$cert.chainPosition"] == true,
-                    onCopy = {
-                        copiedKeys["sha256_$cert.chainPosition"] = true
-                        copiedKeys["sha256_$cert.chainPosition"] = false
-                    },
+                    label  = stringResource(R.string.https_cert_label_sha256),
+                    value  = cert.sha256Fingerprint,
+                    copied = copiedKeys[sha256Key] == true,
+                    onCopy = { onCopy(sha256Key, cert.sha256Fingerprint) },
                 )
             }
         }
     }
 }
 
-private fun dnToString(dn: DistinguishedName): String {
+private fun dnToString(dn: DistinguishedName, noneLabel: String): String {
     val parts = listOfNotNull(
         dn.cn?.let { "CN=$it" },
         dn.o?.let { ", O=$it" },
         dn.ou?.let { ", OU=$it" },
         dn.c?.let { ", C=$it" },
     )
-    return parts.joinToString("").ifEmpty { "(none)" }
+    return parts.joinToString("").ifEmpty { noneLabel }
 }
 
 // Validity chip
@@ -624,31 +650,38 @@ private fun dnToString(dn: DistinguishedName): String {
 
 @Composable
 private fun ValidityChip(info: CertificateInfo, trustWarning: String?) {
+    val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val (bgColor, contentColor, icon, label) = when {
-          // Trust issues always override to "Invalid" in red
+        // Trust issues always override to "Invalid" in red
         trustWarning != null -> Quad(
             MaterialTheme.colorScheme.errorContainer,
             MaterialTheme.colorScheme.onErrorContainer,
             Icons.Filled.Error,
-             "Invalid",
-          )
+            stringResource(R.string.https_cert_validity_invalid),
+        )
         info.validityStatus == CertValidityStatus.VALID -> Quad(
-            Color(0xFF1B5E20), Color(0xFFA5D6A7),
+            if (isDarkTheme) Color(0xFF1B5E20) else Color(0xFFE8F5E9),
+            if (isDarkTheme) Color(0xFFC8E6C9) else Color(0xFF1B5E20),
             Icons.Filled.CheckCircle,
-            if (info.daysUntilExpiry > 365) "Valid" else "Valid · expires in ${info.daysUntilExpiry}d",
-          )
+            if (info.daysUntilExpiry > 365) {
+                stringResource(R.string.https_cert_validity_valid)
+            } else {
+                stringResource(R.string.https_cert_validity_valid_expiring, info.daysUntilExpiry)
+            },
+        )
         info.validityStatus == CertValidityStatus.EXPIRING_SOON -> Quad(
-            Color(0xFFE65100), Color(0xFFFFCC80),
+            if (isDarkTheme) Color(0xFF5D2A00) else Color(0xFFFFF3E0),
+            if (isDarkTheme) Color(0xFFFFCC80) else Color(0xFFBF360C),
             Icons.Filled.Warning,
-              "Expiring Soon · ${info.daysUntilExpiry}d left",
-          )
+            stringResource(R.string.https_cert_validity_expiring_soon, info.daysUntilExpiry),
+        )
         else -> Quad(
             MaterialTheme.colorScheme.errorContainer,
             MaterialTheme.colorScheme.onErrorContainer,
             Icons.Filled.Error,
-              "Expired · ${-info.daysUntilExpiry}d ago",
-          )
-      }
+            stringResource(R.string.https_cert_validity_expired, -info.daysUntilExpiry),
+        )
+    }
 
     Surface(
         shape = RoundedCornerShape(50.dp),
@@ -681,10 +714,14 @@ private fun ValidityChip(info: CertificateInfo, trustWarning: String?) {
 
 @Composable
 private fun WarningBanner(message: String) {
+    val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val containerColor = if (isDarkTheme) Color(0xFF4A2500) else Color(0xFFFFF8E1)
+    val iconTint = if (isDarkTheme) Color(0xFFFFB74D) else Color(0xFFBF360C)
+    val textColor = if (isDarkTheme) Color(0xFFFFE0B2) else Color(0xFF4E2600)
     Card(
         modifier  = Modifier.fillMaxWidth(),
         shape     = RoundedCornerShape(12.dp),
-        colors    = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1)),
+        colors    = CardDefaults.cardColors(containerColor = containerColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Row(
@@ -694,14 +731,14 @@ private fun WarningBanner(message: String) {
             Icon(
                 imageVector        = Icons.Filled.Warning,
                 contentDescription = stringResource(R.string.https_cert_cd_warning),
-                tint               = Color(0xFFE65100),
+                tint               = iconTint,
                 modifier           = Modifier.size(20.dp),
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 text  = message,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF4E2600),
+                color = textColor,
             )
         }
     }
@@ -806,7 +843,7 @@ private fun DnRows(dn: DistinguishedName) {
     )
     if (fields.isEmpty()) {
         Text(
-            text  = "(none)",
+            text  = stringResource(R.string.https_cert_dn_none),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
         )
