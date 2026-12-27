@@ -50,7 +50,7 @@ Configure app-wide network behavior: global **Operation Timeout**, mutually excl
 | **Diagnostics & Logging** | **App logging** (default ON, rolling 2,000-entry log with secret redaction and crash capture); **Verbose debug logging** (default OFF, adds `DEBUG` traces); **Quick Log Peek** (`Smart`, `Always`, `Off`; default `Smart`); **Include system logcat in export** (default ON, `-t 500` same-PID tail); **Open App Logs** button (`Proxy Logs` are unified inside App Logs under category `PROXY`). |
 | **Bulk Actions** | **Keep screen on while running** (default OFF): prevents the device screen from sleeping while Bulk Actions is visible and executing (`FLAG_KEEP_SCREEN_ON`, no extra permission required; MDM-manageable via `bulk_actions_keep_screen_on`). |
 | **Presets** | Shortcut (**Manage presets…**) opening the central [Presets](/en/available-features/presets) screen to create, edit, import, or export saved tool configurations and environments. |
-| **General / Language** | Three-choice chip selector (**System default**, **English**, **Français**) persisted across launches, synced with Android 13+ **System Settings → App Languages** (`LocaleManager` + `localeConfig`), and applied cleanly across screens while staying in Settings. |
+| **General / Language** | Three-choice chip selector (**System default**, **English**, **Français**) persisted across launches, synced with Android 13+ **System Settings → App Languages** (`LocaleManager` + `localeConfig`), and applied cleanly across screens while staying in Settings. All supported languages are bundled in the app (including Google Play installs) so switching works regardless of the device OS language. |
 
 ## Tips & Limits
 
