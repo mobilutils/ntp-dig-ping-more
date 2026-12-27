@@ -57,8 +57,8 @@ android {
         applicationId = "io.github.mobilutils.ntp_dig_ping_more"
         minSdk = 26
         targetSdk { version = release(rootProject.extra["defaultTargetSdkVersion"] as Int) }
-        versionCode = 88
-        versionName = "4.1"
+        versionCode = 89
+        versionName = "4.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val captureScreenshots = project.findProperty("android.testInstrumentationRunnerArguments.captureScreenshots")
@@ -108,6 +108,16 @@ android {
             excludes += "META-INF/services/sun.net.spi.nameservice.NameServiceDescriptor"
         }
     }
+
+    bundle {
+        language {
+            // Keep all app locales (values/, values-fr/) in the base APK split so the in-app
+            // language selector and MDM app_language work on Google Play AAB installs without
+            // Play Core dynamic delivery.
+            enableSplit = false
+        }
+    }
+
     buildToolsVersion = "36.0.0"
 }
 
