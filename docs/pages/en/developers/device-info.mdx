@@ -21,7 +21,7 @@ The **Device Info** feature collects read-only device identity, OS/hardware spec
 - `app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/deviceinfo/DeviceInfoModels.kt`
 - `app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/deviceinfo/DeviceInfoViewModel.kt`
 - `app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/deviceinfo/DeviceInfoScreen.kt`
-- Tests: `app/src/test/java/io/github/mobilutils/ntp_dig_ping_more/deviceinfo/DeviceInfoViewModelTest.kt`
+- Tests: `app/src/test/java/io/github/mobilutils/ntp_dig_ping_more/deviceinfo/DeviceInfoViewModelTest.kt`, `app/src/test/java/io/github/mobilutils/ntp_dig_ping_more/deviceinfo/SystemInfoRepositoryTest.kt`, `app/src/androidTest/java/io/github/mobilutils/ntp_dig_ping_more/DeviceInfoLocalizationUiTest.kt`
 
 ---
 
@@ -43,6 +43,7 @@ The **Device Info** feature collects read-only device identity, OS/hardware spec
 4. In headless batches, `executeDeviceInfo()` calls `SystemInfoRepository(context).getDeviceInfo()` directly without requesting UI permissions (and emits `App DNS Override` when a bulk or App Settings custom DNS server is active; `--dns-server` on `device-info` itself fails fast).
 5. `DeviceInfoScreen` observes `SettingsRepository.effectiveDnsServerFlow` and conditionally renders the read-only **App DNS Override** row right below OS **DNS Servers** whenever Custom DNS is enabled and valid.
 6. `DeviceInfoScreen` uses the root `Scaffold`'s `LocalAppSnackbarHostState` (no nested `Scaffold` / duplicate `TopAppBar`).
+7. `SystemInfoRepository` returns canonical English constants for screen-off fallback, battery health, MDM status, active network type, and unknown fallbacks so Bulk Actions `executeDeviceInfo()` output stays consistently English. `DeviceInfoScreen` maps those canonical values to localized `@StringRes` resources via `stringResource(...)` (ensuring API 26–32 in-app locale overrides work), and marks rows explicitly via `InfoItem.isComment` / `InfoItem.isMonospace` rather than matching English text.
 
 {/* TODO: Document periodic refresh interval. */}
 
@@ -75,6 +76,8 @@ The **Device Info** feature collects read-only device identity, OS/hardware spec
 ## Tests
 
 - `app/src/test/java/io/github/mobilutils/ntp_dig_ping_more/deviceinfo/DeviceInfoViewModelTest.kt`
+- `app/src/test/java/io/github/mobilutils/ntp_dig_ping_more/deviceinfo/SystemInfoRepositoryTest.kt`
+- `app/src/androidTest/java/io/github/mobilutils/ntp_dig_ping_more/DeviceInfoLocalizationUiTest.kt`
 
 {/* TODO: Document unit tests covering permission denied/granted states and periodic timer lifecycle. */}
 

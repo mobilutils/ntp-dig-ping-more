@@ -410,6 +410,25 @@
     <string name="device_info_mdm_managed_badge">L\'app est gérée</string>
     <string name="device_info_mdm_managed_default">Géré (restrictions actives)</string>
     <string name="device_info_mdm_not_managed">Non géré</string>
+    <!-- Device info localized values & fallbacks -->
+    <string name="device_info_value_unknown">Inconnu</string>
+    <string name="device_info_value_unknown_device">Appareil inconnu</string>
+    <string name="device_info_not_exposed_by_os">Non exposé par l\'OS</string>
+    <string name="device_info_battery_health_good">Bonne</string>
+    <string name="device_info_battery_health_overheat">Surchauffe</string>
+    <string name="device_info_battery_health_dead">Hors service</string>
+    <string name="device_info_battery_health_over_voltage">Surtension</string>
+    <string name="device_info_battery_health_unspecified_failure">Défaillance non spécifiée</string>
+    <string name="device_info_battery_health_cold">Froide</string>
+    <string name="device_info_battery_health_unknown">Inconnue</string>
+    <string name="device_info_network_none">Aucun</string>
+    <string name="device_info_network_cellular">Cellulaire</string>
+    <string name="device_info_mdm_device_owner">Propriétaire de l\'appareil (cette app)</string>
+    <string name="device_info_mdm_profile_owner">Propriétaire du profil (cette app)</string>
+    <string name="device_info_summary_total">Total : %1$s</string>
+    <string name="device_info_summary_available">Disponible : %1$s</string>
+    <string name="device_info_summary_used_ram">Utilisée : %1$s</string>
+    <string name="device_info_summary_used_storage">Utilisé : %1$s</string>
 
     <!-- ══════════════════════════════════════════════════════════════ -->
     <!-- More Tools screen                                              -->

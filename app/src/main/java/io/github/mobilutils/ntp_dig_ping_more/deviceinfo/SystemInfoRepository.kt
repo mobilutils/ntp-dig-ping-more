@@ -27,6 +27,7 @@ import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import androidx.annotation.RequiresApi
 import androidx.annotation.RequiresPermission
+import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
 import io.github.mobilutils.ntp_dig_ping_more.R
 import io.github.mobilutils.ntp_dig_ping_more.deviceinfo.DeviceInfo
@@ -150,7 +151,7 @@ class SystemInfoRepository(
         return try {
             "${Build.MANUFACTURER} ${Build.MODEL}"
         } catch (e: Exception) {
-            "Unknown Device"
+            VALUE_UNKNOWN_DEVICE
         }
     }
 
@@ -318,7 +319,7 @@ class SystemInfoRepository(
             val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
             formatter.format(Date())
         } catch (e: Exception) {
-            "Unknown"
+            VALUE_UNKNOWN
         }
     }
 
@@ -611,7 +612,7 @@ class SystemInfoRepository(
             val elapsedMillis = SystemClock.elapsedRealtime()
             formatDuration(elapsedMillis)
         } catch (e: Exception) {
-            "Unknown"
+            VALUE_UNKNOWN
         }
     }
 
@@ -626,7 +627,7 @@ class SystemInfoRepository(
         // There is no public API to get "time since last screen-off" without a persistent
         // service tracking SCREEN_ON/SCREEN_OFF broadcasts.
         // Per spec: show "Not exposed by OS" if not reliably gatherable.
-        return "Not exposed by OS"
+        return TIME_SINCE_SCREEN_OFF_NOT_EXPOSED
     }
 
     /**
@@ -643,13 +644,13 @@ class SystemInfoRepository(
             val isDeviceOwner  = devicePolicyManager.isDeviceOwnerApp(context.packageName)
             val isProfileOwner = devicePolicyManager.isProfileOwnerApp(context.packageName)
             when {
-                isDeviceOwner   -> "Device Owner (this app)"
-                isProfileOwner  -> "Profile Owner (this app)"
-                hasRestrictions -> "Managed (restrictions active)"
-                else            -> "Not managed"
+                isDeviceOwner   -> MDM_DEVICE_OWNER
+                isProfileOwner  -> MDM_PROFILE_OWNER
+                hasRestrictions -> MDM_MANAGED_RESTRICTIONS
+                else            -> MDM_NOT_MANAGED
             }
         } catch (e: Exception) {
-            "Not managed"
+            MDM_NOT_MANAGED
         }
     }
 
@@ -726,13 +727,13 @@ class SystemInfoRepository(
             }
             batteryStatus?.getIntExtra(BatteryManager.EXTRA_HEALTH, -1)?.let { health ->
                 when (health) {
-                    BatteryManager.BATTERY_HEALTH_GOOD -> "Good"
-                    BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Overheat"
-                    BatteryManager.BATTERY_HEALTH_DEAD -> "Dead"
-                    BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Over Voltage"
-                    BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> "Unspecified Failure"
-                    BatteryManager.BATTERY_HEALTH_COLD -> "Cold"
-                    else -> "Unknown"
+                    BatteryManager.BATTERY_HEALTH_GOOD -> BATTERY_HEALTH_GOOD
+                    BatteryManager.BATTERY_HEALTH_OVERHEAT -> BATTERY_HEALTH_OVERHEAT
+                    BatteryManager.BATTERY_HEALTH_DEAD -> BATTERY_HEALTH_DEAD
+                    BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> BATTERY_HEALTH_OVER_VOLTAGE
+                    BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> BATTERY_HEALTH_UNSPECIFIED_FAILURE
+                    BatteryManager.BATTERY_HEALTH_COLD -> BATTERY_HEALTH_COLD
+                    else -> VALUE_UNKNOWN
                 }
             }
         } catch (e: Exception) {
@@ -850,14 +851,14 @@ class SystemInfoRepository(
             val network = connectivityManager.activeNetwork
             val caps = connectivityManager.getNetworkCapabilities(network)
             when {
-                caps == null -> "None"
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Cellular"
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) -> "Bluetooth"
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_LOWPAN) -> "LoWPAN"
-                else -> "Unknown"
+                caps == null -> NETWORK_NONE
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> NETWORK_WIFI
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> NETWORK_CELLULAR
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> NETWORK_ETHERNET
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> NETWORK_VPN
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) -> NETWORK_BLUETOOTH
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_LOWPAN) -> NETWORK_LOWPAN
+                else -> VALUE_UNKNOWN
             }
         } catch (e: Exception) {
             null
@@ -892,7 +893,7 @@ class SystemInfoRepository(
      * E.g., "128.0 GB", "4.0 MB"
      */
     private fun formatBytes(bytes: Long): String {
-        if (bytes < 0) return "Unknown"
+        if (bytes < 0) return VALUE_UNKNOWN
         val units = arrayOf("B", "KB", "MB", "GB", "TB")
         var value = bytes.toDouble()
         var unitIndex = 0
@@ -904,6 +905,84 @@ class SystemInfoRepository(
     }
 
     companion object {
+        internal const val VALUE_UNKNOWN = "Unknown"
+        internal const val VALUE_UNKNOWN_DEVICE = "Unknown Device"
+        internal const val TIME_SINCE_SCREEN_OFF_NOT_EXPOSED = "Not exposed by OS"
+
+        internal const val MDM_DEVICE_OWNER = "Device Owner (this app)"
+        internal const val MDM_PROFILE_OWNER = "Profile Owner (this app)"
+        internal const val MDM_MANAGED_RESTRICTIONS = "Managed (restrictions active)"
+        internal const val MDM_NOT_MANAGED = "Not managed"
+
+        internal const val BATTERY_HEALTH_GOOD = "Good"
+        internal const val BATTERY_HEALTH_OVERHEAT = "Overheat"
+        internal const val BATTERY_HEALTH_DEAD = "Dead"
+        internal const val BATTERY_HEALTH_OVER_VOLTAGE = "Over Voltage"
+        internal const val BATTERY_HEALTH_UNSPECIFIED_FAILURE = "Unspecified Failure"
+        internal const val BATTERY_HEALTH_COLD = "Cold"
+
+        internal const val NETWORK_NONE = "None"
+        internal const val NETWORK_WIFI = "Wi-Fi"
+        internal const val NETWORK_CELLULAR = "Cellular"
+        internal const val NETWORK_ETHERNET = "Ethernet"
+        internal const val NETWORK_VPN = "VPN"
+        internal const val NETWORK_BLUETOOTH = "Bluetooth"
+        internal const val NETWORK_LOWPAN = "LoWPAN"
+
+        /** Maps canonical fallback strings to localized string resources for UI display. */
+        @StringRes
+        internal fun unknownFallbackLabelRes(raw: String): Int? = when (raw) {
+            VALUE_UNKNOWN -> R.string.device_info_value_unknown
+            VALUE_UNKNOWN_DEVICE -> R.string.device_info_value_unknown_device
+            else -> null
+        }
+
+        /** Maps canonical screen-off fallback strings to localized string resources for UI display. */
+        @StringRes
+        internal fun timeSinceScreenOffLabelRes(raw: String): Int? = when (raw) {
+            TIME_SINCE_SCREEN_OFF_NOT_EXPOSED -> R.string.device_info_not_exposed_by_os
+            else -> null
+        }
+
+        /** Maps canonical battery health strings to localized string resources for UI display. */
+        @StringRes
+        internal fun batteryHealthLabelRes(raw: String): Int? = when (raw) {
+            BATTERY_HEALTH_GOOD -> R.string.device_info_battery_health_good
+            BATTERY_HEALTH_OVERHEAT -> R.string.device_info_battery_health_overheat
+            BATTERY_HEALTH_DEAD -> R.string.device_info_battery_health_dead
+            BATTERY_HEALTH_OVER_VOLTAGE -> R.string.device_info_battery_health_over_voltage
+            BATTERY_HEALTH_UNSPECIFIED_FAILURE -> R.string.device_info_battery_health_unspecified_failure
+            BATTERY_HEALTH_COLD -> R.string.device_info_battery_health_cold
+            VALUE_UNKNOWN -> R.string.device_info_battery_health_unknown
+            else -> null
+        }
+
+        /** Maps canonical MDM status strings to localized string resources for UI display. */
+        @StringRes
+        internal fun mdmStatusLabelRes(raw: String): Int? = when (raw) {
+            MDM_DEVICE_OWNER -> R.string.device_info_mdm_device_owner
+            MDM_PROFILE_OWNER -> R.string.device_info_mdm_profile_owner
+            MDM_MANAGED_RESTRICTIONS -> R.string.device_info_mdm_managed_default
+            MDM_NOT_MANAGED -> R.string.device_info_mdm_not_managed
+            else -> null
+        }
+
+        /** Maps canonical active network type strings to localized string resources for UI display. */
+        @StringRes
+        internal fun activeNetworkTypeLabelRes(raw: String): Int? = when (raw) {
+            NETWORK_NONE -> R.string.device_info_network_none
+            NETWORK_CELLULAR -> R.string.device_info_network_cellular
+            VALUE_UNKNOWN -> R.string.device_info_value_unknown
+            else -> null
+        }
+
+        /** Returns whether [raw] represents the "Not exposed by OS" screen-off comment. */
+        internal fun isNotExposedByOsValue(
+            raw: String?,
+            localizedNotExposed: String,
+        ): Boolean = raw == TIME_SINCE_SCREEN_OFF_NOT_EXPOSED ||
+            (localizedNotExposed.isNotEmpty() && raw == localizedNotExposed)
+
         /**
          * Evaluates Private DNS status for the given Android API level without
          * invoking API 28+ or API 29+ accessors on older releases.
