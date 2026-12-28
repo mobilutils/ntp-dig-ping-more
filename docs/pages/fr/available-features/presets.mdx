@@ -18,6 +18,7 @@ Les préréglages permettent d’enregistrer vos cibles et options de diagnostic
 - **Touchez une puce** pour remplir le formulaire (aucune requête réseau n’est lancée automatiquement). Touchez à nouveau la puce active non modifiée pour la désélectionner tout en conservant les valeurs saisies.
 - **Touchez ★** à côté du bouton d’exécution pour enregistrer le formulaire actuel, ou accéder aux actions rapides (*Mettre à jour*, *Enregistrer en tant que…*, *Modifier*, *Réinitialiser*, *Désélectionner*).
 - **Forçage IPv6 par préréglage :** Chaque outil (hors DIG) permet de fixer un préréglage en IPv6, IPv4 ou *Suivre le paramètre global* sans modifier les Paramètres globaux.
+- **Chiffrement au repos des en-têtes cURL sensibles :** Les valeurs d'en-têtes HTTP sensibles (`Authorization`, `Cookie`, `X-Api-Key`, jetons, secrets) enregistrées dans vos préréglages cURL personnels sont chiffrées au repos sur l'appareil via Android Keystore (`AES-256-GCM`), tandis que les en-têtes non sensibles restent lisibles.
 
 ---
 

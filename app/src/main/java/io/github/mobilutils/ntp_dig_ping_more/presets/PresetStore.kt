@@ -3,6 +3,7 @@ package io.github.mobilutils.ntp_dig_ping_more.presets
 import android.content.Context
 import io.github.mobilutils.ntp_dig_ping_more.DigRecordType
 import io.github.mobilutils.ntp_dig_ping_more.PortScannerProtocol
+import io.github.mobilutils.ntp_dig_ping_more.SensitiveHeaderHelper
 import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import org.json.JSONArray
@@ -23,15 +24,31 @@ data class PersonalPresetBundle(
  * Persists user-owned ([PresetSource.LOCAL] and [PresetSource.IMPORTED]) presets and environments
  * as versioned JSON inside app-private `filesDir/presets/personal.json`.
  *
+ * Sensitive HTTP header values in cURL presets (`Authorization`, `Cookie`, `X-Api-Key`, tokens,
+ * secrets, etc.) are encrypted at rest via [PresetHeaderCipher] (`AES-256-GCM` backed by
+ * `AndroidKeyStore` on Android, with AAD bound to `presetId + headerName`) and transparently
+ * migrated from any legacy plaintext JSON files (including `.bak`).
+ *
  * Uses temp-file + sync + `.bak` backup + atomic move so partial writes never corrupt
  * saved presets, and falls back to `.bak` automatically if the main file is corrupt.
  */
 class PresetStore(
     internal val file: File,
+    private val headerCipher: PresetHeaderCipher = PresetHeaderCipher.default(),
     private val atomicWriter: (tempFile: File, targetFile: File, content: String) -> Unit = ::defaultWriteAtomically,
 ) {
+    constructor(
+        file: File,
+        atomicWriter: (tempFile: File, targetFile: File, content: String) -> Unit,
+    ) : this(
+        file = file,
+        headerCipher = PresetHeaderCipher.default(),
+        atomicWriter = atomicWriter,
+    )
+
     constructor(context: Context) : this(
         file = File(File(context.applicationContext.filesDir, "presets"), "personal.json"),
+        headerCipher = PresetHeaderCipher.default(),
     )
 
     internal val backupFile: File
@@ -40,12 +57,20 @@ class PresetStore(
     internal val tempFile: File
         get() = File(file.parentFile, "${file.name}.tmp")
 
+    private val backupTempFile: File
+        get() = File(file.parentFile, "${file.name}.bak.tmp")
+
     fun load(): List<Preset> = loadBundle().presets
 
     fun loadBundle(): PersonalPresetBundle {
         if (file.exists()) {
             try {
-                return parsePersonalBundleJson(file.readText(Charsets.UTF_8))
+                val parsed = parsePersonalBundleJsonInternal(file.readText(Charsets.UTF_8), headerCipher)
+                if (parsed.hadPlaintextSensitiveHeaders) {
+                    migrateFileToEncrypted(file, tempFile, parsed.bundle)
+                }
+                migrateBackupFileIfNeeded()
+                return parsed.bundle
             } catch (e: Exception) {
                 AppLogger.w(
                     LogCategory.APP,
@@ -55,7 +80,11 @@ class PresetStore(
         }
         if (backupFile.exists()) {
             try {
-                return parsePersonalBundleJson(backupFile.readText(Charsets.UTF_8))
+                val parsed = parsePersonalBundleJsonInternal(backupFile.readText(Charsets.UTF_8), headerCipher)
+                if (parsed.hadPlaintextSensitiveHeaders) {
+                    migrateFileToEncrypted(backupFile, backupTempFile, parsed.bundle)
+                }
+                return parsed.bundle
             } catch (e: Exception) {
                 AppLogger.w(
                     LogCategory.APP,
@@ -79,12 +108,31 @@ class PresetStore(
         val personalPresets = presets.filter { it.source == PresetSource.LOCAL || it.source == PresetSource.IMPORTED }
         val personalEnvs = environments.filter { it.source == PresetSource.LOCAL || it.source == PresetSource.IMPORTED }
         val personalWorkflows = workflows.filter { it.source == PresetSource.LOCAL || it.source == PresetSource.IMPORTED }
-        val json = serializePersonalJson(personalPresets, personalEnvs, personalWorkflows)
+        val json = serializePersonalJson(
+            presets = personalPresets,
+            environments = personalEnvs,
+            workflows = personalWorkflows,
+            headerCipher = headerCipher,
+        )
         file.parentFile?.mkdirs()
 
         if (file.exists()) {
             try {
-                file.copyTo(backupFile, overwrite = true)
+                val existingRaw = file.readText(Charsets.UTF_8)
+                val existingParsed = runCatching {
+                    parsePersonalBundleJsonInternal(existingRaw, headerCipher)
+                }.getOrNull()
+                if (existingParsed != null && existingParsed.hadPlaintextSensitiveHeaders) {
+                    val encryptedExisting = serializePersonalJson(
+                        presets = existingParsed.bundle.presets,
+                        environments = existingParsed.bundle.environments,
+                        workflows = existingParsed.bundle.workflows,
+                        headerCipher = headerCipher,
+                    )
+                    atomicWriter(backupTempFile, backupFile, encryptedExisting)
+                } else {
+                    file.copyTo(backupFile, overwrite = true)
+                }
             } catch (e: Exception) {
                 AppLogger.w(LogCategory.APP, "Failed to refresh preset backup: ${e.message}")
             }
@@ -101,16 +149,55 @@ class PresetStore(
             return loadBundle()
         }
         val content = backupFile.readText(Charsets.UTF_8)
-        val restored = parsePersonalBundleJson(content)
+        val parsed = parsePersonalBundleJsonInternal(content, headerCipher)
         file.parentFile?.mkdirs()
-        atomicWriter(tempFile, file, content)
-        return restored
+        if (parsed.hadPlaintextSensitiveHeaders) {
+            val encryptedContent = serializePersonalJson(
+                presets = parsed.bundle.presets,
+                environments = parsed.bundle.environments,
+                workflows = parsed.bundle.workflows,
+                headerCipher = headerCipher,
+            )
+            runCatching { atomicWriter(backupTempFile, backupFile, encryptedContent) }
+            atomicWriter(tempFile, file, encryptedContent)
+        } else {
+            atomicWriter(tempFile, file, content)
+        }
+        return parsed.bundle
     }
 
     fun clearToEmpty() {
         runCatching { if (file.exists()) file.delete() }
         runCatching { if (backupFile.exists()) backupFile.delete() }
         runCatching { if (tempFile.exists()) tempFile.delete() }
+        runCatching { if (backupTempFile.exists()) backupTempFile.delete() }
+    }
+
+    private fun migrateFileToEncrypted(target: File, stagingTemp: File, bundle: PersonalPresetBundle) {
+        try {
+            target.parentFile?.mkdirs()
+            val encryptedJson = serializePersonalJson(
+                presets = bundle.presets,
+                environments = bundle.environments,
+                workflows = bundle.workflows,
+                headerCipher = headerCipher,
+            )
+            atomicWriter(stagingTemp, target, encryptedJson)
+        } catch (e: Exception) {
+            AppLogger.w(LogCategory.APP, "Failed to migrate ${target.name} to encrypted headers: ${e.message}")
+        }
+    }
+
+    private fun migrateBackupFileIfNeeded() {
+        if (!backupFile.exists()) return
+        try {
+            val bakParsed = parsePersonalBundleJsonInternal(backupFile.readText(Charsets.UTF_8), headerCipher)
+            if (bakParsed.hadPlaintextSensitiveHeaders) {
+                migrateFileToEncrypted(backupFile, backupTempFile, bakParsed.bundle)
+            }
+        } catch (_: Exception) {
+            // Leave corrupt backup untouched unless fallback recovery is explicitly invoked.
+        }
     }
 
     companion object {
@@ -138,10 +225,16 @@ class PresetStore(
             }
         }
 
+        private data class ParsedPersonalBundle(
+            val bundle: PersonalPresetBundle,
+            val hadPlaintextSensitiveHeaders: Boolean,
+        )
+
         internal fun serializePersonalJson(
             presets: List<Preset>,
             environments: List<PresetEnvironment> = emptyList(),
             workflows: List<PresetWorkflow> = emptyList(),
+            headerCipher: PresetHeaderCipher = PresetHeaderCipher.default(),
         ): String {
             val presetsObj = JSONObject()
             PresetFeature.entries.forEach { feature ->
@@ -149,7 +242,7 @@ class PresetStore(
                 if (list.isNotEmpty()) {
                     val arr = JSONArray()
                     list.forEach { preset ->
-                        arr.put(serializePreset(preset))
+                        arr.put(serializePreset(preset, headerCipher))
                     }
                     presetsObj.put(feature.canonicalKey, arr)
                 }
@@ -225,7 +318,10 @@ class PresetStore(
             if (env.updatedAt != null) put("updatedAt", env.updatedAt)
         }
 
-        private fun serializePreset(preset: Preset): JSONObject = JSONObject().apply {
+        private fun serializePreset(
+            preset: Preset,
+            headerCipher: PresetHeaderCipher,
+        ): JSONObject = JSONObject().apply {
             put("id", preset.id)
             put("name", preset.name)
             // Internal storage marker distinguishing LOCAL vs IMPORTED (shared export strips source).
@@ -279,7 +375,14 @@ class PresetStore(
                     if (cfg.headers.isNotEmpty()) {
                         val headersArr = JSONArray()
                         cfg.headers.forEach { (name, value) ->
-                            headersArr.put(JSONObject().put("name", name).put("value", value))
+                            val headerObj = JSONObject().put("name", name)
+                            if (value.isNotEmpty() && SensitiveHeaderHelper.isSensitiveHeaderName(name)) {
+                                val aad = PresetHeaderCipher.buildHeaderAad(preset.id, name)
+                                headerObj.put("encryptedValue", headerCipher.encrypt(value, aad))
+                            } else {
+                                headerObj.put("value", value)
+                            }
+                            headersArr.put(headerObj)
                         }
                         put("headers", headersArr)
                     }
@@ -288,15 +391,28 @@ class PresetStore(
             }
         }
 
-        internal fun parsePersonalJson(raw: String): List<Preset> =
-            parsePersonalBundleJson(raw).presets
+        internal fun parsePersonalJson(
+            raw: String,
+            headerCipher: PresetHeaderCipher = PresetHeaderCipher.default(),
+        ): List<Preset> =
+            parsePersonalBundleJson(raw, headerCipher).presets
 
-        internal fun parsePersonalBundleJson(raw: String): PersonalPresetBundle {
+        internal fun parsePersonalBundleJson(
+            raw: String,
+            headerCipher: PresetHeaderCipher = PresetHeaderCipher.default(),
+        ): PersonalPresetBundle =
+            parsePersonalBundleJsonInternal(raw, headerCipher).bundle
+
+        private fun parsePersonalBundleJsonInternal(
+            raw: String,
+            headerCipher: PresetHeaderCipher,
+        ): ParsedPersonalBundle {
             val root = JSONObject(raw)
             val version = root.optInt("schemaVersion", -1)
             require(version in 1..SCHEMA_VERSION) {
                 "Unsupported personal presets schemaVersion: $version"
             }
+            var hadPlaintextSensitiveHeaders = false
             val presets = mutableListOf<Preset>()
             val presetsObj = root.optJSONObject("presets")
             if (presetsObj != null) {
@@ -307,7 +423,12 @@ class PresetStore(
                     val arr = presetsObj.optJSONArray(featureKey) ?: continue
                     for (i in 0 until arr.length()) {
                         val item = arr.optJSONObject(i) ?: continue
-                        parsePreset(feature, item)?.let { preset ->
+                        parsePreset(
+                            feature = feature,
+                            obj = item,
+                            headerCipher = headerCipher,
+                            onPlaintextSensitiveHeader = { hadPlaintextSensitiveHeaders = true },
+                        )?.let { preset ->
                             PresetValidator.validate(preset).getOrNull()?.let { presets.add(it) }
                         }
                     }
@@ -333,7 +454,10 @@ class PresetStore(
                     }
                 }
             }
-            return PersonalPresetBundle(presets = presets, environments = environments, workflows = workflows)
+            return ParsedPersonalBundle(
+                bundle = PersonalPresetBundle(presets = presets, environments = environments, workflows = workflows),
+                hadPlaintextSensitiveHeaders = hadPlaintextSensitiveHeaders,
+            )
         }
 
         private fun parseWorkflow(obj: JSONObject): PresetWorkflow? {
@@ -445,7 +569,12 @@ class PresetStore(
             )
         }
 
-        private fun parsePreset(feature: PresetFeature, obj: JSONObject): Preset? {
+        private fun parsePreset(
+            feature: PresetFeature,
+            obj: JSONObject,
+            headerCipher: PresetHeaderCipher,
+            onPlaintextSensitiveHeader: () -> Unit,
+        ): Preset? {
             val id = obj.optString("id", "").trim()
             val name = obj.optString("name", "").trim()
             if (id.isEmpty() || name.isEmpty()) return null
@@ -539,14 +668,37 @@ class PresetStore(
                             for (i in 0 until headersArr.length()) {
                                 val entry = headersArr.optJSONObject(i) ?: continue
                                 val hName = entry.optString("name", "").trim()
-                                val hVal = entry.optString("value", "").trim()
-                                if (hName.isNotEmpty()) add(hName to hVal)
+                                if (hName.isEmpty()) continue
+                                if (entry.has("encryptedValue") && !entry.isNull("encryptedValue")) {
+                                    val encVal = entry.optString("encryptedValue", "").trim()
+                                    val decrypted = runCatching {
+                                        headerCipher.decrypt(encVal, PresetHeaderCipher.buildHeaderAad(id, hName))
+                                    }.onFailure { err ->
+                                        AppLogger.w(
+                                            LogCategory.APP,
+                                            "Failed to decrypt sensitive header '$hName' in preset '$id': ${err.javaClass.simpleName}",
+                                        )
+                                    }.getOrDefault("")
+                                    add(hName to decrypted.trim())
+                                } else {
+                                    val hVal = entry.optString("value", "").trim()
+                                    if (hVal.isNotEmpty() && SensitiveHeaderHelper.isSensitiveHeaderName(hName)) {
+                                        onPlaintextSensitiveHeader()
+                                    }
+                                    add(hName to hVal)
+                                }
                             }
                         } else if (headersObj != null) {
                             val hKeys = headersObj.keys()
                             while (hKeys.hasNext()) {
                                 val hName = hKeys.next().trim()
-                                if (hName.isNotEmpty()) add(hName to headersObj.optString(hName, "").trim())
+                                if (hName.isNotEmpty()) {
+                                    val hVal = headersObj.optString(hName, "").trim()
+                                    if (hVal.isNotEmpty() && SensitiveHeaderHelper.isSensitiveHeaderName(hName)) {
+                                        onPlaintextSensitiveHeader()
+                                    }
+                                    add(hName to hVal)
+                                }
                             }
                         }
                     }

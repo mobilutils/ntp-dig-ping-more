@@ -6,7 +6,7 @@ description: Privacy Policy for NTP DIG PING MORE — compliant with GDPR, CCPA,
 # Privacy Policy
 
 **Effective Date:** June 2, 2026
-**Last Updated:** June 2, 2026
+**Last Updated:** December 28, 2026
 
 This Privacy Policy explains how **mobilutils** ("we," "us," or "our") collects, uses, processes, and protects information in relation to the **NTP DIG PING MORE** mobile application (the "App" or "Application") for Android, distributed via Google Play.
 
@@ -36,7 +36,9 @@ Please read this Privacy Policy carefully to understand our practices regarding 
 - **LAN Scanner** — Discover devices on your local subnet
 - **Google Time Sync** — Synchronize with Google's time servers
 - **HTTPS Certificate Inspector** — Examine TLS certificate details
+- **Curl (HTTP/1.1 & HTTPS Diagnostics)** — Inspect HTTP status codes, headers, redirects, DNS overrides, and response timing
 - **Device Info** — Display device identity, network state, and hardware details
+- **Presets, Environments & Workflows** — Save reusable diagnostic configurations locally (and apply enterprise MDM managed configurations when deployed by an organization)
 - **Bulk Actions** — Execute batch diagnostic commands from JSON configurations
 
 The App is built to operate **exclusively on your device**. It does not send your data to any of our servers or third-party analytics platforms. All diagnostic results are processed in real-time and displayed locally.
@@ -53,7 +55,7 @@ When you run diagnostic tests, the following parameters are **processed locally*
 
 | Data Type | Description | Where Used |
 |---|---|---|
-| **Target Hostnames / IP Addresses** | The hostnames or IP addresses you enter to ping, scan, resolve, or query (e.g., `google.com`, `192.168.1.1`) | All diagnostic screens (NTP Check, DIG Test, Ping, Traceroute, Port Scan, HTTPS Cert) |
+| **Target Hostnames / IP Addresses** | The hostnames or IP addresses you enter to ping, scan, resolve, or query (e.g., `google.com`, `192.168.1.1`) | All diagnostic screens (NTP Check, DIG Test, Ping, Traceroute, Port Scan, HTTPS Cert, Curl) |
 | **Wi-Fi SSID** | The name (SSID) of the Wi-Fi network you are connected to (best-effort on Android 9 and below via `ACCESS_WIFI_STATE`; restricted on Android 10+ since no location permissions are requested) | Device Info screen |
 | **Wi-Fi Signal Strength (RSSI)** | Technical details of your current Wi-Fi connection including signal strength, frequency band, and link speed | Device Info screen |
 | **Network Latency / RTT** | Ping times, round-trip delay, NTP clock offset, DNS response payloads, TTL values | All diagnostic screens |
@@ -92,18 +94,20 @@ Under **Google Play's Developer Program Policies** and **Android's permission mo
 
 ### C. Local Data Storage (On-Device Only)
 
-The App stores a limited amount of data **locally on your device** using Android's **Preferences DataStore** (sandboxed, private app storage). This data is never transmitted to us or any third party:
+The App stores a limited amount of data **locally on your device** using Android's **Preferences DataStore** and app-private internal files (sandboxed, private app storage). Android Auto Backup and device-to-device data extraction are disabled (`android:allowBackup="false"` with explicit cloud-backup and device-transfer exclusion rules), so this data is never uploaded to cloud backup services or transmitted to us or any third party:
 
 | Data Type | Storage Mechanism | Retention | Examples |
 |---|---|---|---|
-| **Diagnostic Query History** | Preferences DataStore (per-screen) | Up to 5–10 most recent entries per tool; persists until manually cleared or app is uninstalled | Last NTP servers queried, last DNS FQDNs, last ping targets, last port scan ranges |
+| **Diagnostic Query History** | Preferences DataStore (per-screen) | Up to 5–10 most recent entries per tool; persists until manually cleared or app is uninstalled | Last NTP servers queried, last DNS FQDNs, last ping targets, last port scan ranges, last 5 Curl runs (sensitive HTTP header values masked as `••••••`) |
+| **Saved Presets, Environments & Workflows** | App private file (`filesDir/presets/personal.json` & `.bak`) + selection keys in Preferences DataStore | Persists until manually edited/deleted, app data is cleared, or app is uninstalled | User-created and imported diagnostic presets across tools; sensitive HTTP header values in Curl presets are encrypted at rest via Android Keystore (`AES-256-GCM`) |
 | **Settings & Configuration** | Preferences DataStore (global) | Persists until manually reset or app is uninstalled | Operation timeout value, IPv6/IPv4 DNS toggles, Custom DNS state/server/last test, Proxy PAC state/URL, App logging toggles, Quick-Peek mode, logcat-in-export toggle |
-| **In-App Diagnostic Logs** | App private file (`filesDir/app-logs.log`) | Rolling cap of 2,000 most recent entries (~8 KB/entry detail cap); deleted on **Clear** or app uninstall | Structured diagnostic events (`NTP`, `DNS`, `HTTPS_CERT`, `CURL`, `PROXY`, `MDM`, uncaught crash stacktraces); sensitive headers/tokens automatically redacted |
-| **Bulk Actions Configs** | Device shared storage (user-saved location) | Until you manually delete the JSON config files | JSON files containing diagnostic command batches for Bulk Actions feature |
+| **In-App Diagnostic Logs** | App private files (`filesDir/app-logs.log`, `filesDir/proxypac-logs.txt`) | Rolling cap of 2,000 most recent entries (~8 KB/entry detail cap); deleted on **Clear** or app uninstall | Structured diagnostic events (`NTP`, `DNS`, `HTTPS_CERT`, `CURL`, `PROXY`, `MDM`, uncaught crash stacktraces); sensitive headers/tokens automatically redacted |
+| **Bulk Actions Configs & Reports** | Device shared storage (user-saved location) or app private fallback (`filesDir/BulkActions/`) | Until you manually delete the files or uninstall the app | JSON files containing diagnostic command batches and exported plain-text/CSV Bulk Actions reports |
 
 **Storage Format Details:**
-- Query history entries are stored as pipe-delimited strings (e.g., `timestamp|server|port|success`) or JSON objects (for LAN Scanner) within DataStore preference keys.
-- In-app diagnostic logs are stored purely on-device (`filesDir/app-logs.log`) with automatic redaction of `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, `X-Auth-Token`, and inline credentials. Optional export (Share via `FileProvider` temporary cache file or Save via Android SAF) happens **only when explicitly triggered by the user**, and optional process `logcat` inclusion captures only the app's own PID.
+- Query history entries are stored as pipe-delimited strings (e.g., `timestamp|server|port|success`) or JSON objects (for LAN Scanner and Curl) within DataStore preference keys. Sensitive HTTP header values in Curl history (`Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, tokens, secrets, passwords, session/signature headers) are automatically masked with `••••••` before persistence.
+- Personal presets, environments, and workflows are persisted in app-private JSON (`filesDir/presets/personal.json` and its atomic `.bak` recovery file). Any sensitive HTTP header values configured on a personal Curl preset are encrypted at rest using a non-exportable Android Keystore `AES-256-GCM` key; legacy plaintext header values are migrated to encrypted form automatically. Exporting presets to a portable JSON file happens **only when explicitly triggered by the user** and displays a credential warning whenever Curl headers are included.
+- In-app diagnostic logs are stored purely on-device (`filesDir/app-logs.log` and `filesDir/proxypac-logs.txt`) with automatic redaction of `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, `X-Auth-Token`, and inline credentials. Optional export (Share via `FileProvider` temporary cache file or Save via Android SAF) happens **only when explicitly triggered by the user**, and optional process `logcat` inclusion captures only the app's own PID.
 - No personal identifiers (IMEI/serial/ICCID are excluded from exported diagnostic headers), and network scan results beyond the last 5–10 queries are not retained outside the rolling log buffer.
 
 ---
@@ -148,6 +152,7 @@ When you enter a hostname or IP address to ping, resolve, or scan, the App sends
 - **TCP connection attempts** to specified ports on target hosts
 - **NTP UDP packets** sent to the NTP pool server you selected
 - **TLS certificate requests** to the HTTPS host you inspected
+- **HTTP/1.1 & HTTPS requests** sent to the endpoint you queried in the Curl tool (including any custom request headers or `User-Agent` you explicitly supply for that test)
 
 > **Important:** These communications occur between your device and the third-party servers you specify. We do not intercept, log, store, or have access to this data. Please review the privacy policies of any third-party services you choose to query.
 
@@ -165,21 +170,21 @@ The App includes an optional **Proxy PAC (Proxy Auto-Configuration)** feature. I
 
 ### Data Retention
 
-- **Local Diagnostic History:** All network scan logs, diagnostic query history, and target inputs are stored exclusively in your device's local `DataStore` sandbox. They remain on your device until you:
+- **Local Diagnostic History & Presets:** All network scan logs, diagnostic query history, target inputs, and saved personal presets are stored exclusively in your device's local app-private sandbox (`DataStore` and `filesDir`). They remain on your device until you:
   - Clear the App's data in Android Settings (`Settings → Apps → NTP DIG PING MORE → Storage → Clear Data`)
   - Uninstall the App
-  - Manually delete query history entries within the App UI (where available)
+  - Manually delete query history entries, logs, or saved presets within the App UI (where available)
 - **Settings & Configuration:** Your configured settings (timeout values, custom DNS toggle/server/last test result, proxy URLs, PAC toggles) are retained locally on your device until you reset them or uninstall the App.
-- **No Server Storage:** We do not host, operate, or maintain backend servers that store your queries, diagnostic histories, or any network data.
+- **No Server or Cloud Backup Storage:** We do not host, operate, or maintain backend servers that store your queries, diagnostic histories, or any network data, and Android cloud Auto Backup / device-to-device extraction are disabled.
 
 ### Data Security
 
 We implement industry-standard security measures to protect data stored on your device:
 
 - **Android Sandbox:** The App uses Android's built-in sandboxed storage mechanism, which prevents other apps from accessing NTP DIG PING MORE's internal data files and Preferences DataStore
-- **No Network Transmission of Local Data:** All locally stored data (query history, settings) is never transmitted over the network — it remains in your device's private app directory (`/data/user/0/io.github.mobilutils.ntp_dig_ping_more/`)
+- **No Network Transmission or Cloud Backup of Local Data:** All locally stored data (query history, saved presets, settings, logs, and private Bulk Actions reports) remains strictly inside your device's private app directory (`/data/user/0/io.github.mobilutils.ntp_dig_ping_more/`). Android Auto Backup and device-to-device transfer are explicitly disabled (`allowBackup="false"` with cloud-backup and device-transfer exclusion rules) so local diagnostic data never leaves your device unless you explicitly export or share a file
 - **Secure Defaults:** Sensitive permissions (phone state) are requested at runtime only when needed, are non-blocking if denied, and you retain full control to deny or revoke them at any time
-- **No Plaintext Storage of Credentials:** The App does not store passwords, API keys, or authentication tokens
+- **No Plaintext Storage of Credentials:** Sensitive HTTP headers (`Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, tokens, secrets, passwords, and session/signature headers) are never stored in plaintext on disk — they are automatically redacted in diagnostic logs, masked (`••••••`) before saving Curl run history, and encrypted at rest using non-exportable Android Keystore `AES-256-GCM` keys when saved in personal Curl presets (if you explicitly export presets to a portable JSON file for sharing, configured headers are included only after an on-screen credential warning)
 
 > **Please note:** While we implement reasonable security measures, no method of transmission over the internet or method of electronic storage is 100% secure. We cannot guarantee absolute security of data stored on your device, especially if your device is rooted, compromised, or accessed by unauthorized parties.
 
@@ -247,10 +252,10 @@ In compliance with **Google Play's Data Safety form** requirements, we disclose 
 |---|---|
 | **Data Shared with Third Parties** | **No data** — This App does not share any data with third parties |
 | **Data Collected** | **Device/Network information** — The App may display device identifiers (IMEI, serial number on older Android versions), network details (IP address, Wi-Fi SSID on older Android versions), and diagnostic query inputs (hostnames, IP addresses) strictly for the App's functional purposes. All collected data is stored locally on the device only |
-| **Security Practices** | Data is stored in the app's private sandbox; no data is transmitted to external servers (except user-initiated queries to third-party hosts); Android sandbox protects against other apps |
+| **Security Practices** | Data is stored in the app's private sandbox with Android Auto Backup and device-to-device transfer disabled; sensitive HTTP headers are masked in Curl history, redacted in diagnostic logs, and encrypted at rest with Android Keystore `AES-256-GCM` in saved presets; no data is transmitted to external servers (except user-initiated queries to third-party hosts) |
 | **Data Retention** | Data is retained on-device until you clear the App's data or uninstall it |
 | **Data Deletion** | You may delete all data at any time by clearing App data in Settings or uninstalling the App |
-| **Data Encrypted** | N/A — No data is transmitted over the network (except user-initiated, standard HTTP/HTTPS/TCP/UDP/DNS/NTP/ICMP packets) |
+| **Data Encrypted** | Sensitive HTTP header values in saved Curl presets are encrypted at rest via Android Keystore (`AES-256-GCM`); no telemetry or background data is transmitted over the network (only user-initiated diagnostic HTTP/HTTPS/TCP/UDP/DNS/NTP/ICMP packets) |
 | **Committed to Follow Play's Families Policy** | Yes — This App complies with Google Play's policies regarding children's privacy |
 
 ---
@@ -280,4 +285,4 @@ We aim to respond to all privacy-related inquiries within a reasonable timeframe
 
 ---
 
-**mobilutils** — June 2, 2026
+**mobilutils** — December 28, 2026

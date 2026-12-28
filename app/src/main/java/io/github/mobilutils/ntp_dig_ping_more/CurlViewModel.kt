@@ -567,7 +567,7 @@ class CurlViewModel(
             insecure = insecure,
             timing = timing,
             compressed = compressed,
-            headersRaw = headersRaw,
+            headersRaw = SensitiveHeaderHelper.maskRawHeaders(headersRaw),
             userAgent = userAgent,
             statusLabel = statusLabel,
             proxyUsed = result.proxyUsed,
