@@ -49,7 +49,7 @@ Client de diagnostic HTTP/1.1 & HTTPS intégré permettant d'inspecter codes HTT
 | **IPv6 / IPv4 dns resolution** (Paramètres) | Badge cliquable `IPv6` ou `IPv4` en haut à droite (ouvrant **Paramètres → Configuration réseau**) et résolution `AAAA` ou `A` uniquement (hors règle `--resolve`) ; badge non interactif sur la carte de sortie et l'historique selon la famille IP réellement utilisée. |
 | **Proxy PAC** (Paramètres) | Badge `Proxy` cliquable en haut à droite (si activé avec une source PAC non vide, ouvrant **Paramètres → Configuration proxy**) ainsi qu'une icône non interactive sur les résultats/historique lorsqu'un proxy est utilisé (`HTTP CONNECT` pour HTTPS, forme absolue pour HTTP, SOCKS). Les sauts couverts par `--resolve` passent en `DIRECT`. |
 | Pastilles & traces | Affiche `⇄ <ip>` dans l'en-tête de sortie lorsqu'une règle `--resolve` s'applique, et émet les lignes `* Added ... to DNS cache` / `* Hostname ... was found in DNS cache` avec `-v`. |
-| Historique | Persiste les 5 dernières exécutions (y compris l'état de l'option `--resolve`) avec pastille de statut colorée et variantes IPv6/Proxy côte à côte. |
+| Historique | Persiste les 5 dernières exécutions (y compris l'état de l'option `--resolve`) avec pastille de statut colorée et variantes IPv6/Proxy côte à côte ; les valeurs d'en-têtes HTTP sensibles (`Authorization`, `Cookie`, clés API/jetons) sont masquées (`••••••`) avant l'enregistrement dans l'historique. |
 
 ## Conseils & limites
 

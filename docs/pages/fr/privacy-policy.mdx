@@ -6,7 +6,7 @@ description: Politique de Confidentialité pour NTP DIG PING MORE — conforme a
 # Politique de Confidentialité
 
 **Date d'effet :** 2 juin 2026
-**Dernière mise à jour :** 2 juin 2026
+**Dernière mise à jour :** 28 décembre 2026
 
 Cette Politique de Confidentialité explique comment **mobilutils** (« nous », « notre » ou « nos ») collecte, utilise, traite et protège les informations relatives à l'application mobile **NTP DIG PING MORE** (l'« Application ») pour Android, distribuée via Google Play.
 
@@ -36,7 +36,9 @@ Veuillez lire attentivement cette Politique de Confidentialité pour comprendre 
 - **Scanner LAN** — Découvrir les appareils sur votre sous-réseau local
 - **Synchronisation Google Time** — Se synchroniser avec les serveurs temporels de Google
 - **Inspecteur de Certificats HTTPS** — Examiner les détails des certificats TLS
+- **Curl (Diagnostics HTTP/1.1 & HTTPS)** — Inspecter les codes HTTP, en-têtes, redirections, forçages DNS et temps de réponse
 - **Informations Appareil** — Afficher l'identité de l'appareil, l'état du réseau et les détails matériels
+- **Préréglages, Environnements & Workflows** — Enregistrer localement des configurations de diagnostic réutilisables (et appliquer les configurations gérées MDM d'entreprise le cas échéant)
 - **Actions en Lote (Bulk Actions)** — Exécuter des lots de commandes de diagnostic à partir de configurations JSON
 
 L'Application est conçue pour fonctionner **exclusivement sur votre appareil**. Elle n'envoie aucune donnée à nos serveurs ou à des plateformes tierces. Tous les résultats de diagnostic sont traités en temps réel et affichés localement.
@@ -53,7 +55,7 @@ Lorsque vous effectuez des tests de diagnostic, les paramètres suivants sont **
 
 | Type de Donnée | Description | Où Utilisé |
 |---|---|---|
-| **Noms d'Hôte / Adresses IP Cibles** | Les noms d'hôte ou adresses IP que vous saisissez pour effectuer un ping, un scan, une résolution ou une requête (ex. `google.com`, `192.168.1.1`) | Tous les écrans de diagnostic (NTP, DIG, Ping, Traceroute, Scan de Ports, Certificat HTTPS) |
+| **Noms d'Hôte / Adresses IP Cibles** | Les noms d'hôte ou adresses IP que vous saisissez pour effectuer un ping, un scan, une résolution ou une requête (ex. `google.com`, `192.168.1.1`) | Tous les écrans de diagnostic (NTP, DIG, Ping, Traceroute, Scan de Ports, Certificat HTTPS, Curl) |
 | **SSID Wi-Fi** | Le nom (SSID) du réseau Wi-Fi auquel vous êtes connecté (au mieux sur Android 9 et antérieur via `ACCESS_WIFI_STATE` ; restreint sur Android 10+ car aucune autorisation de localisation n'est demandée) | Écran Informations Appareil |
 | **Force du Signal Wi-Fi (RSSI)** | Détails techniques de votre connexion Wi-Fi actuelle : force du signal, bande de fréquence, vitesse de liaison | Écran Informations Appareil |
 | **Latence Réseau / RTT** | Temps de ping, délai d'aller-retour, décalage horaire NTP, réponses DNS, valeurs TTL | Tous les écrans de diagnostic |
@@ -92,18 +94,20 @@ Conformément aux **Règles pour les développeurs Google Play** et au **modèle
 
 ### C. Stockage Local (Uniquement sur l'Appareil)
 
-L'Application stocke une quantité limitée d'informations **localement sur votre appareil** en utilisant le **Preferences DataStore** d'Android (stockage privé et sandboxé de l'application). Ces données ne sont jamais transmises à nous ou à des tiers :
+L'Application stocke une quantité limitée d'informations **localement sur votre appareil** en utilisant le **Preferences DataStore** d'Android et des fichiers internes privés (stockage privé et sandboxé de l'application). La sauvegarde automatique Android (*Auto Backup*) et le transfert d'appareil à appareil sont désactivés (`android:allowBackup="false"` avec règles explicites d'exclusion cloud et transfert), de sorte que ces données ne sont jamais envoyées vers des serveurs de sauvegarde cloud ni transmises à nous ou à des tiers :
 
 | Type de Donnée | Mécanisme de Stockage | Rétention | Exemples |
 |---|---|---|---|
-| **Historique des Requêtes de Diagnostic** | Preferences DataStore (par écran) | Jusqu'à 5–10 entrées les plus récentes par outil ; persiste jusqu'à suppression manuelle ou désinstallation de l'Application | Derniers serveurs NTP interrogés, derniers noms de domaine DNS, dernières cibles ping, dernières plages de scan de ports |
+| **Historique des Requêtes de Diagnostic** | Preferences DataStore (par écran) | Jusqu'à 5–10 entrées les plus récentes par outil ; persiste jusqu'à suppression manuelle ou désinstallation de l'Application | Derniers serveurs NTP interrogés, derniers noms de domaine DNS, dernières cibles ping, dernières plages de scan de ports, 5 dernières exécutions Curl (valeurs d'en-têtes HTTP sensibles masquées par `••••••`) |
+| **Préréglages, Environnements & Workflows** | Fichier privé de l'application (`filesDir/presets/personal.json` & `.bak`) + clés de sélection dans Preferences DataStore | Persiste jusqu'à modification/suppression manuelle, effacement des données ou désinstallation de l'Application | Préréglages de diagnostic créés ou importés par l'utilisateur ; les valeurs d'en-têtes HTTP sensibles des préréglages Curl sont chiffrées au repos via Android Keystore (`AES-256-GCM`) |
 | **Paramètres et Configuration** | Preferences DataStore (global) | Persiste jusqu'à réinitialisation manuelle ou désinstallation de l'Application | Valeur de délai d'attente, options IPv6/IPv4 DNS, état/serveur/dernier test du DNS personnalisé, état/URL du Proxy PAC, options de journalisation App Logs, mode Aperçu rapide, inclusion logcat |
-| **Journaux de Diagnostic Internes** | Fichier privé de l'application (`filesDir/app-logs.log`) | Plafond glissant des 2 000 dernières entrées (~8 Ko max/entrée) ; supprimés via **Effacer** ou désinstallation | Événements de diagnostic structurés (`NTP`, `DNS`, `HTTPS_CERT`, `CURL`, `PROXY`, `MDM`, traces de crashs) ; en-têtes/jetons sensibles automatiquement masqués |
-| **Configurations Actions en Lote** | Stockage partagé de l'appareil (emplacement défini par l'utilisateur) | Jusqu'à suppression manuelle des fichiers JSON de configuration | Fichiers JSON contenant des lots de commandes de diagnostic pour la fonctionnalité Actions en Lote |
+| **Journaux de Diagnostic Internes** | Fichiers privés de l'application (`filesDir/app-logs.log`, `filesDir/proxypac-logs.txt`) | Plafond glissant des 2 000 dernières entrées (~8 Ko max/entrée) ; supprimés via **Effacer** ou désinstallation | Événements de diagnostic structurés (`NTP`, `DNS`, `HTTPS_CERT`, `CURL`, `PROXY`, `MDM`, traces de crashs) ; en-têtes/jetons sensibles automatiquement masqués |
+| **Configurations & Rapports Actions en Lote** | Stockage partagé de l'appareil (emplacement défini par l'utilisateur) ou répertoire privé de repli (`filesDir/BulkActions/`) | Jusqu'à suppression manuelle des fichiers ou désinstallation de l'Application | Fichiers JSON contenant des lots de commandes de diagnostic et rapports texte/CSV exportés |
 
 **Détails du Format de Stockage :**
-- Les entrées d'historique de requêtes sont stockées sous forme de chaînes délimitées par des pipes (ex. `horodatage\|serveur\|port\|succès`) ou d'objets JSON (pour le Scanner LAN) dans les clés de préférence DataStore.
-- Les journaux de diagnostic restent strictement sur l'appareil (`filesDir/app-logs.log`) avec masquage automatique des champs `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, `X-Auth-Token` et jetons en ligne. L'export (Partager via fichier temporaire `FileProvider` ou Enregistrer via Android SAF) n'a lieu **qu'à la demande explicite de l'utilisateur**, et l'inclusion `logcat` optionnelle est filtrée sur le PID de l'application uniquement.
+- Les entrées d'historique de requêtes sont stockées sous forme de chaînes délimitées par des pipes (ex. `horodatage|serveur|port|succès`) ou d'objets JSON (pour le Scanner LAN et Curl) dans les clés de préférence DataStore. Les valeurs d'en-têtes HTTP sensibles dans l'historique Curl (`Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, jetons, secrets, mots de passe, en-têtes de session/signature) sont systématiquement masquées par `••••••` avant l'écriture sur disque.
+- Les préréglages personnels, environnements et workflows sont enregistrés dans un fichier JSON privé (`filesDir/presets/personal.json` et sa copie atomique de secours `.bak`). Toute valeur d'en-tête HTTP sensible configurée sur un préréglage Curl personnel est chiffrée au repos à l'aide d'une clé non exportable Android Keystore `AES-256-GCM` ; les éventuelles valeurs historiques en clair sont migrées automatiquement vers le format chiffré. L'export des préréglages vers un fichier JSON portable n'a lieu **qu'à la demande explicite de l'utilisateur** et affiche un avertissement dès que des en-têtes HTTP Curl sont présents.
+- Les journaux de diagnostic restent strictement sur l'appareil (`filesDir/app-logs.log` et `filesDir/proxypac-logs.txt`) avec masquage automatique des champs `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, `X-Auth-Token` et jetons en ligne. L'export (Partager via fichier temporaire `FileProvider` ou Enregistrer via Android SAF) n'a lieu **qu'à la demande explicite de l'utilisateur**, et l'inclusion `logcat` optionnelle est filtrée sur le PID de l'application uniquement.
 - Aucun identifiant personnel (IMEI/numéro de série/ICCID exclus de l'en-tête d'export) n'est inclus ni conservé au-delà des 5–10 dernières requêtes et du tampon glissant.
 
 ---
@@ -149,6 +153,7 @@ Lorsque vous saisissez un nom d'hôte ou une adresse IP pour effectuer un ping, 
 - **Tentatives de connexion TCP** aux ports spécifiés sur les hôtes cibles
 - **Paquets UDP NTP** envoyés au serveur pool NTP que vous avez sélectionné
 - **Requêtes de certificat TLS** à l'hôte HTTPS que vous avez inspecté
+- **Requêtes HTTP/1.1 & HTTPS** envoyées au point de terminaison interrogé via l'outil Curl (y compris les en-têtes personnalisés ou le `User-Agent` que vous saisissez explicitement pour ce test)
 
 > **Important :** Ces communications ont lieu entre votre appareil et les serveurs tiers que vous spécifiez. Nous n'interceptons, ne consignons, ne stockons ni n'accédons à ces données. Veuillez consulter les politiques de confidentialité des services tiers que vous choisissez d'interroger.
 
@@ -166,21 +171,21 @@ L'Application inclut une fonctionnalité optionnelle **Proxy PAC (Proxy Auto-Con
 
 ### Conservation des Données
 
-- **Historique de Diagnostic Local :** Tous les journaux de scan réseau, historiques de diagnostic et saisies de cibles sont stockés exclusivement dans le DataStore local sandboxé de votre appareil. Ils y restent jusqu'à ce que vous :
+- **Historique de Diagnostic Local & Préréglages :** Tous les journaux de scan réseau, historiques de diagnostic, saisies de cibles et préréglages personnels enregistrés sont stockés exclusivement dans le bac à sable local privé de l'Application (`DataStore` et `filesDir`). Ils restent sur votre appareil jusqu'à ce que vous :
    - Vidiez les données de l'Application dans les paramètres Android (`Paramètres → Applications → NTP DIG PING MORE → Stockage → Effacer les Données`)
    - Désinstalliez l'Application
-   - Supprimiez manuellement les entrées d'historique de requêtes dans l'interface de l'Application (là où disponible)
+   - Supprimiez manuellement les entrées d'historique, les journaux ou les préréglages dans l'interface de l'Application (là où disponible)
 - **Paramètres et Configuration :** Vos paramètres configurés (valeurs de délai d'attente, état/serveur/dernier test DNS personnalisé, URLs proxy, toggles PAC) sont conservés localement sur votre appareil jusqu'à ce que vous les réinitialisiez ou désinstalliez l'Application.
-- **Aucun Stockage Serveur :** Nous n'hébergeons pas, n'exploitons ni ne maintenons de serveurs backend qui stockeraient vos requêtes, historiques de diagnostic ou aucune donnée réseau.
+- **Aucun Stockage Serveur ni Sauvegarde Cloud :** Nous n'hébergeons pas, n'exploitons ni ne maintenons de serveurs backend qui stockeraient vos requêtes, historiques de diagnostic ou aucune donnée réseau, et la sauvegarde cloud Android (*Auto Backup*) ainsi que le transfert d'appareil à appareil sont désactivés.
 
 ### Sécurité des Données
 
 Nous mettons en œuvre des mesures de sécurité conformes aux standards de l'industrie pour protéger les données stockées sur votre appareil :
 
 - **Sandbox Android :** L'Application utilise le mécanisme de stockage sandboxé natif d'Android, qui empêche les autres applications d'accéder aux fichiers de données internes de NTP DIG PING MORE et au Preferences DataStore
-- **Aucune Transmission Réseau des Données Locales :** Toutes les données stockées localement (historique de requêtes, paramètres) ne sont jamais transmises sur le réseau — elles restent dans le répertoire privé de l'application de votre appareil (`/data/user/0/io.github.mobilutils.ntp_dig_ping_more/`)
+- **Aucune Transmission Réseau ni Sauvegarde Cloud des Données Locales :** Toutes les données stockées localement (historique de requêtes, préréglages enregistrés, paramètres, journaux et rapports privés Actions en Lote) restent strictement dans le répertoire privé de l'application sur votre appareil (`/data/user/0/io.github.mobilutils.ntp_dig_ping_more/`). La sauvegarde automatique Android (*Auto Backup*) et le transfert d'appareil à appareil sont explicitement désactivés (`allowBackup="false"` avec règles d'exclusion cloud et transfert) afin qu'aucune donnée de diagnostic locale ne quitte l'appareil sans action d'export explicite de votre part
 - **Paramètres Sécurisés par Défaut :** L'autorisation sensible (état téléphone) est demandée au runtime uniquement lorsque nécessaire, reste non bloquante en cas de refus, et vous conservez un contrôle total pour la refuser ou la révoquer à tout moment
-- **Pas de Stockage en Clair des Identifiants :** L'Application ne stocke pas de mots de passe, clés API ou jetons d'authentification
+- **Aucun Stockage en Clair des Identifiants :** Les en-têtes HTTP sensibles (`Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, jetons, secrets, mots de passe et en-têtes de session/signature) ne sont jamais enregistrés en clair sur le disque — ils sont automatiquement masqués dans les journaux de diagnostic, remplacés par `••••••` avant l'enregistrement de l'historique Curl, et chiffrés au repos via des clés non exportables Android Keystore `AES-256-GCM` lorsqu'ils sont enregistrés dans des préréglages Curl personnels (en cas d'export manuel volontaire de préréglages vers un fichier JSON portable, les en-têtes configurés ne sont inclus qu'après affichage d'un avertissement d'identifiants à l'écran)
 
 > **Veuillez noter :** Bien que nous mettions en œuvre des mesures de sécurité raisonnables, aucune méthode de transmission sur Internet ni méthode de stockage électronique n'est sûre à 100 %. Nous ne pouvons garantir une sécurité absolue des données stockées sur votre appareil, surtout si votre appareil est rooté, compromis ou accédé par des parties non autorisées.
 
@@ -248,10 +253,10 @@ Conformément aux exigences du **formulaire Google Play Data Safety**, nous divu
 |---|---|
 | **Données Partagées avec des Tiers** | **Aucune donnée** — Cette Application ne partage aucune donnée avec des tiers |
 | **Données Collectées** | **Informations Appareil/Réseau** — L'Application peut afficher des identifiants d'appareil (IMEI, numéro de série sur les anciennes versions d'Android), des détails réseau (adresse IP, SSID Wi-Fi sur les anciennes versions d'Android) et des saisies de diagnostic (noms d'hôte, adresses IP) strictement aux fins fonctionnelles de l'Application. Toutes les données collectées sont stockées localement sur l'appareil uniquement |
-| **Pratiques de Sécurité** | Les données sont stockées dans le bac à sable privé de l'application ; aucune donnée n'est transmise à des serveurs externes (sauf requêtes utilisateur-initiées vers des hôtes tiers via HTTP/HTTPS/TCP/UDP/DNS/NTP/ICMP) ; le sandbox Android protège contre les autres applications |
+| **Pratiques de Sécurité** | Les données sont stockées dans le bac à sable privé de l'application avec sauvegarde automatique Android (*Auto Backup*) et transfert d'appareil à appareil désactivés ; les en-têtes HTTP sensibles sont masqués dans l'historique Curl, expurgés des journaux de diagnostic et chiffrés au repos via Android Keystore `AES-256-GCM` dans les préréglages enregistrés ; aucune donnée n'est transmise à des serveurs externes (sauf requêtes initiées par l'utilisateur vers des hôtes tiers via HTTP/HTTPS/TCP/UDP/DNS/NTP/ICMP) |
 | **Rétention des Données** | Les données sont conservées sur l'appareil jusqu'à ce que vous vidiez les données de l'Application ou la désinstalliez |
 | **Suppression des Données** | Vous pouvez supprimer toutes les données à tout moment en vidant les données de l'Application dans les Paramètres ou en désinstallant l'Application |
-| **Données Chiffrées** | N/A — Aucune donnée n'est transmise sur le réseau (sauf requêtes utilisateur-initiées : paquets HTTP/HTTPS/TCP/UDP/DNS/NTP/ICMP standards) |
+| **Données Chiffrées** | Les valeurs d'en-têtes HTTP sensibles des préréglages Curl enregistrés sont chiffrées au repos via Android Keystore (`AES-256-GCM`) ; aucune télémétrie ni donnée en arrière-plan n'est transmise sur le réseau (uniquement les paquets de diagnostic HTTP/HTTPS/TCP/UDP/DNS/NTP/ICMP initiés par l'utilisateur) |
 | **Engagement à Suivre la Politique Familles de Play** | Oui — Cette Application est conforme aux politiques Google Play concernant la vie privée des enfants |
 
 ---
@@ -281,4 +286,4 @@ Nous nous engageons à répondre à toutes les inquiries liées à la confidenti
 
 ---
 
-**mobilutils** — 2 juin 2026
+**mobilutils** — 28 décembre 2026

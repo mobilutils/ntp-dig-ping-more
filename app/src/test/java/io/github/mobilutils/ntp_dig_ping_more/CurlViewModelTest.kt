@@ -121,9 +121,17 @@ class CurlViewModelTest {
         val saved = vm.history.value.first()
         assertEquals("example.com/status", saved.target)
         assertEquals("HTTP 200", saved.statusLabel)
+        assertEquals("X-Token: ••••••\nAccept: application/json", saved.headersRaw)
+        assertEquals("X-Token: abc\nAccept: application/json", vm.headersRaw.value)
         assertTrue(saved.proxyUsed)
         assertTrue(saved.isIpv6)
-        coVerify { historyStore.save(any()) }
+        coVerify {
+            historyStore.save(
+                match { entries ->
+                    entries.size == 1 && entries.first().headersRaw == "X-Token: ••••••\nAccept: application/json"
+                }
+            )
+        }
     }
 
     @Test

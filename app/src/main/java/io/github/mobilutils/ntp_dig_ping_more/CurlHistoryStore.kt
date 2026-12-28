@@ -6,8 +6,12 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -57,12 +61,33 @@ data class CurlHistoryEntry(
 /**
  * Persists the Curl run history (up to [MAX_ENTRIES] entries) using
  * Preferences DataStore and `org.json` serialisation.
+ *
+ * Sensitive HTTP header values (`Authorization`, `Cookie`, `X-Api-Key`, tokens/secrets, etc.)
+ * are always masked via [SensitiveHeaderHelper.maskRawHeaders] before writing to disk and on read,
+ * and any legacy unmasked entries are scrubbed in-place automatically.
  */
 class CurlHistoryStore(private val context: Context) {
+
+    private val migrationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     companion object {
         const val MAX_ENTRIES = 5
         private val KEY = stringPreferencesKey("curl_history_json")
+
+        internal fun hasUnmaskedSensitiveHeaders(raw: String): Boolean {
+            if (raw.isBlank()) return false
+            return runCatching {
+                val array = JSONArray(raw)
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val headers = obj.optString("headersRaw", "")
+                    if (SensitiveHeaderHelper.maskRawHeaders(headers) != headers) {
+                        return true
+                    }
+                }
+                false
+            }.getOrDefault(false)
+        }
 
         internal fun serialise(entries: List<CurlHistoryEntry>): String {
             val array = JSONArray()
@@ -78,7 +103,7 @@ class CurlHistoryStore(private val context: Context) {
                     put("insecure", e.insecure)
                     put("timing", e.timing)
                     put("compressed", e.compressed)
-                    put("headersRaw", e.headersRaw)
+                    put("headersRaw", SensitiveHeaderHelper.maskRawHeaders(e.headersRaw))
                     put("userAgent", e.userAgent)
                     put("statusLabel", e.statusLabel)
                     put("proxyUsed", e.proxyUsed)
@@ -116,7 +141,7 @@ class CurlHistoryStore(private val context: Context) {
                             insecure = obj.optBoolean("insecure", false),
                             timing = obj.optBoolean("timing", false),
                             compressed = obj.optBoolean("compressed", false),
-                            headersRaw = obj.optString("headersRaw", ""),
+                            headersRaw = SensitiveHeaderHelper.maskRawHeaders(obj.optString("headersRaw", "")),
                             userAgent = obj.optString("userAgent", ""),
                             statusLabel = obj.optString("statusLabel", ""),
                             proxyUsed = obj.optBoolean("proxyUsed", false),
@@ -134,7 +159,20 @@ class CurlHistoryStore(private val context: Context) {
     /** Emits the current history list (newest-first) whenever it changes on disk. */
     val historyFlow: Flow<List<CurlHistoryEntry>> =
         context.curlHistoryDataStore.data.map { prefs ->
-            prefs[KEY]?.let { deserialise(it) } ?: emptyList()
+            val raw = prefs[KEY] ?: return@map emptyList()
+            if (hasUnmaskedSensitiveHeaders(raw)) {
+                migrationScope.launch {
+                    runCatching {
+                        context.curlHistoryDataStore.edit { mutablePrefs ->
+                            val current = mutablePrefs[KEY]
+                            if (current != null && hasUnmaskedSensitiveHeaders(current)) {
+                                mutablePrefs[KEY] = serialise(deserialise(current))
+                            }
+                        }
+                    }
+                }
+            }
+            deserialise(raw)
         }
 
     /** Persists [history] to disk, replacing whatever was there before. */
