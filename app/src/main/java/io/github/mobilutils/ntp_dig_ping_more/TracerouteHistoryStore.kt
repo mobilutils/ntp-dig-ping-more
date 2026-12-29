@@ -3,11 +3,11 @@ package io.github.mobilutils.ntp_dig_ping_more
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import io.github.mobilutils.ntp_dig_ping_more.history.JsonHistoryStore
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import org.json.JSONObject
 
 /** Top-level DataStore instance for traceroute history – one per app process. */
 private val Context.tracerouteHistoryDataStore: DataStore<Preferences>
@@ -31,61 +31,86 @@ data class TracerouteHistoryEntry(
 }
 
 /**
- * Persists the traceroute query history (up to [MAX_ENTRIES] entries) in Preferences DataStore.
+ * Persists the traceroute query history (up to [MAX_ENTRIES] entries) in Preferences DataStore as JSON.
  *
- * Serialisation format (single string preference):
- *   timestamp|host|status|isIpv6|forceIpv4|maxHops  — one entry per line ('\n' separated)
+ * Legacy pipe-delimited entries (`timestamp|host|status[|isIpv6|forceIpv4|maxHops]`) are read
+ * seamlessly and rewritten as JSON on the next [save].
  */
 class TracerouteHistoryStore(private val context: Context) {
 
+    private val delegate = JsonHistoryStore(
+        dataStore = context.tracerouteHistoryDataStore,
+        key = KEY,
+        maxEntries = MAX_ENTRIES,
+        toJson = Companion::toJson,
+        fromJson = Companion::fromJson,
+        legacyLineParser = Companion::parseLegacyLine,
+    )
+
     companion object {
-        private const val MAX_ENTRIES = 5
+        internal const val MAX_ENTRIES = 5
         private val KEY = stringPreferencesKey("traceroute_history")
         private const val FIELD_SEP = "|"
-        private const val ENTRY_SEP = "\n"
+
+        private fun parseStatus(raw: String?): TracerouteStatus = when (raw) {
+            "ALL_SUCCESS" -> TracerouteStatus.ALL_SUCCESS
+            "PARTIAL" -> TracerouteStatus.PARTIAL
+            else -> TracerouteStatus.ALL_FAILED
+        }
+
+        private fun coerceMaxHops(raw: Int?): Int =
+            raw?.takeIf { it in 1..255 } ?: TracerouteHistoryEntry.DEFAULT_MAX_HOPS
+
+        internal fun toJson(entry: TracerouteHistoryEntry): JSONObject =
+            JSONObject().apply {
+                put("timestamp", entry.timestamp)
+                put("host", entry.host)
+                put("status", entry.status.name)
+                put("isIpv6", entry.isIpv6)
+                put("forceIpv4", entry.forceIpv4)
+                put("maxHops", coerceMaxHops(entry.maxHops))
+            }
+
+        internal fun fromJson(obj: JSONObject): TracerouteHistoryEntry? {
+            val rawMaxHops = if (obj.has("maxHops")) {
+                runCatching { obj.getInt("maxHops") }.getOrNull()
+            } else {
+                null
+            }
+            return TracerouteHistoryEntry(
+                timestamp = obj.optString("timestamp", ""),
+                host = obj.optString("host", ""),
+                status = parseStatus(obj.optString("status", "")),
+                isIpv6 = obj.optBoolean("isIpv6", false),
+                forceIpv4 = obj.optBoolean("forceIpv4", false),
+                maxHops = coerceMaxHops(rawMaxHops),
+            )
+        }
+
+        internal fun parseLegacyLine(line: String): TracerouteHistoryEntry? {
+            val parts = line.split(FIELD_SEP)
+            if (parts.size < 2) return null
+            val status = parseStatus(parts.getOrNull(2))
+            val isIpv6 = parts.getOrNull(3)?.toBooleanStrictOrNull() ?: false
+            val forceIpv4 = parts.getOrNull(4)?.toBooleanStrictOrNull() ?: false
+            val maxHops = coerceMaxHops(parts.getOrNull(5)?.toIntOrNull())
+            return TracerouteHistoryEntry(
+                timestamp = parts[0],
+                host = parts[1],
+                status = status,
+                isIpv6 = isIpv6,
+                forceIpv4 = forceIpv4,
+                maxHops = maxHops,
+            )
+        }
     }
 
     /** Emits the current history list (newest-first) whenever it changes on disk. */
-    val historyFlow: Flow<List<TracerouteHistoryEntry>> =
-        context.tracerouteHistoryDataStore.data.map { prefs ->
-            prefs[KEY]?.let { raw -> deserialise(raw) } ?: emptyList()
-        }
+    val historyFlow: Flow<List<TracerouteHistoryEntry>> = delegate.historyFlow
 
     /** Persists [history] to disk, replacing whatever was there before. */
-    suspend fun save(history: List<TracerouteHistoryEntry>) {
-        context.tracerouteHistoryDataStore.edit { prefs ->
-            prefs[KEY] = history.take(MAX_ENTRIES).joinToString(ENTRY_SEP) { entry ->
-                "${entry.timestamp}$FIELD_SEP${entry.host}$FIELD_SEP${entry.status.name}$FIELD_SEP${entry.isIpv6}$FIELD_SEP${entry.forceIpv4}$FIELD_SEP${entry.maxHops}"
-            }
-        }
-    }
+    suspend fun save(history: List<TracerouteHistoryEntry>) = delegate.save(history)
 
-    // ── private helpers ───────────────────────────────────────────────────────
-
-    private fun deserialise(raw: String): List<TracerouteHistoryEntry> =
-        raw.split(ENTRY_SEP)
-            .filter { it.isNotBlank() }
-            .mapNotNull { line ->
-                val parts = line.split(FIELD_SEP)
-                if (parts.size >= 2) {
-                    val status = when (parts.getOrNull(2)) {
-                        "ALL_SUCCESS" -> TracerouteStatus.ALL_SUCCESS
-                        "PARTIAL"     -> TracerouteStatus.PARTIAL
-                        else          -> TracerouteStatus.ALL_FAILED
-                    }
-                    val isIpv6 = parts.getOrNull(3)?.toBooleanStrictOrNull() ?: false
-                    val forceIpv4 = parts.getOrNull(4)?.toBooleanStrictOrNull() ?: false
-                    val maxHops = parts.getOrNull(5)?.toIntOrNull()?.takeIf { it in 1..255 }
-                        ?: TracerouteHistoryEntry.DEFAULT_MAX_HOPS
-                    TracerouteHistoryEntry(
-                        timestamp = parts[0],
-                        host      = parts[1],
-                        status    = status,
-                        isIpv6    = isIpv6,
-                        forceIpv4 = forceIpv4,
-                        maxHops   = maxHops,
-                    )
-                } else null
-            }
-            .take(MAX_ENTRIES)
+    /** Clears all persisted history entries. */
+    suspend fun clear() = delegate.clear()
 }
