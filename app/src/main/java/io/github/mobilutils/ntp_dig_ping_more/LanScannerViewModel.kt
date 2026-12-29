@@ -68,8 +68,9 @@ class LanScannerViewModel(
 
         // Load scan history (cap at 10 entries to protect against mock bypass)
         viewModelScope.launch {
-            val savedHistory = historyStore.historyFlow.first()
-            _uiState.value = _uiState.value.copy(history = savedHistory.take(10))
+            historyStore.historyFlow.collect { savedHistory ->
+                _uiState.value = _uiState.value.copy(history = savedHistory.take(10))
+            }
         }
     }
 
@@ -267,6 +268,12 @@ class LanScannerViewModel(
         val updatedHistory = (listOf(newEntry) + _uiState.value.history).take(10)
         _uiState.value = _uiState.value.copy(history = updatedHistory)
         historyStore.save(updatedHistory)
+    }
+
+    /** Clears all persisted LAN Scanner history entries. */
+    fun clearHistory() {
+        _uiState.value = _uiState.value.copy(history = emptyList())
+        viewModelScope.launch { historyStore.save(emptyList()) }
     }
 
     override fun onCleared() {

@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,6 +54,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -179,7 +184,21 @@ fun DigScreen(
             onValueChange = viewModel::onFqdnChange,
             label = { Text(stringResource(R.string.dig_label_fqdn)) },
             placeholder = { Text(stringResource(R.string.dig_placeholder_fqdn)) },
+            supportingText = {
+                Text(stringResource(R.string.dig_fqdn_helper))
+            },
             singleLine = true,
+            enabled = !uiState.isLoading,
+            trailingIcon = {
+                if (uiState.fqdn.isNotEmpty() && !uiState.isLoading) {
+                    IconButton(onClick = { viewModel.onFqdnChange("") }) {
+                        Icon(
+                            imageVector = Icons.Filled.Clear,
+                            contentDescription = stringResource(R.string.common_btn_clear),
+                        )
+                    }
+                }
+            },
             modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Uri,
@@ -194,13 +213,37 @@ fun DigScreen(
         )
 
         // ── Record type selector chips ────────────────────────────────────────
+        var showRecordTypesHelp by remember { mutableStateOf(false) }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = stringResource(R.string.dig_label_record_types),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.dig_label_record_types),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                IconButton(
+                    onClick = { showRecordTypesHelp = !showRecordTypesHelp },
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Info,
+                        contentDescription = stringResource(R.string.dig_cd_record_types_help),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            AnimatedVisibility(visible = showRecordTypesHelp) {
+                Text(
+                    text = stringResource(R.string.dig_record_types_help),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -236,25 +279,33 @@ fun DigScreen(
             Button(
                 onClick = {
                     focusManager.clearFocus()
-                    viewModel.runDigQuery()
+                    if (uiState.isLoading) viewModel.cancelQuery() else viewModel.runDigQuery()
                 },
-                enabled = !uiState.isLoading && uiState.fqdn.isNotBlank(),
+                enabled = uiState.isLoading || uiState.fqdn.isNotBlank(),
                 modifier = Modifier
                     .weight(1f)
                     .height(52.dp),
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                ),
+                colors = if (uiState.isLoading) {
+                    ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                } else {
+                    ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                },
             ) {
                 if (uiState.isLoading) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = MaterialTheme.colorScheme.onError,
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.dig_btn_resolving))
+                    Icon(
+                        imageVector = Icons.Filled.Stop,
+                        contentDescription = stringResource(R.string.common_cd_stop),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.common_btn_stop), fontWeight = FontWeight.Medium)
                 } else {
                     Text(stringResource(R.string.dig_btn_run), fontWeight = FontWeight.Medium)
                 }
@@ -312,6 +363,7 @@ fun DigScreen(
                         hostOrTarget = entry.fqdn,
                     )
                 },
+                onClearHistory = viewModel::clearHistory,
             )
         }
     }
@@ -335,6 +387,7 @@ private fun DigHistorySection(
     isEntryMatchedByPreset: (DigHistoryEntry) -> Boolean,
     onEntryClick: (DigHistoryEntry) -> Unit,
     onSavePresetClick: (DigHistoryEntry) -> Unit,
+    onClearHistory: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -345,23 +398,10 @@ private fun DigHistorySection(
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.History,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = stringResource(R.string.dig_history_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            HistorySectionHeader(
+                title = stringResource(R.string.dig_history_title),
+                onClearClick = onClearHistory,
+            )
 
             Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f))
@@ -405,14 +445,14 @@ private fun DigHistoryRow(
             // Show DNS server only when it was specified
             if (entry.dnsServer.isNotBlank()) {
                 Text(
-                    text = "\t@${entry.dnsServer}",
+                    text = "@${entry.dnsServer}",
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Text(
-                text = "\t${entry.fqdn}",
+                text = entry.fqdn,
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Medium,
@@ -466,10 +506,34 @@ private fun DigResultCard(result: DigResult) {
         colors = CardDefaults.cardColors(containerColor = cardColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
+        val noMatchingMsg = if (result is DigResult.NoMatchingRecords) {
+            stringResource(
+                R.string.dig_no_matching_records_msg,
+                result.queriedTypes.joinToString("/") { it.displayName },
+                result.fqdn,
+            )
+        } else ""
+        val noNetworkMsg = stringResource(R.string.common_msg_no_network)
+        val errMsg = if (result is DigResult.Error) result.uiMessage?.resolve() ?: result.message else ""
+        val copyText = when (result) {
+            is DigResult.Success -> buildString {
+                appendLine(";; SERVER: ${result.dnsServer}")
+                appendLine(";; QUESTION SECTION:")
+                result.questionSections.forEach { appendLine(it) }
+                appendLine(";; ANSWER SECTION:")
+                result.records.forEach { appendLine(it) }
+            }.trimEnd()
+            is DigResult.NoMatchingRecords -> ";; SERVER: ${result.dnsServer}\n$noMatchingMsg"
+            is DigResult.NxDomain -> "\"${result.fqdn}\" could not be resolved (NXDOMAIN)."
+            is DigResult.DnsServerError -> result.detail
+            is DigResult.NoNetwork -> noNetworkMsg
+            is DigResult.Error -> errMsg
+        }
+        SelectionContainer {
         Column(modifier = Modifier.padding(20.dp)) {
 
             // ── Status header ─────────────────────────────────────────────────
-            DigStatusHeader(result)
+            DigStatusHeader(result = result, copyText = copyText)
 
             when (result) {
                 is DigResult.Success -> {
@@ -561,6 +625,7 @@ private fun DigResultCard(result: DigResult) {
                 }
             }
         }
+        }
     }
 }
 
@@ -610,7 +675,7 @@ private fun DnsSection(header: String, lines: List<String>) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun DigStatusHeader(result: DigResult) {
+private fun DigStatusHeader(result: DigResult, copyText: String = "") {
     val (icon, labelResId, tint) = when (result) {
         is DigResult.Success -> Triple(Icons.Filled.CheckCircle, R.string.dig_status_resolved, MaterialTheme.colorScheme.secondary)
         is DigResult.NoMatchingRecords -> Triple(Icons.Filled.Info, R.string.dig_status_no_records, MaterialTheme.colorScheme.tertiary)
@@ -621,7 +686,10 @@ private fun DigStatusHeader(result: DigResult) {
     }
     val label = stringResource(labelResId)
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
@@ -629,7 +697,7 @@ private fun DigStatusHeader(result: DigResult) {
             modifier = Modifier.size(32.dp),
         )
         Spacer(Modifier.width(12.dp))
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.common_label_status),
                 style = MaterialTheme.typography.labelSmall,
@@ -641,5 +709,13 @@ private fun DigStatusHeader(result: DigResult) {
                 fontWeight = FontWeight.Bold,
             )
         }
+        CopyResultIconButton(
+            textToCopy = { copyText },
+            tint = when (result) {
+                is DigResult.Success -> MaterialTheme.colorScheme.onSecondaryContainer
+                is DigResult.NoMatchingRecords -> MaterialTheme.colorScheme.onTertiaryContainer
+                else -> MaterialTheme.colorScheme.onErrorContainer
+            },
+        )
     }
 }

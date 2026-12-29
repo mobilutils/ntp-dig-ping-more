@@ -275,6 +275,7 @@ class DigRepository(
                     DigResult.DnsServerError(detail)
                 }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 AppLogger.e(LogCategory.DNS, "DIG $fqdn @$server failed", throwable = e)
                 DigResult.Error(e.localizedMessage ?: e.toString())
             }

@@ -20,6 +20,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -345,6 +346,52 @@ class DigViewModelTest {
         advanceUntilIdle()
 
         assertEquals(DigStatus.SUCCESS, viewModel.uiState.value.history[0].status)
+    }
+
+    @Test
+    fun `cancelQuery stops loading without saving history`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val repository = mockk<DigRepository>(relaxed = true)
+        val historyStore = mockk<DigHistoryStore>(relaxed = true)
+        coEvery { historyStore.historyFlow } returns flowOf(emptyList())
+        coEvery { repository.resolve(any(), any()) } coAnswers {
+            kotlinx.coroutines.awaitCancellation()
+        }
+
+        val viewModel = DigViewModel(repository, historyStore, fakeSettingsRepository())
+        viewModel.onFqdnChange("example.com")
+        viewModel.runDigQuery()
+        assertTrue(viewModel.uiState.value.isLoading)
+
+        viewModel.cancelQuery()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isLoading)
+        assertNull(viewModel.uiState.value.result)
+        coVerify(exactly = 0) { historyStore.save(any()) }
+    }
+
+    @Test
+    fun `clearHistory empties state and persists empty list`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val repository = mockk<DigRepository>(relaxed = true)
+        val historyStore = mockk<DigHistoryStore>(relaxed = true)
+        val initial = listOf(DigHistoryEntry("2024/01/15 10:30:00", "8.8.8.8", "example.com", DigStatus.SUCCESS))
+        coEvery { historyStore.historyFlow } returns flowOf(initial)
+
+        val viewModel = DigViewModel(repository, historyStore, fakeSettingsRepository())
+        advanceUntilIdle()
+        assertEquals(1, viewModel.uiState.value.history.size)
+
+        viewModel.clearHistory()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.history.isEmpty())
+        coVerify { historyStore.save(emptyList()) }
     }
 
     @Test

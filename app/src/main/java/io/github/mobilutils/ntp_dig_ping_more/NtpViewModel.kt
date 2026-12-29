@@ -99,8 +99,9 @@ class SimpleNtpViewModel(
     init {
         // Restore persisted history as soon as the ViewModel is created.
         viewModelScope.launch {
-            val savedHistory = historyStore.historyFlow.first()
-            _uiState.update { it.copy(history = savedHistory) }
+            historyStore.historyFlow.collect { savedHistory ->
+                _uiState.update { it.copy(history = savedHistory) }
+            }
         }
         // Apply MDM defaults if a ManagedConfigRepository is available (without overriding active presets).
         managedConfigRepository?.let { repo ->
@@ -271,6 +272,19 @@ class SimpleNtpViewModel(
             // Persist the updated history.
             historyStore.save(updatedHistory)
         }
+    }
+
+    /** Cancels any in-flight NTP check without recording a history entry. */
+    fun cancelCheck() {
+        checkJob?.cancel()
+        checkJob = null
+        _uiState.update { it.copy(isLoading = false) }
+    }
+
+    /** Clears all persisted NTP query history entries. */
+    fun clearHistory() {
+        _uiState.update { it.copy(history = emptyList()) }
+        viewModelScope.launch { historyStore.save(emptyList()) }
     }
 
     /** Populates server/port fields from a history entry, syncs global IPv6 if needed, and runs a check. */

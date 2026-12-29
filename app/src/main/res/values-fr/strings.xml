@@ -270,7 +270,7 @@
     <string name="settings_dns_test_failed">Échec : %1$s</string>
     <string name="settings_dns_last_tested">Dernier test : %1$s</string>
     <string name="settings_proxy_enable_label">Activer le proxy</string>
-    <string name="settings_proxy_enable_desc">Acheminer le trafic via un proxy résolu par PAC</string>
+    <string name="settings_proxy_enable_desc">Acheminer le trafic via un script d\'auto-configuration de proxy (PAC)</string>
     <string name="settings_proxy_pac_mode_url">URL</string>
     <string name="settings_proxy_pac_mode_file">Fichier</string>
     <string name="settings_proxy_pac_label_url">URL PAC</string>
@@ -433,7 +433,7 @@
     <!-- ══════════════════════════════════════════════════════════════ -->
     <!-- More Tools screen                                              -->
     <!-- ══════════════════════════════════════════════════════════════ -->
-    <string name="more_tools_show_mdm_configs">Afficher config MDM</string>
+    <string name="more_tools_show_mdm_configs">Configuration gérée (MDM)</string>
     <string name="more_tools_mdm_not_configured">Aucune configuration MDM reçue</string>
     <string name="more_tools_mdm_configured">Configuration MDM active</string>
 
@@ -577,7 +577,7 @@
     <string name="curl_opt_insecure_desc">(ignorer vérif TLS)</string>
     <string name="curl_opt_timing_desc">(chronométrie)</string>
     <string name="curl_opt_compressed_desc">(gzip / deflate)</string>
-    <string name="curl_opt_resolve_desc">(forcer host:port:ip)</string>
+    <string name="curl_opt_resolve_desc">(forcer une IP pour host:port, comme /etc/hosts)</string>
     <string name="curl_options_label">Options</string>
     <string name="curl_options_none">Aucune</string>
     <string name="curl_options_clear_all">Tout effacer</string>
@@ -978,5 +978,20 @@
     <string name="error_invalid_host_leading_hyphen">Hôte « %1$s » invalide : l\'hôte ne doit pas commencer par « - »</string>
     <string name="error_invalid_host_format">Hôte « %1$s » invalide : contient des espaces, séparateurs de chemin ou caractères non autorisés</string>
     <string name="preset_error_host_required">L\'hôte cible ne doit pas être vide</string>
+
+    <!-- Cohérence UX inter-outils (#222) -->
+    <string name="history_clear_confirm_title">Effacer l\'historique ?</string>
+    <string name="history_clear_confirm_message">Supprimer toutes les entrées enregistrées de « %1$s » ?</string>
+    <string name="more_tools_section_diagnostics">Outils de diagnostic</string>
+    <string name="more_tools_section_admin">Automatisation &amp; Administration</string>
+    <string name="dig_fqdn_helper">Nom de domaine complet (ex. example.com)</string>
+    <string name="dig_cd_record_types_help">Expliquer les types d\'enregistrements DNS</string>
+    <string name="dig_record_types_help">A/AAAA : adresses IPv4/IPv6 · CNAME : alias · MX : serveurs mail · TXT : texte/SPF · CAA : autorités de certification autorisées · ANY : tous</string>
+    <string name="settings_clear_all_histories_label">Historiques de requêtes</string>
+    <string name="settings_clear_all_histories_desc">Supprime l\'historique enregistré de tous les outils de diagnostic et des Actions groupées</string>
+    <string name="settings_clear_all_histories_btn">Effacer tous les historiques</string>
+    <string name="settings_clear_all_histories_done">Tous les historiques ont été effacés</string>
+    <string name="settings_clear_all_histories_confirm_title">Effacer tous les historiques ?</string>
+    <string name="settings_clear_all_histories_confirm_message">Supprime les entrées d\'historique de tous les outils. Les préréglages, paramètres et journaux sont conservés.</string>
 
 </resources>

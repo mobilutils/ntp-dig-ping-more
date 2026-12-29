@@ -95,8 +95,9 @@ class PortScannerViewModel(
 
     init {
         viewModelScope.launch {
-            val saved = historyStore.historyFlow.first()
-            _uiState.update { it.copy(history = saved) }
+            historyStore.historyFlow.collect { saved ->
+                _uiState.update { it.copy(history = saved) }
+            }
         }
         // Apply MDM default host (overridable — user can still change it), without overriding active presets.
         managedConfigRepository?.let { repo ->
@@ -556,6 +557,12 @@ class PortScannerViewModel(
             .take(5)
         _uiState.value = _uiState.value.copy(history = updatedHistory)
         historyStore.save(updatedHistory)
+    }
+
+    /** Clears all persisted Port Scanner history entries. */
+    fun clearHistory() {
+        _uiState.update { it.copy(history = emptyList()) }
+        viewModelScope.launch { historyStore.save(emptyList()) }
     }
 
     override fun onCleared() {

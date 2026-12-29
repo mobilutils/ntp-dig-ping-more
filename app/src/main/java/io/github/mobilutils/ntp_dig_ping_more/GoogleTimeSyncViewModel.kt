@@ -95,8 +95,9 @@ class GoogleTimeSyncViewModel(
     init {
         // Restore persisted history as soon as the ViewModel is created.
         viewModelScope.launch {
-            val saved = historyStore.historyFlow.first()
-            _uiState.value = _uiState.value.copy(history = saved)
+            historyStore.historyFlow.collect { saved ->
+                _uiState.value = _uiState.value.copy(history = saved)
+            }
         }
     }
 
@@ -230,6 +231,12 @@ class GoogleTimeSyncViewModel(
     fun reset() {
         syncJob?.cancel()
         _uiState.value = _uiState.value.copy(syncState = GoogleTimeSyncUiState.Idle)
+    }
+
+    /** Clears all persisted Google Time Sync history entries. */
+    fun clearHistory() {
+        _uiState.value = _uiState.value.copy(history = emptyList())
+        viewModelScope.launch { historyStore.save(emptyList()) }
     }
 
     /** Populates the URL field from a history entry, syncs global settings if needed, and runs a sync. */

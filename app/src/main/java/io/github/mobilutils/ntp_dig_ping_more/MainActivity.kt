@@ -50,12 +50,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Error
@@ -69,6 +71,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.WifiFind
 import androidx.compose.material.icons.filled.WifiOff
@@ -1192,6 +1195,17 @@ fun NtpCheckScreen(
                 label = { Text(stringResource(R.string.ntp_label_server_address)) },
                 placeholder = { Text(stringResource(R.string.ntp_placeholder_server)) },
                 singleLine = true,
+                enabled = !uiState.isLoading,
+                trailingIcon = {
+                    if (uiState.serverAddress.isNotEmpty() && !uiState.isLoading) {
+                        IconButton(onClick = { viewModel.onServerAddressChange("") }) {
+                            Icon(
+                                imageVector = Icons.Filled.Clear,
+                                contentDescription = stringResource(R.string.common_btn_clear),
+                            )
+                        }
+                    }
+                },
                 modifier = Modifier.weight(1f),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Uri,
@@ -1248,25 +1262,33 @@ fun NtpCheckScreen(
             Button(
                 onClick = {
                     focusManager.clearFocus()
-                    viewModel.checkReachability()
+                    if (uiState.isLoading) viewModel.cancelCheck() else viewModel.checkReachability()
                 },
-                enabled = !uiState.isLoading && uiState.serverAddress.isNotBlank(),
+                enabled = uiState.isLoading || uiState.serverAddress.isNotBlank(),
                 modifier = Modifier
                     .weight(1f)
                     .height(52.dp),
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                ),
+                colors = if (uiState.isLoading) {
+                    ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                } else {
+                    ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                },
             ) {
                 if (uiState.isLoading) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = MaterialTheme.colorScheme.onError,
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.ntp_btn_querying))
+                    Icon(
+                        imageVector = Icons.Filled.Stop,
+                        contentDescription = stringResource(R.string.common_cd_stop),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.common_btn_stop), fontWeight = FontWeight.Medium)
                 } else {
                     Text(stringResource(R.string.ntp_btn_check), fontWeight = FontWeight.Medium)
                 }
@@ -1321,6 +1343,7 @@ fun NtpCheckScreen(
                         isForcedIpv4 = entry.forceIpv4,
                     )
                 },
+                onClearHistory = viewModel::clearHistory,
             )
         }
     }
@@ -1356,8 +1379,34 @@ private fun ResultCard(
         colors = CardDefaults.cardColors(containerColor = cardColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
+        val statusText = when (result) {
+            is NtpResult.Success -> buildString {
+                appendLine("Status: Reachable")
+                appendLine("Server time: ${result.serverTime}")
+                appendLine("Clock offset: ${result.offsetMs} ms")
+                appendLine("RTT: ${result.delayMs} ms")
+                result.resolvedIp?.let { append("Resolved IP: $it") }
+            }.trimEnd()
+            is NtpResult.NoNetwork -> stringResource(R.string.common_msg_no_network)
+            is NtpResult.Timeout -> stringResource(R.string.ntp_msg_timeout)
+            is NtpResult.DnsFailure -> result.detail ?: stringResource(
+                when {
+                    result.noAaaaRecord -> R.string.error_no_aaaa_record
+                    result.noARecord -> R.string.error_no_a_record
+                    else -> R.string.ntp_error_dns_failure
+                },
+                result.host,
+            )
+            is NtpResult.Error -> result.uiMessage?.resolve() ?: result.message
+        }
+        SelectionContainer {
         Column(modifier = Modifier.padding(20.dp)) {
-            StatusHeader(result = result, isIpv6 = isIpv6, isForcedIpv4 = isForcedIpv4)
+            StatusHeader(
+                result = result,
+                isIpv6 = isIpv6,
+                isForcedIpv4 = isForcedIpv4,
+                copyText = statusText,
+            )
 
             if (result is NtpResult.Success) {
                 Spacer(Modifier.height(16.dp))
@@ -1418,6 +1467,7 @@ private fun ResultCard(
                 )
             }
         }
+        }
     }
 }
 
@@ -1426,6 +1476,7 @@ private fun StatusHeader(
     result: NtpResult,
     isIpv6: Boolean = false,
     isForcedIpv4: Boolean = false,
+    copyText: String = "",
 ) {
     val (icon, labelResId, tint) = when (result) {
         is NtpResult.Success    ->
@@ -1469,6 +1520,14 @@ private fun StatusHeader(
         } else if (isForcedIpv4) {
             Ipv4Badge(contentDescriptionText = stringResource(R.string.cd_ipv4_used))
         }
+        CopyResultIconButton(
+            textToCopy = { copyText },
+            tint = if (result is NtpResult.Success) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.colorScheme.onErrorContainer
+            },
+        )
     }
 }
 
@@ -1504,6 +1563,7 @@ private fun HistorySection(
     isEntryMatchedByPreset: (NtpHistoryEntry) -> Boolean,
     onEntryClick: (NtpHistoryEntry) -> Unit,
     onSavePresetClick: (NtpHistoryEntry) -> Unit,
+    onClearHistory: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1514,23 +1574,10 @@ private fun HistorySection(
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.History,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = stringResource(R.string.ntp_history_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            HistorySectionHeader(
+                title = stringResource(R.string.ntp_history_title),
+                onClearClick = onClearHistory,
+            )
 
             Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f))
@@ -1572,7 +1619,7 @@ private fun HistoryRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text = "\tntp://${entry.server}:${entry.port}",
+                text = "ntp://${entry.server}:${entry.port}",
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Medium,

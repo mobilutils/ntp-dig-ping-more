@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
@@ -108,6 +109,16 @@ fun PortScannerScreen(
             label = { Text(stringResource(R.string.common_label_hostname_ip)) },
             placeholder = { Text(stringResource(R.string.common_placeholder_eg_google)) },
             singleLine = true,
+            trailingIcon = {
+                if (uiState.host.isNotEmpty() && !uiState.isRunning) {
+                    IconButton(onClick = { vm.onHostChange("") }) {
+                        Icon(
+                            imageVector = Icons.Filled.Clear,
+                            contentDescription = stringResource(R.string.common_btn_clear),
+                        )
+                    }
+                }
+            },
             modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Uri,
@@ -252,6 +263,21 @@ fun PortScannerScreen(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
                 ),
             ) {
+                val errText = uiState.errorUiText?.resolve() ?: uiState.errorMessage
+                val openHeader = stringResource(R.string.port_scanner_result_open_ports, uiState.discoveredPorts.size)
+                val noOpenMsg = stringResource(R.string.port_scanner_msg_no_open_ports)
+                val copyText = buildString {
+                    appendLine(openHeader)
+                    uiState.resolvedIp?.let { appendLine("IP: $it") }
+                    when {
+                        errText != null && uiState.isScanFinished -> append(errText)
+                        uiState.discoveredPorts.isEmpty() && uiState.isScanFinished -> append(noOpenMsg)
+                        else -> uiState.discoveredPorts.forEach { port ->
+                            appendLine("$port/${uiState.protocol.name}")
+                        }
+                    }
+                }.trimEnd()
+                SelectionContainer {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -264,7 +290,7 @@ fun PortScannerScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = stringResource(R.string.port_scanner_result_open_ports, uiState.discoveredPorts.size),
+                            text = openHeader,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
@@ -275,6 +301,7 @@ fun PortScannerScreen(
                         } else if (uiState.isForcedIpv4) {
                             Ipv4Badge(contentDescriptionText = stringResource(R.string.cd_ipv4_used))
                         }
+                        CopyResultIconButton(textToCopy = { copyText })
                     }
                     uiState.resolvedIp?.let { ip ->
                         Text(
@@ -326,6 +353,7 @@ fun PortScannerScreen(
                         }
                     }
                 }
+                }
             }
         }
 
@@ -361,6 +389,7 @@ fun PortScannerScreen(
                         isForcedIpv4 = entry.forceIpv4,
                     )
                 },
+                onClearHistory = vm::clearHistory,
             )
         }
     }
@@ -382,6 +411,7 @@ private fun PortScannerHistorySection(
     isEntryMatchedByPreset: (PortScannerHistoryEntry) -> Boolean,
     onEntryClick: (PortScannerHistoryEntry) -> Unit,
     onSavePresetClick: (PortScannerHistoryEntry) -> Unit,
+    onClearHistory: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -392,23 +422,10 @@ private fun PortScannerHistorySection(
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.History,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = stringResource(R.string.port_scanner_history_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            HistorySectionHeader(
+                title = stringResource(R.string.port_scanner_history_title),
+                onClearClick = onClearHistory,
+            )
 
             Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f))

@@ -453,6 +453,7 @@ class HttpsCertRepository(
             }
 
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             AppLogger.e(LogCategory.HTTPS_CERT, "Cert $host:$port failed", throwable = e)
             HttpsCertResult.Error(e.localizedMessage ?: ERROR_UNKNOWN, isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
 

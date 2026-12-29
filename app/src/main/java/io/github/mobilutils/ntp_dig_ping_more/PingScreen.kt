@@ -23,8 +23,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
@@ -35,6 +37,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -277,6 +280,16 @@ fun PingScreen(
             label = { Text(stringResource(R.string.common_label_hostname_ip)) },
             placeholder = { Text(stringResource(R.string.common_placeholder_eg_google)) },
             singleLine = true,
+            trailingIcon = {
+                if (uiState.host.isNotEmpty() && !uiState.isRunning) {
+                    IconButton(onClick = { vm.onHostChange("") }) {
+                        Icon(
+                            imageVector = Icons.Filled.Clear,
+                            contentDescription = stringResource(R.string.common_btn_clear),
+                        )
+                    }
+                }
+            },
             modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Uri,
@@ -384,11 +397,25 @@ fun PingScreen(
                             shape = RoundedCornerShape(12.dp),
                         ),
                 ) {
+                    val errorResolved = uiState.errorMessage?.resolve()
+                    val dnsTraceResolved = uiState.dnsTraceLine?.resolve()
+                    val timeoutResolved = uiState.timeoutMessage?.resolve()
+                    val copyText = buildString {
+                        if (errorResolved != null) {
+                            append(errorResolved)
+                        } else {
+                            dnsTraceResolved?.let { appendLine(it) }
+                            uiState.outputLines.forEach { appendLine(it) }
+                        }
+                        timeoutResolved?.let { appendLine(it) }
+                    }.trimEnd()
+
+                    SelectionContainer {
                     // Scrollable output content
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(end = 10.dp)          // room for scrollbar
+                            .padding(end = 40.dp)          // room for copy button & scrollbar
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                             .verticalScroll(outputScrollState)
                             .verticalScrollbar(outputScrollState),
@@ -441,6 +468,13 @@ fun PingScreen(
                             )
                         }
                     }
+                    }
+                    CopyResultIconButton(
+                        textToCopy = { copyText },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(4.dp),
+                    )
                 }
             }
         }
@@ -468,6 +502,7 @@ fun PingScreen(
                         isForcedIpv4 = entry.forceIpv4,
                     )
                 },
+                onClearHistory = vm::clearHistory,
             )
         }
     }
@@ -491,6 +526,7 @@ private fun PingHistorySection(
     isEntryMatchedByPreset: (PingHistoryEntry) -> Boolean,
     onEntryClick: (PingHistoryEntry) -> Unit,
     onSavePresetClick: (PingHistoryEntry) -> Unit,
+    onClearHistory: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -501,23 +537,10 @@ private fun PingHistorySection(
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.History,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = stringResource(R.string.ping_history_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            HistorySectionHeader(
+                title = stringResource(R.string.ping_history_title),
+                onClearClick = onClearHistory,
+            )
 
             Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f))
@@ -559,7 +582,7 @@ private fun PingHistoryRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text = "\t${entry.host}",
+                text = entry.host,
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Medium,

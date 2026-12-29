@@ -154,6 +154,7 @@ class SettingsViewModel(
     private val pacStreamOpener: ((Uri) -> InputStream?)? = null,
     private val pacStorageDirProvider: () -> File? = { appContext?.filesDir },
     private val maxPacFileBytes: Int = ProxyResolver.MAX_PAC_SCRIPT_BYTES,
+    private val clearAllHistoriesAction: (suspend () -> Unit)? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -934,6 +935,16 @@ class SettingsViewModel(
         )
      }
 
+    /** Clears persisted query history across all network tools. */
+    fun onClearAllHistories(onComplete: (() -> Unit)? = null) {
+        viewModelScope.launch(ioDispatcher) {
+            clearAllHistoriesAction?.invoke()
+            withContext(Dispatchers.Main) {
+                onComplete?.invoke()
+            }
+        }
+    }
+
      // ── Private helpers ──────────────────────────────────────────────────────
 
      /**
@@ -1099,6 +1110,18 @@ class SettingsViewModel(
                         appContext          = appContext,
                         managedConfigRepository = ManagedConfigRepository(appContext),
                         appLogger           = appLogger,
+                        clearAllHistoriesAction = {
+                            NtpHistoryStore(appContext).save(emptyList())
+                            DigHistoryStore(appContext).save(emptyList())
+                            PingHistoryStore(appContext).save(emptyList())
+                            TracerouteHistoryStore(appContext).save(emptyList())
+                            PortScannerHistoryStore(appContext).save(emptyList())
+                            LanScannerHistoryStore(appContext).save(emptyList())
+                            GoogleTimeSyncHistoryStore(appContext).save(emptyList())
+                            HttpsCertHistoryStore(appContext).save(emptyList())
+                            CurlHistoryStore(appContext).save(emptyList())
+                            BulkActionsHistoryStore(appContext).save(emptyList())
+                        },
                      ) as T
                  }
              }
