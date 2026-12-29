@@ -109,6 +109,7 @@ class PingViewModel(
     private val hostResolver: HostResolver = AndroidHostResolver(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val presetRepository: PresetRepository? = null,
+    private val pingRepository: PingRepository = PingRepository(),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PingUiState())
@@ -132,10 +133,7 @@ class PingViewModel(
     )
     val presetUiState: StateFlow<ToolPresetUiState> = presetController.uiState
 
-    // Regex to extract the icmp_seq number from a reply or timeout line
-    private val icmpSeqRegex = Regex("""icmp_seq=(\d+)""")
-    // Regex to extract the RTT (time=X.X or time<X.X) from a reply line
-    private val rttRegex = Regex("""time[=<](\d+\.?\d*)""")
+    // Track active ping subprocess for immediate teardown on stop/clear
 
 
     init {
@@ -263,30 +261,14 @@ class PingViewModel(
                     val pingTarget = HostValidator.requireValidTargetHost(resolvedTarget?.hostAddress ?: host)
                     val isIpv6Target = resolvedTarget is Inet6Address
 
-                    val process = withContext(ioDispatcher) {
-                        if (isIpv6Target) {
-                            try {
-                                ProcessBuilder("ping6", "-c", "100", "--", pingTarget)
-                                    .redirectErrorStream(true)
-                                    .start()
-                            } catch (_: IOException) {
-                                ProcessBuilder("ping", "-6", "-c", "100", "--", pingTarget)
-                                    .redirectErrorStream(true)
-                                    .start()
-                            }
-                        } else {
-                            ProcessBuilder("ping", "-c", "100", "--", pingTarget)
-                                .redirectErrorStream(true)
-                                .start()
-                        }
-                    }
-                    pingProcess = process
-
-                    val reader = BufferedReader(InputStreamReader(process.inputStream))
-                    withContext(ioDispatcher) {
-                        var line: String? = null
-                        while (isActive && reader.readLine().also { line = it } != null) {
-                            val trimmed = line!!
+                    pingRepository.runPing(
+                        target = pingTarget,
+                        isIpv6Target = isIpv6Target,
+                        count = 100,
+                        perPacketTimeoutSec = 0,
+                        ioDispatcher = ioDispatcher,
+                        onProcessStarted = { process -> pingProcess = process },
+                        onLine = { trimmed ->
                             withContext(Dispatchers.Main) {
                                 val newStats = updateStats(trimmed, _uiState.value.stats)
                                 _uiState.value = _uiState.value.copy(
@@ -294,9 +276,8 @@ class PingViewModel(
                                     stats = newStats,
                                 )
                             }
-                        }
-                    }
-                    process.waitFor()
+                        },
+                    )
                 }
             } catch (e: NoIpv6NetworkException) {
                 preResolutionFailed = true
@@ -417,64 +398,14 @@ class PingViewModel(
      * 🤷 PARTIAL      : 0 < received < sent
      * ❌ ALL_FAILED   : received == 0
      */
-    private fun computeStatus(lines: List<String>): PingStatus {
-        val received = lines.count { it.contains("bytes from") }
-        // Highest icmp_seq seen — present in both reply ("bytes from") and
-        // "Request timeout" lines, giving a good estimate of sent count.
-        val maxSeq = lines.mapNotNull { line ->
-            icmpSeqRegex.find(line)?.groupValues?.get(1)?.toIntOrNull()
-        }.maxOrNull() ?: 0
-
-        // If no icmp_seq seen at all, fall back to received count as "sent"
-        val sent = if (maxSeq > 0) maxSeq else received
-
-        return when {
-            received == 0        -> PingStatus.ALL_FAILED
-            received >= sent     -> PingStatus.ALL_SUCCESS
-            else                 -> PingStatus.PARTIAL
-        }
-    }
+    private fun computeStatus(lines: List<String>): PingStatus =
+        pingRepository.computeStatus(lines)
 
     /**
      * Incrementally updates [PingStats] given a single new output [line].
-     *
-     * - A reply line contains "bytes from" and optionally "time=X.X".
-     * - A timeout/unreachable line contains "icmp_seq=" but NOT "bytes from".
-     * - `sent` is derived from the max icmp_seq seen so far.
-     * - Running average RTT is computed in O(1) without storing all values.
      */
-    internal fun updateStats(line: String, current: PingStats): PingStats {
-        // Check for a successful reply
-        val isReply = line.contains("bytes from")
-        val rtt = if (isReply) rttRegex.find(line)?.groupValues?.get(1)?.toFloatOrNull() else null
-
-        val newReceived = if (isReply) current.received + 1 else current.received
-        // Update sent count from icmp_seq, ensuring sent is never less than received (e.g. emulator icmp_seq=0)
-        val seq = icmpSeqRegex.find(line)?.groupValues?.get(1)?.toIntOrNull()
-        val newSent = maxOf(current.sent, seq ?: 0, newReceived)
-
-        val newMin = if (rtt != null) minOf(current.minMs ?: Float.MAX_VALUE, rtt) else current.minMs
-        val newMax = if (rtt != null) maxOf(current.maxMs ?: Float.MIN_VALUE, rtt) else current.maxMs
-        // Running mean using Double precision to avoid Float accumulation error
-        val newAvg = if (rtt != null) {
-            val prevAvg = current.avgMs?.toDouble() ?: 0.0
-            val prevCount = current.received   // count before increment
-            if (prevCount == 0) rtt else (((prevAvg * prevCount) + rtt.toDouble()) / newReceived).toFloat()
-        } else current.avgMs
-
-        val newLoss = if (newSent > 0)
-            (newSent - newReceived).toFloat() / newSent.toFloat() * 100f
-        else 0f
-
-        return PingStats(
-            sent        = newSent,
-            received    = newReceived,
-            lossPercent = newLoss,
-            minMs       = newMin,
-            avgMs       = newAvg,
-            maxMs       = newMax,
-        )
-    }
+    internal fun updateStats(line: String, current: PingStats): PingStats =
+        pingRepository.updateStats(line, current)
 
     private suspend fun saveHistory(
         host: String,

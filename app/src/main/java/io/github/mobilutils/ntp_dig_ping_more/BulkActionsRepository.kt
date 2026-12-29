@@ -616,6 +616,9 @@ class BulkActionsRepository(
     private val certRepo: HttpsCertRepository? = null,
     private val hostResolver: HostResolver = AndroidHostResolver(context),
     private val curlRepo: CurlRepository? = null,
+    private val pingRepo: PingRepository = PingRepository(),
+    private val tracerouteRepo: TracerouteRepository = TracerouteRepository(),
+    private val portScannerRepo: PortScannerRepository = PortScannerRepository(),
 ) {
 
     private val bulkUserAgent: String by lazy {
@@ -1100,26 +1103,15 @@ class BulkActionsRepository(
                 val isIpv6Target = resolvedTarget is Inet6Address
                 val effectiveProtocol = if (isIpv6Target || hasIpv6) BulkProtocol.ICMPV6 else BulkProtocol.ICMP
 
-                val pingArgs = mutableListOf(if (isIpv6Target) "ping6" else "ping", "-c", count.toString())
-                if (timeout > 0) {
-                    pingArgs.add("-W")
-                    pingArgs.add(timeout.toString())
-                }
-                pingArgs.add("--")
-                pingArgs.add(pingTarget)
-
-                val process = if (isIpv6Target) {
-                    try {
-                        ProcessBuilder(pingArgs).redirectErrorStream(true).start()
-                    } catch (_: IOException) {
-                        val fallbackArgs = mutableListOf("ping", "-6") + pingArgs.drop(1)
-                        ProcessBuilder(fallbackArgs).redirectErrorStream(true).start()
-                    }
-                } else {
-                    ProcessBuilder(pingArgs).redirectErrorStream(true).start()
-                }
-                val output = process.inputStream.bufferedReader().readLines()
-                val exitCode = process.waitFor()
+                val output = mutableListOf<String>()
+                val exitCode = pingRepo.runPing(
+                    target = pingTarget,
+                    isIpv6Target = isIpv6Target,
+                    count = count,
+                    perPacketTimeoutSec = timeout,
+                    ioDispatcher = Dispatchers.IO,
+                    onLine = { output.add(it) },
+                )
                 val duration = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
 
                 val metrics = parsePingOutputMetrics(output)
@@ -2001,53 +1993,16 @@ class BulkActionsRepository(
                     )
                 }
 
-                val openPorts = mutableListOf<Int>()
-                val mutex = Mutex()
-
-                // Limit concurrency to prevent OutOfMemory and Too Many Open Files errors
-                val concurrencyLimit = 50
-                val chunks = ports.chunked(concurrencyLimit)
-
-                for (chunk in chunks) {
-                    ensureActive()
-                    val deferreds = chunk.map { port ->
-                        async {
-                            val isOpen = if (protocol == PortScannerProtocol.TCP) {
-                                val socket = Socket()
-                                try {
-                                    socket.connect(InetSocketAddress(resolvedAddr, port), connectTimeout)
-                                    true
-                                } catch (_: Exception) {
-                                    false
-                                } finally {
-                                    runCatching { socket.close() }
-                                }
-                            } else {
-                                var ds: DatagramSocket? = null
-                                try {
-                                    ds = DatagramSocket().apply { soTimeout = connectTimeout }
-                                    val buf = ByteArray(0)
-                                    ds.send(DatagramPacket(buf, buf.size, resolvedAddr, port))
-                                    val recvBuf = ByteArray(1024)
-                                    ds.receive(DatagramPacket(recvBuf, recvBuf.size))
-                                    true
-                                } catch (_: Exception) {
-                                    false
-                                } finally {
-                                    runCatching { ds?.close() }
-                                }
-                            }
-
-                            mutex.withLock {
-                                if (isOpen) {
-                                    openPorts.add(port)
-                                }
-                            }
-                        }
-                    }
-                    deferreds.awaitAll()
-                }
-                openPorts.sort()
+                val openPorts = portScannerRepo.scanPorts(
+                    address = resolvedAddr,
+                    ports = ports,
+                    protocol = protocol,
+                    tcpTimeoutMs = connectTimeout,
+                    udpTimeoutMs = connectTimeout,
+                    concurrencyLimit = PortScannerRepository.DEFAULT_CONCURRENCY_LIMIT,
+                    abortOnNetworkUnreachable = false,
+                    scanDispatcher = Dispatchers.IO,
+                ).openPorts
 
                 val duration = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
                 val lines = buildList {
@@ -2993,66 +2948,17 @@ class BulkActionsRepository(
                 }
                 out.add("traceroute to $host, $maxHops hops max")
 
-                val ttlIpRegex = Regex("""From (\S+).*[Tt]ime to live exceeded""")
-                val hopLimitRegex = Regex("""From (\S+).*[Tt]ime exceeded:\s*[Hh]op limit""", RegexOption.IGNORE_CASE)
-                val dstReplyRegex = Regex("""bytes from (\S+):""")
-                val ttlAltRegex = Regex("""From (\S+):.*ttl""", RegexOption.IGNORE_CASE)
-
                 for (ttl in 1..maxHops) {
                     ensureActive()
-                    val num = ttl.toString().padStart(2)
-                    try {
-                        val proc = if (isIpv6Target) {
-                            try {
-                                ProcessBuilder(
-                                    listOf("ping6", "-c", "1", "-t", ttl.toString(), "-W", "2", "--", pingTarget)
-                                ).redirectErrorStream(true).start()
-                            } catch (_: IOException) {
-                                ProcessBuilder(
-                                    listOf("ping", "-6", "-c", "1", "-t", ttl.toString(), "-W", "2", "--", pingTarget)
-                                ).redirectErrorStream(true).start()
-                            }
-                        } else {
-                            ProcessBuilder(
-                                listOf("ping", "-c", "1", "-t", ttl.toString(), "-W", "2", "--", pingTarget)
-                            ).redirectErrorStream(true).start()
-                        }
-                        val combined = proc.inputStream.bufferedReader().readText()
-                        proc.waitFor()
-                        val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
-
-                        when {
-                            ttlIpRegex.containsMatchIn(combined) -> {
-                                val ip = ttlIpRegex.find(combined)!!.groupValues[1].trimEnd(':')
-                                out.add("$num  $ip  ${elapsed} ms")
-                                hops++
-                            }
-                            hopLimitRegex.containsMatchIn(combined) -> {
-                                val ip = hopLimitRegex.find(combined)!!.groupValues[1].trimEnd(':')
-                                out.add("$num  $ip  ${elapsed} ms")
-                                hops++
-                            }
-                            dstReplyRegex.containsMatchIn(combined) -> {
-                                val ip = dstReplyRegex.find(combined)!!.groupValues[1].trimEnd(':')
-                                val rtt = Regex("""time[=<]([\d.]+) ms""").find(combined)
-                                    ?.groupValues?.get(1)?.let { "$it ms" } ?: "${elapsed} ms"
-                                out.add("$num  $ip  $rtt")
-                                hops++
-                                dstReached = true
-                                reachedIp = ip
-                                break
-                            }
-                            ttlAltRegex.containsMatchIn(combined) -> {
-                                val ip = ttlAltRegex.find(combined)!!.groupValues[1].trimEnd(':')
-                                out.add("$num  $ip  ${elapsed} ms")
-                                hops++
-                            }
-                            else -> out.add("$num  * * *")
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        out.add("$num  * * *")
+                    val hop = tracerouteRepo.probeHop(pingTarget, ttl, isIpv6Target)
+                    out.add(hop.displayLine)
+                    if (hop.isReachable) {
+                        hops++
+                    }
+                    if (hop.isDestination) {
+                        dstReached = true
+                        reachedIp = hop.hopIp
+                        break
                     }
                 }
 
@@ -3403,46 +3309,34 @@ class BulkActionsRepository(
                 val effectiveDns = effectiveDnsSpec(dnsParsed.spec) ?: hostResolver.safeActiveDnsServer()
                 val inheritedDns = if (dnsParsed.spec == null) effectiveDns else null
                 val globalParams = buildGlobalParamsList(inheritedDns = inheritedDns)
-                var ptrFailed = false
 
                 val out = mutableListOf<String>()
                 out.add("[${timestampFmt.format(LocalDateTime.now())}] $cmd")
                 out.add("[${timestampFmt.format(LocalDateTime.now())}] Subnet: ${subnet.cidr}")
                 out.add("[${timestampFmt.format(LocalDateTime.now())}] Scanning up to 256 hosts…")
 
-                val devices = mutableListOf<String>()
                 val limit = minOf(subnet.numHosts, 256L).toInt()
-                for (i in 0 until limit) {
-                    ensureActive()
-                    val ip = repo.longToIp(subnet.baseIp + i.toLong() + 1)
-                    val rtt = repo.ping(ip)
-                    if (rtt == null) continue
-                    val mac = repo.getMacFromArpTable(ip)
-                    val host = if (effectiveDns != null) {
-                        if (ptrFailed) {
-                            null
-                        } else {
-                            try {
-                                repo.resolveHostname(ip, effectiveDns, timeoutMs)
-                            } catch (e: CustomDnsResolutionException) {
-                                ptrFailed = true
-                                out.add("Warning: ${e.message}; skipping further PTR lookups")
-                                null
-                            }
-                        }
-                    } else {
-                        repo.resolveHostname(ip)
+                val ips = (0 until limit).map { i -> repo.longToIp(subnet.baseIp + i.toLong() + 1) }
+                val routerIp = repo.longToIp(subnet.baseIp + 1)
+                val scannedDevices = repo.scanIps(
+                    ips = ips,
+                    routerIp = routerIp,
+                    dnsServer = effectiveDns,
+                    timeoutMs = timeoutMs,
+                    concurrencyLimit = 1,
+                    ioDispatcher = Dispatchers.IO,
+                    onPtrWarning = { e ->
+                        out.add("Warning: ${e.message}; skipping further PTR lookups")
+                    },
+                )
+                val devices = scannedDevices.map { d ->
+                    buildString {
+                        append(d.ip)
+                        d.mac?.let { append(" MAC:$it") }
+                        d.hostname?.let { append(" Host:$it") }
+                        d.pingMs?.let { append(" RTT:${it}ms") }
+                        if (d.isRouter) append(" [ROUTER]")
                     }
-                    val isRouter = (i == 0)
-
-                    val info = buildString {
-                        append(ip)
-                        mac?.let { append(" MAC:$it") }
-                        host?.let { append(" Host:$it") }
-                        append(" RTT:${rtt}ms")
-                        if (isRouter) append(" [ROUTER]")
-                    }
-                    devices.add(info)
                 }
 
                 val dur = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
@@ -3787,26 +3681,11 @@ class BulkActionsRepository(
             "-q", "-C", "-N", "-R", "-r", "-l", "-L", "-M", "-n", "-O", "-s", "-T", "-v",
         )
 
-        private val PING_HEADER_IP_REGEX = Regex("""PING\s+\S+\s*\(([^)\s]+)\)""")
-        private val PING_LOSS_REGEX = Regex("""(\d+(?:\.\d+)?)%\s+packet loss""")
-        private val PING_RTT_REGEX =
-            Regex("""(?:rtt|round-trip)\s+min/avg/max(?:/[a-z]+)?\s*=\s*([\d.]+/[\d.]+/[\d.]+)""")
-        private val PING_SINGLE_RTT_REGEX = Regex("""time[=<]([\d.]+)\s*ms""")
-
-        internal data class PingOutputMetrics(
-            val resolvedIp: String?,
-            val packetLossPct: Double?,
-            val lossLabel: String?,
-            val rttSummary: String?,
-        )
-
         internal data class UrlEndpoint(
             val host: String,
             val port: Int,
             val protocol: BulkProtocol,
         )
-
-        internal fun isFlagLikeHost(host: String): Boolean = host.trim().startsWith("-")
 
         internal fun detectCanonicalTool(cmd: String): String {
             val first = cmd.trim().split(Regex("\\s+"), limit = 2).firstOrNull()?.lowercase(Locale.US).orEmpty()
@@ -3847,25 +3726,8 @@ class BulkActionsRepository(
             return prev[b.length]
         }
 
-        internal fun parsePingOutputMetrics(output: List<String>): PingOutputMetrics {
-            val resolvedIp = output.firstNotNullOfOrNull { line ->
-                PING_HEADER_IP_REGEX.find(line)?.groupValues?.get(1)?.trim()
-            }
-            val lossMatch = output.firstNotNullOfOrNull { PING_LOSS_REGEX.find(it) }
-            val lossStr = lossMatch?.groupValues?.get(1)
-            val lossPct = lossStr?.toDoubleOrNull()
-            val rttSummary = output.firstNotNullOfOrNull { line ->
-                PING_RTT_REGEX.find(line)?.groupValues?.get(1)
-            } ?: output.firstNotNullOfOrNull { line ->
-                PING_SINGLE_RTT_REGEX.find(line)?.groupValues?.get(1)
-            }
-            return PingOutputMetrics(
-                resolvedIp = resolvedIp,
-                packetLossPct = lossPct,
-                lossLabel = lossStr?.let { "$it%" },
-                rttSummary = rttSummary,
-            )
-        }
+        internal fun parsePingOutputMetrics(output: List<String>): PingOutputMetrics =
+            PingRepository.parseOutputMetrics(output)
 
         internal fun parseDnsServerHostPort(rawServer: String): Pair<String, String> {
             val trimmed = rawServer.trim().removePrefix("@")

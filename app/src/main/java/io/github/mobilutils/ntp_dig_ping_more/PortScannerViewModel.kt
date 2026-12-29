@@ -71,6 +71,7 @@ class PortScannerViewModel(
     private val scanDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
     private val hostResolver: HostResolver = AndroidHostResolver(),
     private val presetRepository: PresetRepository? = null,
+    private val portScannerRepository: PortScannerRepository = PortScannerRepository(),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PortScannerUiState())
@@ -354,57 +355,27 @@ class PortScannerViewModel(
                     withContext(Dispatchers.Main) {
                         _uiState.value = _uiState.value.copy(resolvedIp = resolvedAddress.hostAddress)
                     }
-                    val totalPorts = portsToScan.size
-                    var scannedCount = 0
-                    var networkUnreachableError: String? = null
-                    val discovered = mutableListOf<Int>()
-                    val mutex = Mutex()
-
-                    // Limit concurrency to prevent OutOfMemory and Too Many Open Files errors
-                    val concurrencyLimit = 50
-                    val chunks = portsToScan.chunked(concurrencyLimit)
-
-                    for (chunk in chunks) {
-                        if (!isActive) break
-
-                        val deferreds = chunk.map { port ->
-                            async {
-                                val outcome = if (protocol == PortScannerProtocol.TCP) {
-                                    checkTcpPort(resolvedAddress, port)
-                                } else {
-                                    checkUdpPort(resolvedAddress, port)
-                                }
-
-                                mutex.withLock {
-                                    scannedCount++
-                                    when (outcome) {
-                                        is PortProbeResult.Open -> {
-                                            discovered.add(port)
-                                            discovered.sort()
-                                        }
-                                        is PortProbeResult.NetworkUnreachable -> {
-                                            if (networkUnreachableError == null) {
-                                                networkUnreachableError = outcome.reason
-                                            }
-                                        }
-                                        PortProbeResult.Closed -> Unit
-                                    }
-
-                                    val currentProgress = scannedCount.toFloat() / totalPorts
-                                    withContext(Dispatchers.Main) {
-                                        _uiState.value = _uiState.value.copy(
-                                            progress = currentProgress,
-                                            discoveredPorts = discovered.toList()
-                                        )
-                                    }
-                                }
+                    val scanResult = portScannerRepository.scanPorts(
+                        address = resolvedAddress,
+                        ports = portsToScan,
+                        protocol = protocol,
+                        tcpTimeoutMs = PortScannerRepository.DEFAULT_TCP_TIMEOUT_MS,
+                        udpTimeoutMs = PortScannerRepository.DEFAULT_UDP_TIMEOUT_MS,
+                        concurrencyLimit = PortScannerRepository.DEFAULT_CONCURRENCY_LIMIT,
+                        abortOnNetworkUnreachable = true,
+                        scanDispatcher = scanDispatcher,
+                        onProgress = { scannedCount, totalPorts, openPortsSorted ->
+                            val currentProgress = scannedCount.toFloat() / totalPorts
+                            withContext(Dispatchers.Main) {
+                                _uiState.value = _uiState.value.copy(
+                                    progress = currentProgress,
+                                    discoveredPorts = openPortsSorted,
+                                )
                             }
-                        }
-                        deferreds.awaitAll()
-                        if (discovered.isEmpty() && networkUnreachableError != null) {
-                            break
-                        }
-                    }
+                        },
+                    )
+                    val discovered = scanResult.openPorts
+                    val networkUnreachableError = scanResult.networkUnreachableError
 
                     // Once scan completes
                     AppLogger.i(
@@ -454,80 +425,6 @@ class PortScannerViewModel(
         )
         presetController.onFormChanged()
         startScan(replayEntry = entry)
-    }
-
-    private sealed class PortProbeResult {
-        data object Open : PortProbeResult()
-        data object Closed : PortProbeResult()
-        data class NetworkUnreachable(val reason: String) : PortProbeResult()
-    }
-
-    private fun isUnreachableMessage(msg: String?): Boolean {
-        val text = msg.orEmpty()
-        return text.contains("ENETUNREACH", ignoreCase = true) ||
-            text.contains("Network is unreachable", ignoreCase = true) ||
-            text.contains("EHOSTUNREACH", ignoreCase = true) ||
-            text.contains("No route to host", ignoreCase = true)
-    }
-
-    private suspend fun checkTcpPort(address: InetAddress, port: Int): PortProbeResult = withContext(scanDispatcher) {
-        val socket = Socket()
-        try {
-            suspendCancellableCoroutine { continuation ->
-                continuation.invokeOnCancellation {
-                    runCatching { socket.close() }
-                }
-                try {
-                    socket.connect(InetSocketAddress(address, port), 2000)
-                    continuation.resume(PortProbeResult.Open)
-                } catch (_: SocketTimeoutException) {
-                    continuation.resume(PortProbeResult.Closed)
-                } catch (e: Exception) {
-                    if (isUnreachableMessage(e.message)) {
-                        continuation.resume(PortProbeResult.NetworkUnreachable(e.message ?: "Network is unreachable"))
-                    } else {
-                        continuation.resume(PortProbeResult.Closed)
-                    }
-                }
-            }
-        } finally {
-            runCatching { socket.close() }
-        }
-    }
-
-    private suspend fun checkUdpPort(address: InetAddress, port: Int): PortProbeResult = withContext(scanDispatcher) {
-        var socket: DatagramSocket? = null
-        try {
-            suspendCancellableCoroutine { continuation ->
-                continuation.invokeOnCancellation {
-                    runCatching { socket?.close() }
-                }
-                try {
-                    val ds = DatagramSocket().apply {
-                        soTimeout = 1000 // 1 second timeout
-                    }
-                    socket = ds
-                    val buffer = ByteArray(0)
-                    val packet = DatagramPacket(buffer, buffer.size, address, port)
-                    ds.send(packet)
-
-                    val receiveData = ByteArray(1024)
-                    val receivePacket = DatagramPacket(receiveData, receiveData.size)
-                    ds.receive(receivePacket)
-                    continuation.resume(PortProbeResult.Open) // got a response
-                } catch (_: SocketTimeoutException) {
-                    continuation.resume(PortProbeResult.Closed)
-                } catch (e: Exception) {
-                    if (isUnreachableMessage(e.message)) {
-                        continuation.resume(PortProbeResult.NetworkUnreachable(e.message ?: "Network is unreachable"))
-                    } else {
-                        continuation.resume(PortProbeResult.Closed)
-                    }
-                }
-            }
-        } finally {
-            runCatching { socket?.close() }
-        }
     }
 
     private suspend fun saveHistory(

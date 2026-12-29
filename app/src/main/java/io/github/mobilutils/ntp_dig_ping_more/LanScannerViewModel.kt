@@ -139,87 +139,54 @@ class LanScannerViewModel(
         scanJob = viewModelScope.launch(ioDispatcher) {
             val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
             val customDns = SettingsRepository.resolveDnsServerSpec(settingsRepository)
-            val ptrFailed = AtomicBoolean(false)
-            val checkedCount = AtomicInteger(0)
-            val total = ipsToScan.size
-
-            // Partition into batches for basic concurrency without overwhelming the system
-            val chunkSize = 20
-            val chunks = ipsToScan.chunked(chunkSize)
+            val routerIp = subnetInfo?.let { repository.longToIp(it.baseIp + 1) }
 
             try {
                 withTimeout(timeoutMs) {
-                    for (chunk in chunks) {
-                        if (!isActive) break // Canceled
-
-                        val deferredResults = chunk.map { ip ->
-                            async {
-                                val pingTime = repository.ping(ip)
-                                if (pingTime != null) {
-                                    // Device is alive. Fetch MAC and Hostname.
-                                    val mac = repository.getMacFromArpTable(ip)
-                                    val fqdn = if (customDns != null) {
-                                        if (ptrFailed.get()) {
-                                            null
-                                        } else {
-                                            try {
-                                                repository.resolveHostname(ip, customDns, timeoutMs)
-                                            } catch (e: CustomDnsResolutionException) {
-                                                if (ptrFailed.compareAndSet(false, true)) {
-                                                    val warningMsg = e.message ?: e.reason
-                                                    AppLogger.w(LogCategory.LAN_SCAN, "LAN scan PTR failed: $warningMsg")
-                                                    withContext(Dispatchers.Main) {
-                                                        _uiState.value = _uiState.value.copy(
-                                                            dnsWarning = UiText.Res(
-                                                                R.string.lan_scanner_custom_dns_ptr_warning,
-                                                                listOf(customDns.formatFailureSource(), e.reason),
-                                                            ),
-                                                        )
-                                                    }
-                                                }
-                                                null
-                                            }
-                                        }
-                                    } else {
-                                        repository.resolveHostname(ip)
-                                    }
-
-                                    // Assume standard .1 is typically the router
-                                    val routerIp = subnetInfo?.let { repository.longToIp(it.baseIp + 1) }
-
-                                    val device = LanDevice(
-                                        ip = ip,
-                                        mac = mac,
-                                        hostname = fqdn,
-                                        isRouter = (ip == routerIp),
-                                        pingMs = pingTime
-                                    )
-
-                                    withContext(Dispatchers.Main) {
-                                        // Add uniquely and sort by IP
-                                        val currentList = _uiState.value.activeDevices.toMutableList()
-                                        if (currentList.none { it.ip == ip }) {
-                                            currentList.add(device)
-                                            currentList.sortBy { _ -> // simpler to just re-convert to numeric for sorting later
-                                                val parts = ip.split(".")
-                                                if (parts.size == 4) parts[3].toIntOrNull() ?: 0 else 0
-                                            }
-                                            _uiState.value = _uiState.value.copy(activeDevices = currentList)
-                                        }
-                                    }
-                                }
-
-                                val done = checkedCount.incrementAndGet()
+                    LanScannerRepository.scanIps(
+                        repository = repository,
+                        ips = ipsToScan,
+                        routerIp = routerIp,
+                        dnsServer = customDns,
+                        timeoutMs = timeoutMs,
+                        concurrencyLimit = 20,
+                        ioDispatcher = ioDispatcher,
+                        onPtrWarning = { e ->
+                            if (customDns != null) {
+                                val warningMsg = e.message ?: e.reason
+                                AppLogger.w(LogCategory.LAN_SCAN, "LAN scan PTR failed: $warningMsg")
                                 withContext(Dispatchers.Main) {
                                     _uiState.value = _uiState.value.copy(
-                                        ipsChecked = done,
-                                        progress = done.toFloat() / total
+                                        dnsWarning = UiText.Res(
+                                            R.string.lan_scanner_custom_dns_ptr_warning,
+                                            listOf(customDns.formatFailureSource(), e.reason),
+                                        ),
                                     )
                                 }
                             }
-                        }
-                        deferredResults.awaitAll() // Wait for this batch to finish
-                    }
+                        },
+                        onDeviceFound = { device ->
+                            withContext(Dispatchers.Main) {
+                                val currentList = _uiState.value.activeDevices.toMutableList()
+                                if (currentList.none { it.ip == device.ip }) {
+                                    currentList.add(device)
+                                    currentList.sortBy { d ->
+                                        val parts = d.ip.split(".")
+                                        if (parts.size == 4) parts[3].toIntOrNull() ?: 0 else 0
+                                    }
+                                    _uiState.value = _uiState.value.copy(activeDevices = currentList)
+                                }
+                            }
+                        },
+                        onProgress = { done, total ->
+                            withContext(Dispatchers.Main) {
+                                _uiState.value = _uiState.value.copy(
+                                    ipsChecked = done,
+                                    progress = done.toFloat() / total,
+                                )
+                            }
+                        },
+                    )
 
                     // Cleanup when fully complete or canceled
                     withContext(Dispatchers.Main) {

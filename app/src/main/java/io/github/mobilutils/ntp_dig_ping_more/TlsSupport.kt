@@ -5,6 +5,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.Inet4Address
 import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.Socket
@@ -150,6 +151,39 @@ internal object TlsSupport {
         onSocketCreated = onSocketCreated,
     )
 
+    suspend fun resolveProxyInetAddress(
+        proxyAddr: InetSocketAddress,
+        hostResolver: HostResolver,
+        addressFamily: DnsAddressFamily,
+    ): InetAddress {
+        val proxyHostIsLiteral = DnsResolutionHelper.parseLiteralAddress(proxyAddr.hostString) != null
+        val activeDns = if (!proxyHostIsLiteral) hostResolver.safeActiveDnsServer() else null
+        return if (
+            proxyAddr.isUnresolved ||
+            (activeDns != null && !proxyHostIsLiteral) ||
+            (addressFamily == DnsAddressFamily.IPV6_ONLY && proxyAddr.address !is Inet6Address) ||
+            (addressFamily == DnsAddressFamily.IPV4_ONLY && proxyAddr.address !is Inet4Address)
+        ) {
+            hostResolver.resolve(proxyAddr.hostString, addressFamily)
+        } else {
+            proxyAddr.address
+        }
+    }
+
+    suspend fun resolveSocksProxy(
+        proxy: Proxy,
+        hostResolver: HostResolver,
+        addressFamily: DnsAddressFamily,
+    ): Proxy {
+        val proxyAddr = proxy.address() as InetSocketAddress
+        val resolved = resolveProxyInetAddress(proxyAddr, hostResolver, addressFamily)
+        return if (resolved === proxyAddr.address && !proxyAddr.isUnresolved) {
+            proxy
+        } else {
+            Proxy(Proxy.Type.SOCKS, InetSocketAddress(resolved, proxyAddr.port))
+        }
+    }
+
     suspend fun createProxiedSSLSocket(
         targetHost: String,
         targetPort: Int,
@@ -168,18 +202,7 @@ internal object TlsSupport {
         val unwrappedTargetHost = safeTargetHost.removePrefix("[").removeSuffix("]")
 
         val proxyAddr = proxy.address() as InetSocketAddress
-        val proxyHostIsLiteral = DnsResolutionHelper.parseLiteralAddress(proxyAddr.hostString) != null
-        val activeDns = if (!proxyHostIsLiteral) hostResolver.safeActiveDnsServer() else null
-        val resolvedProxyAddr = if (
-            proxyAddr.isUnresolved ||
-            (activeDns != null && !proxyHostIsLiteral) ||
-            (addressFamily == DnsAddressFamily.IPV6_ONLY && proxyAddr.address !is Inet6Address) ||
-            (addressFamily == DnsAddressFamily.IPV4_ONLY && proxyAddr.address !is Inet4Address)
-        ) {
-            hostResolver.resolve(proxyAddr.hostString, addressFamily)
-        } else {
-            proxyAddr.address
-        }
+        val resolvedProxyAddr = resolveProxyInetAddress(proxyAddr, hostResolver, addressFamily)
 
         val rawSocket = Socket()
         onSocketCreated?.invoke(rawSocket)

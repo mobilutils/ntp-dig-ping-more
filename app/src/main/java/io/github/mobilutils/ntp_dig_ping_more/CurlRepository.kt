@@ -977,23 +977,12 @@ class CurlRepository(
 
                     isHttpProxy && !currentHttps -> {
                         val proxyAddr = proxy!!.address() as InetSocketAddress
-                        val proxyHostIsLiteral = DnsResolutionHelper.parseLiteralAddress(proxyAddr.hostString) != null
-                        val activeDns = if (!proxyHostIsLiteral) hostResolver.safeActiveDnsServer() else null
-                        val resolvedProxyAddr = if (
-                            proxyAddr.isUnresolved ||
-                            (activeDns != null && !proxyHostIsLiteral) ||
-                            (targetDnsFamily == DnsAddressFamily.IPV6_ONLY && proxyAddr.address !is Inet6Address) ||
-                            (targetDnsFamily == DnsAddressFamily.IPV4_ONLY && proxyAddr.address !is Inet4Address)
-                        ) {
-                            try {
-                                withContext(DnsTimeoutBudget(remainingMs().coerceAtLeast(1L))) {
-                                    hostResolver.resolve(proxyAddr.hostString, targetDnsFamily)
-                                }
-                            } catch (e: UnknownHostException) {
-                                throw CurlProxyException("Could not resolve proxy host ${proxyAddr.hostString}: ${e.message ?: "unknown host"}")
+                        val resolvedProxyAddr = try {
+                            withContext(DnsTimeoutBudget(remainingMs().coerceAtLeast(1L))) {
+                                TlsSupport.resolveProxyInetAddress(proxyAddr, hostResolver, targetDnsFamily)
                             }
-                        } else {
-                            proxyAddr.address
+                        } catch (e: UnknownHostException) {
+                            throw CurlProxyException("Could not resolve proxy host ${proxyAddr.hostString}: ${e.message ?: "unknown host"}")
                         }
                         val rawSocket = Socket()
                         activeSocketRef.set(rawSocket)
@@ -1019,24 +1008,12 @@ class CurlRepository(
 
                     isSocksProxy -> {
                         val proxySockAddr = proxy!!.address() as InetSocketAddress
-                        val proxyHostIsLiteral = DnsResolutionHelper.parseLiteralAddress(proxySockAddr.hostString) != null
-                        val activeDns = if (!proxyHostIsLiteral) hostResolver.safeActiveDnsServer() else null
-                        val effectiveSocksProxy = if (
-                            proxySockAddr.isUnresolved ||
-                            (activeDns != null && !proxyHostIsLiteral) ||
-                            (targetDnsFamily == DnsAddressFamily.IPV6_ONLY && proxySockAddr.address !is Inet6Address) ||
-                            (targetDnsFamily == DnsAddressFamily.IPV4_ONLY && proxySockAddr.address !is Inet4Address)
-                        ) {
-                            val resolvedProxyAddr = try {
-                                withContext(DnsTimeoutBudget(remainingMs().coerceAtLeast(1L))) {
-                                    hostResolver.resolve(proxySockAddr.hostString, targetDnsFamily)
-                                }
-                            } catch (e: UnknownHostException) {
-                                throw CurlProxyException("Could not resolve proxy host ${proxySockAddr.hostString}: ${e.message ?: "unknown host"}")
+                        val effectiveSocksProxy = try {
+                            withContext(DnsTimeoutBudget(remainingMs().coerceAtLeast(1L))) {
+                                TlsSupport.resolveSocksProxy(proxy, hostResolver, targetDnsFamily)
                             }
-                            Proxy(Proxy.Type.SOCKS, InetSocketAddress(resolvedProxyAddr, proxySockAddr.port))
-                        } else {
-                            proxy
+                        } catch (e: UnknownHostException) {
+                            throw CurlProxyException("Could not resolve proxy host ${proxySockAddr.hostString}: ${e.message ?: "unknown host"}")
                         }
                         if (request.verbose) {
                             outputLines.add(

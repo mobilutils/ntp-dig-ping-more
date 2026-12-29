@@ -91,6 +91,7 @@ class TracerouteViewModel(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val hostResolver: HostResolver = AndroidHostResolver(),
     private val presetRepository: PresetRepository? = null,
+    private val tracerouteRepository: TracerouteRepository = TracerouteRepository(),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TracerouteUiState())
@@ -114,14 +115,7 @@ class TracerouteViewModel(
     )
     val presetUiState: StateFlow<ToolPresetUiState> = presetController.uiState
 
-    // "From 192.168.1.1 icmp_seq=…  Time to live exceeded"
-    private val ttlExceededIpRegex = Regex("""From (\S+).*[Tt]ime to live exceeded""")
-    // IPv6: "From 2001:db8::1: icmp_seq=1 Time exceeded: Hop limit"
-    private val hopLimitExceededRegex = Regex("""From (\S+).*[Tt]ime exceeded:\s*[Hh]op limit""", RegexOption.IGNORE_CASE)
-    // "64 bytes from 142.251.12.100:"
-    private val destinationReplyRegex = Regex("""bytes from (\S+):""")
-    // Alternative: some Android pings say "From x.x.x.x: ..."
-    private val ttlExceededAltRegex = Regex("""From (\S+):.*ttl""", RegexOption.IGNORE_CASE)
+    // Hop probing delegates to tracerouteRepository
 
     init {
         viewModelScope.launch {
@@ -349,7 +343,9 @@ class TracerouteViewModel(
                     for (ttl in 1..effectiveMaxHops) {
                         if (!isActive) break
 
-                        val hopResult = withContext(ioDispatcher) { probeHop(pingTarget, ttl, isIpv6Target) }
+                        val hopResult = withContext(ioDispatcher) {
+                            tracerouteRepository.probeHop(pingTarget, ttl, isIpv6Target)
+                        }
                         appendLine(hopResult.displayLine)
 
                         if (hopResult.isReachable) reachableHops++
@@ -427,73 +423,19 @@ class TracerouteViewModel(
     )
 
     internal var probeHopOverride: ((host: String, ttl: Int) -> HopResult)? = null
-
-    /**
-     * Probes a single hop at [ttl] by running `ping -c 1 -t <ttl> -W 2 <host>`.
-     * Blocks the calling IO thread until the ping finishes (≤ 2 s per hop).
-     */
-    private fun probeHop(host: String, ttl: Int, isIpv6: Boolean = false): HopResult {
-        val safeHost = HostValidator.requireValidTargetHost(host)
-        probeHopOverride?.let { return it(safeHost, ttl) }
-        val paddedTtl = ttl.toString().padStart(2)
-        return try {
-            val t0 = System.currentTimeMillis()
-            val process = if (isIpv6) {
-                try {
-                    Runtime.getRuntime().exec(
-                        arrayOf("ping6", "-c", "1", "-t", ttl.toString(), "-W", "2", "--", safeHost)
-                    )
-                } catch (_: IOException) {
-                    Runtime.getRuntime().exec(
-                        arrayOf("ping", "-6", "-c", "1", "-t", ttl.toString(), "-W", "2", "--", safeHost)
+        set(value) {
+            field = value
+            tracerouteRepository.probeHopOverride = value?.let { override ->
+                { host, ttl ->
+                    val r = override(host, ttl)
+                    TracerouteRepository.HopResult(
+                        displayLine = r.displayLine,
+                        isReachable = r.isReachable,
+                        isDestination = r.isDestination,
                     )
                 }
-            } else {
-                Runtime.getRuntime().exec(
-                    arrayOf("ping", "-c", "1", "-t", ttl.toString(), "-W", "2", "--", safeHost)
-                )
             }
-            val stdout = process.inputStream.bufferedReader().readText()
-            val stderr = process.errorStream.bufferedReader().readText()
-            process.waitFor()
-            val elapsed  = System.currentTimeMillis() - t0
-            val combined = stdout + "\n" + stderr
-
-            when {
-                // Intermediate hop replied with ICMP Time Exceeded (IPv4 or IPv6 Hop limit)
-                ttlExceededIpRegex.containsMatchIn(combined) -> {
-                    val ip = ttlExceededIpRegex.find(combined)!!.groupValues[1].trimEnd(':')
-                    HopResult("$paddedTtl  $ip  ${elapsed} ms",
-                        isReachable = true, isDestination = false)
-                }
-                hopLimitExceededRegex.containsMatchIn(combined) -> {
-                    val ip = hopLimitExceededRegex.find(combined)!!.groupValues[1].trimEnd(':')
-                    HopResult("$paddedTtl  $ip  ${elapsed} ms",
-                        isReachable = true, isDestination = false)
-                }
-                // Destination itself replied
-                destinationReplyRegex.containsMatchIn(combined) -> {
-                    val ip = destinationReplyRegex.find(combined)!!.groupValues[1].trimEnd(':')
-                    val rtt = Regex("""time[=<]([\d.]+) ms""").find(combined)
-                        ?.groupValues?.get(1)?.let { "$it ms" } ?: "${elapsed} ms"
-                    HopResult("$paddedTtl  $ip  $rtt",
-                        isReachable = true, isDestination = true)
-                }
-                // Alt Android ping "From x.x.x.x: … ttl …" format
-                ttlExceededAltRegex.containsMatchIn(combined) -> {
-                    val ip = ttlExceededAltRegex.find(combined)!!.groupValues[1].trimEnd(':')
-                    HopResult("$paddedTtl  $ip  ${elapsed} ms",
-                        isReachable = true, isDestination = false)
-                }
-                // Timeout — no ICMP reply within 2 s
-                else -> HopResult("$paddedTtl  * * *",
-                    isReachable = false, isDestination = false)
-            }
-        } catch (_: Exception) {
-            val paddedTtl2 = ttl.toString().padStart(2)
-            HopResult("$paddedTtl2  * * *", isReachable = false, isDestination = false)
         }
-    }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
