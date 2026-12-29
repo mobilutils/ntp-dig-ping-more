@@ -3,6 +3,9 @@ package io.github.mobilutils.ntp_dig_ping_more
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -164,7 +167,9 @@ class MdmBulkActionsStartupUiTest {
         composeRule.onNodeWithText(ntpLabel).performClick()
         waitForText(activityString(R.string.ntp_label_server_address))
 
-        composeRule.onNodeWithText(moreLabel).performClick()
+        composeRule.onNode(
+            hasText(moreLabel) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab),
+        ).performClick()
         composeRule.waitForIdle()
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(bulkNavLabel))
         waitForText(bulkNavLabel)

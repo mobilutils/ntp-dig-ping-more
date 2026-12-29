@@ -76,7 +76,9 @@ class PresetManagementUiTest {
         val loadSampleBtn = context.getString(R.string.preset_mgmt_btn_sample_pack)
         composeRule.onNodeWithText(emptyTitle).assertIsDisplayed()
         composeRule.onNodeWithText(loadSampleBtn).performClick()
-        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 2_000) {
+            vm.uiState.value.personalCount == 7
+        }
 
         assertEquals(7, vm.uiState.value.personalCount)
         composeRule.onNodeWithText("NTP Pool (Public)").assertIsDisplayed()
