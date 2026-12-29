@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more.presets
 
+import io.github.mobilutils.ntp_dig_ping_more.di.AppContainer
+
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -913,10 +915,10 @@ class PresetManagementViewModel(
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    val appContext = context.applicationContext
+                    val container = AppContainer.getInstance(context)
                     return PresetManagementViewModel(
-                        presetRepository = PresetRepository.getInstance(appContext),
-                        managedPresetProvider = ManagedPresetProvider.getInstance(appContext),
+                        presetRepository = container.presetRepository,
+                        managedPresetProvider = container.managedPresetProvider,
                     ) as T
                 }
             }

@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.di.AppContainer
+
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
@@ -446,31 +448,14 @@ class HttpsCertViewModel(
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    val appContext = context.applicationContext
-                    val settingsRepo = io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository(appContext)
-                    val logger = io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyPacLogger.getInstance(
-                        logFile = java.io.File(appContext.filesDir, "proxypac-logs.txt"),
-                    )
-                    val hostResolver = AndroidHostResolver(
-                        context = appContext,
-                        dnsServerProvider = {
-                            io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository.resolveDnsServerSpec(settingsRepo)
-                        },
-                    )
-                    val proxyResolver = io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver(
-                        settingsRepo,
-                        io.github.mobilutils.ntp_dig_ping_more.proxy.AndroidXJsEngine(appContext, hostResolver = hostResolver),
-                        logger = logger,
-                        appContext = appContext,
-                        hostResolver = hostResolver,
-                    )
+                    val container = AppContainer.getInstance(context)
                     return HttpsCertViewModel(
-                        repository   = HttpsCertRepository(proxyResolver, hostResolver),
-                        historyStore = HttpsCertHistoryStore(appContext),
-                        managedConfigRepository = ManagedConfigRepository(appContext),
-                        settingsRepository = settingsRepo,
-                        proxyResolver = proxyResolver,
-                        presetRepository = io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository.getInstance(appContext),
+                        repository = HttpsCertRepository(container.proxyResolver, container.hostResolver),
+                        historyStore = container.historyStores.httpsCert,
+                        managedConfigRepository = container.managedConfigRepository,
+                        settingsRepository = container.settingsRepository,
+                        proxyResolver = container.proxyResolver,
+                        presetRepository = container.presetRepository,
                     ) as T
                 }
             }

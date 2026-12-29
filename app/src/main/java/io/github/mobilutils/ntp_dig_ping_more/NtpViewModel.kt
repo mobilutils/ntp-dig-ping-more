@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.di.AppContainer
+
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -306,18 +308,13 @@ class SimpleNtpViewModel(
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    val appContext = context.applicationContext
-                    val settingsRepo = SettingsRepository(appContext)
-                    val hostResolver = AndroidHostResolver(
-                        context = appContext,
-                        dnsServerProvider = { SettingsRepository.resolveDnsServerSpec(settingsRepo) },
-                    )
+                    val container = AppContainer.getInstance(context)
                     return SimpleNtpViewModel(
-                        repository = NtpRepository(hostResolver),
-                        historyStore = NtpHistoryStore(appContext),
-                        settingsRepository = settingsRepo,
-                        managedConfigRepository = ManagedConfigRepository(appContext),
-                        presetRepository = PresetRepository.getInstance(appContext),
+                        repository = NtpRepository(container.hostResolver),
+                        historyStore = container.historyStores.ntp,
+                        settingsRepository = container.settingsRepository,
+                        managedConfigRepository = container.managedConfigRepository,
+                        presetRepository = container.presetRepository,
                     ) as T
                 }
             }

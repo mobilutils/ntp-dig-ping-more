@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.di.AppContainer
+
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.StringRes
@@ -1084,45 +1086,19 @@ class SettingsViewModel(
             object : ViewModelProvider.Factory {
                  @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    val appContext = context.applicationContext
-                    val settingsRepo = SettingsRepository(appContext)
-                    val logger = ProxyPacLogger.getInstance(
-                        logFile = File(appContext.filesDir, "proxypac-logs.txt"),
-                     )
-                    val hostResolver = AndroidHostResolver(
-                        context = appContext,
-                        dnsServerProvider = { SettingsRepository.resolveDnsServerSpec(settingsRepo) },
-                    )
-                    val proxyResolver = ProxyResolver(
-                        settingsRepository = settingsRepo,
-                        jsEngine = io.github.mobilutils.ntp_dig_ping_more.proxy.AndroidXJsEngine(appContext, hostResolver = hostResolver),
-                        logger = logger,
-                        appContext = appContext,
-                        hostResolver = hostResolver,
-                     )
-                    val appLogger = AppLogger.getInstance(
-                        logFile = File(appContext.filesDir, "app-logs.log"),
-                    )
+                    val container = AppContainer.getInstance(context)
                     return SettingsViewModel(
-                        settingsRepository = settingsRepo,
-                        proxyResolver       = proxyResolver,
-                        proxyPacLogger      = logger,
-                        appContext          = appContext,
-                        managedConfigRepository = ManagedConfigRepository(appContext),
-                        appLogger           = appLogger,
+                        settingsRepository = container.settingsRepository,
+                        proxyResolver = container.proxyResolver,
+                        proxyPacLogger = container.proxyPacLogger,
+                        appContext = container.appContext,
+                        managedConfigRepository = container.managedConfigRepository,
+                        appLogger = container.appLogger,
                         clearAllHistoriesAction = {
-                            NtpHistoryStore(appContext).save(emptyList())
-                            DigHistoryStore(appContext).save(emptyList())
-                            PingHistoryStore(appContext).save(emptyList())
-                            TracerouteHistoryStore(appContext).save(emptyList())
-                            PortScannerHistoryStore(appContext).save(emptyList())
-                            LanScannerHistoryStore(appContext).save(emptyList())
-                            GoogleTimeSyncHistoryStore(appContext).save(emptyList())
-                            HttpsCertHistoryStore(appContext).save(emptyList())
-                            CurlHistoryStore(appContext).save(emptyList())
+                            container.historyStores.clearAllHistories()
                         },
-                     ) as T
-                 }
+                    ) as T
+                }
              }
      }
 }

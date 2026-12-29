@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more.presets
 
+import io.github.mobilutils.ntp_dig_ping_more.di.AppContainer
+
 import android.content.Context
 import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
@@ -191,8 +193,8 @@ class ManagedPresetProvider(
             val appContext = context.applicationContext
             return instance ?: synchronized(this) {
                 instance ?: ManagedPresetProvider(
-                    managedConfigRepository = ManagedConfigRepository(appContext),
-                    presetRepository = PresetRepository.getInstance(appContext),
+                    managedConfigRepository = AppContainer.getInstance(appContext).managedConfigRepository,
+                    presetRepository = AppContainer.getInstance(appContext).presetRepository,
                 ).also { instance = it }
             }
         }

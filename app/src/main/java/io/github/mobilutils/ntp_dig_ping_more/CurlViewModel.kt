@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.di.AppContainer
+
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -74,22 +76,8 @@ class CurlViewModel(
         fun factory(context: Context): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                val appContext = context.applicationContext
-                val settingsRepo = SettingsRepository(appContext)
-                val hostResolver = AndroidHostResolver(
-                    context = appContext,
-                    dnsServerProvider = { SettingsRepository.resolveDnsServerSpec(settingsRepo) },
-                )
-                val logger = ProxyPacLogger.getInstance(
-                    logFile = appContext.filesDir.resolve("proxypac-logs.txt"),
-                )
-                val proxyResolver = ProxyResolver(
-                    settingsRepository = settingsRepo,
-                    jsEngine = AndroidXJsEngine(appContext, hostResolver = hostResolver),
-                    logger = logger,
-                    appContext = appContext,
-                    hostResolver = hostResolver,
-                )
+                val container = AppContainer.getInstance(context)
+                val appContext = container.appContext
                 val versionName = runCatching {
                     appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
                 }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.0"
@@ -97,15 +85,15 @@ class CurlViewModel(
 
                 return CurlViewModel(
                     repository = CurlRepository(
-                        proxyResolver = proxyResolver,
-                        hostResolver = hostResolver,
+                        proxyResolver = container.proxyResolver,
+                        hostResolver = container.hostResolver,
                         defaultUserAgent = ua,
                     ),
-                    historyStore = CurlHistoryStore(appContext),
-                    settingsRepository = settingsRepo,
+                    historyStore = container.historyStores.curl,
+                    settingsRepository = container.settingsRepository,
                     defaultUserAgent = ua,
-                    proxyResolver = proxyResolver,
-                    presetRepository = PresetRepository.getInstance(appContext),
+                    proxyResolver = container.proxyResolver,
+                    presetRepository = container.presetRepository,
                 ) as T
             }
         }

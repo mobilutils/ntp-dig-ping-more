@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.di.AppContainer
+
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -253,27 +255,12 @@ class GoogleTimeSyncViewModel(
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    val appContext = context.applicationContext
-                    val settingsRepo = SettingsRepository(appContext)
-                    val logger = ProxyPacLogger.getInstance(
-                        logFile = java.io.File(appContext.filesDir, "proxypac-logs.txt"),
-                    )
-                    val hostResolver = AndroidHostResolver(
-                        context = appContext,
-                        dnsServerProvider = { SettingsRepository.resolveDnsServerSpec(settingsRepo) },
-                    )
-                    val proxyResolver = ProxyResolver(
-                        settingsRepository = settingsRepo,
-                        jsEngine = io.github.mobilutils.ntp_dig_ping_more.proxy.AndroidXJsEngine(appContext, hostResolver = hostResolver),
-                        logger = logger,
-                        appContext = appContext,
-                        hostResolver = hostResolver,
-                    )
+                    val container = AppContainer.getInstance(context)
                     return GoogleTimeSyncViewModel(
-                        repository   = GoogleTimeSyncRepository(proxyResolver, hostResolver),
-                        historyStore = GoogleTimeSyncHistoryStore(appContext),
-                        settingsRepository = settingsRepo,
-                        proxyResolver = proxyResolver,
+                        repository = GoogleTimeSyncRepository(container.proxyResolver, container.hostResolver),
+                        historyStore = container.historyStores.googleTimeSync,
+                        settingsRepository = container.settingsRepository,
+                        proxyResolver = container.proxyResolver,
                     ) as T
                 }
             }

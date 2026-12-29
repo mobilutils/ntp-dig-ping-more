@@ -148,7 +148,10 @@ inline fun <T> ManagedConfigRepository.collectKey(
  * Lifecycle: call [unregister] when the repository is no longer needed (e.g., ViewModel
  * onCleared) to avoid a BroadcastReceiver leak.
  */
-class ManagedConfigRepository(private val context: Context) {
+class ManagedConfigRepository(
+    private val context: Context,
+    private val isProcessSingleton: Boolean = false,
+) {
 
     private val restrictionsManager =
         context.getSystemService(Context.RESTRICTIONS_SERVICE) as RestrictionsManager
@@ -223,8 +226,17 @@ class ManagedConfigRepository(private val context: Context) {
 
     /**
      * Unregisters the [BroadcastReceiver]. Call from [androidx.lifecycle.ViewModel.onCleared].
+     *
+     * No-op when [isProcessSingleton] is `true` so individual ViewModel teardown does not
+     * permanently unsubscribe the process-wide singleton receiver.
      */
     fun unregister() {
+        if (isProcessSingleton) return
+        unregisterForReset()
+    }
+
+    /** Unconditionally unregisters the receiver during test/container resets. */
+    internal fun unregisterForReset() {
         unregisterActiveInstance(this)
         try {
             context.unregisterReceiver(restrictionsChangedReceiver)
@@ -310,6 +322,10 @@ class ManagedConfigRepository(private val context: Context) {
          */
         @Volatile
         internal var restrictionsBundleOverride: (() -> Bundle)? = null
+            set(value) {
+                field = value
+                notifyRestrictionsChangedForTesting()
+            }
 
         /**
          * Notifies all active [ManagedConfigRepository] instances to re-read restrictions in
