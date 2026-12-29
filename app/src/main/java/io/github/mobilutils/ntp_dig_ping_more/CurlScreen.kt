@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.ToolHistoryCard
+
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -907,65 +909,23 @@ private fun CurlHistorySection(
     onSavePresetClick: (CurlHistoryEntry) -> Unit,
     onClearHistory: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            HistorySectionHeader(
-                title = stringResource(R.string.curl_history_title),
-                onClearClick = onClearHistory,
-            )
-
-            Spacer(Modifier.height(10.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f))
-
-            entries.forEachIndexed { index, entry ->
-                if (index > 0) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f))
-                }
-                CurlHistoryRow(
-                    entry = entry,
-                    isSavedAsPreset = isEntryMatchedByPreset(entry),
-                    onClick = { onEntryClick(entry) },
-                    onSavePresetClick = { onSavePresetClick(entry) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CurlHistoryRow(
-    entry: CurlHistoryEntry,
-    isSavedAsPreset: Boolean,
-    onClick: () -> Unit,
-    onSavePresetClick: () -> Unit,
-) {
-    val scheme = if (entry.https) "https://" else "http://"
-    val flagsSummary = buildList {
-        if (entry.verbose) add("-v")
-        if (entry.head) add("-I")
-        if (entry.include) add("-i")
-        if (entry.followRedirects) add("-L")
-        if (entry.insecure) add("-k")
-        if (entry.timing) add("-w")
-        if (entry.compressed) add("--compressed")
-        if (entry.resolveOption) add("--resolve")
-    }.joinToString(" ")
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
+    ToolHistoryCard(
+        title = stringResource(R.string.curl_history_title),
+        entries = entries,
+        onClearHistory = onClearHistory,
+        onEntryClick = onEntryClick,
+        leadingContent = { entry ->
+            val scheme = if (entry.https) "https://" else "http://"
+            val flagsSummary = buildList {
+                if (entry.verbose) add("-v")
+                if (entry.head) add("-I")
+                if (entry.include) add("-i")
+                if (entry.followRedirects) add("-L")
+                if (entry.insecure) add("-k")
+                if (entry.timing) add("-w")
+                if (entry.compressed) add("--compressed")
+                if (entry.resolveOption) add("--resolve")
+            }.joinToString(" ")
             Text(
                 text = entry.timestamp,
                 style = MaterialTheme.typography.bodySmall,
@@ -986,44 +946,45 @@ private fun CurlHistoryRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                 )
             }
-        }
-        Spacer(Modifier.width(8.dp))
-        HistoryContextBadges(
-            isIpv6 = entry.isIpv6,
-            isProxyfied = entry.proxyUsed,
-            isForcedIpv4 = entry.forceIpv4,
-        )
-        if (entry.statusLabel.isNotBlank()) {
-            val isFailure = entry.statusLabel.startsWith("curl (") || entry.statusLabel == "Error"
-            val httpCode = entry.statusLabel.removePrefix("HTTP ").toIntOrNull()
-            val chipContainer = when {
-                isFailure -> MaterialTheme.colorScheme.errorContainer
-                (httpCode ?: 0) >= 400 -> MaterialTheme.colorScheme.tertiaryContainer
-                else -> MaterialTheme.colorScheme.primaryContainer
+        },
+        trailingContent = { entry ->
+            HistoryContextBadges(
+                isIpv6 = entry.isIpv6,
+                isProxyfied = entry.proxyUsed,
+                isForcedIpv4 = entry.forceIpv4,
+            )
+            if (entry.statusLabel.isNotBlank()) {
+                val isFailure = entry.statusLabel.startsWith("curl (") || entry.statusLabel == "Error"
+                val httpCode = entry.statusLabel.removePrefix("HTTP ").toIntOrNull()
+                val chipContainer = when {
+                    isFailure -> MaterialTheme.colorScheme.errorContainer
+                    (httpCode ?: 0) >= 400 -> MaterialTheme.colorScheme.tertiaryContainer
+                    else -> MaterialTheme.colorScheme.primaryContainer
+                }
+                val chipContent = when {
+                    isFailure -> MaterialTheme.colorScheme.onErrorContainer
+                    (httpCode ?: 0) >= 400 -> MaterialTheme.colorScheme.onTertiaryContainer
+                    else -> MaterialTheme.colorScheme.onPrimaryContainer
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = chipContainer,
+                ) {
+                    Text(
+                        text = entry.statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = chipContent,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
             }
-            val chipContent = when {
-                isFailure -> MaterialTheme.colorScheme.onErrorContainer
-                (httpCode ?: 0) >= 400 -> MaterialTheme.colorScheme.onTertiaryContainer
-                else -> MaterialTheme.colorScheme.onPrimaryContainer
-            }
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = chipContainer,
-            ) {
-                Text(
-                    text = entry.statusLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = chipContent,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                )
-            }
-        }
-        HistoryRowPresetStarButton(
-            isSavedAsPreset = isSavedAsPreset,
-            onClick = onSavePresetClick,
-        )
-    }
+            HistoryRowPresetStarButton(
+                isSavedAsPreset = isEntryMatchedByPreset(entry),
+                onClick = { onSavePresetClick(entry) },
+            )
+        },
+    )
 }
 
 private object SensitiveHeaderVisualTransformation : VisualTransformation {

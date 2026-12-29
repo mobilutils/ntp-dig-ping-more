@@ -1,5 +1,8 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.ToolHistoryCard
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.verticalScrollbar
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -70,35 +73,6 @@ import io.github.mobilutils.ntp_dig_ping_more.presets.PresetStarActionButton
 import io.github.mobilutils.ntp_dig_ping_more.presets.ToolPresetModalsHost
 import io.github.mobilutils.ntp_dig_ping_more.presets.rememberToolPresetModalState
 import java.util.Locale
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Scrollbar helper
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * Draws a thin vertical scrollbar on the right edge of the composable,
- * derived from [scrollState].
- */
-private fun Modifier.verticalScrollbar(
-    scrollState: androidx.compose.foundation.ScrollState,
-    width: Dp = 4.dp,
-    color: Color = Color.Gray.copy(alpha = 0.5f),
-): Modifier = this.drawWithContent {
-    drawContent()
-    val contentHeight = scrollState.maxValue.toFloat() + size.height
-    if (contentHeight <= size.height) return@drawWithContent   // nothing to scroll
-
-    val thumbHeightPx = (size.height / contentHeight) * size.height
-    val thumbTopPx    = (scrollState.value.toFloat() / contentHeight) * size.height
-    val barWidth      = width.toPx()
-
-    drawRoundRect(
-        color        = color,
-        topLeft      = Offset(size.width - barWidth, thumbTopPx),
-        size         = Size(barWidth, thumbHeightPx),
-        cornerRadius = CornerRadius(barWidth / 2),
-    )
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Ping screen
@@ -528,53 +502,12 @@ private fun PingHistorySection(
     onSavePresetClick: (PingHistoryEntry) -> Unit,
     onClearHistory: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            HistorySectionHeader(
-                title = stringResource(R.string.ping_history_title),
-                onClearClick = onClearHistory,
-            )
-
-            Spacer(Modifier.height(10.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f))
-
-            entries.forEachIndexed { index, entry ->
-                if (index > 0) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f))
-                }
-                PingHistoryRow(
-                    entry = entry,
-                    isSavedAsPreset = isEntryMatchedByPreset(entry),
-                    onClick = { onEntryClick(entry) },
-                    onSavePresetClick = { onSavePresetClick(entry) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PingHistoryRow(
-    entry: PingHistoryEntry,
-    isSavedAsPreset: Boolean,
-    onClick: () -> Unit,
-    onSavePresetClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
+    ToolHistoryCard(
+        title = stringResource(R.string.ping_history_title),
+        entries = entries,
+        onClearHistory = onClearHistory,
+        onEntryClick = onEntryClick,
+        leadingContent = { entry ->
             Text(
                 text = entry.timestamp,
                 style = MaterialTheme.typography.bodySmall,
@@ -588,20 +521,21 @@ private fun PingHistoryRow(
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.primary,
             )
-        }
-        Spacer(Modifier.width(8.dp))
-        HistoryContextBadges(isIpv6 = entry.isIpv6, isForcedIpv4 = entry.forceIpv4)
-        Text(
-            text = when (entry.status) {
-                PingStatus.ALL_SUCCESS -> "✅"
-                PingStatus.PARTIAL     -> "\uD83E\uDD37\u200D\u2642\uFE0F"
-                PingStatus.ALL_FAILED  -> "❌"
-            },
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        HistoryRowPresetStarButton(
-            isSavedAsPreset = isSavedAsPreset,
-            onClick = onSavePresetClick,
-        )
-    }
+        },
+        trailingContent = { entry ->
+            HistoryContextBadges(isIpv6 = entry.isIpv6, isForcedIpv4 = entry.forceIpv4)
+            Text(
+                text = when (entry.status) {
+                    PingStatus.ALL_SUCCESS -> "✅"
+                    PingStatus.PARTIAL     -> "\uD83E\uDD37\u200D\u2642\uFE0F"
+                    PingStatus.ALL_FAILED  -> "❌"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            HistoryRowPresetStarButton(
+                isSavedAsPreset = isEntryMatchedByPreset(entry),
+                onClick = { onSavePresetClick(entry) },
+            )
+        },
+    )
 }
