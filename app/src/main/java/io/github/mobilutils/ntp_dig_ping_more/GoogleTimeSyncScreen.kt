@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.ToolHistoryCard
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -522,84 +524,51 @@ private fun HistorySection(
     onEntryClick: (GoogleTimeSyncHistoryEntry) -> Unit,
     onClearHistory: () -> Unit,
 ) {
-    Card(
-        modifier  = Modifier.fillMaxWidth(),
-        shape     = RoundedCornerShape(16.dp),
-        colors    = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            HistorySectionHeader(
-                title = stringResource(R.string.google_time_sync_history_title),
-                onClearClick = onClearHistory,
-            )
-
-            Spacer(Modifier.height(10.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f))
-
-            entries.forEachIndexed { index, entry ->
-                if (index > 0) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f))
-                }
-                HistoryRow(entry = entry, onClick = { onEntryClick(entry) })
-            }
-        }
-    }
-}
-
-@Composable
-private fun HistoryRow(
-    entry: GoogleTimeSyncHistoryEntry,
-    onClick: () -> Unit,
-) {
-    val offsetSign = if (entry.offsetMs >= 0) "+" else ""
-
-    Row(
-        modifier          = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
+    ToolHistoryCard(
+        title = stringResource(R.string.google_time_sync_history_title),
+        entries = entries,
+        onClearHistory = onClearHistory,
+        onEntryClick = onEntryClick,
+        rowVerticalPadding = 10.dp,
+        leadingContent = { entry ->
+            val offsetSign = if (entry.offsetMs >= 0) "+" else ""
             Text(
-                text      = entry.timestamp,
-                style     = MaterialTheme.typography.bodySmall,
+                text = entry.timestamp,
+                style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
-                color     = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text       = entry.url,
-                style      = MaterialTheme.typography.bodySmall,
-                fontFamily  = FontFamily.Monospace,
-                fontWeight  = FontWeight.Medium,
-                color       = MaterialTheme.colorScheme.primary,
+                text = entry.url,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.primary,
             )
             if (entry.success) {
                 Text(
-                    text      = stringResource(R.string.google_time_sync_result_rtt_offset_format, entry.rttMs, offsetSign, entry.offsetMs),
-                    style     = MaterialTheme.typography.bodySmall,
+                    text = stringResource(R.string.google_time_sync_result_rtt_offset_format, entry.rttMs, offsetSign, entry.offsetMs),
+                    style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
-                    color     = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        }
-        Spacer(Modifier.width(8.dp))
-        HistoryContextBadges(
-            isIpv6 = entry.isIpv6,
-            isProxyfied = entry.isProxyfied,
-            isForcedIpv4 = entry.forceIpv4,
-        )
-        Icon(
-            imageVector        = if (entry.success) Icons.Filled.CheckCircle else Icons.Filled.Error,
-            contentDescription = if (entry.success) stringResource(R.string.common_cd_success) else stringResource(R.string.common_cd_failed),
-            tint               = if (entry.success) MaterialTheme.colorScheme.secondary
-                                 else               MaterialTheme.colorScheme.error,
-            modifier           = Modifier.size(20.dp),
-        )
-    }
+        },
+        trailingContent = { entry ->
+            HistoryContextBadges(
+                isIpv6 = entry.isIpv6,
+                isProxyfied = entry.isProxyfied,
+                isForcedIpv4 = entry.forceIpv4,
+            )
+            Icon(
+                imageVector = if (entry.success) Icons.Filled.CheckCircle else Icons.Filled.Error,
+                contentDescription = if (entry.success) stringResource(R.string.common_cd_success) else stringResource(R.string.common_cd_failed),
+                tint = if (entry.success) MaterialTheme.colorScheme.secondary
+                else MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(20.dp),
+            )
+        },
+    )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

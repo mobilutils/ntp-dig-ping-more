@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.ToolHistoryCard
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -413,23 +415,12 @@ private fun PortScannerHistorySection(
     onSavePresetClick: (PortScannerHistoryEntry) -> Unit,
     onClearHistory: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            HistorySectionHeader(
-                title = stringResource(R.string.port_scanner_history_title),
-                onClearClick = onClearHistory,
-            )
-
-            Spacer(Modifier.height(10.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f))
-
+    ToolHistoryCard(
+        title = stringResource(R.string.port_scanner_history_title),
+        entries = entries,
+        onClearHistory = onClearHistory,
+        onEntryClick = onEntryClick,
+        listContainer = { rows ->
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -440,74 +431,48 @@ private fun PortScannerHistorySection(
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    entries.forEachIndexed { index, entry ->
-                        if (index > 0) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f))
-                        }
-                        PortScannerHistoryRow(
-                            entry = entry,
-                            isSavedAsPreset = isEntryMatchedByPreset(entry),
-                            onClick = { onEntryClick(entry) },
-                            onSavePresetClick = { onSavePresetClick(entry) },
-                        )
-                    }
+                    rows()
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun PortScannerHistoryRow(
-    entry: PortScannerHistoryEntry,
-    isSavedAsPreset: Boolean,
-    onClick: () -> Unit,
-    onSavePresetClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-             .fillMaxWidth()
-             .clickable(onClick = onClick)
-             .padding(vertical = 6.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        },
+        leadingContent = { entry ->
             Text(
                 text = stringResource(R.string.port_scanner_history_timestamp_format, entry.timestamp, entry.protocol.name),
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
+            )
             Text(
                 text = stringResource(R.string.port_scanner_history_ports_format, entry.host, entry.portsSpec),
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.primary,
-              )
-          }
-        Spacer(Modifier.width(8.dp))
-        HistoryContextBadges(isIpv6 = entry.isIpv6, isForcedIpv4 = entry.forceIpv4)
-        val badgeColor = if (entry.openPortsCount > 0)
-            MaterialTheme.colorScheme.primary
-        else
-            MaterialTheme.colorScheme.error
-        Surface(
-            color = badgeColor,
-            shape = RoundedCornerShape(12.dp),
-          ) {
-            Text(
-                text = "${entry.openPortsCount}",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-              )
-          }
-        HistoryRowPresetStarButton(
-            isSavedAsPreset = isSavedAsPreset,
-            onClick = onSavePresetClick,
-        )
-      }
+            )
+        },
+        trailingContent = { entry ->
+            HistoryContextBadges(isIpv6 = entry.isIpv6, isForcedIpv4 = entry.forceIpv4)
+            val badgeColor = if (entry.openPortsCount > 0)
+                MaterialTheme.colorScheme.primary
+            else
+                MaterialTheme.colorScheme.error
+            Surface(
+                color = badgeColor,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Text(
+                    text = "${entry.openPortsCount}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+            HistoryRowPresetStarButton(
+                isSavedAsPreset = isEntryMatchedByPreset(entry),
+                onClick = { onSavePresetClick(entry) },
+            )
+        },
+    )
 }
 

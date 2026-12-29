@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.ToolHistoryCard
+
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -1565,53 +1567,12 @@ private fun HistorySection(
     onSavePresetClick: (NtpHistoryEntry) -> Unit,
     onClearHistory: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            HistorySectionHeader(
-                title = stringResource(R.string.ntp_history_title),
-                onClearClick = onClearHistory,
-            )
-
-            Spacer(Modifier.height(10.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f))
-
-            entries.forEachIndexed { index, entry ->
-                if (index > 0) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f))
-                }
-                HistoryRow(
-                    entry = entry,
-                    isSavedAsPreset = isEntryMatchedByPreset(entry),
-                    onClick = { onEntryClick(entry) },
-                    onSavePresetClick = { onSavePresetClick(entry) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun HistoryRow(
-    entry: NtpHistoryEntry,
-    isSavedAsPreset: Boolean,
-    onClick: () -> Unit,
-    onSavePresetClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
+    ToolHistoryCard(
+        title = stringResource(R.string.ntp_history_title),
+        entries = entries,
+        onClearHistory = onClearHistory,
+        onEntryClick = onEntryClick,
+        leadingContent = { entry ->
             Text(
                 text = entry.timestamp,
                 style = MaterialTheme.typography.bodySmall,
@@ -1625,21 +1586,22 @@ private fun HistoryRow(
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.primary,
             )
-        }
-        Spacer(Modifier.width(8.dp))
-        HistoryContextBadges(isIpv6 = entry.isIpv6, isForcedIpv4 = entry.forceIpv4)
-        Icon(
-            imageVector = if (entry.success) Icons.Filled.CheckCircle else Icons.Filled.Error,
-            contentDescription = if (entry.success) stringResource(R.string.common_cd_success) else stringResource(R.string.common_cd_failed),
-            tint = if (entry.success)
-                MaterialTheme.colorScheme.secondary
-            else
-                MaterialTheme.colorScheme.error,
-            modifier = Modifier.size(20.dp),
-        )
-        HistoryRowPresetStarButton(
-            isSavedAsPreset = isSavedAsPreset,
-            onClick = onSavePresetClick,
-        )
-    }
+        },
+        trailingContent = { entry ->
+            HistoryContextBadges(isIpv6 = entry.isIpv6, isForcedIpv4 = entry.forceIpv4)
+            Icon(
+                imageVector = if (entry.success) Icons.Filled.CheckCircle else Icons.Filled.Error,
+                contentDescription = if (entry.success) stringResource(R.string.common_cd_success) else stringResource(R.string.common_cd_failed),
+                tint = if (entry.success)
+                    MaterialTheme.colorScheme.secondary
+                else
+                    MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(20.dp),
+            )
+            HistoryRowPresetStarButton(
+                isSavedAsPreset = isEntryMatchedByPreset(entry),
+                onClick = { onSavePresetClick(entry) },
+            )
+        },
+    )
 }

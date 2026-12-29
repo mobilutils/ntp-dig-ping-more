@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.ToolHistoryCard
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -389,53 +391,12 @@ private fun DigHistorySection(
     onSavePresetClick: (DigHistoryEntry) -> Unit,
     onClearHistory: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            HistorySectionHeader(
-                title = stringResource(R.string.dig_history_title),
-                onClearClick = onClearHistory,
-            )
-
-            Spacer(Modifier.height(10.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f))
-
-            entries.forEachIndexed { index, entry ->
-                if (index > 0) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f))
-                }
-                DigHistoryRow(
-                    entry = entry,
-                    isSavedAsPreset = isEntryMatchedByPreset(entry),
-                    onClick = { onEntryClick(entry) },
-                    onSavePresetClick = { onSavePresetClick(entry) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DigHistoryRow(
-    entry: DigHistoryEntry,
-    isSavedAsPreset: Boolean,
-    onClick: () -> Unit,
-    onSavePresetClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
+    ToolHistoryCard(
+        title = stringResource(R.string.dig_history_title),
+        entries = entries,
+        onClearHistory = onClearHistory,
+        onEntryClick = onEntryClick,
+        leadingContent = { entry ->
             Text(
                 text = entry.timestamp,
                 style = MaterialTheme.typography.bodySmall,
@@ -472,20 +433,21 @@ private fun DigHistoryRow(
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                 )
             }
-        }
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = when (entry.status) {
-                DigStatus.SUCCESS -> "✅"
-                DigStatus.FAILED  -> "❌"
-            },
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        HistoryRowPresetStarButton(
-            isSavedAsPreset = isSavedAsPreset,
-            onClick = onSavePresetClick,
-        )
-    }
+        },
+        trailingContent = { entry ->
+            Text(
+                text = when (entry.status) {
+                    DigStatus.SUCCESS -> "✅"
+                    DigStatus.FAILED  -> "❌"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            HistoryRowPresetStarButton(
+                isSavedAsPreset = isEntryMatchedByPreset(entry),
+                onClick = { onSavePresetClick(entry) },
+            )
+        },
+    )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

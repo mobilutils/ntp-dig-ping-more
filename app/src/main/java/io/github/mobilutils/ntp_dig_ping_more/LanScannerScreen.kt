@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.ToolHistoryCard
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -466,42 +468,13 @@ private fun HistorySection(
     entries: List<LanScannerHistoryEntry>,
     onClearHistory: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            HistorySectionHeader(
-                title = stringResource(R.string.lan_scanner_history_title),
-                onClearClick = onClearHistory,
-            )
-
-            Spacer(Modifier.height(10.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f))
-
-            entries.forEachIndexed { index, entry ->
-                if (index > 0) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f))
-                }
-                HistoryRow(entry = entry)
-            }
-        }
-    }
-}
-
-@Composable
-private fun HistoryRow(entry: LanScannerHistoryEntry) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 10.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
+    ToolHistoryCard(
+        title = stringResource(R.string.lan_scanner_history_title),
+        entries = entries,
+        onClearHistory = onClearHistory,
+        onEntryClick = null,
+        rowVerticalPadding = 10.dp,
+        leadingContent = { entry ->
             Text(
                 text = entry.timestamp,
                 style = MaterialTheme.typography.bodySmall,
@@ -515,20 +488,21 @@ private fun HistoryRow(entry: LanScannerHistoryEntry) {
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-        Spacer(Modifier.width(8.dp))
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = "${entry.activeHostsCount}",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = stringResource(R.string.lan_scanner_history_label_hosts),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
+        },
+        trailingContent = { entry ->
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "${entry.activeHostsCount}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = stringResource(R.string.lan_scanner_history_label_hosts),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+    )
 }

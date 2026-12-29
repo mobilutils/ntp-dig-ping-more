@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.ToolHistoryCard
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -993,95 +995,55 @@ private fun HttpsCertHistorySection(
     onSavePresetClick: (HttpsCertHistoryEntry) -> Unit,
     onClearHistory: () -> Unit,
 ) {
-    Card(
-        modifier  = Modifier.fillMaxWidth(),
-        shape     = RoundedCornerShape(16.dp),
-        colors    = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            HistorySectionHeader(
-                title = stringResource(R.string.https_cert_history_title),
-                onClearClick = onClearHistory,
-            )
-
-            Spacer(Modifier.height(10.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f))
-
-            entries.forEachIndexed { index, entry ->
-                if (index > 0) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f))
-                }
-                HttpsCertHistoryRow(
-                    entry = entry,
-                    isSavedAsPreset = isEntryMatchedByPreset(entry),
-                    onClick = { onEntryClick(entry) },
-                    onSavePresetClick = { onSavePresetClick(entry) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun HttpsCertHistoryRow(
-    entry:   HttpsCertHistoryEntry,
-    isSavedAsPreset: Boolean,
-    onClick: () -> Unit,
-    onSavePresetClick: () -> Unit,
-) {
-    Row(
-        modifier          = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
+    ToolHistoryCard(
+        title = stringResource(R.string.https_cert_history_title),
+        entries = entries,
+        onClearHistory = onClearHistory,
+        onEntryClick = onEntryClick,
+        leadingContent = { entry ->
             Text(
-                text  = entry.timestamp,
+                text = entry.timestamp,
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text       = "https://${entry.host}:${entry.port}",
-                style      = MaterialTheme.typography.bodySmall,
+                text = "https://${entry.host}:${entry.port}",
+                style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Medium,
-                color      = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.primary,
             )
             if (entry.summary.isNotBlank()) {
                 Text(
-                    text  = entry.summary,
+                    text = entry.summary,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
             }
-        }
-        Spacer(Modifier.width(8.dp))
-        HistoryContextBadges(
-            isIpv6 = entry.isIpv6,
-            isProxyfied = entry.isProxyfied,
-            isForcedIpv4 = entry.forceIpv4,
-        )
-        Text(
-            text  = when (entry.status) {
-                CertHistoryStatus.VALID         -> "🟢"
-                CertHistoryStatus.EXPIRING_SOON -> "🟡"
-                CertHistoryStatus.EXPIRED       -> "🔴"
-                CertHistoryStatus.UNTRUSTED     -> "⚠️"
-                CertHistoryStatus.ERROR         -> "❌"
-            },
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        HistoryRowPresetStarButton(
-            isSavedAsPreset = isSavedAsPreset,
-            onClick = onSavePresetClick,
-        )
-    }
+        },
+        trailingContent = { entry ->
+            HistoryContextBadges(
+                isIpv6 = entry.isIpv6,
+                isProxyfied = entry.isProxyfied,
+                isForcedIpv4 = entry.forceIpv4,
+            )
+            Text(
+                text = when (entry.status) {
+                    CertHistoryStatus.VALID         -> "🟢"
+                    CertHistoryStatus.EXPIRING_SOON -> "🟡"
+                    CertHistoryStatus.EXPIRED       -> "🔴"
+                    CertHistoryStatus.UNTRUSTED     -> "⚠️"
+                    CertHistoryStatus.ERROR         -> "❌"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            HistoryRowPresetStarButton(
+                isSavedAsPreset = isEntryMatchedByPreset(entry),
+                onClick = { onSavePresetClick(entry) },
+            )
+        },
+    )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
