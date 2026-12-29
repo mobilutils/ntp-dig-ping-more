@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -192,25 +193,33 @@ fun HttpsCertScreen(
                 Button(
                     onClick  = {
                         focusManager.clearFocus()
-                        vm.fetchCert()
+                        if (isLoading) vm.reset() else vm.fetchCert()
                     },
-                    enabled  = !isLoading && host.isNotBlank(),
+                    enabled  = isLoading || host.isNotBlank(),
                     modifier = Modifier
                         .weight(1f)
                         .height(52.dp),
                     shape  = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                    ),
+                    colors = if (isLoading) {
+                        ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    } else {
+                        ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    },
                 ) {
                     if (isLoading) {
                         CircularProgressIndicator(
-                            modifier    = Modifier.size(20.dp),
+                            modifier    = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
-                            color       = MaterialTheme.colorScheme.onPrimary,
+                            color       = MaterialTheme.colorScheme.onError,
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.https_cert_btn_connecting))
+                        Icon(
+                            Icons.Filled.Stop,
+                            contentDescription = stringResource(R.string.common_cd_stop),
+                            modifier           = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.common_btn_stop), fontWeight = FontWeight.Medium)
                     } else {
                         Icon(
                             Icons.Filled.Lock,
@@ -276,6 +285,7 @@ fun HttpsCertScreen(
                             isForcedIpv4 = entry.forceIpv4,
                         )
                     },
+                    onClearHistory = vm::clearHistory,
                 )
             }
         }
@@ -981,6 +991,7 @@ private fun HttpsCertHistorySection(
     isEntryMatchedByPreset: (HttpsCertHistoryEntry) -> Boolean,
     onEntryClick: (HttpsCertHistoryEntry) -> Unit,
     onSavePresetClick: (HttpsCertHistoryEntry) -> Unit,
+    onClearHistory: () -> Unit,
 ) {
     Card(
         modifier  = Modifier.fillMaxWidth(),
@@ -991,23 +1002,10 @@ private fun HttpsCertHistorySection(
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                verticalAlignment     = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector        = Icons.Filled.History,
-                    contentDescription = null,
-                    tint               = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier           = Modifier.size(18.dp),
-                )
-                Text(
-                    text       = stringResource(R.string.https_cert_history_title),
-                    style      = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color      = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            HistorySectionHeader(
+                title = stringResource(R.string.https_cert_history_title),
+                onClearClick = onClearHistory,
+            )
 
             Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f))
@@ -1049,7 +1047,7 @@ private fun HttpsCertHistoryRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text       = "\thttps://${entry.host}:${entry.port}",
+                text       = "https://${entry.host}:${entry.port}",
                 style      = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Medium,
@@ -1057,7 +1055,7 @@ private fun HttpsCertHistoryRow(
             )
             if (entry.summary.isNotBlank()) {
                 Text(
-                    text  = "\t${entry.summary}",
+                    text  = entry.summary,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )

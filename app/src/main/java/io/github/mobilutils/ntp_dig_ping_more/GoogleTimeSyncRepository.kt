@@ -213,7 +213,7 @@ class GoogleTimeSyncRepository(
             // ── Strip XSSI prefix ────────────────────────────────────────
             if (rawBody.length < XSSI_PREFIX_LEN) {
                 return@withContext GoogleTimeSyncResult.ParseError(
-                    "Response body too short to contain XSSI prefix (got ${rawBody.length} chars)",
+                    "Response body too short to parse Google time JSON (got ${rawBody.length} chars)",
                     isProxyfied = usedProxy,
                     proxyTarget = usedProxyTarget,
                 )
@@ -308,6 +308,7 @@ class GoogleTimeSyncRepository(
             }
 
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             AppLogger.e(LogCategory.TIME_SYNC, "TimeSync $url failed", throwable = e)
             GoogleTimeSyncResult.Error(e.localizedMessage ?: "Unknown error", isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
 

@@ -125,8 +125,9 @@ class TracerouteViewModel(
 
     init {
         viewModelScope.launch {
-            val saved = historyStore.historyFlow.first()
-            _uiState.value = _uiState.value.copy(history = saved.take(5))
+            historyStore.historyFlow.collect { saved ->
+                _uiState.value = _uiState.value.copy(history = saved.take(5))
+            }
         }
     }
 
@@ -399,6 +400,12 @@ class TracerouteViewModel(
         val maxHops = activeRunMaxHops
         _uiState.value = _uiState.value.copy(isRunning = false)
         viewModelScope.launch { saveHistory(_uiState.value.host.trim(), status, isIpv6, forceIpv4, maxHops) }
+    }
+
+    /** Clears all persisted Traceroute query history entries. */
+    fun clearHistory() {
+        _uiState.value = _uiState.value.copy(history = emptyList())
+        viewModelScope.launch { historyStore.save(emptyList()) }
     }
 
     fun selectHistoryEntry(entry: TracerouteHistoryEntry) {

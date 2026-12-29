@@ -202,6 +202,7 @@ class NtpRepository(
                 resolvedIp = address.hostAddress,
             )
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             AppLogger.e(LogCategory.NTP, "NTP $host:$port failed", throwable = e)
             NtpResult.Error(e.localizedMessage ?: "Unknown error")
         } finally {

@@ -78,8 +78,9 @@ class DigViewModel(
 
     init {
         viewModelScope.launch {
-            val saved = historyStore.historyFlow.first()
-            _uiState.update { it.copy(history = saved) }
+            historyStore.historyFlow.collect { saved ->
+                _uiState.update { it.copy(history = saved) }
+            }
         }
         viewModelScope.launch {
             runCatching {
@@ -270,6 +271,19 @@ class DigViewModel(
             _uiState.value = _uiState.value.copy(isLoading = false, result = result)
             saveHistory(typedServer.ifBlank { globalDns }, fqdn, recordTypes, result)
         }
+    }
+
+    /** Cancels any in-flight DIG query without recording a history entry. */
+    fun cancelQuery() {
+        queryJob?.cancel()
+        queryJob = null
+        _uiState.update { it.copy(isLoading = false) }
+    }
+
+    /** Clears all persisted DIG query history entries. */
+    fun clearHistory() {
+        _uiState.update { it.copy(history = emptyList()) }
+        viewModelScope.launch { historyStore.save(emptyList()) }
     }
 
     /** Populates the dns server, fqdn, and record types from a history entry and immediately runs a query. */

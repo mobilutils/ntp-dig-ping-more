@@ -22,8 +22,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Stop
@@ -34,6 +36,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -144,6 +147,16 @@ fun TracerouteScreen(
                     label = { Text(stringResource(R.string.common_label_hostname_ip)) },
                     placeholder = { Text(stringResource(R.string.common_placeholder_eg_google)) },
                     singleLine = true,
+                    trailingIcon = {
+                        if (uiState.host.isNotEmpty() && !uiState.isRunning) {
+                            IconButton(onClick = { vm.onHostChange("") }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Clear,
+                                    contentDescription = stringResource(R.string.common_btn_clear),
+                                )
+                            }
+                        }
+                    },
                     modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Uri,
@@ -262,6 +275,22 @@ fun TracerouteScreen(
                             shape = RoundedCornerShape(12.dp),
                         ),
                 ) {
+                    val headerResolved = uiState.headerLine?.resolve()
+                    val errorResolved = uiState.errorMessage?.resolve()
+                    val dnsTraceResolved = uiState.dnsTraceLine?.resolve()
+                    val timeoutResolved = uiState.timeoutMessage?.resolve()
+                    val copyText = buildString {
+                        headerResolved?.let { appendLine(it) }
+                        if (errorResolved != null) {
+                            append(errorResolved)
+                        } else {
+                            dnsTraceResolved?.let { appendLine(it) }
+                            uiState.outputLines.forEach { appendLine(it) }
+                        }
+                        timeoutResolved?.let { appendLine(it) }
+                    }.trimEnd()
+
+                    SelectionContainer {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -296,6 +325,14 @@ fun TracerouteScreen(
                                     Spacer(Modifier.width(8.dp))
                                     Ipv4Badge(contentDescriptionText = stringResource(R.string.cd_ipv4_used))
                                 }
+                                CopyResultIconButton(textToCopy = { copyText })
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                CopyResultIconButton(textToCopy = { copyText })
                             }
                         }
                         if (uiState.errorMessage != null) {
@@ -346,6 +383,7 @@ fun TracerouteScreen(
                             )
                         }
                     }
+                    }
                 }
             }
         }
@@ -381,6 +419,7 @@ fun TracerouteScreen(
                         isForcedIpv4 = entry.forceIpv4,
                     )
                 },
+                onClearHistory = vm::clearHistory,
             )
         }
     }
@@ -404,6 +443,7 @@ private fun TracerouteHistorySection(
     isEntryMatchedByPreset: (TracerouteHistoryEntry) -> Boolean,
     onEntryClick: (TracerouteHistoryEntry) -> Unit,
     onSavePresetClick: (TracerouteHistoryEntry) -> Unit,
+    onClearHistory: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -414,23 +454,10 @@ private fun TracerouteHistorySection(
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.History,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = stringResource(R.string.traceroute_history_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            HistorySectionHeader(
+                title = stringResource(R.string.traceroute_history_title),
+                onClearClick = onClearHistory,
+            )
 
             Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f))
@@ -472,9 +499,9 @@ private fun TracerouteHistoryRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             val hostDisplay = if (entry.maxHops != TraceroutePresetConfig.DEFAULT_MAX_HOPS) {
-                "\t${entry.host} (-m ${entry.maxHops})"
+                "${entry.host} (-m ${entry.maxHops})"
             } else {
-                "\t${entry.host}"
+                entry.host
             }
             Text(
                 text = hostDisplay,

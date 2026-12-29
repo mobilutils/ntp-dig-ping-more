@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Refresh
@@ -41,6 +42,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
@@ -133,13 +135,31 @@ fun LanScannerScreen() {
             // Devices Section Title
             if (uiState.activeDevices.isNotEmpty() || uiState.isScanning) {
                 item {
-                    Text(
-                        text = stringResource(R.string.lan_scanner_label_discovered_devices, uiState.activeDevices.size),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
+                    val devicesText = uiState.activeDevices.joinToString("\n") { dev ->
+                        buildString {
+                            append(dev.ip)
+                            if (!dev.hostname.isNullOrBlank()) append(" (${dev.hostname})")
+                            if (!dev.mac.isNullOrBlank()) append(" MAC:${dev.mac.uppercase()}")
+                            if (dev.pingMs != null) append(" ${dev.pingMs} ms")
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.lan_scanner_label_discovered_devices, uiState.activeDevices.size),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (uiState.activeDevices.isNotEmpty()) {
+                            CopyResultIconButton(textToCopy = { devicesText })
+                        }
+                    }
                 }
             }
 
@@ -152,7 +172,10 @@ fun LanScannerScreen() {
             if (uiState.history.isNotEmpty() && !uiState.isScanning) {
                 item {
                     Spacer(Modifier.height(16.dp))
-                    HistorySection(entries = uiState.history)
+                    HistorySection(
+                        entries = uiState.history,
+                        onClearHistory = vm::clearHistory,
+                    )
                 }
             }
         }
@@ -239,6 +262,16 @@ private fun SubnetInfoCard(
                     label = { Text(stringResource(R.string.lan_scanner_label_start_ip)) },
                     singleLine = true,
                     enabled = !isScanning,
+                    trailingIcon = {
+                        if (startIp.isNotEmpty() && !isScanning) {
+                            IconButton(onClick = { onStartIpChange("") }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Clear,
+                                    contentDescription = stringResource(R.string.common_btn_clear),
+                                )
+                            }
+                        }
+                    },
                     modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next)
                 )
@@ -248,6 +281,16 @@ private fun SubnetInfoCard(
                     label = { Text(stringResource(R.string.lan_scanner_label_end_ip)) },
                     singleLine = true,
                     enabled = !isScanning,
+                    trailingIcon = {
+                        if (endIp.isNotEmpty() && !isScanning) {
+                            IconButton(onClick = { onEndIpChange("") }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Clear,
+                                    contentDescription = stringResource(R.string.common_btn_clear),
+                                )
+                            }
+                        }
+                    },
                     modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() })
@@ -383,26 +426,28 @@ private fun DeviceRow(device: LanDevice) {
                 modifier = Modifier.size(28.dp)
             )
             Spacer(Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = device.ip,
-                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                if (!device.hostname.isNullOrBlank()) {
+            SelectionContainer(modifier = Modifier.weight(1f)) {
+                Column {
                     Text(
-                        text = device.hostname,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = device.ip,
+                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                }
-                if (!device.mac.isNullOrBlank()) {
-                    Text(
-                        text = "MAC: ${device.mac.uppercase()}",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (!device.hostname.isNullOrBlank()) {
+                        Text(
+                            text = device.hostname,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (!device.mac.isNullOrBlank()) {
+                        Text(
+                            text = "MAC: ${device.mac.uppercase()}",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
             if (device.pingMs != null) {
@@ -417,7 +462,10 @@ private fun DeviceRow(device: LanDevice) {
 }
 
 @Composable
-private fun HistorySection(entries: List<LanScannerHistoryEntry>) {
+private fun HistorySection(
+    entries: List<LanScannerHistoryEntry>,
+    onClearHistory: () -> Unit,
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -427,23 +475,10 @@ private fun HistorySection(entries: List<LanScannerHistoryEntry>) {
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.History,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = stringResource(R.string.lan_scanner_history_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            HistorySectionHeader(
+                title = stringResource(R.string.lan_scanner_history_title),
+                onClearClick = onClearHistory,
+            )
 
             Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f))

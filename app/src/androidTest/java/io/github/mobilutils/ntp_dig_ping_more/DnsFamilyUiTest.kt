@@ -181,6 +181,8 @@ class DnsFamilyUiTest {
             .performClick()
         composeRule.waitForIdle()
 
+        composeRule.onNode(hasScrollAction())
+            .performScrollToNode(hasText(context.getString(R.string.more_tools_show_mdm_configs)))
         composeRule.onNodeWithText(context.getString(R.string.more_tools_show_mdm_configs))
             .assertIsDisplayed()
     }
@@ -373,6 +375,8 @@ class DnsFamilyUiTest {
             .performClick()
         composeRule.waitForIdle()
 
+        composeRule.onNode(hasScrollAction())
+            .performScrollToNode(hasText(context.getString(R.string.more_tools_show_mdm_configs)))
         composeRule.onNodeWithText(context.getString(R.string.more_tools_show_mdm_configs))
             .assertIsDisplayed()
     }

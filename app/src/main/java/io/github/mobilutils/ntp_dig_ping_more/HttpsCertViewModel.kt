@@ -119,7 +119,9 @@ class HttpsCertViewModel(
     init {
         // Load persisted history on first creation
         viewModelScope.launch {
-            _history.value = historyStore.historyFlow.first()
+            historyStore.historyFlow.collect { saved ->
+                _history.value = saved
+            }
         }
         // Apply MDM defaults (overridable — user can still change host/port), without overriding active presets.
         managedConfigRepository?.let { repo ->
@@ -363,6 +365,12 @@ class HttpsCertViewModel(
     fun reset() {
         fetchJob?.cancel()
         _uiState.value = HttpsCertUiState.Idle
+    }
+
+    /** Clears all persisted HTTPS cert history entries. */
+    fun clearHistory() {
+        _history.value = emptyList()
+        viewModelScope.launch { historyStore.save(emptyList()) }
     }
 
     // ── History persistence ────────────────────────────────────────────────────

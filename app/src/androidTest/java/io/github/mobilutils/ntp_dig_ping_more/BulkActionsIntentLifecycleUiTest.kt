@@ -3,11 +3,14 @@ package io.github.mobilutils.ntp_dig_ping_more
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -145,6 +148,8 @@ class BulkActionsIntentLifecycleUiTest {
         waitForText(activityString(R.string.ntp_label_server_address))
 
         composeRule.onNodeWithText(moreLabel).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(bulkNavLabel))
         waitForText(bulkNavLabel)
         composeRule.onNodeWithText(bulkNavLabel).performClick()
         waitForText(activityString(R.string.bulk_btn_load_config))

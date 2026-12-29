@@ -140,8 +140,9 @@ class PingViewModel(
 
     init {
         viewModelScope.launch {
-            val saved = historyStore.historyFlow.first()
-            _uiState.update { it.copy(history = saved) }
+            historyStore.historyFlow.collect { saved ->
+                _uiState.update { it.copy(history = saved) }
+            }
         }
         // Apply MDM default host (overridable — user can still change it), without overriding active presets.
         managedConfigRepository?.let { repo ->
@@ -390,6 +391,12 @@ class PingViewModel(
 
         _uiState.value = _uiState.value.copy(isRunning = false)
         viewModelScope.launch { saveHistory(host, status, isIpv6, forceIpv4) }
+    }
+
+    /** Clears all persisted Ping query history entries. */
+    fun clearHistory() {
+        _uiState.update { it.copy(history = emptyList()) }
+        viewModelScope.launch { historyStore.save(emptyList()) }
     }
 
     /** Populates the host field from a history entry, syncs global IPv6 if needed, and starts a ping. */

@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Adjust
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Timer
@@ -153,30 +155,43 @@ fun GoogleTimeSyncScreen() {
             ),
         )
 
-        // ── Sync button ───────────────────────────────────────────────
+        // ── Sync / Stop button ────────────────────────────────────────
+        val isLoading = syncState is GoogleTimeSyncUiState.Loading
         Button(
             onClick  = {
                 focusManager.clearFocus()
-                if (url.isBlank()) url = GoogleTimeSyncRepository.DEFAULT_URL
-                vm.syncTime(url)
+                if (isLoading) {
+                    vm.reset()
+                } else {
+                    if (url.isBlank()) url = GoogleTimeSyncRepository.DEFAULT_URL
+                    vm.syncTime(url)
+                }
             },
-            enabled  = syncState !is GoogleTimeSyncUiState.Loading,
+            enabled  = true,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),
             shape  = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-            ),
+            colors = if (isLoading) {
+                ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+            } else {
+                ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+            },
         ) {
-            if (syncState is GoogleTimeSyncUiState.Loading) {
+            if (isLoading) {
                 CircularProgressIndicator(
-                    modifier    = Modifier.size(20.dp),
+                    modifier    = Modifier.size(18.dp),
                     strokeWidth = 2.dp,
-                    color       = MaterialTheme.colorScheme.onPrimary,
+                    color       = MaterialTheme.colorScheme.onError,
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.google_time_sync_btn_syncing))
+                Icon(
+                    Icons.Filled.Stop,
+                    contentDescription = stringResource(R.string.common_cd_stop),
+                    modifier           = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(R.string.common_btn_stop), fontWeight = FontWeight.Medium)
             } else {
                 Icon(
                     Icons.Filled.Sync,
@@ -240,6 +255,7 @@ fun GoogleTimeSyncScreen() {
                     focusManager.clearFocus()
                     vm.selectHistoryEntry(entry) { url = it }
                 },
+                onClearHistory = vm::clearHistory,
             )
         }
 
@@ -292,6 +308,14 @@ private fun TimeSyncResultCard(
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
+        val fullCopyText = buildString {
+            appendLine("Server time: $serverTimeStr")
+            appendLine("RTT: ${result.rttMillis} ms")
+            result.resolvedIp?.let { appendLine("Resolved IP: $it") }
+            appendLine("Offset: $offsetSign${result.offsetMillis} ms ($offsetLabel)")
+            append("Corrected time: $correctedTimeStr")
+        }
+        SelectionContainer {
         Column(modifier = Modifier.padding(20.dp)) {
 
             Row(
@@ -332,6 +356,10 @@ private fun TimeSyncResultCard(
                         }
                     }
                 }
+                CopyResultIconButton(
+                    textToCopy = { fullCopyText },
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
             }
 
             Spacer(Modifier.height(16.dp))
@@ -401,6 +429,7 @@ private fun TimeSyncResultCard(
                 Spacer(Modifier.width(6.dp))
                 Text(if (copied) stringResource(R.string.google_time_sync_copied) else stringResource(R.string.google_time_sync_copy_offset_format, offsetSign, result.offsetMillis))
             }
+        }
         }
     }
 }
@@ -491,6 +520,7 @@ private fun ErrorCard(
 private fun HistorySection(
     entries: List<GoogleTimeSyncHistoryEntry>,
     onEntryClick: (GoogleTimeSyncHistoryEntry) -> Unit,
+    onClearHistory: () -> Unit,
 ) {
     Card(
         modifier  = Modifier.fillMaxWidth(),
@@ -501,23 +531,10 @@ private fun HistorySection(
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                verticalAlignment     = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector        = Icons.Filled.History,
-                    contentDescription = null,
-                    tint               = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier           = Modifier.size(18.dp),
-                )
-                Text(
-                    text       = stringResource(R.string.google_time_sync_history_title),
-                    style      = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color      = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            HistorySectionHeader(
+                title = stringResource(R.string.google_time_sync_history_title),
+                onClearClick = onClearHistory,
+            )
 
             Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f))
@@ -554,7 +571,7 @@ private fun HistoryRow(
                 color     = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text       = "\t${entry.url}",
+                text       = entry.url,
                 style      = MaterialTheme.typography.bodySmall,
                 fontFamily  = FontFamily.Monospace,
                 fontWeight  = FontWeight.Medium,

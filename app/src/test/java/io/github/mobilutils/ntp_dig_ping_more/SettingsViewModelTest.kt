@@ -365,6 +365,28 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `onClearAllHistories invokes clear action and completion callback`() = runTest {
+        var cleared = false
+        var completed = false
+        val vm = SettingsViewModel(
+            settingsRepository = settingsRepository,
+            proxyResolver = proxyResolver,
+            proxyPacLogger = proxyPacLogger,
+            appContext = null,
+            managedConfigRepository = null,
+            deviceIpv6Checker = { true },
+            appLogger = appLogger,
+            ioDispatcher = testDispatcher,
+            clearAllHistoriesAction = { cleared = true },
+        )
+        vm.onClearAllHistories { completed = true }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(cleared)
+        assertTrue(completed)
+    }
+
+    @Test
     fun `app logging controls update state, logger, and persist`() = runTest {
         viewModel.onAppLoggingEnabledChange(false)
         viewModel.onVerboseLoggingEnabledChange(true)

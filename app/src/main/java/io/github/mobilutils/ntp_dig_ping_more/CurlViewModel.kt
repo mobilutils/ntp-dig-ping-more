@@ -177,8 +177,16 @@ class CurlViewModel(
     init {
         recomputeDerivedState(notifyPresetController = false)
         viewModelScope.launch {
-            _history.value = historyStore.historyFlow.first()
+            historyStore.historyFlow.collect { saved ->
+                _history.value = saved
+            }
         }
+    }
+
+    /** Clears all persisted Curl query history entries. */
+    fun clearHistory() {
+        _history.value = emptyList()
+        viewModelScope.launch { historyStore.save(emptyList()) }
     }
 
     fun currentPresetConfiguration(): PresetConfiguration =

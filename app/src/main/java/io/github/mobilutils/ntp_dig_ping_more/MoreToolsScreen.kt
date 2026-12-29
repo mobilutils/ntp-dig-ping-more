@@ -60,9 +60,38 @@ fun MoreToolsContent(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 1. Settings
+        // ── Section 1: Diagnostic Tools ───────────────────────────────────────
+        item(key = "header_diagnostic_tools") {
+            SectionHeader(title = stringResource(R.string.more_tools_section_diagnostics))
+        }
+
+        val diagnosticTools = listOf(
+            AppScreen.Traceroute,
+            AppScreen.PortScanner,
+            AppScreen.LanScanner,
+            AppScreen.GoogleTimeSync,
+            AppScreen.HttpsCert,
+            AppScreen.Curl,
+            AppScreen.DeviceInfo,
+        )
+
+        items(diagnosticTools, key = { it.route }) { tool ->
+            ToolCard(
+                title = stringResource(tool.labelResId),
+                icon = tool.icon,
+                onClick = { onNavigate(tool.route) },
+            )
+        }
+
+        // ── Section 2: Automation & Administration ────────────────────────────
+        item(key = "header_admin") {
+            Spacer(modifier = Modifier.height(8.dp))
+            SectionHeader(title = stringResource(R.string.more_tools_section_admin))
+        }
+
+        // Settings
         item(key = AppScreen.Settings.route) {
             ToolCard(
                 title = stringResource(AppScreen.Settings.labelResId),
@@ -71,7 +100,7 @@ fun MoreToolsContent(
             )
         }
 
-        // 2. Presets Manager
+        // Presets Manager
         item(key = AppScreen.Presets.route) {
             val subtitle = if (personalPresetCount + managedPresetCount > 0) {
                 stringResource(R.string.more_tools_presets_subtitle_counts, personalPresetCount, managedPresetCount)
@@ -86,7 +115,7 @@ fun MoreToolsContent(
             )
         }
 
-        // 2. App Logs (placed directly below Settings)
+        // App Logs
         item(key = AppScreen.AppLogs.route) {
             ToolCard(
                 title = stringResource(AppScreen.AppLogs.labelResId),
@@ -100,7 +129,7 @@ fun MoreToolsContent(
             )
         }
 
-        // 3. Bulk Actions
+        // Bulk Actions
         item(key = AppScreen.BulkActions.route) {
             ToolCard(
                 title = stringResource(AppScreen.BulkActions.labelResId),
@@ -109,7 +138,7 @@ fun MoreToolsContent(
             )
         }
 
-        // 3. Show MDMConfig(s) — placed directly after Bulk Actions
+        // Managed Configuration (MDM)
         item(key = AppScreen.ShowMdmConfigurations.route) {
             ToolCard(
                 title = stringResource(R.string.more_tools_show_mdm_configs),
@@ -125,26 +154,17 @@ fun MoreToolsContent(
                 },
             )
         }
-
-        // 4. Remaining Tools
-        val remainingTools = listOf(
-            AppScreen.Traceroute,
-            AppScreen.PortScanner,
-            AppScreen.LanScanner,
-            AppScreen.GoogleTimeSync,
-            AppScreen.HttpsCert,
-            AppScreen.Curl,
-            AppScreen.DeviceInfo,
-        )
-
-        items(remainingTools, key = { it.route }) { tool ->
-            ToolCard(
-                title = stringResource(tool.labelResId),
-                icon = tool.icon,
-                onClick = { onNavigate(tool.route) },
-            )
-        }
     }
+}
+
+@Composable
+private fun SectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

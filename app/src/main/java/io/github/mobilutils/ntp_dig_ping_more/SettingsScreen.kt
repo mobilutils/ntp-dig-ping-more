@@ -899,6 +899,8 @@ fun SettingsScreen(
 
         // ── 6. General / Language ────────────────────────────────────────────
         val activity = remember(context) { context.findActivity() }
+        var showClearAllHistoriesConfirm by remember { mutableStateOf(false) }
+        var allHistoriesCleared by remember { mutableStateOf(false) }
         SettingsSectionCard(title = stringResource(R.string.settings_section_general)) {
             Text(
                 text = stringResource(R.string.settings_language_label),
@@ -932,6 +934,64 @@ fun SettingsScreen(
                     )
                 }
             }
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f),
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.settings_clear_all_histories_label),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = stringResource(R.string.settings_clear_all_histories_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = { showClearAllHistoriesConfirm = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.DeleteOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(
+                        if (allHistoriesCleared) R.string.settings_clear_all_histories_done
+                        else R.string.settings_clear_all_histories_btn,
+                    ),
+                )
+            }
+        }
+
+        if (showClearAllHistoriesConfirm) {
+            AlertDialog(
+                onDismissRequest = { showClearAllHistoriesConfirm = false },
+                title = { Text(stringResource(R.string.settings_clear_all_histories_confirm_title)) },
+                text = { Text(stringResource(R.string.settings_clear_all_histories_confirm_message)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showClearAllHistoriesConfirm = false
+                            viewModel.onClearAllHistories {
+                                allHistoriesCleared = true
+                            }
+                        },
+                    ) {
+                        Text(stringResource(R.string.common_btn_clear))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showClearAllHistoriesConfirm = false }) {
+                        Text(stringResource(R.string.common_btn_cancel))
+                    }
+                },
+            )
         }
      }
 
