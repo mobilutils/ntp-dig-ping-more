@@ -177,8 +177,11 @@ class DnsFamilyUiTest {
 
         composeRule.onNodeWithText(context.getString(R.string.settings_section_network)).assertIsDisplayed()
 
-        composeRule.onNode(hasText(context.getString(R.string.nav_more)) and hasClickAction())
-            .performClick()
+        composeRule.onNode(
+            hasText(context.getString(R.string.nav_more)) and
+                hasClickAction() and
+                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab),
+        ).performClick()
         composeRule.waitForIdle()
 
         composeRule.onNode(hasScrollAction())
@@ -345,8 +348,11 @@ class DnsFamilyUiTest {
             }
         }
 
-        composeRule.onNode(hasText(context.getString(R.string.nav_more)) and hasClickAction())
-            .performClick()
+        composeRule.onNode(
+            hasText(context.getString(R.string.nav_more)) and
+                hasClickAction() and
+                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab),
+        ).performClick()
         composeRule.waitForIdle()
 
         val googleTimeSyncLabel = context.getString(R.string.nav_google_time_sync)
@@ -371,8 +377,11 @@ class DnsFamilyUiTest {
         composeRule.onNodeWithText(context.getString(R.string.settings_section_proxy))
             .assertIsDisplayed()
 
-        composeRule.onNode(hasText(context.getString(R.string.nav_more)) and hasClickAction())
-            .performClick()
+        composeRule.onNode(
+            hasText(context.getString(R.string.nav_more)) and
+                hasClickAction() and
+                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab),
+        ).performClick()
         composeRule.waitForIdle()
 
         composeRule.onNode(hasScrollAction())
