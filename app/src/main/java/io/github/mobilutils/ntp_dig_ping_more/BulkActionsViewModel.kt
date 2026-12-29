@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.di.AppContainer
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -1324,20 +1326,15 @@ class BulkActionsViewModel(
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     // Set app context for BulkConfigParser to use private dir path expansion
-                    val appContext = context.applicationContext
-                    BulkConfigParser.appContext = appContext
-                    ManagedPresetProvider.getInstance(appContext)
-                    val settingsRepo = SettingsRepository(appContext)
-                    val hostResolver = AndroidHostResolver(
-                        context = appContext,
-                        dnsServerProvider = { SettingsRepository.resolveDnsServerSpec(settingsRepo) },
-                    )
+                    val container = AppContainer.getInstance(context)
+                    BulkConfigParser.appContext = container.appContext
+                    container.managedPresetProvider
                     return BulkActionsViewModel(
-                        context = appContext,
-                        repository = BulkActionsRepository(appContext, hostResolver = hostResolver),
-                        managedConfigRepository = ManagedConfigRepository(appContext),
-                        presetRepository = PresetRepository.getInstance(appContext),
-                        settingsRepository = settingsRepo,
+                        context = container.appContext,
+                        repository = BulkActionsRepository(container.appContext, hostResolver = container.hostResolver),
+                        managedConfigRepository = container.managedConfigRepository,
+                        presetRepository = container.presetRepository,
+                        settingsRepository = container.settingsRepository,
                         mdmAutoRunTracker = PendingMdmBulkAutoRunStore.tracker,
                     ) as T
                 }

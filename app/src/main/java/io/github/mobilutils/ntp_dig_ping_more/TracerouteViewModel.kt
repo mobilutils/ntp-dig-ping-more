@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.di.AppContainer
+
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -487,16 +489,12 @@ class TracerouteViewModel(
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    val appContext = context.applicationContext
-                    val settingsRepo = SettingsRepository(appContext)
+                    val container = AppContainer.getInstance(context)
                     return TracerouteViewModel(
-                        historyStore = TracerouteHistoryStore(appContext),
-                        settingsRepository = settingsRepo,
-                        hostResolver = AndroidHostResolver(
-                            context = appContext,
-                            dnsServerProvider = { SettingsRepository.resolveDnsServerSpec(settingsRepo) },
-                        ),
-                        presetRepository = PresetRepository.getInstance(appContext),
+                        historyStore = container.historyStores.traceroute,
+                        settingsRepository = container.settingsRepository,
+                        hostResolver = container.hostResolver,
+                        presetRepository = container.presetRepository,
                     ) as T
                 }
             }

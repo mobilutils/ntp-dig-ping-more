@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more.logging
 
+import io.github.mobilutils.ntp_dig_ping_more.di.AppContainer
+
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -82,18 +84,14 @@ object LogExporter {
         }
 
         val transport = detectActiveTransport(context)
-        val settingsRepo = SettingsRepository(context.applicationContext)
+        val container = AppContainer.getInstance(context)
+        val settingsRepo = container.settingsRepository
         val ipv6Enabled = runCatching { settingsRepo.ipv6DnsResolutionFlow.first() }.getOrDefault(false)
         val ipv4Enabled = if (ipv6Enabled) false else runCatching { settingsRepo.ipv4DnsResolutionFlow.first() }.getOrDefault(false)
         val customDnsEnabled = runCatching { SettingsRepository.resolveDnsServerSpec(settingsRepo) != null }.getOrDefault(false)
         val proxyEnabled = runCatching { settingsRepo.proxyConfigFlow.first().enabled }.getOrDefault(false)
         val isMdmManaged = runCatching {
-            val mdm = ManagedConfigRepository(context.applicationContext)
-            try {
-                mdm.hasMdmConfig
-            } finally {
-                mdm.unregister()
-            }
+            container.managedConfigRepository.hasMdmConfig
         }.getOrDefault(false)
 
         val exportedAt = SimpleDateFormat(HEADER_TIMESTAMP_FMT, Locale.US).format(Date(nowMs))

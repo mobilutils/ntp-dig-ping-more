@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.di.AppContainer
+
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -334,14 +336,16 @@ class DigViewModel(
         fun factory(context: Context): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    DigViewModel(
-                        repository   = DigRepository(),
-                        historyStore = DigHistoryStore(context.applicationContext),
-                        settingsRepository = SettingsRepository(context.applicationContext),
-                        managedConfigRepository = ManagedConfigRepository(context.applicationContext),
-                        presetRepository = PresetRepository.getInstance(context.applicationContext),
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    val container = AppContainer.getInstance(context)
+                    return DigViewModel(
+                        repository = DigRepository(),
+                        historyStore = container.historyStores.dig,
+                        settingsRepository = container.settingsRepository,
+                        managedConfigRepository = container.managedConfigRepository,
+                        presetRepository = container.presetRepository,
                     ) as T
+                }
             }
     }
 }

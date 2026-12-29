@@ -1,5 +1,6 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.di.AppContainer
 import io.github.mobilutils.ntp_dig_ping_more.ui.components.ToolHistoryCard
 
 import android.content.Context
@@ -320,22 +321,17 @@ class MainActivity : ComponentActivity() {
         ManagedPresetProvider.getInstance(applicationContext)
 
         lifecycleScope.launch {
-            val settingsRepo = SettingsRepository(applicationContext)
+            val container = AppContainer.getInstance(applicationContext)
+            val settingsRepo = container.settingsRepository
             val loggingEnabled = settingsRepo
                 .proxyConfigFlow
                 .first()
                 .loggingEnabled
-            ProxyPacLogger.getInstance(
-                logFile = File(applicationContext.filesDir, "proxypac-logs.txt"),
-            ).enabled = loggingEnabled
+            container.proxyPacLogger.enabled = loggingEnabled
 
             val loggingConfig = settingsRepo.loggingConfigFlow.first()
-            val mdmRepo = ManagedConfigRepository(applicationContext)
-            val mdmConfig = try {
-                mdmRepo.configFlow.value
-            } finally {
-                mdmRepo.unregister()
-            }
+            container.managedConfigRepository.refreshConfig()
+            val mdmConfig = container.managedConfigRepository.configFlow.value
             val effectiveEnabled = mdmConfig.appLoggingEnabled ?: loggingConfig.enabled
             val effectiveVerbose = mdmConfig.appVerboseLoggingEnabled ?: loggingConfig.verboseEnabled
             if (mdmConfig.appLoggingEnabled != null && mdmConfig.appLoggingEnabled != loggingConfig.enabled) {
@@ -498,12 +494,7 @@ fun AppRoot() {
     }
 
     val appManagedConfigRepo = remember(context, isInspectionMode) {
-        if (isInspectionMode) null else ManagedConfigRepository(context.applicationContext)
-    }
-    DisposableEffect(appManagedConfigRepo) {
-        onDispose {
-            appManagedConfigRepo?.unregister()
-        }
+        if (isInspectionMode) null else AppContainer.getInstance(context).managedConfigRepository
     }
     val fallbackManagedConfigFlow = remember { MutableStateFlow(ManagedConfig()) }
     val appManagedConfig by (appManagedConfigRepo?.configFlow ?: fallbackManagedConfigFlow).collectAsState()

@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more.logging
 
+import io.github.mobilutils.ntp_dig_ping_more.di.AppContainer
+
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -308,11 +310,11 @@ class AppLogsViewModel(
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                val appContext = context.applicationContext
+                val container = AppContainer.getInstance(context)
                 return AppLogsViewModel(
-                    appLogger = AppLogger.getInstance(File(appContext.filesDir, "app-logs.log")),
-                    settingsRepository = SettingsRepository(appContext),
-                    proxyPacLogger = ProxyPacLogger.getInstance(File(appContext.filesDir, "proxypac-logs.txt")),
+                    appLogger = container.appLogger,
+                    settingsRepository = container.settingsRepository,
+                    proxyPacLogger = container.proxyPacLogger,
                     initialCategory = initialCategory,
                 ) as T
             }

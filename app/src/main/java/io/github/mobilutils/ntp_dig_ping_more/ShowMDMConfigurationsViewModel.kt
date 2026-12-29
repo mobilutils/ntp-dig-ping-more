@@ -1,5 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.di.AppContainer
+
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
@@ -433,8 +435,9 @@ class ShowMDMConfigurationsViewModel(
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    val container = AppContainer.getInstance(context)
                     return ShowMDMConfigurationsViewModel(
-                        managedConfigRepository = ManagedConfigRepository(context.applicationContext)
+                        managedConfigRepository = container.managedConfigRepository,
                     ) as T
                 }
             }
