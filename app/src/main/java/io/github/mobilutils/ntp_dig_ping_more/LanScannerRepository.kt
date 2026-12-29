@@ -5,12 +5,19 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.pow
 
 data class LanDevice(
@@ -164,6 +171,29 @@ class LanScannerRepository(private val context: Context) {
         }
     }
 
+    suspend fun scanIps(
+        ips: List<String>,
+        routerIp: String? = null,
+        dnsServer: DnsServerSpec? = null,
+        timeoutMs: Long? = null,
+        concurrencyLimit: Int = 1,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+        onPtrWarning: (suspend (CustomDnsResolutionException) -> Unit)? = null,
+        onDeviceFound: (suspend (LanDevice) -> Unit)? = null,
+        onProgress: (suspend (checked: Int, total: Int) -> Unit)? = null,
+    ): List<LanDevice> = Companion.scanIps(
+        repository = this,
+        ips = ips,
+        routerIp = routerIp,
+        dnsServer = dnsServer,
+        timeoutMs = timeoutMs,
+        concurrencyLimit = concurrencyLimit,
+        ioDispatcher = ioDispatcher,
+        onPtrWarning = onPtrWarning,
+        onDeviceFound = onDeviceFound,
+        onProgress = onProgress,
+    )
+
     fun longToIp(ipLong: Long): String {
         return String.format(
             "%d.%d.%d.%d",
@@ -184,5 +214,74 @@ class LanScannerRepository(private val context: Context) {
             result = result or (ip shl (i * 8))
         }
         return result
+    }
+
+    companion object {
+        /**
+         * Shared LAN host-probing loop (ping -> ARP MAC -> optional custom-DNS PTR with
+         * once-only fallback on [CustomDnsResolutionException]).
+         *
+         * Exposed on the companion object so callers holding a mocked [LanScannerRepository]
+         * (e.g., [LanScannerViewModel]) still dispatch directly to [ping], [getMacFromArpTable],
+         * and [resolveHostname].
+         */
+        internal suspend fun scanIps(
+            repository: LanScannerRepository,
+            ips: List<String>,
+            routerIp: String? = null,
+            dnsServer: DnsServerSpec? = null,
+            timeoutMs: Long? = null,
+            concurrencyLimit: Int = 1,
+            ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+            onPtrWarning: (suspend (CustomDnsResolutionException) -> Unit)? = null,
+            onDeviceFound: (suspend (LanDevice) -> Unit)? = null,
+            onProgress: (suspend (checked: Int, total: Int) -> Unit)? = null,
+        ): List<LanDevice> = coroutineScope {
+            val ptrFailed = AtomicBoolean(false)
+            val checkedCount = AtomicInteger(0)
+            val total = ips.size
+            val found = java.util.Collections.synchronizedList(mutableListOf<LanDevice>())
+
+            for (chunk in ips.chunked(concurrencyLimit.coerceAtLeast(1))) {
+                ensureActive()
+                val deferreds = chunk.map { ip ->
+                    async(ioDispatcher) {
+                        val pingTime = repository.ping(ip)
+                        if (pingTime != null) {
+                            val mac = repository.getMacFromArpTable(ip)
+                            val hostname = if (dnsServer != null) {
+                                if (ptrFailed.get()) {
+                                    null
+                                } else {
+                                    try {
+                                        repository.resolveHostname(ip, dnsServer, timeoutMs)
+                                    } catch (e: CustomDnsResolutionException) {
+                                        if (ptrFailed.compareAndSet(false, true)) {
+                                            onPtrWarning?.invoke(e)
+                                        }
+                                        null
+                                    }
+                                }
+                            } else {
+                                repository.resolveHostname(ip)
+                            }
+                            val device = LanDevice(
+                                ip = ip,
+                                mac = mac,
+                                hostname = hostname,
+                                isRouter = (ip == routerIp),
+                                pingMs = pingTime,
+                            )
+                            found.add(device)
+                            onDeviceFound?.invoke(device)
+                        }
+                        val done = checkedCount.incrementAndGet()
+                        onProgress?.invoke(done, total)
+                    }
+                }
+                deferreds.awaitAll()
+            }
+            found.toList()
+        }
     }
 }

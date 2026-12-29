@@ -310,20 +310,7 @@ class HttpsCertRepository(
             } else if (proxy != null && proxy.type() == Proxy.Type.SOCKS) {
                 // SOCKS proxy: resolve the SOCKS proxy host via hostResolver when needed,
                 // and pass the destination host unresolved (S4) for remote resolution by the proxy.
-                val proxyAddr = proxy.address() as InetSocketAddress
-                val proxyHostIsLiteral = DnsResolutionHelper.parseLiteralAddress(proxyAddr.hostString) != null
-                val activeDns = if (!proxyHostIsLiteral) hostResolver.safeActiveDnsServer() else null
-                val effectiveSocksProxy = if (
-                    proxyAddr.isUnresolved ||
-                    (activeDns != null && !proxyHostIsLiteral) ||
-                    (addressFamily == DnsAddressFamily.IPV6_ONLY && proxyAddr.address !is Inet6Address) ||
-                    (addressFamily == DnsAddressFamily.IPV4_ONLY && proxyAddr.address !is Inet4Address)
-                ) {
-                    val resolvedProxyAddr = hostResolver.resolve(proxyAddr.hostString, addressFamily)
-                    Proxy(Proxy.Type.SOCKS, InetSocketAddress(resolvedProxyAddr, proxyAddr.port))
-                } else {
-                    proxy
-                }
+                val effectiveSocksProxy = TlsSupport.resolveSocksProxy(proxy, hostResolver, addressFamily)
                 val socksSocket = Socket(effectiveSocksProxy)
                 try {
                     socksSocket.connect(InetSocketAddress.createUnresolved(host, port), CONNECT_TIMEOUT_MS)
