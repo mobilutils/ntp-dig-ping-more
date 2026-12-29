@@ -1120,7 +1120,6 @@ class SettingsViewModel(
                             GoogleTimeSyncHistoryStore(appContext).save(emptyList())
                             HttpsCertHistoryStore(appContext).save(emptyList())
                             CurlHistoryStore(appContext).save(emptyList())
-                            BulkActionsHistoryStore(appContext).save(emptyList())
                         },
                      ) as T
                  }
