@@ -42,6 +42,16 @@ class SemanticColorsContrastTest {
                 assertTrue("Light $fgName on $bgName contrast $ratio < 4.5", ratio >= 4.5f)
             }
         }
+        val containerPairs = listOf(
+            "onSuccessContainer on successContainer" to (LightSemanticColors.onSuccessContainer to LightSemanticColors.successContainer),
+            "success on successContainer" to (LightSemanticColors.success to LightSemanticColors.successContainer),
+            "onWarningContainer on warningContainer" to (LightSemanticColors.onWarningContainer to LightSemanticColors.warningContainer),
+            "warning on warningContainer" to (LightSemanticColors.warning to LightSemanticColors.warningContainer),
+        )
+        for ((label, pair) in containerPairs) {
+            val ratio = contrastRatio(pair.first, pair.second)
+            assertTrue("Light $label contrast $ratio < 4.5", ratio >= 4.5f)
+        }
     }
 
     @Test
@@ -68,6 +78,16 @@ class SemanticColorsContrastTest {
                 val ratio = contrastRatio(fg, bg)
                 assertTrue("Dark $fgName on $bgName contrast $ratio < 4.5", ratio >= 4.5f)
             }
+        }
+        val containerPairs = listOf(
+            "onSuccessContainer on successContainer" to (DarkSemanticColors.onSuccessContainer to DarkSemanticColors.successContainer),
+            "success on successContainer" to (DarkSemanticColors.success to DarkSemanticColors.successContainer),
+            "onWarningContainer on warningContainer" to (DarkSemanticColors.onWarningContainer to DarkSemanticColors.warningContainer),
+            "warning on warningContainer" to (DarkSemanticColors.warning to DarkSemanticColors.warningContainer),
+        )
+        for ((label, pair) in containerPairs) {
+            val ratio = contrastRatio(pair.first, pair.second)
+            assertTrue("Dark $label contrast $ratio < 4.5", ratio >= 4.5f)
         }
     }
 }

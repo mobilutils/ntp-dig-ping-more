@@ -791,7 +791,7 @@ private fun CurlOutputCard(result: CurlResult) {
                             clipboardManager.setText(AnnotatedString(plainText))
                             copied = true
                         },
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             imageVector = if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy,
@@ -809,7 +809,7 @@ private fun CurlOutputCard(result: CurlResult) {
                             }
                             context.startActivity(Intent.createChooser(sendIntent, null))
                         },
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Share,
@@ -1043,7 +1043,7 @@ private fun CurlPseudoCommandBar(command: String) {
                     if (hasSensitive) {
                         IconButton(
                             onClick = { revealCommand = !revealCommand },
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
                                 imageVector = if (revealCommand) {
@@ -1067,7 +1067,7 @@ private fun CurlPseudoCommandBar(command: String) {
                             clipboardManager.setText(AnnotatedString(effectiveCommand))
                             copied = true
                         },
-                        modifier = Modifier.size(30.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             imageVector = if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy,

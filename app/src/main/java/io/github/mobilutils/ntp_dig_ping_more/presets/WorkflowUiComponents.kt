@@ -673,7 +673,7 @@ private fun WorkflowStepEditorCard(
                     IconButton(
                         onClick = onMoveUp,
                         enabled = index > 0,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             Icons.Filled.KeyboardArrowUp,
@@ -684,7 +684,7 @@ private fun WorkflowStepEditorCard(
                     IconButton(
                         onClick = onMoveDown,
                         enabled = index < totalSteps - 1,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             Icons.Filled.KeyboardArrowDown,
@@ -695,7 +695,7 @@ private fun WorkflowStepEditorCard(
                     IconButton(
                         onClick = onRemove,
                         enabled = totalSteps > 1,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             Icons.Filled.Close,

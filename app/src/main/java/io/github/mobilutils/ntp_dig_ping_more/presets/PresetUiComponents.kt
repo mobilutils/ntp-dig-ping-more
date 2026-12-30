@@ -267,12 +267,12 @@ fun PresetSelectorBar(
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
-                    .height(34.dp)
+                    .heightIn(min = 48.dp)
                     .testTag(PresetTestTags.MORE_BUTTON),
             ) {
                 Icon(
                     imageVector = Icons.Filled.Bookmarks,
-                    contentDescription = stringResource(R.string.preset_cd_more),
+                    contentDescription = null,
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(Modifier.width(4.dp))
@@ -1470,7 +1470,8 @@ fun EnvironmentContextSubBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -1520,7 +1521,7 @@ fun EnvironmentContextSubBar(
                     val clearCd = stringResource(R.string.env_bar_cd_clear)
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .clickable(role = Role.Button) {
                                 onSelectEnvironment(null, false)

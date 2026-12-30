@@ -60,7 +60,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.mobilutils.ntp_dig_ping_more.presets.HistoryRowPresetStarButton
 import io.github.mobilutils.ntp_dig_ping_more.presets.PortScanPresetConfig
@@ -415,7 +418,7 @@ internal fun PortScannerResultCard(uiState: PortScannerUiState) {
 }
 
 @Composable
-private fun PortScannerHistorySection(
+internal fun PortScannerHistorySection(
     entries: List<PortScannerHistoryEntry>,
     isEntryMatchedByPreset: (PortScannerHistoryEntry) -> Boolean,
     onEntryClick: (PortScannerHistoryEntry) -> Unit,
@@ -467,9 +470,17 @@ private fun PortScannerHistorySection(
                 MaterialTheme.colorScheme.onPrimary
             else
                 MaterialTheme.colorScheme.onSurfaceVariant
+            val badgeCd = pluralStringResource(
+                R.plurals.port_scanner_history_open_ports_cd,
+                entry.openPortsCount,
+                entry.openPortsCount,
+            )
             Surface(
                 color = badgeColor,
                 shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.clearAndSetSemantics {
+                    contentDescription = badgeCd
+                },
             ) {
                 Text(
                     text = "${entry.openPortsCount}",

@@ -453,7 +453,7 @@ private fun MdmRestrictionCard(
                 if (field.isSet && !field.value.isNullOrBlank()) {
                     IconButton(
                         onClick = { onCopy(field.value) },
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.ContentCopy,

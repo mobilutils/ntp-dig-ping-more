@@ -128,7 +128,7 @@ fun CopyResultIconButton(
                 copied = true
             }
         },
-        modifier = modifier.size(36.dp),
+        modifier = modifier.size(48.dp),
     ) {
         Icon(
             imageVector = if (copied) Icons.Filled.CheckCircle else Icons.Filled.ContentCopy,

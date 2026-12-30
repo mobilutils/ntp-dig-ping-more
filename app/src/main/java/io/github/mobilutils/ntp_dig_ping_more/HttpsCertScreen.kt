@@ -78,7 +78,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -666,7 +665,7 @@ private fun dnToString(dn: DistinguishedName, noneLabel: String): String {
 
 @Composable
 private fun ValidityChip(info: CertificateInfo, trustWarning: String?) {
-    val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val semanticColors = AppTheme.semanticColors
     val (bgColor, contentColor, icon, label) = when {
         // Trust issues always override to "Invalid" in red
         trustWarning != null -> Quad(
@@ -676,8 +675,8 @@ private fun ValidityChip(info: CertificateInfo, trustWarning: String?) {
             stringResource(R.string.https_cert_validity_invalid),
         )
         info.validityStatus == CertValidityStatus.VALID -> Quad(
-            if (isDarkTheme) Color(0xFF1B5E20) else Color(0xFFE8F5E9),
-            if (isDarkTheme) Color(0xFFC8E6C9) else Color(0xFF1B5E20),
+            semanticColors.successContainer,
+            semanticColors.onSuccessContainer,
             Icons.Filled.CheckCircle,
             if (info.daysUntilExpiry > 365) {
                 stringResource(R.string.https_cert_validity_valid)
@@ -686,8 +685,8 @@ private fun ValidityChip(info: CertificateInfo, trustWarning: String?) {
             },
         )
         info.validityStatus == CertValidityStatus.EXPIRING_SOON -> Quad(
-            if (isDarkTheme) Color(0xFF5D2A00) else Color(0xFFFFF3E0),
-            if (isDarkTheme) Color(0xFFFFCC80) else Color(0xFFBF360C),
+            semanticColors.warningContainer,
+            semanticColors.onWarningContainer,
             Icons.Filled.Warning,
             stringResource(R.string.https_cert_validity_expiring_soon, info.daysUntilExpiry),
         )
@@ -730,10 +729,10 @@ private fun ValidityChip(info: CertificateInfo, trustWarning: String?) {
 
 @Composable
 private fun WarningBanner(message: String) {
-    val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val containerColor = if (isDarkTheme) Color(0xFF4A2500) else Color(0xFFFFF8E1)
-    val iconTint = if (isDarkTheme) Color(0xFFFFB74D) else Color(0xFFBF360C)
-    val textColor = if (isDarkTheme) Color(0xFFFFE0B2) else Color(0xFF4E2600)
+    val semanticColors = AppTheme.semanticColors
+    val containerColor = semanticColors.warningContainer
+    val iconTint = semanticColors.warning
+    val textColor = semanticColors.onWarningContainer
     Card(
         modifier  = Modifier.fillMaxWidth(),
         shape     = RoundedCornerShape(12.dp),
@@ -898,7 +897,7 @@ private fun CopyableRow(
         }
         IconButton(
             onClick  = onCopy,
-            modifier = Modifier.size(36.dp),
+            modifier = Modifier.size(48.dp),
         ) {
             Icon(
                 imageVector        = if (copied) Icons.Filled.CheckCircle else Icons.Filled.ContentCopy,

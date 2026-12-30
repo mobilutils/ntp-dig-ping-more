@@ -353,8 +353,6 @@
     <string name="bulk_results_header">Results (%1$d/%2$d)</string>
     <string name="bulk_cmd_timed_out">Command timed out after %1$s</string>
     <string name="bulk_cmd_cancelled">Command cancelled by user</string>
-    <string name="bulk_cd_expand_results">Expand results</string>
-    <string name="bulk_cd_collapse_results">Collapse results</string>
     <string name="bulk_btn_expand">Expand</string>
     <string name="bulk_btn_collapse">Collapse</string>
 
@@ -539,6 +537,10 @@
     <string name="port_scanner_result_open_port_format">Port %1$d/%2$s open</string>
     <string name="port_scanner_history_timestamp_format">%1$s   [%2$s]</string>
     <string name="port_scanner_history_ports_format">%1$s : %2$s</string>
+    <plurals name="port_scanner_history_open_ports_cd">
+        <item quantity="one">%d open port</item>
+        <item quantity="other">%d open ports</item>
+    </plurals>
     <string name="google_time_sync_cd_success">Success</string>
     <string name="google_time_sync_cd_error">Error</string>
     <string name="google_time_sync_result_rtt_offset_format">RTT %1$d ms  ·  offset %2$s%3$d ms</string>
@@ -698,7 +700,6 @@
     <!-- Presets -->
     <string name="preset_chip_modified_suffix">• Modified</string>
     <string name="preset_btn_more">More</string>
-    <string name="preset_cd_more">More presets</string>
     <string name="preset_cd_selected">Selected preset</string>
     <string name="preset_cd_managed_locked">Managed by IT (read-only)</string>
     <string name="preset_cd_insecure_tls">Insecure TLS (-k) enabled</string>
