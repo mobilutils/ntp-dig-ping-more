@@ -59,6 +59,7 @@ class LanScannerViewModel(
     private val historyStore: LanScannerHistoryStore,
     private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
     private val settingsRepository: SettingsRepository,
+    private val context: Context,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LanScannerUiState())
@@ -87,7 +88,7 @@ class LanScannerViewModel(
             subnetInfo = info,
             startIp = info?.let { repository.longToIp(it.baseIp + 1) } ?: "",
             endIp = info?.let { repository.longToIp(it.baseIp + it.numHosts) } ?: "",
-            errorMsg = if (info == null) "No WiFi / Ethernet connection detected." else null,
+            errorMsg = if (info == null) context.getString(R.string.lan_scanner_msg_no_network) else null,
             errorUiText = null,
         )
     }
@@ -108,7 +109,7 @@ class LanScannerViewModel(
         val endLong = try { repository.ipToLong(endStr) } catch (e: Exception) { null }
 
         if (startLong == null || endLong == null || startLong > endLong || endLong - startLong > 65535) {
-            _uiState.value = _uiState.value.copy(errorMsg = "Invalid IP range or range too large (max 65535 hosts).")
+            _uiState.value = _uiState.value.copy(errorMsg = context.getString(R.string.lan_scanner_msg_invalid_ip_range))
             return
         }
 
@@ -234,7 +235,7 @@ class LanScannerViewModel(
     private suspend fun saveHistory(isFullScan: Boolean) {
         val activeCount = _uiState.value.activeDevices.size
         val timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss"))
-        val scanTypeStr = if (isFullScan) "Full Scan" else "Quick Scan"
+        val scanTypeStr = if (isFullScan) context.getString(R.string.lan_scanner_label_full_scan) else context.getString(R.string.lan_scanner_label_quick_scan)
         val rangeStr = "${_uiState.value.startIp} - ${_uiState.value.endIp}"
 
         val newEntry = LanScannerHistoryEntry(
@@ -270,6 +271,7 @@ class LanScannerViewModel(
                         repository = LanScannerRepository(container.appContext),
                         historyStore = container.historyStores.lanScanner,
                         settingsRepository = container.settingsRepository,
+                        context = context,
                     ) as T
                 }
             }

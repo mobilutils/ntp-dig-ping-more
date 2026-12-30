@@ -146,7 +146,7 @@ private fun PingStatsBar(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Sent: ${stats.sent}",
+                        text = stringResource(R.string.ping_stats_sent, stats.sent),
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -157,15 +157,15 @@ private fun PingStatsBar(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     )
                     Text(
-                        text = "Lost: ${stats.sent - stats.received}",
+                        text = stringResource(R.string.ping_stats_lost, stats.sent - stats.received),
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Text(
-                    text = if (stats.sent == 0) "Loss: —"
-                           else String.format(Locale.US, "Loss: %.1f %%", stats.lossPercent),
+                    text = if (stats.sent == 0) stringResource(R.string.ping_stats_loss_dash)
+                           else stringResource(R.string.ping_stats_loss_percent, stats.lossPercent),
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                     fontFamily = FontFamily.Monospace,
                     color = lossColor,
@@ -191,19 +191,19 @@ private fun PingStatsBar(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
                 Text(
-                    text = "Min  ${stats.minMs.fmtMs()}",
+                    text = stringResource(R.string.ping_stats_min, stats.minMs.fmtMs()),
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "Avg  ${stats.avgMs.fmtMs()}",
+                    text = stringResource(R.string.ping_stats_avg, stats.avgMs.fmtMs()),
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "Max  ${stats.maxMs.fmtMs()}",
+                    text = stringResource(R.string.ping_stats_max, stats.maxMs.fmtMs()),
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
