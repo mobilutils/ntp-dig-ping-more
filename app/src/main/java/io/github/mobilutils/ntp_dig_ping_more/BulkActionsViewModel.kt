@@ -376,7 +376,7 @@ class BulkActionsViewModel(
                 configTimeoutMs = null,
                 validatedOutputFile = null,
                 outputFilePath = null,
-                validationMessage = ValidationMessage.Error("Failed to parse MDM config: ${e.message}"),
+                validationMessage = ValidationMessage.Error(context.getString(R.string.bulk_validation_mdm_parse_error, e.message)),
             )
         }
     }
@@ -397,10 +397,10 @@ class BulkActionsViewModel(
             val validation = BulkConfigParser.validateOutputFile(rawPath)
             val msg = when (validation) {
                 is BulkConfigParser.OutputFileValidationResult.Valid ->
-                    ValidationMessage.Success("output-file: ${validation.path} is writable")
+                    ValidationMessage.Success(context.getString(R.string.bulk_validation_output_writable, validation.path))
                 is BulkConfigParser.OutputFileValidationResult.Invalid ->
                     ValidationMessage.Info(
-                        "'$rawPath' is not writable. Use: ${validation.suggestedPath}"
+                        context.getString(R.string.bulk_validation_output_not_writable, rawPath, validation.suggestedPath)
                     )
             }
             val resolvedPath = when (validation) {
@@ -472,7 +472,7 @@ class BulkActionsViewModel(
                     commandCount = 0,
                     loadMdmChecked = false,
                     validationMessage = ValidationMessage.Error(
-                        readError ?: "Failed to read config file: $fileName"
+                        readError ?: context.getString(R.string.bulk_validation_parse_error, "Failed to read config file: $fileName")
                     )
                 )
                 return@launch
@@ -488,7 +488,7 @@ class BulkActionsViewModel(
                     configFileName = null,
                     commandCount = 0,
                     loadMdmChecked = false,
-                    validationMessage = ValidationMessage.Error("Failed to parse config: ${e.message}"),
+                    validationMessage = ValidationMessage.Error(context.getString(R.string.bulk_validation_parse_error, e.message)),
                 )
             }
         }
@@ -554,7 +554,7 @@ class BulkActionsViewModel(
                             isExecuting = false,
                             loadMdmChecked = false,
                             validationMessage = ValidationMessage.Error(
-                                readError ?: "Config file is empty or unreadable: $fileName"
+                                readError ?: context.getString(R.string.bulk_validation_parse_error, "Config file is empty or unreadable: $fileName")
                             )
                         )
                     }
@@ -573,7 +573,7 @@ class BulkActionsViewModel(
                             commandCount = 0,
                             isExecuting = false,
                             loadMdmChecked = false,
-                            validationMessage = ValidationMessage.Error("Failed to parse config: ${e.message}"),
+                            validationMessage = ValidationMessage.Error(context.getString(R.string.bulk_validation_parse_error, e.message)),
                         )
                     }
                     deleteRunningFile(expectedRunId = runState.runId)
@@ -608,7 +608,7 @@ class BulkActionsViewModel(
                 if (currentRunState?.runId == runState.runId) {
                     _uiState.value = _uiState.value.copy(
                         isExecuting = false,
-                        validationMessage = ValidationMessage.Error("Execution failed: ${e.message}"),
+                        validationMessage = ValidationMessage.Error(context.getString(R.string.bulk_validation_execution_failed, e.message)),
                     )
                 }
                 deleteRunningFile(expectedRunId = runState.runId)
@@ -674,7 +674,7 @@ class BulkActionsViewModel(
                 if (currentRunState?.runId == runState.runId) {
                     _uiState.value = _uiState.value.copy(
                         isExecuting = false,
-                        validationMessage = ValidationMessage.Error("Execution failed: ${e.message}"),
+                        validationMessage = ValidationMessage.Error(context.getString(R.string.bulk_validation_execution_failed, e.message)),
                     )
                 }
                 deleteRunningFile(expectedRunId = runState.runId)
@@ -1089,7 +1089,7 @@ class BulkActionsViewModel(
     /** Validates the currently loaded config. */
     fun validateConfig() {
         val configUri = _uiState.value.configUri ?: run {
-            _uiState.value = _uiState.value.copy(validationMessage = ValidationMessage.Info("No config loaded"))
+            _uiState.value = _uiState.value.copy(validationMessage = ValidationMessage.Info(context.getString(R.string.bulk_validation_no_config)))
             return
         }
 
@@ -1099,7 +1099,7 @@ class BulkActionsViewModel(
             }
 
             if (json.isBlank()) {
-                _uiState.value = _uiState.value.copy(validationMessage = ValidationMessage.Info("Config file is empty"))
+                _uiState.value = _uiState.value.copy(validationMessage = ValidationMessage.Info(context.getString(R.string.bulk_validation_config_empty)))
                 return@launch
             }
 
@@ -1107,7 +1107,7 @@ class BulkActionsViewModel(
 
             if (!parseResult.isSuccess) {
                 _uiState.value = _uiState.value.copy(
-                    validationMessage = ValidationMessage.Error("Validation failed: ${parseResult.exceptionOrNull()?.message}"),
+                    validationMessage = ValidationMessage.Error(context.getString(R.string.bulk_validation_parse_error, parseResult.exceptionOrNull()?.message)),
                 )
                 return@launch
             }
@@ -1120,14 +1120,14 @@ class BulkActionsViewModel(
                 when (validation) {
                     is BulkConfigParser.OutputFileValidationResult.Valid -> {
                         _uiState.value = _uiState.value.copy(
-                            validationMessage = ValidationMessage.Success("output-file: $rawPath is writable")
+                            validationMessage = ValidationMessage.Success(context.getString(R.string.bulk_validation_output_writable, rawPath))
                         )
                         rawPath
                     }
                     is BulkConfigParser.OutputFileValidationResult.Invalid -> {
                         _uiState.value = _uiState.value.copy(
                             validationMessage = ValidationMessage.Info(
-                                "'$rawPath' is not writable. Use: ${validation.suggestedPath}"
+                                context.getString(R.string.bulk_validation_output_not_writable, rawPath, validation.suggestedPath)
                             )
                         )
                         validation.suggestedPath
@@ -1137,11 +1137,11 @@ class BulkActionsViewModel(
 
             val msg = when {
                 validatedOutputFile != null ->
-                    ValidationMessage.Success("output-file validated: $validatedOutputFile")
+                    ValidationMessage.Success(context.getString(R.string.bulk_validation_output_validated, validatedOutputFile))
                 config.outputFile == null ->
-                    ValidationMessage.Success("${config.commands.size} command(s) validated successfully")
+                    ValidationMessage.Success(context.getString(R.string.bulk_validation_commands_validated, config.commands.size))
                 else ->
-                    ValidationMessage.Success("output-file validated successfully")
+                    ValidationMessage.Success(context.getString(R.string.bulk_validation_output_validated_success))
             }
 
             _uiState.value = _uiState.value.copy(

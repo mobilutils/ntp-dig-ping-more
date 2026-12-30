@@ -96,6 +96,10 @@
     <string name="dig_tip_any_rfc8482">Astuce : pour ANY, consultez la RFC 8482</string>
     <string name="dig_no_matching_records_msg">Aucun enregistrement %1$s trouvé pour « %2$s ».</string>
     <string name="dig_history_title">Requêtes DIG récentes</string>
+    <string name="dig_error_timeout">Opération expirée</string>
+    <string name="dig_error_invalid_fqdn">FQDN invalide</string>
+    <string name="dig_error_invalid_dns_server">Serveur DNS invalide</string>
+    <string name="dig_error_cannot_reach_dns">Impossible de joindre le serveur DNS « %1$s » : %2$s</string>
 
     <!-- ══════════════════════════════════════════════════════════════ -->
     <!-- Ping screen                                                    -->
@@ -106,6 +110,13 @@
     <string name="ping_status_all_failed">Aucune réponse reçue</string>
     <string name="ping_stats_label_packets">Paquets</string>
     <string name="ping_stats_label_latency">Latence (RTT)</string>
+    <string name="ping_stats_sent">Envoyés : %1$d</string>
+    <string name="ping_stats_lost">Perdus : %1$d</string>
+    <string name="ping_stats_loss_percent">Perte : %.1f %%</string>
+    <string name="ping_stats_loss_dash">Perte : —</string>
+    <string name="ping_stats_min">Min  %1$s</string>
+    <string name="ping_stats_avg">Moy  %1$s</string>
+    <string name="ping_stats_max">Max  %1$s</string>
     <string name="ping_history_title">Pings récents</string>
     <!-- Format string for ping timeout marker injected into the terminal stream -->
     <string name="ping_timeout_marker">--- Délai dépassé après %1$ds ---</string>
@@ -149,6 +160,8 @@
     <string name="lan_scanner_btn_scanning">Scan en cours…</string>
     <string name="lan_scanner_result_hosts_found">Hôtes trouvés : %1$d</string>
     <string name="lan_scanner_msg_no_hosts">Aucun hôte trouvé.</string>
+    <string name="lan_scanner_msg_no_network">Aucune connexion WiFi / Ethernet détectée.</string>
+    <string name="lan_scanner_msg_invalid_ip_range">Plage IP invalide ou plage trop grande (max 65535 hôtes).</string>
     <string name="lan_scanner_history_title">Scans LAN récents</string>
     <string name="lan_scanner_label_discovered_devices">Appareils découverts (%1$d)</string>
     <string name="lan_scanner_label_scanned">Scanné : %1$d / %2$d</string>
@@ -187,6 +200,12 @@
     <string name="google_time_sync_copy_offset">Copier le décalage</string>
     <string name="google_time_sync_copied">Copié !</string>
     <string name="google_time_sync_history_title">Synchronisations récentes</string>
+    <string name="google_time_sync_error_no_network">Aucune connexion réseau</string>
+    <string name="google_time_sync_error_timeout">Délai de requête dépassé</string>
+    <string name="google_time_sync_error_http">Erreur HTTP %1$d</string>
+    <string name="google_time_sync_error_parse">Erreur d\'analyse : %1$s</string>
+    <string name="google_time_sync_error_proxy">Erreur de proxy : %1$s</string>
+    <string name="google_time_sync_error_unknown">Erreur inconnue</string>
 
     <!-- ══════════════════════════════════════════════════════════════ -->
     <!-- HTTPS Certificate Inspector screen                             -->
@@ -327,6 +346,16 @@
     <string name="bulk_config_output_file_valid">fichier de sortie : %1$s</string>
     <string name="bulk_config_output_file_invalid">fichier de sortie : invalide (sélectionnez-en un après l\'exécution)</string>
     <string name="bulk_config_timeout">délai d\'attente : %1$ds</string>
+    <string name="bulk_validation_no_config">Aucune config chargée</string>
+    <string name="bulk_validation_config_empty">Le fichier de config est vide</string>
+    <string name="bulk_validation_parse_error">Échec de l\'analyse de la config : %1$s</string>
+    <string name="bulk_validation_mdm_parse_error">Échec de l\'analyse de la config MDM : %1$s</string>
+    <string name="bulk_validation_execution_failed">Échec de l\'exécution : %1$s</string>
+    <string name="bulk_validation_output_writable">fichier de sortie : %1$s est accessible en écriture</string>
+    <string name="bulk_validation_output_not_writable">%1$s n\'est pas accessible en écriture. Utilisez : %2$s</string>
+    <string name="bulk_validation_output_validated">fichier de sortie validé : %1$s</string>
+    <string name="bulk_validation_commands_validated">%1$d commande(s) validée(s) avec succès</string>
+    <string name="bulk_validation_output_validated_success">fichier de sortie validé avec succès</string>
     <string name="bulk_btn_run">Exécuter toutes les commandes</string>
     <string name="bulk_btn_stop">Arrêter</string>
     <string name="bulk_btn_write_to_file">Écrire dans le fichier</string>

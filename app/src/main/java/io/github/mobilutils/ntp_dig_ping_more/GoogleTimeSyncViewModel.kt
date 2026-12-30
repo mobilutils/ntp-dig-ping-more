@@ -84,6 +84,7 @@ class GoogleTimeSyncViewModel(
     private val historyStore : GoogleTimeSyncHistoryStore,
     private val settingsRepository: SettingsRepository,
     private val proxyResolver: ProxyResolver? = null,
+    private val context: Context,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(GoogleTimeSyncScreenState())
@@ -176,13 +177,13 @@ class GoogleTimeSyncViewModel(
                 }
                 else -> {
                     val message = when (result) {
-                        is GoogleTimeSyncResult.NoNetwork  -> "No network connection"
-                        is GoogleTimeSyncResult.Timeout    -> "Request timed out"
-                        is GoogleTimeSyncResult.HttpError  -> "HTTP error ${result.code}"
-                        is GoogleTimeSyncResult.ParseError -> "Parse error: ${result.message}"
-                        is GoogleTimeSyncResult.ProxyError -> "Proxy error: ${result.reason}"
+                        is GoogleTimeSyncResult.NoNetwork  -> context.getString(R.string.google_time_sync_error_no_network)
+                        is GoogleTimeSyncResult.Timeout    -> context.getString(R.string.google_time_sync_error_timeout)
+                        is GoogleTimeSyncResult.HttpError  -> context.getString(R.string.google_time_sync_error_http, result.code)
+                        is GoogleTimeSyncResult.ParseError -> context.getString(R.string.google_time_sync_error_parse, result.message)
+                        is GoogleTimeSyncResult.ProxyError -> context.getString(R.string.google_time_sync_error_proxy, result.reason)
                         is GoogleTimeSyncResult.Error      -> result.message
-                        else                               -> "Unknown error"
+                        else                               -> context.getString(R.string.google_time_sync_error_unknown)
                     }
                     syncState = GoogleTimeSyncUiState.Error(
                         message = message,
@@ -257,6 +258,7 @@ class GoogleTimeSyncViewModel(
                         historyStore = container.historyStores.googleTimeSync,
                         settingsRepository = container.settingsRepository,
                         proxyResolver = container.proxyResolver,
+                        context = context,
                     ) as T
                 }
             }

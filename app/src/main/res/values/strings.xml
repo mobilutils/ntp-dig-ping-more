@@ -96,6 +96,10 @@
     <string name="dig_tip_any_rfc8482">Tips: for ANY look at RFC 8482</string>
     <string name="dig_no_matching_records_msg">No matching %1$s records found for \"%2$s\".</string>
     <string name="dig_history_title">Recent DIG Queries</string>
+    <string name="dig_error_timeout">Operation timed out</string>
+    <string name="dig_error_invalid_fqdn">Invalid FQDN</string>
+    <string name="dig_error_invalid_dns_server">Invalid DNS server</string>
+    <string name="dig_error_cannot_reach_dns">Cannot reach DNS server \"%1$s\": %2$s</string>
 
     <!-- ══════════════════════════════════════════════════════════════ -->
     <!-- Ping screen                                                    -->
@@ -106,6 +110,13 @@
     <string name="ping_status_all_failed">No reply received</string>
     <string name="ping_stats_label_packets">Packets</string>
     <string name="ping_stats_label_latency">Latency (RTT)</string>
+    <string name="ping_stats_sent">Sent: %1$d</string>
+    <string name="ping_stats_lost">Lost: %1$d</string>
+    <string name="ping_stats_loss_percent">Loss: %.1f %%</string>
+    <string name="ping_stats_loss_dash">Loss: —</string>
+    <string name="ping_stats_min">Min  %1$s</string>
+    <string name="ping_stats_avg">Avg  %1$s</string>
+    <string name="ping_stats_max">Max  %1$s</string>
     <string name="ping_history_title">Recent Pings</string>
     <!-- Format string for ping timeout marker injected into the terminal stream -->
     <string name="ping_timeout_marker">--- Timed out after %1$ds ---</string>
@@ -149,6 +160,8 @@
     <string name="lan_scanner_btn_scanning">Scanning…</string>
     <string name="lan_scanner_result_hosts_found">Hosts Found: %1$d</string>
     <string name="lan_scanner_msg_no_hosts">No hosts found.</string>
+    <string name="lan_scanner_msg_no_network">No WiFi / Ethernet connection detected.</string>
+    <string name="lan_scanner_msg_invalid_ip_range">Invalid IP range or range too large (max 65535 hosts).</string>
     <string name="lan_scanner_history_title">Recent LAN Scans</string>
     <string name="lan_scanner_label_discovered_devices">Discovered Devices (%1$d)</string>
     <string name="lan_scanner_label_scanned">Scanned: %1$d / %2$d</string>
@@ -187,6 +200,12 @@
     <string name="google_time_sync_copy_offset">Copy Offset</string>
     <string name="google_time_sync_copied">Copied!</string>
     <string name="google_time_sync_history_title">Recent Syncs</string>
+    <string name="google_time_sync_error_no_network">No network connection</string>
+    <string name="google_time_sync_error_timeout">Request timed out</string>
+    <string name="google_time_sync_error_http">HTTP error %1$d</string>
+    <string name="google_time_sync_error_parse">Parse error: %1$s</string>
+    <string name="google_time_sync_error_proxy">Proxy error: %1$s</string>
+    <string name="google_time_sync_error_unknown">Unknown error</string>
 
     <!-- ══════════════════════════════════════════════════════════════ -->
     <!-- HTTPS Certificate Inspector screen                             -->
@@ -327,6 +346,16 @@
     <string name="bulk_config_output_file_valid">output-file: %1$s</string>
     <string name="bulk_config_output_file_invalid">output-file: invalid (select one after run)</string>
     <string name="bulk_config_timeout">timeout: %1$ds</string>
+    <string name="bulk_validation_no_config">No config loaded</string>
+    <string name="bulk_validation_config_empty">Config file is empty</string>
+    <string name="bulk_validation_parse_error">Failed to parse config: %1$s</string>
+    <string name="bulk_validation_mdm_parse_error">Failed to parse MDM config: %1$s</string>
+    <string name="bulk_validation_execution_failed">Execution failed: %1$s</string>
+    <string name="bulk_validation_output_writable">output-file: %1$s is writable</string>
+    <string name="bulk_validation_output_not_writable">%1$s is not writable. Use: %2$s</string>
+    <string name="bulk_validation_output_validated">output-file validated: %1$s</string>
+    <string name="bulk_validation_commands_validated">%1$d command(s) validated successfully</string>
+    <string name="bulk_validation_output_validated_success">output-file validated successfully</string>
     <string name="bulk_btn_run">Run All Commands</string>
     <string name="bulk_btn_stop">Stop</string>
     <string name="bulk_btn_write_to_file">Write to File</string>
