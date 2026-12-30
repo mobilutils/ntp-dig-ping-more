@@ -177,4 +177,25 @@ class NtpRepositoryTest {
         assertTrue(netRes is NtpResult.Error)
         assertEquals("Device has no routable IPv4 address", (netRes as NtpResult.Error).message)
     }
+
+    @Test
+    fun `query honors explicit timeoutMs and preserves 5s default when null`() = runTest {
+        val mockClient = io.mockk.mockk<org.apache.commons.net.ntp.NTPUDPClient>(relaxed = true) {
+            io.mockk.every { getTime(any(), any()) } throws java.net.SocketTimeoutException("timed out")
+        }
+        val loopbackResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress =
+                java.net.InetAddress.getLoopbackAddress()
+            override fun hasDeviceIpv6Address(): Boolean = true
+        }
+        val repo = NtpRepository(hostResolver = loopbackResolver, clientFactory = { mockClient })
+
+        val customResult = repo.query("127.0.0.1", 123, DnsAddressFamily.SYSTEM, timeoutMs = 25_000L)
+        assertTrue(customResult is NtpResult.Timeout)
+        io.mockk.verify { mockClient.setDefaultTimeout(java.time.Duration.ofMillis(25_000L)) }
+
+        val defaultResult = repo.query("127.0.0.1", 123, DnsAddressFamily.SYSTEM)
+        assertTrue(defaultResult is NtpResult.Timeout)
+        io.mockk.verify { mockClient.setDefaultTimeout(java.time.Duration.ofMillis(5_000L)) }
+    }
 }

@@ -50,7 +50,7 @@ Effectuez un véritable échange TLS vers n'importe quel nom d'hôte et port (pa
 ## Conseils & limites
 
 <Callout type="info">
-Même lorsque la validation de confiance échoue (auto-signé, racine inconnue ou expiré), toute la chaîne reste visible pour diagnostiquer une interception TLS par un proxy ou un certificat intermédiaire manquant.
+Même lorsque la validation de confiance échoue (auto-signé, racine inconnue ou expiré), toute la chaîne reste visible pour diagnostiquer une interception TLS par un proxy ou un certificat intermédiaire manquant. Les délais de connexion, de négociation TLS et de résolution DNS respectent le **Délai d'attente opérationnel** global (`1–60` s) des [Paramètres](/fr/available-features/settings).
 </Callout>
 
 ## Sous le capot

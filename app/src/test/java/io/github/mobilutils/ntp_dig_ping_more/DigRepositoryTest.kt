@@ -171,4 +171,38 @@ class DigRepositoryTest {
         val detail = (result as DigResult.DnsServerError).detail
         assertTrue(detail.contains("bulk \"dns-server\" 1.0.0.1:5353"))
     }
+
+    @Test
+    fun `resolve honors explicit timeoutMs, formats error message, and preserves 5s default`() = runTest {
+        val failingResolver = io.mockk.mockk<org.xbill.DNS.Resolver>(relaxed = true) {
+            io.mockk.every { send(any()) } throws java.net.SocketTimeoutException("timed out")
+        }
+        val repo = DigRepository(resolverFactory = { failingResolver })
+
+        val customRes = repo.resolve(
+            dnsServerHost = "1.1.1.1",
+            fqdn = "example.com",
+            recordTypes = listOf(DigRecordType.A),
+            source = null,
+            timeoutMs = 25_000L,
+        )
+        assertTrue(customRes is DigResult.DnsServerError)
+        assertTrue((customRes as DigResult.DnsServerError).detail.contains("25s"))
+        io.mockk.verify { failingResolver.setTimeout(java.time.Duration.ofMillis(25_000L)) }
+
+        val subSecondRes = repo.resolve(
+            dnsServerHost = "1.1.1.1",
+            fqdn = "example.com",
+            recordTypes = listOf(DigRecordType.A),
+            source = null,
+            timeoutMs = 1_500L,
+        )
+        assertTrue(subSecondRes is DigResult.DnsServerError)
+        assertTrue((subSecondRes as DigResult.DnsServerError).detail.contains("1500ms"))
+
+        val defaultRes = repo.resolve("1.1.1.1", "example.com")
+        assertTrue(defaultRes is DigResult.DnsServerError)
+        assertTrue((defaultRes as DigResult.DnsServerError).detail.contains("5s"))
+        io.mockk.verify { failingResolver.setTimeout(java.time.Duration.ofMillis(5_000L)) }
+    }
 }

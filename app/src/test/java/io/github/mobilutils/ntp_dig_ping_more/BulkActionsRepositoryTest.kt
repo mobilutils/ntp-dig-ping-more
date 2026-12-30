@@ -513,14 +513,14 @@ class BulkActionsRepositoryTest {
     fun `executeNtp_passesParsedCustomPortToRepository`() = runTest {
         val mockContext = mockk<Context>(relaxed = true)
         val mockNtpRepo = mockk<NtpRepository>()
-        coEvery { mockNtpRepo.query("time.cloudflare.com", 1230, false) } returns
+        coEvery { mockNtpRepo.query("time.cloudflare.com", 1230, DnsAddressFamily.SYSTEM, null) } returns
             NtpResult.Success("2026-12-09 18:00:00 UTC", offsetMs = 2L, delayMs = 15L)
 
         val repo = BulkActionsRepository(mockContext, ntpRepo = mockNtpRepo)
         val result = repo.executeSingleCommand("NTP_CUSTOM", "ntp -p 1230 -t 5 time.cloudflare.com")
 
         assertTrue("Expected BulkCommandSuccess, got $result", result is BulkCommandSuccess)
-        coVerify(exactly = 1) { mockNtpRepo.query("time.cloudflare.com", 1230, false) }
+        coVerify(exactly = 1) { mockNtpRepo.query("time.cloudflare.com", 1230, DnsAddressFamily.SYSTEM, null) }
     }
 
     @Test
@@ -866,6 +866,96 @@ class BulkActionsRepositoryTest {
         assertEquals(listOf(BulkErrorState.CANCELLED.name), results[0].telemetry?.errorStates)
         assertEquals("sleep", results[0].telemetry?.tool)
         assertEquals("ping", results[1].telemetry?.tool)
+    }
+
+    @Test
+    fun `executeCommands propagates -t 25 timeoutMs into ntp dig and checkcert repositories`() = kotlinx.coroutines.runBlocking {
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockNtpRepo = mockk<NtpRepository>()
+        val mockDigRepo = mockk<DigRepository>()
+        val mockCertRepo = mockk<HttpsCertRepository>()
+
+        coEvery { mockNtpRepo.query("pool.ntp.org", 123, DnsAddressFamily.SYSTEM, 25_000L) } returns
+            NtpResult.Success("2026-12-30 12:00:00 UTC", offsetMs = 1L, delayMs = 5L)
+        coEvery {
+            mockDigRepo.resolve("1.1.1.1", "example.com", DigRecordType.DEFAULT_SELECTION, null, 25_000L)
+        } returns DigResult.Success(";example.com. IN A", listOf("example.com. 60 IN A 93.184.216.34"), "1.1.1.1")
+        coEvery {
+            mockCertRepo.fetchCertificate("example.com", 443, DnsAddressFamily.SYSTEM, 25_000L)
+        } returns HttpsCertResult.Timeout("example.com")
+
+        val repo = BulkActionsRepository(
+            context = mockContext,
+            digRepo = mockDigRepo,
+            ntpRepo = mockNtpRepo,
+            certRepo = mockCertRepo,
+        )
+        val cfg = BulkConfig(
+            outputFile = null,
+            commands = linkedMapOf(
+                "ntp_t" to "ntp -t 25 pool.ntp.org",
+                "dig_t" to "dig -t 25 @1.1.1.1 example.com",
+                "cert_t" to "checkcert -t 25 example.com",
+            ),
+        )
+        val results = repo.executeCommands(cfg)
+        assertEquals(3, results.size)
+        assertTrue("Expected results[0] BulkCommandSuccess, got ${results[0]}", results[0] is BulkCommandSuccess)
+        assertTrue("Expected results[1] BulkCommandSuccess, got ${results[1]}", results[1] is BulkCommandSuccess)
+        assertTrue("Expected results[2] BulkCommandError, got ${results[2]}", results[2] is BulkCommandError)
+
+        coVerify(exactly = 1) { mockNtpRepo.query("pool.ntp.org", 123, DnsAddressFamily.SYSTEM, 25_000L) }
+        coVerify(exactly = 1) {
+            mockDigRepo.resolve("1.1.1.1", "example.com", DigRecordType.DEFAULT_SELECTION, null, 25_000L)
+        }
+        coVerify(exactly = 1) {
+            mockCertRepo.fetchCertificate("example.com", 443, DnsAddressFamily.SYSTEM, 25_000L)
+        }
+    }
+
+    @Test
+    fun `executeGoogleTimeSync skips -t flag when extracting custom url, propagates timeoutMs, and rejects invalid -t`() = kotlinx.coroutines.runBlocking {
+        io.mockk.mockkObject(DnsResolutionHelper)
+        try {
+            val capturedUrls = mutableListOf<String>()
+            val capturedConnect = mutableListOf<Int>()
+            val capturedRead = mutableListOf<Int>()
+            io.mockk.coEvery {
+                DnsResolutionHelper.openHttpConnection(
+                    urlStr = capture(capturedUrls),
+                    proxy = any(),
+                    addressFamily = any(),
+                    hostResolver = any(),
+                    method = any(),
+                    connectTimeoutMs = capture(capturedConnect),
+                    readTimeoutMs = capture(capturedRead),
+                    configure = any(),
+                )
+            } throws java.net.SocketTimeoutException("timed out")
+
+            val repo = BulkActionsRepository(mockk(relaxed = true))
+            val cfg = BulkConfig(
+                outputFile = null,
+                commands = linkedMapOf(
+                    "gts_t" to "google-timesync -t 25 https://custom.example.com/time",
+                ),
+            )
+            val gtsResults = repo.executeCommands(cfg)
+
+            assertEquals("Expected captured URLs; result=${gtsResults.firstOrNull()}", listOf("https://custom.example.com/time"), capturedUrls)
+            assertEquals(listOf(25_000), capturedConnect)
+            assertEquals(listOf(25_000), capturedRead)
+
+            val missingTimeout = repo.executeSingleCommand("gts_missing", "google-timesync -t")
+            assertTrue(missingTimeout is BulkCommandError)
+            assertTrue((missingTimeout as BulkCommandError).errorMessage.contains("Missing timeout"))
+
+            val badTimeout = repo.executeSingleCommand("gts_bad", "google-timesync -t abc https://custom.example.com/time")
+            assertTrue(badTimeout is BulkCommandError)
+            assertTrue((badTimeout as BulkCommandError).errorMessage.contains("Invalid -t timeout"))
+        } finally {
+            io.mockk.unmockkObject(DnsResolutionHelper)
+        }
     }
 }
 

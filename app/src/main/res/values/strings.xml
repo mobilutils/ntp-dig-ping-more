@@ -137,6 +137,7 @@
     <string name="port_scanner_label_protocol_udp">UDP</string>
     <string name="port_scanner_result_open_ports">Open Ports Found: %1$d</string>
     <string name="port_scanner_msg_no_open_ports">No open ports found.</string>
+    <string name="port_scanner_msg_scan_timed_out">Scan timed out (partial results)</string>
     <string name="port_scanner_history_title">Recent Scans</string>
 
     <!-- ══════════════════════════════════════════════════════════════ -->
@@ -552,6 +553,7 @@
     <string name="cd_dns_active">Custom DNS server active (%1$s). Tap to open Settings.</string>
     <string name="dns_trace_resolved_via">Resolved %1$s -> %2$s via %3$s</string>
     <string name="lan_scanner_custom_dns_ptr_warning">Custom DNS PTR lookup via %1$s failed (%2$s); skipping further hostname lookups.</string>
+    <string name="lan_scanner_msg_scan_timed_out">Scan timed out (partial results)</string>
     <string name="history_sync_ipv6_enabled">Global IPv6 DNS resolution enabled</string>
     <string name="history_sync_ipv6_disabled">Global IPv6 DNS resolution disabled</string>
     <string name="history_sync_ipv4_enabled">Global IPv4 DNS resolution enabled</string>

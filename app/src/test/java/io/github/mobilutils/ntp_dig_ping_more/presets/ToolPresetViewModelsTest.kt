@@ -217,7 +217,7 @@ class ToolPresetViewModelsTest {
             selectAfterCreate = true,
         ).getOrThrow()
         val ntpRepo = mockk<NtpRepository>(relaxed = true).also {
-            coEvery { it.query("time.cloudflare.com", 123, true) } returns NtpResult.Success("now", 0L, 5L)
+            coEvery { it.query("time.cloudflare.com", 123, DnsAddressFamily.IPV6_ONLY, 5_000L) } returns NtpResult.Success("now", 0L, 5L)
         }
         val ntpHistory = mockk<NtpHistoryStore>(relaxed = true).also {
             coEvery { it.historyFlow } returns flowOf(emptyList())
@@ -226,7 +226,7 @@ class ToolPresetViewModelsTest {
         advanceUntilIdle()
         ntpVm.checkReachability()
         advanceUntilIdle()
-        coVerify(exactly = 1) { ntpRepo.query("time.cloudflare.com", 123, true) }
+        coVerify(exactly = 1) { ntpRepo.query("time.cloudflare.com", 123, DnsAddressFamily.IPV6_ONLY, 5_000L) }
         assertEquals(ntpForceIpv6.ref, ntpVm.presetUiState.value.selectedPreset?.ref)
 
         // 2. Curl: global=true overridden by preset ipv6=false -> CurlRequest.forceIpv6=false
@@ -263,7 +263,7 @@ class ToolPresetViewModelsTest {
             selectAfterCreate = true,
         )
         val certRepo = mockk<HttpsCertRepository>(relaxed = true).also {
-            coEvery { it.fetchCertificate("example.com", 8443, DnsAddressFamily.IPV4_ONLY) } returns HttpsCertResult.NoNetwork
+            coEvery { it.fetchCertificate("example.com", 8443, DnsAddressFamily.IPV4_ONLY, 5_000L) } returns HttpsCertResult.NoNetwork
         }
         val certHistory = mockk<HttpsCertHistoryStore>(relaxed = true).also {
             coEvery { it.historyFlow } returns flowOf(emptyList())
@@ -272,8 +272,8 @@ class ToolPresetViewModelsTest {
         advanceUntilIdle()
         certVm.fetchCert()
         advanceUntilIdle()
-        coVerify(exactly = 1) { certRepo.fetchCertificate("example.com", 8443, DnsAddressFamily.IPV4_ONLY) }
-        coVerify(exactly = 0) { certRepo.fetchCertificate("example.com", 8443, true) }
+        coVerify(exactly = 1) { certRepo.fetchCertificate("example.com", 8443, DnsAddressFamily.IPV4_ONLY, 5_000L) }
+        coVerify(exactly = 0) { certRepo.fetchCertificate("example.com", 8443, DnsAddressFamily.IPV6_ONLY, any()) }
 
         // 4. Port Scanner: global=true overridden by ipv6=false -> HostResolver called with IPV4_ONLY
         val portPresets = newPresetRepository()

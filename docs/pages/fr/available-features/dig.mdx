@@ -35,7 +35,7 @@ Interrogez directement un serveur DNS spécifique (sans passer par le résolveur
 ## Conseils & limites
 
 <Callout type="info">
-La requête part directement vers le serveur DNS spécifié (API 29+), et non vers le résolveur système. Les réponses `NOERROR` sans aucun enregistrement correspondant affichent *Aucun enregistrement* (distinguées du vrai `NXDOMAIN`), tandis que les erreurs réseau ou résolveur injoignable sont signalées proprement. Priorité : saisie / préréglage / historique > MDM `dig_default_server` > Paramètres `dns_server` (si activé) > `8.8.8.8`.
+La requête part directement vers le serveur DNS spécifié (API 29+), et non vers le résolveur système, en respectant le **Délai d'attente opérationnel** global (`1–60` s) des [Paramètres](/fr/available-features/settings). Les réponses `NOERROR` sans aucun enregistrement correspondant affichent *Aucun enregistrement* (distinguées du vrai `NXDOMAIN`), tandis que les erreurs réseau ou résolveur injoignable sont signalées proprement. Priorité : saisie / préréglage / historique > MDM `dig_default_server` > Paramètres `dns_server` (si activé) > `8.8.8.8`.
 </Callout>
 
 ## Sous le capot

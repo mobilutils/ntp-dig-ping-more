@@ -575,4 +575,105 @@ class LanScannerViewModelTest {
         val state = viewModel.uiState.value
         assertEquals("Invalid IP range or range too large (max 65535 hosts).", state.errorMsg)
     }
+
+    @Test
+    fun `startScan scales outer deadline for slash24 above 30s and passes baseTimeoutMs to PTR lookup`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val repository = mockk<LanScannerRepository>(relaxed = true)
+        val historyStore = mockk<LanScannerHistoryStore>(relaxed = true)
+        val customDns = DnsServerSpec.parse("1.0.0.1", DnsServerSource.APP_SETTINGS)!!
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(30)
+            every { it.effectiveDnsServerFlow } returns flowOf("1.0.0.1")
+        }
+        every { repository.getLocalSubnetInfo() } returns sampleSubnetInfo
+        coEvery { historyStore.historyFlow } returns flowOf(emptyList())
+        coEvery { historyStore.save(any()) } coAnswers { }
+        every { repository.ipToLong(any()) } answers {
+            val ip = firstArg<String>()
+            val parts = ip.split(".")
+            (parts[0].toLong() shl 24) or (parts[1].toLong() shl 16) or (parts[2].toLong() shl 8) or parts[3].toLong()
+        }
+        every { repository.longToIp(any()) } answers {
+            val ipLong = firstArg<Long>()
+            "${(ipLong shr 24) and 0xff}.${(ipLong shr 16) and 0xff}.${(ipLong shr 8) and 0xff}.${ipLong and 0xff}"
+        }
+        coEvery { repository.ping("192.168.1.1") } coAnswers {
+            kotlinx.coroutines.delay(35_000L)
+            5
+        }
+        coEvery { repository.ping(neq("192.168.1.1")) } returns null
+        coEvery { repository.getMacFromArpTable(any()) } returns null
+        coEvery { repository.resolveHostname("192.168.1.1", customDns, 30_000L) } returns "router.local"
+
+        val viewModel = LanScannerViewModel(repository, historyStore, testDispatcher, settingsRepo)
+        viewModel.onStartIpChange("192.168.1.1")
+        viewModel.onEndIpChange("192.168.1.254")
+        viewModel.startScan(isFullScan = true)
+
+        // Past the old 30s single-timeout cap — must still be scanning, not timed out
+        testDispatcher.scheduler.advanceTimeBy(31_000L)
+        testDispatcher.scheduler.runCurrent()
+        assertTrue(viewModel.uiState.value.isScanning)
+        assertEquals(null, viewModel.uiState.value.errorUiText)
+
+        // Completes at 35s (well inside 49s scaled deadline for /24)
+        testDispatcher.scheduler.advanceTimeBy(5_000L)
+        testDispatcher.scheduler.runCurrent()
+        assertFalse(viewModel.uiState.value.isScanning)
+        assertEquals(null, viewModel.uiState.value.errorUiText)
+        assertEquals(1, viewModel.uiState.value.activeDevices.size)
+        assertEquals("router.local", viewModel.uiState.value.activeDevices.single().hostname)
+        coVerify(exactly = 1) { repository.resolveHostname("192.168.1.1", customDns, 30_000L) }
+    }
+
+    @Test
+    fun `startScan timeout sets localized timeout banner preserves partial devices and saves history`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val repository = mockk<LanScannerRepository>(relaxed = true)
+        val historyStore = mockk<LanScannerHistoryStore>(relaxed = true)
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(2)
+        }
+        every { repository.getLocalSubnetInfo() } returns sampleSubnetInfo
+        coEvery { historyStore.historyFlow } returns flowOf(emptyList())
+        coEvery { historyStore.save(any()) } coAnswers { }
+        every { repository.ipToLong(any()) } answers {
+            val ip = firstArg<String>()
+            val parts = ip.split(".")
+            (parts[0].toLong() shl 24) or (parts[1].toLong() shl 16) or (parts[2].toLong() shl 8) or parts[3].toLong()
+        }
+        every { repository.longToIp(any()) } answers {
+            val ipLong = firstArg<Long>()
+            "${(ipLong shr 24) and 0xff}.${(ipLong shr 16) and 0xff}.${(ipLong shr 8) and 0xff}.${ipLong and 0xff}"
+        }
+        coEvery { repository.ping("192.168.1.1") } returns 4
+        coEvery { repository.ping("192.168.1.2") } coAnswers {
+            kotlinx.coroutines.delay(60_000L)
+            null
+        }
+        coEvery { repository.getMacFromArpTable(any()) } returns null
+        coEvery { repository.resolveHostname(any()) } returns null
+
+        val viewModel = LanScannerViewModel(repository, historyStore, testDispatcher, settingsRepo)
+        viewModel.onStartIpChange("192.168.1.1")
+        viewModel.onEndIpChange("192.168.1.2")
+        viewModel.startScan(isFullScan = true)
+
+        // Small scan (2 hosts) has 13s deadline: ((2 + 19)/20)*3000 + 10000 = 13_000ms
+        testDispatcher.scheduler.advanceTimeBy(14_000L)
+        testDispatcher.scheduler.runCurrent()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isScanning)
+        assertTrue(state.errorUiText is UiText.Res)
+        assertEquals(R.string.lan_scanner_msg_scan_timed_out, (state.errorUiText as UiText.Res).resId)
+        assertEquals(1, state.activeDevices.size)
+        assertEquals("192.168.1.1", state.activeDevices.single().ip)
+        coVerify { historyStore.save(any()) }
+    }
 }

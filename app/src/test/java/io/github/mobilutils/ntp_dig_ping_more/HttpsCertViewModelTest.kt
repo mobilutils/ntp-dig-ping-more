@@ -66,7 +66,7 @@ class HttpsCertViewModelTest {
         // Stub save to avoid MockK exceptions during tests
         coEvery { historyStore.save(any()) } coAnswers { }
         // Default stub: unstubbed fetchCertificate calls return Error
-        coEvery { repository.fetchCertificate(any(), any()) } returns
+        coEvery { repository.fetchCertificate(any(), any(), any<DnsAddressFamily>(), any()) } returns
             HttpsCertResult.Error("mock error")
 
         viewModel = HttpsCertViewModel(repository, historyStore)
@@ -108,7 +108,7 @@ class HttpsCertViewModelTest {
     @Test
     fun `onHostChange resets state to Idle if not Idle`() = runTest {
         // First, fetch a cert to change state
-        coEvery { repository.fetchCertificate(any(), any()) } returns
+        coEvery { repository.fetchCertificate(any(), any(), any<DnsAddressFamily>(), any()) } returns
             HttpsCertResult.Success(sampleCertificateInfo)
 
         viewModel.fetchCert()
@@ -144,7 +144,7 @@ class HttpsCertViewModelTest {
 
     @Test
     fun `onPortChange resets state to Idle if not Idle`() = runTest {
-        coEvery { repository.fetchCertificate(any(), any()) } returns
+        coEvery { repository.fetchCertificate(any(), any(), any<DnsAddressFamily>(), any()) } returns
             HttpsCertResult.Success(sampleCertificateInfo)
 
         viewModel.fetchCert()
@@ -202,7 +202,7 @@ class HttpsCertViewModelTest {
 
     @Test
     fun `fetchCert sets Loading state`() = runTest {
-        coEvery { repository.fetchCertificate(any(), any()) } returns
+        coEvery { repository.fetchCertificate(any(), any(), any<DnsAddressFamily>(), any()) } returns
             HttpsCertResult.Success(sampleCertificateInfo)
 
         viewModel.fetchCert()
@@ -213,7 +213,7 @@ class HttpsCertViewModelTest {
 
     @Test
     fun `fetchCert handles Success result`() = runTest {
-        coEvery { repository.fetchCertificate("google.com", 443) } returns
+        coEvery { repository.fetchCertificate("google.com", 443, DnsAddressFamily.SYSTEM, 30_000L) } returns
             HttpsCertResult.Success(sampleCertificateInfo)
 
         viewModel.fetchCert()
@@ -234,7 +234,7 @@ class HttpsCertViewModelTest {
         )
 
         viewModel.onHostChange("expired.com")
-        coEvery { repository.fetchCertificate("expired.com", 443) } returns
+        coEvery { repository.fetchCertificate("expired.com", 443, DnsAddressFamily.SYSTEM, 30_000L) } returns
             HttpsCertResult.CertExpired(listOf(expiredCert), "Certificate expired 2025-01-01 00:00:00 UTC")
 
         viewModel.fetchCert()
@@ -257,7 +257,7 @@ class HttpsCertViewModelTest {
     fun `fetchCert handles UntrustedChain with chain`() = runTest {
         val chain = listOf(sampleCertificateInfo)
         viewModel.onHostChange("self-signed.com")
-        coEvery { repository.fetchCertificate("self-signed.com", 443) } returns
+        coEvery { repository.fetchCertificate("self-signed.com", 443, DnsAddressFamily.SYSTEM, 30_000L) } returns
             HttpsCertResult.UntrustedChain(
                 chain = chain,
                 reason = "Self-signed certificate"
@@ -302,7 +302,7 @@ class HttpsCertViewModelTest {
             chainPosition             = 0,
          )
         viewModel.onHostChange("broken.com")
-        coEvery { repository.fetchCertificate("broken.com", 443) } returns
+        coEvery { repository.fetchCertificate("broken.com", 443, DnsAddressFamily.SYSTEM, 30_000L) } returns
             HttpsCertResult.UntrustedChain(
                 chain = listOf(info),
                 reason = "TLS handshake failed"
@@ -355,7 +355,7 @@ class HttpsCertViewModelTest {
         val chain = listOf(leaf, intermediate, root)
 
         viewModel.onHostChange("untrusted.example.com")
-        coEvery { repository.fetchCertificate("untrusted.example.com", 443) } returns
+        coEvery { repository.fetchCertificate("untrusted.example.com", 443, DnsAddressFamily.SYSTEM, 30_000L) } returns
             HttpsCertResult.UntrustedChain(chain = chain, reason = "Untrusted root")
 
         viewModel.fetchCert()
@@ -380,7 +380,7 @@ class HttpsCertViewModelTest {
     @Test
     fun `fetchCert handles NoNetwork result`() = runTest {
         viewModel.onHostChange("offline.com")
-        coEvery { repository.fetchCertificate("offline.com", 443) } returns
+        coEvery { repository.fetchCertificate("offline.com", 443, DnsAddressFamily.SYSTEM, 30_000L) } returns
             HttpsCertResult.NoNetwork
 
         viewModel.fetchCert()
@@ -398,7 +398,7 @@ class HttpsCertViewModelTest {
     @Test
     fun `fetchCert handles HostnameUnresolved result`() = runTest {
         viewModel.onHostChange("nonexistent.invalid")
-        coEvery { repository.fetchCertificate("nonexistent.invalid", 443) } returns
+        coEvery { repository.fetchCertificate("nonexistent.invalid", 443, DnsAddressFamily.SYSTEM, 30_000L) } returns
             HttpsCertResult.HostnameUnresolved("nonexistent.invalid")
 
         viewModel.fetchCert()
@@ -416,7 +416,7 @@ class HttpsCertViewModelTest {
     @Test
     fun `fetchCert handles HostnameUnresolved with noAaaaRecord using error_no_aaaa_record`() = runTest {
         viewModel.onHostChange("ipv4-only.example.com")
-        coEvery { repository.fetchCertificate("ipv4-only.example.com", 443) } returns
+        coEvery { repository.fetchCertificate("ipv4-only.example.com", 443, DnsAddressFamily.SYSTEM, 30_000L) } returns
             HttpsCertResult.HostnameUnresolved("ipv4-only.example.com", noAaaaRecord = true)
 
         viewModel.fetchCert()
@@ -435,7 +435,7 @@ class HttpsCertViewModelTest {
     @Test
     fun `fetchCert handles Timeout result`() = runTest {
         viewModel.onHostChange("slow.com")
-        coEvery { repository.fetchCertificate("slow.com", 443) } returns
+        coEvery { repository.fetchCertificate("slow.com", 443, DnsAddressFamily.SYSTEM, 30_000L) } returns
             HttpsCertResult.Timeout("slow.com")
 
         viewModel.fetchCert()
@@ -453,7 +453,7 @@ class HttpsCertViewModelTest {
     @Test
     fun `fetchCert handles generic Error result`() = runTest {
         viewModel.onHostChange("error.com")
-        coEvery { repository.fetchCertificate("error.com", 443) } returns
+        coEvery { repository.fetchCertificate("error.com", 443, DnsAddressFamily.SYSTEM, 30_000L) } returns
             HttpsCertResult.Error("Connection refused")
 
         viewModel.fetchCert()
@@ -494,7 +494,7 @@ class HttpsCertViewModelTest {
             summary = "RSA 2048"
         )
 
-        coEvery { repository.fetchCertificate("example.com", 443) } returns
+        coEvery { repository.fetchCertificate("example.com", 443, DnsAddressFamily.SYSTEM, 30_000L) } returns
             HttpsCertResult.Success(sampleCertificateInfo)
 
         viewModel.selectHistoryEntry(entry)
@@ -505,7 +505,7 @@ class HttpsCertViewModelTest {
 
     @Test
     fun `reset returns to Idle state`() = runTest {
-        coEvery { repository.fetchCertificate(any(), any()) } returns
+        coEvery { repository.fetchCertificate(any(), any(), any<DnsAddressFamily>(), any()) } returns
             HttpsCertResult.Success(sampleCertificateInfo)
 
         viewModel.fetchCert()
@@ -519,7 +519,7 @@ class HttpsCertViewModelTest {
 
     @Test
     fun `reset cancels in-flight fetch job`() = runTest {
-        coEvery { repository.fetchCertificate(any(), any()) } returns
+        coEvery { repository.fetchCertificate(any(), any(), any<DnsAddressFamily>(), any()) } returns
             HttpsCertResult.Success(sampleCertificateInfo)
 
         viewModel.fetchCert()
@@ -551,7 +551,7 @@ class HttpsCertViewModelTest {
 
     @Test
     fun `history is saved after successful fetch`() = runTest {
-        coEvery { repository.fetchCertificate("google.com", 443) } returns
+        coEvery { repository.fetchCertificate("google.com", 443, DnsAddressFamily.SYSTEM, 30_000L) } returns
             HttpsCertResult.Success(sampleCertificateInfo)
 
         viewModel.fetchCert()
@@ -562,7 +562,7 @@ class HttpsCertViewModelTest {
 
     @Test
     fun `history is deduplicated by host and port`() = runTest {
-        coEvery { repository.fetchCertificate(any(), any()) } returns
+        coEvery { repository.fetchCertificate(any(), any(), any<DnsAddressFamily>(), any()) } returns
             HttpsCertResult.Success(sampleCertificateInfo)
 
         // Fetch same host+port twice
@@ -577,7 +577,7 @@ class HttpsCertViewModelTest {
 
     @Test
     fun `history is capped at 5 entries`() = runTest {
-        coEvery { repository.fetchCertificate(any(), any()) } returns
+        coEvery { repository.fetchCertificate(any(), any(), any<DnsAddressFamily>(), any()) } returns
             HttpsCertResult.Success(sampleCertificateInfo)
 
         // Fetch 6 different hosts
@@ -597,7 +597,7 @@ class HttpsCertViewModelTest {
             daysUntilExpiry = -30
         )
 
-        coEvery { repository.fetchCertificate("expired.com", 443) } returns
+        coEvery { repository.fetchCertificate("expired.com", 443, DnsAddressFamily.SYSTEM, 30_000L) } returns
             HttpsCertResult.CertExpired(listOf(expiredCert), "Certificate expired 2025-01-01 00:00:00 UTC")
 
         viewModel.fetchCert()
@@ -613,7 +613,7 @@ class HttpsCertViewModelTest {
             daysUntilExpiry = 400
         )
 
-        coEvery { repository.fetchCertificate(any(), any()) } returns
+        coEvery { repository.fetchCertificate(any(), any(), any<DnsAddressFamily>(), any()) } returns
             HttpsCertResult.Success(longValidCert)
 
         viewModel.fetchCert()
@@ -629,7 +629,7 @@ class HttpsCertViewModelTest {
             daysUntilExpiry = 15
         )
 
-        coEvery { repository.fetchCertificate(any(), any()) } returns
+        coEvery { repository.fetchCertificate(any(), any(), any<DnsAddressFamily>(), any()) } returns
             HttpsCertResult.Success(expiringSoonCert)
 
         viewModel.fetchCert()
@@ -641,19 +641,19 @@ class HttpsCertViewModelTest {
     @Test
     fun `fetchCert trims host value`() = runTest {
         viewModel.onHostChange("  google.com  ")
-        coEvery { repository.fetchCertificate("google.com", 443) } returns
+        coEvery { repository.fetchCertificate("google.com", 443, DnsAddressFamily.SYSTEM, 30_000L) } returns
             HttpsCertResult.Success(sampleCertificateInfo)
 
         viewModel.fetchCert()
         testDispatcher.scheduler.advanceUntilIdle()
 
         // Should have called repository with trimmed value
-        coVerify { repository.fetchCertificate("google.com", 443) }
+        coVerify { repository.fetchCertificate("google.com", 443, DnsAddressFamily.SYSTEM, 30_000L) }
     }
 
     @Test
     fun `multiple fetchCert calls cancel previous job`() = runTest {
-        coEvery { repository.fetchCertificate(any(), any()) } returns
+        coEvery { repository.fetchCertificate(any(), any(), any<DnsAddressFamily>(), any()) } returns
             HttpsCertResult.Success(sampleCertificateInfo)
 
         // Start first fetch
@@ -674,9 +674,9 @@ class HttpsCertViewModelTest {
 
         val capturedEntries = mutableListOf<List<HttpsCertHistoryEntry>>()
         coEvery { historyStore.save(capture(capturedEntries)) } coAnswers { }
-        coEvery { repository.fetchCertificate("proxied.com", 443) } returns
+        coEvery { repository.fetchCertificate("proxied.com", 443, DnsAddressFamily.SYSTEM, 30_000L) } returns
             HttpsCertResult.Success(sampleCertificateInfo, isProxyfied = true)
-        coEvery { repository.fetchCertificate("direct.com", 443) } returns
+        coEvery { repository.fetchCertificate("direct.com", 443, DnsAddressFamily.SYSTEM, 30_000L) } returns
             HttpsCertResult.Success(sampleCertificateInfo, isProxyfied = false)
 
         val vm = HttpsCertViewModel(
@@ -705,7 +705,7 @@ class HttpsCertViewModelTest {
         coEvery { mockSettingsRepo.proxyConfigFlow } returns flowOf(io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig(enabled = false))
         coEvery { mockSettingsRepo.ipv6DnsResolutionFlow } returns flowOf(true)
 
-        coEvery { repository.fetchCertificate("google.com", 443, true) } returns HttpsCertResult.HostnameUnresolved("google.com")
+        coEvery { repository.fetchCertificate("google.com", 443, DnsAddressFamily.IPV6_ONLY, 30_000L) } returns HttpsCertResult.HostnameUnresolved("google.com")
 
         val vm = HttpsCertViewModel(
             repository = repository,
@@ -716,7 +716,7 @@ class HttpsCertViewModelTest {
         vm.fetchCert()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        coVerify { repository.fetchCertificate("google.com", 443, true) }
+        coVerify { repository.fetchCertificate("google.com", 443, DnsAddressFamily.IPV6_ONLY, 30_000L) }
         val state = vm.uiState.value
         assertTrue(state is HttpsCertUiState.Error)
         assertTrue((state as HttpsCertUiState.Error).isIpv6)
@@ -729,7 +729,7 @@ class HttpsCertViewModelTest {
         coEvery { mockSettingsRepo.proxyConfigFlow } returns flowOf(io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig(enabled = false))
         coEvery { mockSettingsRepo.ipv6DnsResolutionFlow } returns flowOf(true)
 
-        coEvery { repository.fetchCertificate("google.com", 443, true) } returns
+        coEvery { repository.fetchCertificate("google.com", 443, DnsAddressFamily.IPV6_ONLY, 30_000L) } returns
             HttpsCertResult.NoIpv6Network("Device has no routable IPv6 address")
 
         val vm = HttpsCertViewModel(
@@ -802,5 +802,53 @@ class HttpsCertViewModelTest {
 
         ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(vm)
         verify(exactly = 1) { mdmRepo.unregister() }
+    }
+
+    @Test
+    fun `fetchCert reads timeoutSecondsFlow and passes timeoutMs and DnsTimeoutBudget`() = runTest {
+        val mockSettingsRepo = mockk<io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(25)
+        }
+        var seenBudgetMs: Long? = null
+        coEvery { repository.fetchCertificate("google.com", 443, DnsAddressFamily.SYSTEM, 25_000L) } coAnswers {
+            seenBudgetMs = kotlin.coroutines.coroutineContext[DnsTimeoutBudget]?.timeoutMs
+            HttpsCertResult.Success(sampleCertificateInfo)
+        }
+
+        val vm = HttpsCertViewModel(
+            repository = repository,
+            historyStore = historyStore,
+            settingsRepository = mockSettingsRepo,
+        )
+        vm.fetchCert()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(25_000L, seenBudgetMs)
+        coVerify(exactly = 1) { repository.fetchCertificate("google.com", 443, DnsAddressFamily.SYSTEM, 25_000L) }
+        assertTrue(vm.uiState.value is HttpsCertUiState.Success)
+    }
+
+    @Test
+    fun `fetchCert maps TimeoutCancellationException to timeout error state`() = runTest {
+        val mockSettingsRepo = mockk<io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(2)
+        }
+        coEvery { repository.fetchCertificate("google.com", 443, DnsAddressFamily.SYSTEM, 2_000L) } coAnswers {
+            kotlinx.coroutines.delay(5_000L)
+            HttpsCertResult.Success(sampleCertificateInfo)
+        }
+
+        val vm = HttpsCertViewModel(
+            repository = repository,
+            historyStore = historyStore,
+            settingsRepository = mockSettingsRepo,
+        )
+        vm.fetchCert()
+        testDispatcher.scheduler.advanceTimeBy(2_500L)
+        testDispatcher.scheduler.runCurrent()
+
+        val state = vm.uiState.value
+        assertTrue(state is HttpsCertUiState.Error)
+        assertEquals(R.string.https_cert_error_timeout, ((state as HttpsCertUiState.Error).message as UiText.Res).resId)
     }
 }

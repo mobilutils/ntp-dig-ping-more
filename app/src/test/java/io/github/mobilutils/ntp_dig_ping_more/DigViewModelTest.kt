@@ -40,7 +40,7 @@ class DigViewModelTest {
     ): DigViewModel {
         coEvery { historyStore.historyFlow } returns flowOf(emptyList())
         coEvery { historyStore.save(any()) } coAnswers { }
-        coEvery { repository.resolve(any(), any()) } returns DigResult.NoNetwork
+        coEvery { repository.resolve(any(), any(), any(), any(), any()) } returns DigResult.NoNetwork
         return DigViewModel(repository, historyStore, fakeSettingsRepository())
     }
 
@@ -94,14 +94,14 @@ class DigViewModelTest {
         val historyStore = mockk<DigHistoryStore>(relaxed = true)
         coEvery { historyStore.historyFlow } returns flowOf(emptyList())
         coEvery { historyStore.save(any()) } coAnswers { }
-        coEvery { repository.resolve(any(), any()) } returns DigResult.NoNetwork
+        coEvery { repository.resolve(any(), any(), any(), any(), any()) } returns DigResult.NoNetwork
 
         val viewModel = DigViewModel(repository, historyStore, fakeSettingsRepository())
         viewModel.onFqdnChange("")
         viewModel.runDigQuery()
 
         assertFalse(viewModel.uiState.value.isLoading)
-        coVerify(exactly = 0) { repository.resolve(any(), any()) }
+        coVerify(exactly = 0) { repository.resolve(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -124,7 +124,7 @@ class DigViewModelTest {
             dnsServer = "8.8.8.8"
         )
 
-        coEvery { repository.resolve("8.8.8.8", "example.com") } returns digResult
+        coEvery { repository.resolve("8.8.8.8", "example.com", DigRecordType.DEFAULT_SELECTION, null, 5_000L) } returns digResult
 
         viewModel.runDigQuery()
         advanceUntilIdle()
@@ -133,7 +133,7 @@ class DigViewModelTest {
         assertFalse(state.isLoading)
         assertTrue(state.result is DigResult.Success)
 
-        coVerify { repository.resolve("8.8.8.8", "example.com") }
+        coVerify { repository.resolve("8.8.8.8", "example.com", DigRecordType.DEFAULT_SELECTION, null, 5_000L) }
     }
 
     @Test
@@ -149,7 +149,7 @@ class DigViewModelTest {
         val viewModel = DigViewModel(repository, historyStore, fakeSettingsRepository())
         viewModel.onFqdnChange("nonexistent.invalid")
 
-        coEvery { repository.resolve(any(), any()) } returns
+        coEvery { repository.resolve(any(), any(), any(), any(), any()) } returns
             DigResult.NxDomain("nonexistent.invalid")
 
         viewModel.runDigQuery()
@@ -173,7 +173,7 @@ class DigViewModelTest {
         viewModel.onDnsServerChange("bad.server")
         viewModel.onFqdnChange("example.com")
 
-        coEvery { repository.resolve("bad.server", "example.com") } returns
+        coEvery { repository.resolve("bad.server", "example.com", DigRecordType.DEFAULT_SELECTION, null, 5_000L) } returns
             DigResult.DnsServerError("Connection refused")
 
         viewModel.runDigQuery()
@@ -195,7 +195,7 @@ class DigViewModelTest {
         val viewModel = DigViewModel(repository, historyStore, fakeSettingsRepository())
         viewModel.onFqdnChange("example.com")
 
-        coEvery { repository.resolve(any(), any()) } returns DigResult.NoNetwork
+        coEvery { repository.resolve(any(), any(), any(), any(), any()) } returns DigResult.NoNetwork
 
         viewModel.runDigQuery()
         advanceUntilIdle()
@@ -216,7 +216,7 @@ class DigViewModelTest {
         viewModel.onDnsServerChange("8.8.8.8")
         viewModel.onFqdnChange("example.com")
 
-        coEvery { repository.resolve(any(), any()) } returns
+        coEvery { repository.resolve(any(), any(), any(), any(), any()) } returns
             DigResult.Success(
                 questionSection = "example.com. IN A",
                 records = listOf("example.com.  300  IN  A  93.184.216.34"),
@@ -247,7 +247,7 @@ class DigViewModelTest {
             status = DigStatus.SUCCESS
         )
 
-        coEvery { repository.resolve("1.1.1.1", "cloudflare.com") } returns
+        coEvery { repository.resolve("1.1.1.1", "cloudflare.com", DigRecordType.DEFAULT_SELECTION, null, 5_000L) } returns
             DigResult.Success(
                 questionSection = "cloudflare.com. IN A",
                 records = listOf("cloudflare.com.  300  IN  A  104.16.132.229"),
@@ -277,7 +277,7 @@ class DigViewModelTest {
         viewModel.onDnsServerChange("8.8.8.8")
         viewModel.onFqdnChange("example.com")
 
-        coEvery { repository.resolve(any(), any()) } returns
+        coEvery { repository.resolve(any(), any(), any(), any(), any()) } returns
             DigResult.Success(
                 questionSection = "example.com. IN A",
                 records = listOf("example.com.  300  IN  A  93.184.216.34"),
@@ -302,7 +302,7 @@ class DigViewModelTest {
         val repository = mockk<DigRepository>(relaxed = true)
         val historyStore = mockk<DigHistoryStore>(relaxed = true)
         coEvery { historyStore.historyFlow } returns flowOf(emptyList())
-        coEvery { repository.resolve(any(), any()) } returns
+        coEvery { repository.resolve(any(), any(), any(), any(), any()) } returns
             DigResult.Success(
                 questionSection = "example.com. IN A",
                 records = listOf("example.com.  300  IN  A  93.184.216.34"),
@@ -335,7 +335,7 @@ class DigViewModelTest {
         val viewModel = DigViewModel(repository, historyStore, fakeSettingsRepository())
         viewModel.onFqdnChange("example.com")
 
-        coEvery { repository.resolve(any(), any()) } returns
+        coEvery { repository.resolve(any(), any(), any(), any(), any()) } returns
             DigResult.Success(
                 questionSection = "example.com. IN A",
                 records = listOf("example.com.  300  IN  A  93.184.216.34"),
@@ -356,7 +356,7 @@ class DigViewModelTest {
         val repository = mockk<DigRepository>(relaxed = true)
         val historyStore = mockk<DigHistoryStore>(relaxed = true)
         coEvery { historyStore.historyFlow } returns flowOf(emptyList())
-        coEvery { repository.resolve(any(), any()) } coAnswers {
+        coEvery { repository.resolve(any(), any(), any(), any(), any()) } coAnswers {
             kotlinx.coroutines.awaitCancellation()
         }
 
@@ -407,7 +407,7 @@ class DigViewModelTest {
         val viewModel = DigViewModel(repository, historyStore, fakeSettingsRepository())
         viewModel.onFqdnChange("nonexistent.invalid")
 
-        coEvery { repository.resolve(any(), any()) } returns
+        coEvery { repository.resolve(any(), any(), any(), any(), any()) } returns
             DigResult.NxDomain("nonexistent.invalid")
 
         viewModel.runDigQuery()
@@ -553,7 +553,7 @@ class DigViewModelTest {
         viewModel.onRecordTypeToggle(DigRecordType.AAAA)
         assertEquals(setOf(DigRecordType.MX), viewModel.uiState.value.selectedRecordTypes)
 
-        coEvery { repository.resolve("1.1.1.1", "example.com", listOf(DigRecordType.MX)) } returns
+        coEvery { repository.resolve("1.1.1.1", "example.com", listOf(DigRecordType.MX), null, 5_000L) } returns
             DigResult.NoMatchingRecords(
                 fqdn = "example.com",
                 queriedTypes = listOf(DigRecordType.MX),
@@ -592,7 +592,7 @@ class DigViewModelTest {
                 coEvery { it.save(any()) } coAnswers { }
             }
             val repository = mockk<DigRepository>(relaxed = true)
-            coEvery { repository.resolve("9.9.9.9", "mail.example.com", listOf(DigRecordType.MX, DigRecordType.TXT)) } returns
+            coEvery { repository.resolve("9.9.9.9", "mail.example.com", listOf(DigRecordType.MX, DigRecordType.TXT), null, 5_000L) } returns
                 DigResult.Success("mail.example.com. IN MX", listOf("mail.example.com. 300 IN MX 10 mx.example.com."), "9.9.9.9")
 
             val viewModel = DigViewModel(
@@ -614,7 +614,7 @@ class DigViewModelTest {
 
             assertEquals(setOf(DigRecordType.MX, DigRecordType.TXT), viewModel.uiState.value.selectedRecordTypes)
             assertTrue(viewModel.uiState.value.result is DigResult.Success)
-            coVerify { repository.resolve("9.9.9.9", "mail.example.com", listOf(DigRecordType.MX, DigRecordType.TXT)) }
+            coVerify { repository.resolve("9.9.9.9", "mail.example.com", listOf(DigRecordType.MX, DigRecordType.TXT), null, 5_000L) }
 
             val caaPreset = presetRepo.createLocalPreset(
                 name = "CAA Preset",
@@ -652,7 +652,7 @@ class DigViewModelTest {
         }
         val repository = mockk<DigRepository>(relaxed = true)
         coEvery {
-            repository.resolve("1.0.0.1", "example.com", DigRecordType.DEFAULT_SELECTION, DnsServerSource.APP_SETTINGS)
+            repository.resolve("1.0.0.1", "example.com", DigRecordType.DEFAULT_SELECTION, DnsServerSource.APP_SETTINGS, 5_000L)
         } returns DigResult.Success(";example.com. IN A", listOf("example.com. 60 IN A 93.184.216.34"), "1.0.0.1")
 
         val vm = DigViewModel(
@@ -670,7 +670,7 @@ class DigViewModelTest {
         vm.runDigQuery()
         advanceUntilIdle()
         coVerify {
-            repository.resolve("1.0.0.1", "example.com", DigRecordType.DEFAULT_SELECTION, DnsServerSource.APP_SETTINGS)
+            repository.resolve("1.0.0.1", "example.com", DigRecordType.DEFAULT_SELECTION, DnsServerSource.APP_SETTINGS, 5_000L)
         }
 
         // Disabling Custom DNS clears unedited pre-fill and falls back to default resolver
@@ -696,5 +696,33 @@ class DigViewModelTest {
         assertEquals("8.8.8.8", vm.uiState.value.dnsServer)
         vm.onResetDnsServer()
         assertEquals("", vm.uiState.value.dnsServer)
+    }
+
+    @Test
+    fun `runDigQuery propagates configured timeoutMs to repository`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(25)
+        }
+        val historyStore = mockk<DigHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+            coEvery { it.save(any()) } coAnswers { }
+        }
+        val repository = mockk<DigRepository>(relaxed = true)
+        val capturedTimeout = io.mockk.slot<Long>()
+        coEvery {
+            repository.resolve("8.8.8.8", "example.com", DigRecordType.DEFAULT_SELECTION, null, capture(capturedTimeout))
+        } returns DigResult.Success(";example.com. IN A", listOf("example.com. 60 IN A 93.184.216.34"), "8.8.8.8")
+
+        val vm = DigViewModel(repository, historyStore, settingsRepo)
+        vm.onDnsServerChange("8.8.8.8")
+        vm.onFqdnChange("example.com")
+        vm.runDigQuery()
+        advanceUntilIdle()
+
+        assertEquals(25_000L, capturedTimeout.captured)
+        coVerify(exactly = 1) {
+            repository.resolve("8.8.8.8", "example.com", DigRecordType.DEFAULT_SELECTION, null, 25_000L)
+        }
     }
 }

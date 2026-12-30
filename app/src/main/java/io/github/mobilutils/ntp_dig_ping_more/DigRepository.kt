@@ -109,17 +109,20 @@ class DigRepository(
     companion object {
         private val TIMEOUT = Duration.ofSeconds(5)
 
-        internal fun createDefaultResolver(host: String): Resolver {
+        internal fun createDefaultResolver(host: String, timeout: Duration = TIMEOUT): Resolver {
             val spec = DnsServerSpec.parse(host)
             return if (spec != null) {
                 SimpleResolver().apply {
                     setAddress(InetSocketAddress(spec.address, spec.port))
-                    setTimeout(TIMEOUT)
+                    setTimeout(timeout)
                 }
             } else {
-                SimpleResolver(host).apply { setTimeout(TIMEOUT) }
+                SimpleResolver(host).apply { setTimeout(timeout) }
             }
         }
+
+        private fun formatTimeout(timeoutMs: Long): String =
+            if (timeoutMs % 1_000L == 0L) "${timeoutMs / 1_000L}s" else "${timeoutMs}ms"
     }
 
     suspend fun resolve(dnsServerHost: String, fqdn: String): DigResult =
@@ -136,8 +139,11 @@ class DigRepository(
         fqdn: String,
         recordTypes: List<DigRecordType>,
         source: DnsServerSource?,
+        timeoutMs: Long? = null,
     ): DigResult =
         withContext(Dispatchers.IO) {
+            val effectiveTimeoutMs = (timeoutMs ?: TIMEOUT.toMillis()).coerceAtLeast(1L)
+            val effectiveTimeoutLabel = formatTimeout(effectiveTimeoutMs)
             val fqdn = HostValidator.validateTargetHost(fqdn).getOrElse { err ->
                 val msg = err.message ?: "Invalid FQDN"
                 AppLogger.e(LogCategory.DNS, "DIG rejected invalid FQDN: $msg")
@@ -163,6 +169,7 @@ class DigRepository(
             val effectiveTypes = DigRecordType.canonicalOrder(recordTypes)
             try {
                 val resolver = resolverFactory(server)
+                resolver.setTimeout(Duration.ofMillis(effectiveTimeoutMs))
 
                 // Check for cancellation before DNS processing
                 ensureActive()
@@ -251,11 +258,11 @@ class DigRepository(
                 }
                 DigResult.DnsServerError(detail)
             } catch (e: java.net.SocketTimeoutException) {
-                AppLogger.w(LogCategory.DNS, "DIG $fqdn @$server timed out after ${TIMEOUT.seconds}s")
+                AppLogger.w(LogCategory.DNS, "DIG $fqdn @$server timed out after $effectiveTimeoutLabel")
                 val detail = if (sourceTag != null) {
-                    "DNS lookup for \"$fqdn\" via $sourceTag failed: timed out after ${TIMEOUT.seconds}s"
+                    "DNS lookup for \"$fqdn\" via $sourceTag failed: timed out after $effectiveTimeoutLabel"
                 } else {
-                    "DNS server \"$dnsServerHost\" did not respond within ${TIMEOUT.seconds}s"
+                    "DNS server \"$dnsServerHost\" did not respond within $effectiveTimeoutLabel"
                 }
                 DigResult.DnsServerError(detail)
             } catch (e: java.net.SocketException) {

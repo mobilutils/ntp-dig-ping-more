@@ -36,7 +36,7 @@ Check which TCP or UDP ports are open on a target IP address or hostname using c
 ## Tips & Limits
 
 <Callout type="info">
-Keep port ranges focused on large networks to avoid hitting the global **Operation Timeout** configured in Settings.
+Keep port ranges focused on large networks to avoid hitting the scan deadline (scaled from port count up to `300` s, floored by the global **Operation Timeout** in [Settings](/en/available-features/settings)). If a scan times out, a **Scan timed out (partial results)** warning is shown instead of "No open ports found.", and any partial open ports stay visible and included when copying.
 </Callout>
 
 ## Under the Hood

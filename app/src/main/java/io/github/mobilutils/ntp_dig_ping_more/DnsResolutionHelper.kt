@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.CancellationSignal
 import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
+import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsKeys
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -481,9 +482,10 @@ class AndroidHostResolver(
  */
 object DnsResolutionHelper {
 
-    private const val MAX_CUSTOM_DNS_TIMEOUT_MS = 5_000L
+    private const val DEFAULT_CUSTOM_DNS_TIMEOUT_MS = 5_000L
+    internal const val MAX_CUSTOM_DNS_TIMEOUT_MS = SettingsKeys.MAX_TIMEOUT_SECONDS * 1_000L
     private const val MIN_CUSTOM_DNS_TIMEOUT_MS = 100L
-    private val DNS_TIMEOUT = Duration.ofMillis(MAX_CUSTOM_DNS_TIMEOUT_MS)
+    private val DNS_TIMEOUT = Duration.ofMillis(DEFAULT_CUSTOM_DNS_TIMEOUT_MS)
     private val ZONE_ID_REGEX = Regex("^[A-Za-z0-9._-]{1,16}$")
 
     /**
@@ -824,7 +826,7 @@ object DnsResolutionHelper {
     }
 
     private suspend fun resolveEffectiveTimeoutMs(explicitTimeoutMs: Long?): Long {
-        val candidate = explicitTimeoutMs ?: coroutineContext[DnsTimeoutBudget]?.timeoutMs ?: MAX_CUSTOM_DNS_TIMEOUT_MS
+        val candidate = explicitTimeoutMs ?: coroutineContext[DnsTimeoutBudget]?.timeoutMs ?: DEFAULT_CUSTOM_DNS_TIMEOUT_MS
         return minOf(candidate, MAX_CUSTOM_DNS_TIMEOUT_MS).coerceAtLeast(MIN_CUSTOM_DNS_TIMEOUT_MS)
     }
 
@@ -931,7 +933,7 @@ object DnsResolutionHelper {
         host: String,
         addressFamily: DnsAddressFamily,
         dnsServer: DnsServerSpec,
-        timeoutMs: Long = MAX_CUSTOM_DNS_TIMEOUT_MS,
+        timeoutMs: Long = DEFAULT_CUSTOM_DNS_TIMEOUT_MS,
     ): List<InetAddress> = withContext(Dispatchers.IO) {
         val name = try {
             val raw = if (host.endsWith(".")) host else "$host."
@@ -1093,7 +1095,7 @@ object DnsResolutionHelper {
      */
     suspend fun testDnsServer(
         spec: DnsServerSpec,
-        timeoutMs: Long = MAX_CUSTOM_DNS_TIMEOUT_MS,
+        timeoutMs: Long = DEFAULT_CUSTOM_DNS_TIMEOUT_MS,
     ): DnsServerTestResult = withContext(Dispatchers.IO) {
         val t0 = System.currentTimeMillis()
         try {

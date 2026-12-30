@@ -365,6 +365,21 @@ class SettingsRepository(private val context: Context) {
 
     companion object {
         /**
+         * Safely reads the persisted operation timeout in milliseconds, falling back
+         * to [SettingsKeys.DEFAULT_TIMEOUT_SECONDS] when [repository] is null or
+         * unstubbed (e.g. relaxed MockK in unit tests).
+         */
+        suspend fun resolveTimeoutMs(repository: SettingsRepository?): Long {
+            val seconds = repository?.let {
+                runCatching { it.timeoutSecondsFlow.first() }.getOrNull()
+            }?.takeIf { it > 0 } ?: SettingsKeys.DEFAULT_TIMEOUT_SECONDS
+            return seconds.coerceIn(
+                SettingsKeys.MIN_TIMEOUT_SECONDS,
+                SettingsKeys.MAX_TIMEOUT_SECONDS,
+            ) * 1_000L
+        }
+
+        /**
          * Resolves the current global [DnsAddressFamily] via [SettingsRepository] flows so
          * relaxed MockK stubs that only stub [ipv6DnsResolutionFlow] still honor it.
          */

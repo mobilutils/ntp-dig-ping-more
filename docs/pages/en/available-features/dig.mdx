@@ -35,7 +35,7 @@ Query a specific DNS server directly (bypassing the Android system resolver on A
 ## Tips & Limits
 
 <Callout type="info">
-Queries go directly to the specified DNS server on Android API 29+, rather than through the device's system resolver. `NOERROR` responses with zero matching answers report *No Matching Records* (distinguished from real `NXDOMAIN`), and resolver unreachable / no network errors are reported cleanly inline. Precedence: user edit / preset / history > MDM `dig_default_server` > App Settings `dns_server` (when enabled) > `8.8.8.8`.
+Queries go directly to the specified DNS server on Android API 29+, rather than through the device's system resolver, and honor the global **Operation Timeout** (`1–60` s) from [Settings](/en/available-features/settings). `NOERROR` responses with zero matching answers report *No Matching Records* (distinguished from real `NXDOMAIN`), and resolver unreachable / no network errors are reported cleanly inline. Precedence: user edit / preset / history > MDM `dig_default_server` > App Settings `dns_server` (when enabled) > `8.8.8.8`.
 </Callout>
 
 ## Under the Hood

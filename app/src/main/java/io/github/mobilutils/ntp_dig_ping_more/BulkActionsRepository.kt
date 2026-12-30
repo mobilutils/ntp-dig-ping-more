@@ -1294,13 +1294,13 @@ class BulkActionsRepository(
                     inheritedDns = if (!parsed.hasExplicitServer) fallbackSpec else null,
                 )
 
-                val result = if (effectiveSource != null) {
-                    digRepo.resolve(effectiveServer, parsed.fqdn, parsed.recordTypes, effectiveSource)
-                } else if (parsed.recordTypes == DigRecordType.DEFAULT_SELECTION) {
-                    digRepo.resolve(effectiveServer, parsed.fqdn)
-                } else {
-                    digRepo.resolve(effectiveServer, parsed.fqdn, parsed.recordTypes)
-                }
+                val result = digRepo.resolve(
+                    dnsServerHost = effectiveServer,
+                    fqdn = parsed.fqdn,
+                    recordTypes = parsed.recordTypes,
+                    source = effectiveSource,
+                    timeoutMs = timeoutMs,
+                )
                 val duration = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
 
                 val lines = buildList {
@@ -1688,11 +1688,7 @@ class BulkActionsRepository(
                 } else {
                     NtpRepository(scopedResolver)
                 }
-                val result = when (addressFamily) {
-                    DnsAddressFamily.IPV6_ONLY -> repo.query(parsed.server, parsed.port, true)
-                    DnsAddressFamily.IPV4_ONLY -> repo.query(parsed.server, parsed.port, DnsAddressFamily.IPV4_ONLY)
-                    DnsAddressFamily.SYSTEM -> repo.query(parsed.server, parsed.port, false)
-                }
+                val result = repo.query(parsed.server, parsed.port, addressFamily, timeoutMs)
                 val duration = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
 
                 val lines = buildList {
@@ -2243,7 +2239,7 @@ class BulkActionsRepository(
                 } else {
                     HttpsCertRepository(proxyResolver = effectiveProxy, hostResolver = scopedResolver)
                 }
-                val result = repo.fetchCertificate(host, port, addressFamily)
+                val result = repo.fetchCertificate(host, port, addressFamily, timeoutMs)
                 val duration = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
 
                 val isProxyfied = (bulkProxyResolver != null) || result.isProxyfied
@@ -3094,9 +3090,58 @@ class BulkActionsRepository(
             }
             val hasIpv6 = addressFamily == DnsAddressFamily.IPV6_ONLY
             var forcedIpv4 = false
-            val targetUrl = cleanParts.getOrNull(1)?.takeIf {
-                it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
-            } ?: GoogleTimeSyncRepository.DEFAULT_URL
+            var parsedTargetUrl: String? = null
+            var argIdx = 1
+            while (argIdx < cleanParts.size) {
+                val tok = cleanParts[argIdx]
+                when {
+                    tok == "-t" -> {
+                        val rawTimeout = cleanParts.getOrNull(++argIdx)
+                            ?: return@withContext BulkCommandError(
+                                commandName = name,
+                                command = cmd,
+                                errorMessage = "Missing timeout seconds for -t",
+                                isProxyfied = bulkProxyResolver != null,
+                                executedAtMs = startedAt,
+                                durationMs = 0L,
+                                telemetry = BulkCommandTelemetry(
+                                    tool = "google-timesync",
+                                    protocol = BulkProtocol.HTTP,
+                                    networkType = networkType,
+                                    errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                                    returnedSummary = "Missing timeout seconds for -t",
+                                    toolParameters = extractRawFlags(rawParts),
+                                    invokedCommand = cmd,
+                                ),
+                            )
+                        if (rawTimeout.toIntOrNull()?.let { it > 0 } != true) {
+                            val msg = "Invalid -t timeout '$rawTimeout'"
+                            return@withContext BulkCommandError(
+                                commandName = name,
+                                command = cmd,
+                                errorMessage = msg,
+                                isProxyfied = bulkProxyResolver != null,
+                                executedAtMs = startedAt,
+                                durationMs = 0L,
+                                telemetry = BulkCommandTelemetry(
+                                    tool = "google-timesync",
+                                    protocol = BulkProtocol.HTTP,
+                                    networkType = networkType,
+                                    errorStates = listOf(BulkErrorState.INVALID_ARGS.name),
+                                    returnedSummary = msg,
+                                    toolParameters = extractRawFlags(rawParts),
+                                    invokedCommand = cmd,
+                                ),
+                            )
+                        }
+                    }
+                    tok.startsWith("http://", ignoreCase = true) || tok.startsWith("https://", ignoreCase = true) -> {
+                        parsedTargetUrl = tok
+                    }
+                }
+                argIdx++
+            }
+            val targetUrl = parsedTargetUrl ?: GoogleTimeSyncRepository.DEFAULT_URL
             val uriParts = parseUrlEndpoint(targetUrl)
             val toolParams = extractToolParametersExcludingHost(cmd, targetUrl)
             try {
@@ -3122,7 +3167,7 @@ class BulkActionsRepository(
                 val literalAddr = DnsResolutionHelper.parseLiteralAddress(uriParts.host)
                 val effectiveProxy = scopedProxyResolver(dnsParsed.spec, scopedResolver)
                 val repo = GoogleTimeSyncRepository(proxyResolver = effectiveProxy, hostResolver = scopedResolver)
-                val result = repo.fetchGoogleTime(targetUrl, addressFamily)
+                val result = repo.fetchGoogleTime(targetUrl, addressFamily, timeoutMs)
                 val dur = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
 
                 val isProxyfied = (bulkProxyResolver != null) || result.isProxyfied

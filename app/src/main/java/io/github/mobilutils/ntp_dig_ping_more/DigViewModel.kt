@@ -248,7 +248,7 @@ class DigViewModel(
         _uiState.value = _uiState.value.copy(isLoading = true, result = null)
 
         queryJob = viewModelScope.launch {
-            val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
+            val timeoutMs = SettingsRepository.resolveTimeoutMs(settingsRepository)
             val globalDns = _uiState.value.globalDnsServer.trim().ifEmpty {
                 runCatching { settingsRepository.effectiveDnsServerFlow.first().trim() }.getOrDefault("")
             }
@@ -257,15 +257,10 @@ class DigViewModel(
                 effectiveServer == globalDns &&
                 DnsServerSpec.parse(globalDns, DnsServerSource.APP_SETTINGS) != null
             val source = if (usedGlobalSettings) DnsServerSource.APP_SETTINGS else null
+            val serverToPass = if (source != null) effectiveServer else typedServer
             val result = try {
                 withTimeout(timeoutMs) {
-                    if (source != null) {
-                        repository.resolve(effectiveServer, fqdn, recordTypes, source)
-                    } else if (recordTypes == DigRecordType.DEFAULT_SELECTION) {
-                        repository.resolve(typedServer, fqdn)
-                    } else {
-                        repository.resolve(typedServer, fqdn, recordTypes)
-                    }
+                    repository.resolve(serverToPass, fqdn, recordTypes, source, timeoutMs)
                 }
             } catch (_: TimeoutCancellationException) {
                 DigResult.Error("Operation timed out")

@@ -71,6 +71,7 @@ sealed class NtpResult {
  */
 class NtpRepository(
     private val hostResolver: HostResolver = AndroidHostResolver(),
+    private val clientFactory: () -> NTPUDPClient = { NTPUDPClient() },
 ) {
 
     companion object {
@@ -104,6 +105,7 @@ class NtpRepository(
         host: String,
         port: Int,
         addressFamily: DnsAddressFamily,
+        timeoutMs: Long? = null,
     ): NtpResult = withContext(Dispatchers.IO) {
         val host = HostValidator.validateTargetHost(host).getOrElse { err ->
             val msg = err.message ?: "Invalid host"
@@ -113,8 +115,9 @@ class NtpRepository(
                 uiMessage = (err as? HostValidationException)?.let(HostValidator::toUiText),
             )
         }
-        val client = NTPUDPClient()
-        client.setDefaultTimeout(TIMEOUT)   // Duration overload – not deprecated
+        val effectiveTimeoutMs = (timeoutMs ?: TIMEOUT.toMillis()).coerceAtLeast(1L)
+        val client = clientFactory()
+        client.setDefaultTimeout(Duration.ofMillis(effectiveTimeoutMs))   // Duration overload – not deprecated
         try {
             client.open()
 

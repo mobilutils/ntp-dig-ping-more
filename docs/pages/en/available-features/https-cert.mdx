@@ -50,7 +50,7 @@ Perform a real TLS handshake against any hostname and port (defaults to `google.
 ## Tips & Limits
 
 <Callout type="info">
-Even when certificate verification fails (self-signed, untrusted root, or expired leaf), the full certificate chain remains visible so you can diagnose corporate proxy interception or missing intermediate certificates.
+Even when certificate verification fails (self-signed, untrusted root, or expired leaf), the full certificate chain remains visible so you can diagnose corporate proxy interception or missing intermediate certificates. Connection, TLS handshake, and DNS lookup timeouts honor the global **Operation Timeout** (`1–60` s) in [Settings](/en/available-features/settings).
 </Callout>
 
 ## Under the Hood

@@ -650,4 +650,25 @@ class DnsResolutionHelperTest {
             io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository.resolveDnsServerSpec(repo)?.host,
         )
     }
+
+    @Test
+    fun `MAX_CUSTOM_DNS_TIMEOUT_MS matches SettingsKeys MAX_TIMEOUT_SECONDS and sendDnsQueryAsync honors 25s`() = runTest {
+        assertEquals(
+            io.github.mobilutils.ntp_dig_ping_more.settings.SettingsKeys.MAX_TIMEOUT_SECONDS * 1_000L,
+            DnsResolutionHelper.MAX_CUSTOM_DNS_TIMEOUT_MS,
+        )
+        val query = org.xbill.DNS.Message.newQuery(
+            org.xbill.DNS.Record.newRecord(
+                org.xbill.DNS.Name.fromString("example.com."),
+                org.xbill.DNS.Type.A,
+                org.xbill.DNS.DClass.IN,
+            )
+        )
+        val response = org.xbill.DNS.Message()
+        val resolver = mockk<org.xbill.DNS.Resolver>(relaxed = true) {
+            every { sendAsync(any()) } returns java.util.concurrent.CompletableFuture.completedFuture(response)
+        }
+        DnsResolutionHelper.sendDnsQueryAsync(resolver, query, timeoutMs = 25_000L)
+        io.mockk.verify { resolver.setTimeout(java.time.Duration.ofMillis(25_000L)) }
+    }
 }

@@ -250,7 +250,7 @@ class PortScannerViewModel(
                 )?.let { _snackbarEvents.tryEmit(it) }
             }
 
-            val baseTimeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
+            val baseTimeoutMs = SettingsRepository.resolveTimeoutMs(settingsRepository)
             val globalFamily = SettingsRepository.resolveDnsAddressFamily(settingsRepository)
             val targetFamily = if (replayEntry != null) {
                 globalFamily
@@ -397,7 +397,11 @@ class PortScannerViewModel(
             } catch (_: TimeoutCancellationException) {
                 AppLogger.w(LogCategory.PORT_SCAN, "PortScan $host $canonicalSpec/$protocol timed out")
                 withContext(Dispatchers.Main) {
-                    _uiState.value = _uiState.value.copy(isRunning = false, isScanFinished = true)
+                    _uiState.value = _uiState.value.copy(
+                        isRunning = false,
+                        isScanFinished = true,
+                        errorUiText = UiText.Res(R.string.port_scanner_msg_scan_timed_out),
+                    )
                     saveHistory(host, canonicalSpec, protocol, effectiveIpv6, effectiveForcedIpv4)
                 }
             }

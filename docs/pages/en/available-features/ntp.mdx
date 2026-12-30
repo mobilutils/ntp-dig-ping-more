@@ -40,7 +40,7 @@ Query any Network Time Protocol (NTP) server to verify reachability, measure clo
 ## Tips & Limits
 
 <Callout type="info">
-Errors — including DNS failure, missing `AAAA` record (`No AAAA record found for ...`, logged as `ERROR`), missing device IPv6 address, socket timeout, or no network — are surfaced gracefully without crashing.
+Errors — including DNS failure, missing `AAAA` record (`No AAAA record found for ...`, logged as `ERROR`), missing device IPv6 address, socket timeout, or no network — are surfaced gracefully without crashing. The socket and DNS timeout follow the global **Operation Timeout** configured in [Settings](/en/available-features/settings) (`1–60` s).
 </Callout>
 
 ## Under the Hood
