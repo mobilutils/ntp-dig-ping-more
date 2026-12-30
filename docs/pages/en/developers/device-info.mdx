@@ -37,9 +37,9 @@ The **Device Info** feature collects read-only device identity, OS/hardware spec
 
 ## Data Flow
 
-1. `DeviceInfoScreen` requests optional `READ_PHONE_STATE` permission and notifies `DeviceInfoViewModel.onPermissionsResult(granted)` (and re-runs it whenever `AppRoot`'s top-bar Refresh action increments `refreshTrigger`).
-2. `DeviceInfoViewModel.loadDeviceInfo()` invokes `SystemInfoRepository.getDeviceInfo()` on `Dispatchers.IO`.
-3. `DeviceInfoViewModel.startPeriodicUpdates()` keeps live clock/uptime fields refreshed while the screen is active (`stopPeriodicUpdates()` / `restartPeriodicUpdates()`).
+1. `DeviceInfoScreen` collects `viewModel.uiState` via `collectAsStateWithLifecycle()`, requests optional `READ_PHONE_STATE` permission, and notifies `DeviceInfoViewModel.onPermissionsResult(granted)` (re-running whenever `AppRoot`'s top-bar Refresh action increments `refreshTrigger`).
+2. `DeviceInfoViewModel.loadDeviceInfo()` invokes `SystemInfoRepository.getDeviceInfo()` inside `withContext(ioDispatcher)` (without any artificial UI delay) so `/proc/meminfo`, `StatFs`, `NetworkInterface`, and Binder IPC calls never block the main thread; multi-SIM IMEI lookup uses `SubscriptionInfo.simSlotIndex` (`SystemInfoRepository.resolveImeisForSubscriptions`).
+3. `DeviceInfoViewModel.uiState` combines base load state with a 1-second periodic ticker (also executing clock, uptime, and battery reads on `ioDispatcher`) via `.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DeviceInfoState.Loading)` so backgrounding or screen-off halts 1s polling within 5 seconds.
 4. In headless batches, `executeDeviceInfo()` calls `SystemInfoRepository(context).getDeviceInfo()` directly without requesting UI permissions (and emits `App DNS Override` when a bulk or App Settings custom DNS server is active; `--dns-server` on `device-info` itself fails fast).
 5. `DeviceInfoScreen` observes `SettingsRepository.effectiveDnsServerFlow` and conditionally renders the read-only **App DNS Override** row right below OS **DNS Servers** whenever Custom DNS is enabled and valid.
 6. `DeviceInfoScreen` uses the root `Scaffold`'s `LocalAppSnackbarHostState` (no nested `Scaffold` / duplicate `TopAppBar`).

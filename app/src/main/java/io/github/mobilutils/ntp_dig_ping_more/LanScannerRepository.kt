@@ -5,12 +5,15 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -86,24 +89,25 @@ class LanScannerRepository(private val context: Context) {
     suspend fun ping(ip: String): Int? = withContext(Dispatchers.IO) {
         val safeIp = HostValidator.validateTargetHost(ip).getOrElse { return@withContext null }
         try {
-            val process = Runtime.getRuntime().exec(arrayOf("ping", "-c", "1", "-W", "1", "--", safeIp))
-            val reader = BufferedReader(InputStreamReader(process.inputStream))
             var timeMs: Int? = null
-            var line: String?
-            while (reader.readLine().also { line = it } != null) {
-                if (line?.contains("time=") == true) {
+            val exitCode = SubprocessRunner.runStreaming(
+                args = listOf("ping", "-c", "1", "-W", "1", "--", safeIp),
+                ioDispatcher = Dispatchers.IO,
+            ) { line ->
+                if (line.contains("time=")) {
                     // Extract e.g. "time=2.45 ms"
-                    val timeStr = line?.substringAfter("time=")?.substringBefore(" ms")
-                    timeMs = timeStr?.toFloatOrNull()?.toInt()
+                    val timeStr = line.substringAfter("time=").substringBefore(" ms")
+                    timeMs = timeStr.toFloatOrNull()?.toInt()
                 }
             }
-            process.waitFor()
-            if (process.exitValue() == 0) {
+            if (exitCode == 0) {
                 timeMs ?: 1 // At least 1ms if successful but couldn't parse time
             } else {
                 null
             }
-        } catch (e: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
             null
         }
     }
@@ -138,38 +142,33 @@ class LanScannerRepository(private val context: Context) {
     }
 
     /**
-     * Reads /proc/net/arp to find the MAC address for a given IP.
+     * Reads `/proc/net/arp` once into an `IP -> MAC` map.
      * Note: Android 13+ restricts reading this file for strict apps,
-     * but we provide it as a best-effort.
+     * so failures return an empty map as best-effort.
      */
-    suspend fun getMacFromArpTable(ip: String): String? = withContext(Dispatchers.IO) {
+    suspend fun readArpTable(): Map<String, String> = withContext(Dispatchers.IO) {
         try {
             val file = java.io.File("/proc/net/arp")
-            if (!file.exists() || !file.canRead()) return@withContext null
-
-            file.useLines { lines ->
-                for (line in lines) {
-                    val tokens = line.split(Regex("\\s+"))
-                    if (tokens.size >= 4 && ip == tokens[0]) {
-                        val macAddress = tokens[3]
-                        if (macAddress.matches(Regex("..:..:..:..:..:..")) && macAddress != "00:00:00:00:00:00") {
-                            return@withContext macAddress
-                        }
-                    }
-                }
-            }
-            null
+            if (!file.exists() || !file.canRead()) return@withContext emptyMap()
+            file.useLines { lines -> parseArpTableLines(lines) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: SecurityException) {
             // Android 13+ / SELinux policy blocks direct /proc/net/arp reads for third-party apps
-            null
+            emptyMap()
         } catch (_: java.io.FileNotFoundException) {
-            null
+            emptyMap()
         } catch (_: java.io.IOException) {
-            null
+            emptyMap()
         } catch (_: Exception) {
-            null
+            emptyMap()
         }
     }
+
+    /**
+     * Reads `/proc/net/arp` to find the MAC address for a given IP.
+     */
+    suspend fun getMacFromArpTable(ip: String): String? = readArpTable()[ip]
 
     suspend fun scanIps(
         ips: List<String>,
@@ -217,12 +216,32 @@ class LanScannerRepository(private val context: Context) {
     }
 
     companion object {
+        private val WHITESPACE_REGEX = Regex("\\s+")
+        private val MAC_ADDRESS_REGEX = Regex("..:..:..:..:..:..")
+
+        internal fun parseArpTableLines(lines: Sequence<String>): Map<String, String> {
+            val result = LinkedHashMap<String, String>()
+            for (line in lines) {
+                val trimmed = line.trim()
+                if (trimmed.isEmpty() || trimmed.startsWith("IP address", ignoreCase = true)) continue
+                val tokens = trimmed.split(WHITESPACE_REGEX)
+                if (tokens.size >= 4) {
+                    val ip = tokens[0]
+                    val macAddress = tokens[3]
+                    if (MAC_ADDRESS_REGEX.matches(macAddress) && macAddress != "00:00:00:00:00:00") {
+                        result[ip] = macAddress
+                    }
+                }
+            }
+            return result
+        }
+
         /**
-         * Shared LAN host-probing loop (ping -> ARP MAC -> optional custom-DNS PTR with
+         * Shared LAN host-probing loop (ping -> per-batch ARP MAC -> optional custom-DNS PTR with
          * once-only fallback on [CustomDnsResolutionException]).
          *
          * Exposed on the companion object so callers holding a mocked [LanScannerRepository]
-         * (e.g., [LanScannerViewModel]) still dispatch directly to [ping], [getMacFromArpTable],
+         * (e.g., [LanScannerViewModel]) still dispatch directly to [ping], [readArpTable],
          * and [resolveHostname].
          */
         internal suspend fun scanIps(
@@ -244,11 +263,16 @@ class LanScannerRepository(private val context: Context) {
 
             for (chunk in ips.chunked(concurrencyLimit.coerceAtLeast(1))) {
                 ensureActive()
+                val arpMutex = Mutex()
+                var batchArpTable: Map<String, String>? = null
                 val deferreds = chunk.map { ip ->
                     async(ioDispatcher) {
                         val pingTime = repository.ping(ip)
                         if (pingTime != null) {
-                            val mac = repository.getMacFromArpTable(ip)
+                            val arpTable = arpMutex.withLock {
+                                batchArpTable ?: repository.readArpTable().also { batchArpTable = it }
+                            }
+                            val mac = arpTable[ip]
                             val hostname = if (dnsServer != null) {
                                 if (ptrFailed.get()) {
                                     null
@@ -281,7 +305,11 @@ class LanScannerRepository(private val context: Context) {
                 }
                 deferreds.awaitAll()
             }
-            found.toList()
+            synchronized(found) {
+                found.sortedBy { d ->
+                    runCatching { repository.ipToLong(d.ip) }.getOrDefault(Long.MAX_VALUE)
+                }
+            }
         }
     }
 }

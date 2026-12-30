@@ -198,4 +198,32 @@ class NtpRepositoryTest {
         assertTrue(defaultResult is NtpResult.Timeout)
         io.mockk.verify { mockClient.setDefaultTimeout(java.time.Duration.ofMillis(5_000L)) }
     }
+
+    @Test
+    fun `query rethrows CancellationException without logging ERROR`() = runTest {
+        io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger.resetInstance()
+        val tempLog = java.io.File.createTempFile("ntp-cancel-test", ".log").apply { deleteOnExit() }
+        val logger = io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger.getInstance(tempLog)
+
+        val mockClient = io.mockk.mockk<org.apache.commons.net.ntp.NTPUDPClient>(relaxed = true) {
+            io.mockk.every { getTime(any(), any()) } throws kotlinx.coroutines.CancellationException("cancelled")
+        }
+        val loopbackResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress =
+                java.net.InetAddress.getLoopbackAddress()
+            override fun hasDeviceIpv6Address(): Boolean = true
+        }
+        val repo = NtpRepository(hostResolver = loopbackResolver, clientFactory = { mockClient })
+
+        val thrown = runCatching {
+            repo.query("127.0.0.1", 123, DnsAddressFamily.SYSTEM)
+        }.exceptionOrNull()
+
+        assertTrue("Expected CancellationException, got $thrown", thrown is kotlinx.coroutines.CancellationException)
+        val errorLogs = logger.entriesFlow.value.filter {
+            it.level == io.github.mobilutils.ntp_dig_ping_more.logging.LogLevel.ERROR
+        }
+        assertTrue("Cancellation must not log ERROR, got $errorLogs", errorLogs.isEmpty())
+        io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger.resetInstance()
+    }
 }

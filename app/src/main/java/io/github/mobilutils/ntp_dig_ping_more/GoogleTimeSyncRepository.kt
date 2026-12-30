@@ -300,6 +300,7 @@ class GoogleTimeSyncRepository(
             GoogleTimeSyncResult.Error(e.message ?: "Cannot resolve host: $url", isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
 
         } catch (e: IOException) {
+            ensureActive()
             val msg = e.message.orEmpty()
             if (msg.contains("unreachable", ignoreCase = true) ||
                 msg.contains("connect failed", ignoreCase = true) ||

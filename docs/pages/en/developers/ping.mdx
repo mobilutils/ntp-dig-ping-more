@@ -126,7 +126,7 @@ fun startPing() {
 
 1. **No-op if already running** — `if (host.isBlank() || _uiState.value.isRunning) return` prevents duplicate pings.
 
-2. **Subprocess command** — `Runtime.getRuntime().exec(arrayOf("ping", "-c", "100", host))` runs the system `ping` with `-c 100` (max 100 packets). The `-c 100` cap is a safety net — the real stop condition is the user-configurable timeout or manual stop.
+2. **Subprocess command (`PingRepository` + `SubprocessRunner`)** — `PingRepository.runPing()` delegates to `SubprocessRunner.runStreaming()` (`ProcessBuilder` with `redirectErrorStream(true)`, `-c 100`, `-- <target>`, and IPv6 `ping6` → `ping -6` fallback). `SubprocessRunner` registers `job.invokeOnCompletion { process.destroyForcibly() }` and `finally { process.destroyForcibly() }` so cancelling Ping or a Bulk Actions `ping` batch immediately terminates the child OS process.
 
 3. **Dual `withContext(Dispatchers.IO)` blocks** — the first opens the subprocess, the second reads the stream. This ensures both operations run on the IO dispatcher (thread pool) rather than the default coroutine context.
 

@@ -272,11 +272,11 @@ object LogExporter {
         }
     }
 
-    private fun runLogcatProcess(command: List<String>): List<String> {
+    internal fun runLogcatProcess(command: List<String>): List<String> {
         val process = ProcessBuilder(command)
             .redirectErrorStream(true)
             .start()
-        val lines = mutableListOf<String>()
+        val lines = java.util.Collections.synchronizedList(mutableListOf<String>())
         val readerThread = Thread {
             runCatching {
                 process.inputStream.bufferedReader(Charsets.UTF_8).useLines { seq ->
@@ -293,9 +293,11 @@ object LogExporter {
                 process.destroyForcibly()
             }
             readerThread.join(250L)
-            lines.toList()
+            synchronized(lines) {
+                lines.toList()
+            }
         } finally {
-            runCatching { process.destroy() }
+            runCatching { process.destroyForcibly() }
         }
     }
 

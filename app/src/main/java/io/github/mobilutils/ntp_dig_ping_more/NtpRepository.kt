@@ -167,6 +167,7 @@ class NtpRepository(
                     }
                 }
             } catch (e: SocketException) {
+                ensureActive()
                 // A SocketException with "Network is unreachable" means no connectivity.
                 val msg = e.message ?: ""
                 return@withContext if (msg.contains("unreachable", ignoreCase = true) ||
@@ -179,6 +180,7 @@ class NtpRepository(
                     NtpResult.Timeout(host)   // Most other socket errors are effectively timeouts.
                 }
             } catch (e: java.net.SocketTimeoutException) {
+                ensureActive()
                 AppLogger.w(LogCategory.NTP, "NTP $host:$port timed out")
                 return@withContext NtpResult.Timeout(host)
             }
@@ -204,8 +206,10 @@ class NtpRepository(
                 delayMs    = delay,
                 resolvedIp = address.hostAddress,
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+            ensureActive()
             AppLogger.e(LogCategory.NTP, "NTP $host:$port failed", throwable = e)
             NtpResult.Error(e.localizedMessage ?: "Unknown error")
         } finally {

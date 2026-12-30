@@ -50,7 +50,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +70,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.mobilutils.ntp_dig_ping_more.DnsServerSource
 import io.github.mobilutils.ntp_dig_ping_more.DnsServerSpec
@@ -107,12 +107,12 @@ fun DeviceInfoScreen(
         factory = DeviceInfoViewModel.factory(LocalContext.current)
     ),
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val managedPresetProvider = remember(context) { ManagedPresetProvider.getInstance(context) }
-    val presetDiagnostics by managedPresetProvider.diagnostics.collectAsState()
+    val presetDiagnostics by managedPresetProvider.diagnostics.collectAsStateWithLifecycle()
     val settingsRepository = remember(context) { SettingsRepository(context.applicationContext) }
-    val rawDnsOverride by settingsRepository.effectiveDnsServerFlow.collectAsState(initial = "")
+    val rawDnsOverride by settingsRepository.effectiveDnsServerFlow.collectAsStateWithLifecycle(initialValue = "")
     val appDnsOverride = remember(rawDnsOverride) {
         DnsServerSpec.parse(rawDnsOverride, DnsServerSource.APP_SETTINGS)?.displayString
     }

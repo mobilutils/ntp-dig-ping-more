@@ -249,6 +249,7 @@ class DigRepository(
                 )
 
             } catch (e: UnknownHostException) {
+                ensureActive()
                 // The DNS *server* host itself can't be resolved
                 AppLogger.e(LogCategory.DNS, "DIG $fqdn @$server unknown DNS server", throwable = e)
                 val detail = if (sourceTag != null) {
@@ -258,6 +259,7 @@ class DigRepository(
                 }
                 DigResult.DnsServerError(detail)
             } catch (e: java.net.SocketTimeoutException) {
+                ensureActive()
                 AppLogger.w(LogCategory.DNS, "DIG $fqdn @$server timed out after $effectiveTimeoutLabel")
                 val detail = if (sourceTag != null) {
                     "DNS lookup for \"$fqdn\" via $sourceTag failed: timed out after $effectiveTimeoutLabel"
@@ -266,6 +268,7 @@ class DigRepository(
                 }
                 DigResult.DnsServerError(detail)
             } catch (e: java.net.SocketException) {
+                ensureActive()
                 val msg = e.message ?: ""
                 if (msg.contains("unreachable", ignoreCase = true) ||
                     msg.contains("connect failed", ignoreCase = true)
@@ -281,8 +284,10 @@ class DigRepository(
                     }
                     DigResult.DnsServerError(detail)
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
+                ensureActive()
                 AppLogger.e(LogCategory.DNS, "DIG $fqdn @$server failed", throwable = e)
                 DigResult.Error(e.localizedMessage ?: e.toString())
             }

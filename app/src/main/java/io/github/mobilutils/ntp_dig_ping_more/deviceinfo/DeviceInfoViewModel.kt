@@ -5,39 +5,71 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * ViewModel for the Device Info screen.
  *
- * Exposes a [StateFlow<DeviceInfoState>] that the Composable UI collects.
+ * Exposes a lifecycle-aware [StateFlow<DeviceInfoState>] that the Composable UI collects via
+ * `collectAsStateWithLifecycle()`.
  * Handles:
- *   - One-time device info fetch on init
- *   - Periodic updates for time-related fields (device time, uptime, battery)
+ *   - Off-main-thread device info fetch on init and permission/refresh changes
+ *   - 1-second periodic updates for time/battery fields driven by [SharingStarted.WhileSubscribed]
+ *     (halting within 5 seconds of backgrounding)
  *   - Permission state tracking
  */
 class DeviceInfoViewModel(
     private val repository: SystemInfoRepository,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow<DeviceInfoState>(DeviceInfoState.Loading)
-    val uiState: StateFlow<DeviceInfoState> = _uiState.asStateFlow()
+    private data class PeriodicSnapshot(
+        val deviceTime: String,
+        val timeSinceReboot: String,
+        val batteryLevel: Int?,
+        val isCharging: Boolean?,
+    )
+
+    private val _baseState = MutableStateFlow<DeviceInfoState>(DeviceInfoState.Loading)
 
     /** Whether all required permissions have been granted. */
     private var permissionsGranted = true
 
     private var loadJob: Job? = null
-    private var periodicUpdateJob: Job? = null
+
+    private val periodicTicker = flow {
+        refreshPeriodicFields()
+        emit(Unit)
+        while (currentCoroutineContext().isActive) {
+            delay(PERIODIC_UPDATE_INTERVAL_MS)
+            refreshPeriodicFields()
+            emit(Unit)
+        }
+    }
+
+    val uiState: StateFlow<DeviceInfoState> = combine(_baseState, periodicTicker) { state, _ ->
+        state
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+        initialValue = DeviceInfoState.Loading,
+    )
 
     init {
         loadDeviceInfo()
-        startPeriodicUpdates()
     }
 
     /**
@@ -51,20 +83,21 @@ class DeviceInfoViewModel(
     }
 
     /**
-     * Loads all device information once via the repository.
-     * Runs on IO dispatcher to avoid blocking the main thread.
+     * Loads all device information once via the repository on [ioDispatcher]
+     * to avoid blocking the main thread.
      */
     private fun loadDeviceInfo() {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             try {
-                _uiState.value = DeviceInfoState.Loading
-                // Simulate a brief loading state for UX feel
-                delay(300)
-                val deviceInfo = repository.getDeviceInfo()
-                _uiState.value = DeviceInfoState.Success(
+                _baseState.value = DeviceInfoState.Loading
+                val grantedSnapshot = permissionsGranted
+                val deviceInfo = withContext(ioDispatcher) {
+                    repository.getDeviceInfo()
+                }
+                _baseState.value = DeviceInfoState.Success(
                     deviceInfo = deviceInfo,
-                    permissionState = if (permissionsGranted)
+                    permissionState = if (grantedSnapshot)
                         PermissionState.Granted
                     else
                         PermissionState.Denied,
@@ -72,7 +105,7 @@ class DeviceInfoViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.value = DeviceInfoState.Error(
+                _baseState.value = DeviceInfoState.Error(
                     message = "Failed to gather device information: ${e.localizedMessage}"
                 )
             }
@@ -80,60 +113,45 @@ class DeviceInfoViewModel(
     }
 
     /**
-     * Starts a coroutine that periodically updates time-sensitive fields.
-     * This runs every second and only updates the device time and uptime,
-     * avoiding expensive full repository re-fetches.
+     * Refreshes time-sensitive and battery fields on [ioDispatcher] without performing
+     * a full repository reload.
      */
-    private fun startPeriodicUpdates() {
-        periodicUpdateJob = viewModelScope.launch {
-            while (isActive) {
-                delay(1000)
-                val currentState = _uiState.value
-                if (currentState is DeviceInfoState.Success) {
-                    val currentTime = repository.getCurrentDeviceTime()
-                    val timeSinceReboot = repository.getTimeSinceReboot()
-                    val batteryLevel = repository.getBatteryLevel()
-                    val isCharging = repository.isCharging()
-
-                    // Only update if values actually changed to avoid unnecessary recompositions
-                    val currentInfo = currentState.deviceInfo
-                    if (currentInfo.deviceTime != currentTime ||
-                        currentInfo.timeSinceReboot != timeSinceReboot ||
-                        currentInfo.batteryLevel != batteryLevel ||
-                        currentInfo.isCharging != isCharging
-                    ) {
-                        val updatedInfo = currentInfo.copy(
-                            deviceTime = currentTime,
-                            timeSinceReboot = timeSinceReboot,
-                            batteryLevel = batteryLevel,
-                            isCharging = isCharging,
-                        )
-                        _uiState.value = currentState.copy(deviceInfo = updatedInfo)
-                    }
-                }
+    private suspend fun refreshPeriodicFields() {
+        if (_baseState.value !is DeviceInfoState.Success) return
+        val snapshot = withContext(ioDispatcher) {
+            PeriodicSnapshot(
+                deviceTime = repository.getCurrentDeviceTime(),
+                timeSinceReboot = repository.getTimeSinceReboot(),
+                batteryLevel = repository.getBatteryLevel(),
+                isCharging = repository.isCharging(),
+            )
+        }
+        val latestState = _baseState.value
+        if (latestState is DeviceInfoState.Success) {
+            val currentInfo = latestState.deviceInfo
+            if (currentInfo.deviceTime != snapshot.deviceTime ||
+                currentInfo.timeSinceReboot != snapshot.timeSinceReboot ||
+                currentInfo.batteryLevel != snapshot.batteryLevel ||
+                currentInfo.isCharging != snapshot.isCharging
+            ) {
+                val updatedInfo = currentInfo.copy(
+                    deviceTime = snapshot.deviceTime,
+                    timeSinceReboot = snapshot.timeSinceReboot,
+                    batteryLevel = snapshot.batteryLevel,
+                    isCharging = snapshot.isCharging,
+                )
+                _baseState.value = latestState.copy(deviceInfo = updatedInfo)
             }
         }
-    }
-
-    /**
-     * Stops the periodic update coroutine. Intended for testing.
-     */
-    internal fun stopPeriodicUpdates() {
-        periodicUpdateJob?.cancel()
-    }
-
-    /**
-     * Restarts the periodic update coroutine. Intended for testing.
-     */
-    internal fun restartPeriodicUpdates() {
-        stopPeriodicUpdates()
-        startPeriodicUpdates()
     }
 
     /**
      * Factory for creating [DeviceInfoViewModel] with a [SystemInfoRepository].
      */
     companion object {
+        internal const val PERIODIC_UPDATE_INTERVAL_MS = 1_000L
+        internal const val STOP_TIMEOUT_MS = 5_000L
+
         fun factory(context: Context): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
