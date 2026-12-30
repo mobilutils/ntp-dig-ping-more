@@ -16,12 +16,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -31,6 +33,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.mobilutils.ntp_dig_ping_more.ui.components.AccessibleCheckboxRow
 import io.github.mobilutils.ntp_dig_ping_more.ui.components.AccessibleRadioRow
@@ -321,5 +324,50 @@ class AccessibleControlsUiTest {
         composeRule.onAllNodesWithContentDescription(scanLabel).assertCountEquals(0)
         composeRule.onAllNodesWithContentDescription("Scan").assertCountEquals(0)
         composeRule.onAllNodesWithContentDescription(stopLabel).assertCountEquals(0)
+    }
+
+    @Test
+    fun portScannerHistorySection_announcesPluralOpenPortsCount() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        composeRule.setContent {
+            NtpDigPingMoreTheme {
+                PortScannerHistorySection(
+                    entries = listOf(
+                        PortScannerHistoryEntry("2026/12/30 10:00:00", "a.example", "80", PortScannerProtocol.TCP, 0),
+                        PortScannerHistoryEntry("2026/12/30 10:01:00", "b.example", "22", PortScannerProtocol.TCP, 1),
+                        PortScannerHistoryEntry("2026/12/30 10:02:00", "c.example", "80,443", PortScannerProtocol.TCP, 2),
+                    ),
+                    isEntryMatchedByPreset = { false },
+                    onEntryClick = {},
+                    onSavePresetClick = {},
+                    onClearHistory = {},
+                )
+            }
+        }
+
+        listOf(0, 1, 2).forEach { count ->
+            val expectedCd = context.resources.getQuantityString(
+                R.plurals.port_scanner_history_open_ports_cd,
+                count,
+                count,
+            )
+            composeRule.onNodeWithContentDescription(expectedCd)
+                .performScrollTo()
+                .assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun digScreen_recordTypesHelpButtonMeetsMinimumTouchTarget() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        composeRule.setContent {
+            NtpDigPingMoreTheme {
+                DigScreen()
+            }
+        }
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.dig_cd_record_types_help))
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
     }
 }

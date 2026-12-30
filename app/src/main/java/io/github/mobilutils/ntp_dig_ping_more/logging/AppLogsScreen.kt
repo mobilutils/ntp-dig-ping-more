@@ -886,7 +886,7 @@ private fun LogEntryRow(
                 if (expanded) {
                     IconButton(
                         onClick = onCopy,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.ContentCopy,

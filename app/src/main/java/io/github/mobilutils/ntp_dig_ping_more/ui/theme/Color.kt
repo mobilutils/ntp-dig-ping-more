@@ -18,3 +18,14 @@ val SemanticInfoLight = Color(0xFF0D47A1)
 val SemanticSuccessDark = Color(0xFFA5D6A7)
 val SemanticWarningDark = Color(0xFFFFB74D)
 val SemanticInfoDark = Color(0xFF90CAF9)
+
+// WCAG AA semantic container / on-container pairs.
+val SemanticSuccessContainerLight = Color(0xFFE8F5E9)
+val SemanticOnSuccessContainerLight = Color(0xFF1B5E20)
+val SemanticWarningContainerLight = Color(0xFFFFF3E0)
+val SemanticOnWarningContainerLight = Color(0xFF4E2600)
+
+val SemanticSuccessContainerDark = Color(0xFF1B5E20)
+val SemanticOnSuccessContainerDark = Color(0xFFC8E6C9)
+val SemanticWarningContainerDark = Color(0xFF5D2A00)
+val SemanticOnWarningContainerDark = Color(0xFFFFE0B2)

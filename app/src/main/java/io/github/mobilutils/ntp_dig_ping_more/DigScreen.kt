@@ -230,7 +230,7 @@ fun DigScreen(
                 )
                 IconButton(
                     onClick = { showRecordTypesHelp = !showRecordTypesHelp },
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Info,

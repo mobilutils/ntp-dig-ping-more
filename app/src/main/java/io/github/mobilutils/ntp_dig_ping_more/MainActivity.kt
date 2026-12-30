@@ -979,7 +979,7 @@ fun Ipv6Badge(
     if (onClick != null) {
         Box(
             modifier = modifier
-                .heightIn(min = 36.dp)
+                .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .clickable(role = Role.Button, onClick = onClick)
                 .semantics(mergeDescendants = true) {
@@ -1021,7 +1021,7 @@ fun Ipv4Badge(
     if (onClick != null) {
         Box(
             modifier = modifier
-                .heightIn(min = 36.dp)
+                .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .clickable(role = Role.Button, onClick = onClick)
                 .semantics(mergeDescendants = true) {
@@ -1064,7 +1064,7 @@ fun DnsBadge(
     if (onClick != null) {
         Box(
             modifier = modifier
-                .heightIn(min = 36.dp)
+                .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .clickable(role = Role.Button, onClick = onClick)
                 .semantics(mergeDescendants = true) {
@@ -1092,7 +1092,7 @@ fun ProxyBadge(
     if (onClick != null) {
         Box(
             modifier = modifier
-                .heightIn(min = 36.dp)
+                .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .clickable(role = Role.Button, onClick = onClick)
                 .semantics(mergeDescendants = true) {

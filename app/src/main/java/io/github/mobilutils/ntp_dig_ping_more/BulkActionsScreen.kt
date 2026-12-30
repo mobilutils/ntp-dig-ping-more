@@ -224,15 +224,6 @@ fun BulkActionsScreen() {
         resultsExpanded = false
     }
 
-    // Helper to format validation message
-    fun formatValidationMessage(msg: BulkActionsViewModel.ValidationMessage): String {
-        return when (msg) {
-            is BulkActionsViewModel.ValidationMessage.Info -> msg.text
-            is BulkActionsViewModel.ValidationMessage.Success -> "✓ $msg.text"
-            is BulkActionsViewModel.ValidationMessage.Error -> "✗ $msg.text"
-        }
-    }
-
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -346,7 +337,7 @@ fun BulkActionsScreen() {
                 trailing = {
                     IconButton(
                         onClick = { showMdmHelpDialog = true },
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Info,
@@ -779,7 +770,7 @@ private fun ResultsContent(
                 ) {
                     Icon(
                         imageVector = if (resultsExpanded) Icons.Filled.CloseFullscreen else Icons.Filled.OpenInFull,
-                        contentDescription = if (resultsExpanded) stringResource(R.string.bulk_cd_collapse_results) else stringResource(R.string.bulk_cd_expand_results),
+                        contentDescription = null,
                         modifier = Modifier.size(20.dp),
                     )
                     Spacer(Modifier.width(4.dp))

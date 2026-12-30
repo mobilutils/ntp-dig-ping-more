@@ -25,18 +25,30 @@ data class AppSemanticColors(
     val success: Color,
     val warning: Color,
     val info: Color,
+    val successContainer: Color,
+    val onSuccessContainer: Color,
+    val warningContainer: Color,
+    val onWarningContainer: Color,
 )
 
 val LightSemanticColors = AppSemanticColors(
     success = SemanticSuccessLight,
     warning = SemanticWarningLight,
     info = SemanticInfoLight,
+    successContainer = SemanticSuccessContainerLight,
+    onSuccessContainer = SemanticOnSuccessContainerLight,
+    warningContainer = SemanticWarningContainerLight,
+    onWarningContainer = SemanticOnWarningContainerLight,
 )
 
 val DarkSemanticColors = AppSemanticColors(
     success = SemanticSuccessDark,
     warning = SemanticWarningDark,
     info = SemanticInfoDark,
+    successContainer = SemanticSuccessContainerDark,
+    onSuccessContainer = SemanticOnSuccessContainerDark,
+    warningContainer = SemanticWarningContainerDark,
+    onWarningContainer = SemanticOnWarningContainerDark,
 )
 
 val LocalAppSemanticColors = staticCompositionLocalOf { LightSemanticColors }
