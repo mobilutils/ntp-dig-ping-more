@@ -1,6 +1,8 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.AccessibleSwitchRow
 import io.github.mobilutils.ntp_dig_ping_more.ui.components.ToolHistoryCard
+import io.github.mobilutils.ntp_dig_ping_more.ui.theme.AppTheme
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
@@ -241,25 +243,19 @@ fun CurlScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .clickable(enabled = !isLoading) { vm.onHttpsChange(!https) }
-                            .padding(vertical = 4.dp),
-                    ) {
-                        Switch(
-                            checked = https,
-                            onCheckedChange = vm::onHttpsChange,
-                            enabled = !isLoading,
-                        )
-                        Text(
-                            text = stringResource(R.string.curl_opt_https),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
+                    AccessibleSwitchRow(
+                        checked = https,
+                        onCheckedChange = vm::onHttpsChange,
+                        label = stringResource(R.string.curl_opt_https),
+                        enabled = !isLoading,
+                        leadingControl = true,
+                        fillMaxWidth = false,
+                        labelStyle = MaterialTheme.typography.bodyMedium,
+                        labelFontFamily = FontFamily.Monospace,
+                        labelFontWeight = FontWeight.SemiBold,
+                        controlSpacing = 6.dp,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
 
                     ExposedDropdownMenuBox(
                         expanded = optionsExpanded && !isLoading,
@@ -861,14 +857,22 @@ private fun CurlOutputCard(result: CurlResult) {
                             )
                         } else {
                             val infoColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            val reqColor = Color(0xFF1E88E5)
-                            val respColor = Color(0xFF2E7D32)
+                            val reqColor = AppTheme.semanticColors.info
+                            val respColor = AppTheme.semanticColors.success
                             val errColor = MaterialTheme.colorScheme.error
                             val timingColor = MaterialTheme.colorScheme.tertiary
                             val bodyColor = MaterialTheme.colorScheme.onSurface
 
                             lineChunks.forEach { chunk ->
-                                val annotated = remember(chunk, infoColor, errColor, timingColor, bodyColor) {
+                                val annotated = remember(
+                                    chunk,
+                                    infoColor,
+                                    reqColor,
+                                    respColor,
+                                    errColor,
+                                    timingColor,
+                                    bodyColor,
+                                ) {
                                     buildAnnotatedString {
                                         chunk.forEachIndexed { idx, line ->
                                             val lineColor = when (line.kind) {

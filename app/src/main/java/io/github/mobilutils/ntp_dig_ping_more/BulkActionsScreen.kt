@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.AccessibleCheckboxRow
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -334,79 +335,39 @@ fun BulkActionsScreen() {
 
             // ── Load MDM Bulk Actions Checkbox with Help mark (i) ──
             val isMdmCheckboxEnabled = !uiState.isExecuting && uiState.hasMdmBulkActions
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable(enabled = isMdmCheckboxEnabled) {
-                            viewModel.setLoadMdmChecked(!uiState.loadMdmChecked)
-                        },
-                ) {
-                    Checkbox(
-                        checked = uiState.loadMdmChecked,
-                        onCheckedChange = { checked ->
-                            viewModel.setLoadMdmChecked(checked)
-                        },
-                        enabled = isMdmCheckboxEnabled,
-                        colors = CheckboxDefaults.colors(
-                            checkedColor = MaterialTheme.colorScheme.primary,
-                        ),
-                    )
-                    Text(
-                        text = stringResource(R.string.bulk_label_load_mdm),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (isMdmCheckboxEnabled) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                        },
-                    )
-                }
-                IconButton(
-                    onClick = { showMdmHelpDialog = true },
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Info,
-                        contentDescription = stringResource(R.string.bulk_help_load_mdm),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
+            AccessibleCheckboxRow(
+                checked = uiState.loadMdmChecked,
+                onCheckedChange = viewModel::setLoadMdmChecked,
+                label = stringResource(R.string.bulk_label_load_mdm),
+                enabled = isMdmCheckboxEnabled,
+                labelStyle = MaterialTheme.typography.bodyMedium,
+                controlSpacing = 12.dp,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                trailing = {
+                    IconButton(
+                        onClick = { showMdmHelpDialog = true },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Info,
+                            contentDescription = stringResource(R.string.bulk_help_load_mdm),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                },
+            )
 
             // ── CSV Output Checkbox (toggleable before and after a run) ──
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 4.dp)
-                    .clickable(enabled = !uiState.isExecuting) {
-                        viewModel.toggleCsvOutput()
-                    },
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(
-                    checked = uiState.csvOutputEnabled,
-                    onCheckedChange = { viewModel.setCsvOutputEnabled(it) },
-                    enabled = !uiState.isExecuting,
-                    colors = CheckboxDefaults.colors(
-                        checkedColor = MaterialTheme.colorScheme.primary,
-                    ),
-                )
-                Text(
-                    text = stringResource(R.string.bulk_label_csv_output),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+            AccessibleCheckboxRow(
+                checked = uiState.csvOutputEnabled,
+                onCheckedChange = viewModel::setCsvOutputEnabled,
+                label = stringResource(R.string.bulk_label_csv_output),
+                enabled = !uiState.isExecuting,
+                labelStyle = MaterialTheme.typography.bodyMedium,
+                controlSpacing = 12.dp,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+            )
 
             // ── Config Loaded Summary ──
             AnimatedVisibility(
@@ -509,7 +470,7 @@ fun BulkActionsScreen() {
                     Spacer(Modifier.width(8.dp))
                     Icon(
                         imageVector = Icons.Filled.Stop,
-                        contentDescription = stringResource(R.string.common_cd_stop),
+                        contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(4.dp))
@@ -517,7 +478,7 @@ fun BulkActionsScreen() {
                 } else {
                     Icon(
                         imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = stringResource(R.string.bulk_cd_run),
+                        contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(8.dp))
@@ -870,28 +831,14 @@ private fun ResultsContent(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (resultsExpanded) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = !uiState.isFileWriting) {
-                                onToggleCsvOutput(!uiState.csvOutputEnabled)
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Checkbox(
-                            checked = uiState.csvOutputEnabled,
-                            onCheckedChange = onToggleCsvOutput,
-                            enabled = !uiState.isFileWriting,
-                            colors = CheckboxDefaults.colors(
-                                checkedColor = MaterialTheme.colorScheme.primary,
-                            ),
-                        )
-                        Text(
-                            text = stringResource(R.string.bulk_label_csv_output),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
+                    AccessibleCheckboxRow(
+                        checked = uiState.csvOutputEnabled,
+                        onCheckedChange = onToggleCsvOutput,
+                        label = stringResource(R.string.bulk_label_csv_output),
+                        enabled = !uiState.isFileWriting,
+                        labelStyle = MaterialTheme.typography.bodyMedium,
+                        controlSpacing = 8.dp,
+                    )
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -938,7 +885,7 @@ private fun ResultsContent(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Share,
-                            contentDescription = stringResource(R.string.bulk_btn_share),
+                            contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(4.dp))
@@ -951,7 +898,7 @@ private fun ResultsContent(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.ContentCopy,
-                            contentDescription = stringResource(R.string.bulk_btn_copy),
+                            contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(4.dp))

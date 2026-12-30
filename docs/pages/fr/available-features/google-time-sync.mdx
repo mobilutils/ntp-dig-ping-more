@@ -22,7 +22,7 @@ Interrogez `http://clients2.google.com/time/1/current` via HTTP, supprimez le pr
 2. Conservez l'hôte par défaut (`clients2.google.com`) ou saisissez un hôte personnalisé.
 3. Lancez la requête pour afficher l'adresse IP résolue et les métriques calculées :
    - 📡 **RTT** — temps aller-retour (`T4 − T1`)
-   - ⏱ **Décalage d'horloge** — `correctedServerTime − T4` (positif = horloge locale en retard, négatif = en avance), codé par couleur : 🟢 `< 100 ms` · 🟠 `< 500 ms` · 🔴 `≥ 500 ms`
+   - ⏱ **Décalage d'horloge** — `correctedServerTime − T4` (positif = horloge locale en retard, négatif = en avance), coloré via des jetons sémantiques WCAG AA clair/sombre : succès `< 100 ms` · avertissement `< 500 ms` · erreur `≥ 500 ms`
    - 🧮 **Heure du serveur corrigée** — `serverTime + RTT / 2`
 4. Appuyez sur **Copier le décalage** en un clic pour l'ajustement manuel d'horloge.
 

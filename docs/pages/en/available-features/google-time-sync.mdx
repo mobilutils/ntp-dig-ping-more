@@ -22,7 +22,7 @@ Query Google's HTTP time endpoint (`http://clients2.google.com/time/1/current`),
 2. Keep the default host (`clients2.google.com`) or enter a custom host/URL.
 3. Run the sync check and inspect the resolved IP address plus the computed metrics:
    - 📡 **RTT** — round-trip time (`T4 − T1`)
-   - ⏱ **Clock Offset** — `correctedServerTime − T4` (positive = local clock behind, negative = ahead), color-coded: 🟢 `< 100 ms` · 🟠 `< 500 ms` · 🔴 `≥ 500 ms`
+   - ⏱ **Clock Offset** — `correctedServerTime − T4` (positive = local clock behind, negative = ahead), styled with WCAG AA light/dark semantic colors: success `< 100 ms` · warning `< 500 ms` · error `≥ 500 ms`
    - 🧮 **Corrected Server Time** — `serverTime + RTT / 2`
 4. Tap **Copy Offset** to copy the offset for manual clock-adjustment workflows.
 

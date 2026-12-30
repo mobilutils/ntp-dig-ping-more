@@ -1,6 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
 import io.github.mobilutils.ntp_dig_ping_more.ui.components.ToolHistoryCard
+import io.github.mobilutils.ntp_dig_ping_more.ui.theme.AppTheme
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -33,13 +34,16 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.GppBad
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.ExpandLess
@@ -217,7 +221,7 @@ fun HttpsCertScreen(
                         Spacer(Modifier.width(8.dp))
                         Icon(
                             Icons.Filled.Stop,
-                            contentDescription = stringResource(R.string.common_cd_stop),
+                            contentDescription = null,
                             modifier           = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(4.dp))
@@ -988,7 +992,7 @@ private fun CertErrorCard(
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun HttpsCertHistorySection(
+internal fun HttpsCertHistorySection(
     entries:      List<HttpsCertHistoryEntry>,
     isEntryMatchedByPreset: (HttpsCertHistoryEntry) -> Boolean,
     onEntryClick: (HttpsCertHistoryEntry) -> Unit,
@@ -1028,15 +1032,38 @@ private fun HttpsCertHistorySection(
                 isProxyfied = entry.isProxyfied,
                 isForcedIpv4 = entry.forceIpv4,
             )
-            Text(
-                text = when (entry.status) {
-                    CertHistoryStatus.VALID         -> "🟢"
-                    CertHistoryStatus.EXPIRING_SOON -> "🟡"
-                    CertHistoryStatus.EXPIRED       -> "🔴"
-                    CertHistoryStatus.UNTRUSTED     -> "⚠️"
-                    CertHistoryStatus.ERROR         -> "❌"
-                },
-                style = MaterialTheme.typography.bodyMedium,
+            val (statusIcon, statusTint, statusCd) = when (entry.status) {
+                CertHistoryStatus.VALID -> Triple(
+                    Icons.Filled.CheckCircle,
+                    AppTheme.semanticColors.success,
+                    stringResource(R.string.cert_status_valid),
+                )
+                CertHistoryStatus.EXPIRING_SOON -> Triple(
+                    Icons.Filled.Schedule,
+                    AppTheme.semanticColors.warning,
+                    stringResource(R.string.cert_status_expiring_soon),
+                )
+                CertHistoryStatus.EXPIRED -> Triple(
+                    Icons.Filled.EventBusy,
+                    MaterialTheme.colorScheme.error,
+                    stringResource(R.string.cert_status_expired),
+                )
+                CertHistoryStatus.UNTRUSTED -> Triple(
+                    Icons.Filled.GppBad,
+                    AppTheme.semanticColors.warning,
+                    stringResource(R.string.cert_status_untrusted),
+                )
+                CertHistoryStatus.ERROR -> Triple(
+                    Icons.Filled.Error,
+                    MaterialTheme.colorScheme.error,
+                    stringResource(R.string.cert_status_error),
+                )
+            }
+            Icon(
+                imageVector = statusIcon,
+                contentDescription = statusCd,
+                tint = statusTint,
+                modifier = Modifier.size(18.dp),
             )
             HistoryRowPresetStarButton(
                 isSavedAsPreset = isEntryMatchedByPreset(entry),

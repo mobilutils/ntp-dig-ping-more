@@ -729,7 +729,7 @@ fun AppRoot() {
                         icon = {
                             Icon(
                                 imageVector = screen.icon,
-                                contentDescription = stringResource(screen.labelResId),
+                                contentDescription = null,
                             )
                         },
                         label = { Text(stringResource(screen.labelResId)) },
@@ -1277,7 +1277,7 @@ fun NtpCheckScreen(
                     Spacer(Modifier.width(8.dp))
                     Icon(
                         imageVector = Icons.Filled.Stop,
-                        contentDescription = stringResource(R.string.common_cd_stop),
+                        contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(4.dp))

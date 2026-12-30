@@ -325,7 +325,7 @@ private fun ToolCard(
             )
             Icon(
                 imageVector = Icons.Filled.ChevronRight,
-                contentDescription = "Navigate",
+                contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -354,7 +354,7 @@ private fun ToolCard(
 - The title uses `titleMedium` style with `onSurfaceVariant` color — readable but not as prominent as a heading
 - `Modifier.weight(1f)` on the title `Text` ensures it expands to fill available space, pushing the chevron to the right edge
 - `Icons.Filled.ChevronRight` is a right-pointing arrow indicating the card is navigable
-- `contentDescription = null` on the tool icon makes it decorative (announced by accessibility services only in context); the chevron has `contentDescription = "Navigate"` for accessibility
+- `contentDescription = null` on both the tool icon and the trailing chevron marks them as decorative so TalkBack reads each card once (e.g., *"Traceroute, Button"*) rather than stuttering *"Traceroute, Navigate, Button"*
 
 ### Navigation from MoreToolsScreen
 

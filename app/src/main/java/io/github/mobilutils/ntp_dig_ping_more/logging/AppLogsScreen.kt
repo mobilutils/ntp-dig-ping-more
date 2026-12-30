@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.AccessibleSwitchRow
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -317,21 +318,13 @@ fun AppLogsScreen(
                 }
 
                 // Compact include-logcat toggle
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = stringResource(R.string.logs_include_logcat_short),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Switch(
-                        checked = uiState.includeLogcatOnExport,
-                        onCheckedChange = viewModel::setIncludeLogcatOnExport,
-                    )
-                }
+                AccessibleSwitchRow(
+                    checked = uiState.includeLogcatOnExport,
+                    onCheckedChange = viewModel::setIncludeLogcatOnExport,
+                    label = stringResource(R.string.logs_include_logcat_short),
+                    labelStyle = MaterialTheme.typography.bodySmall,
+                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 

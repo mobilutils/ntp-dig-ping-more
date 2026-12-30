@@ -3,6 +3,8 @@ package io.github.mobilutils.ntp_dig_ping_more
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.AccessibleCheckboxRow
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.AccessibleSwitchRow
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -184,33 +186,14 @@ fun SettingsScreen(
             Spacer(Modifier.height(12.dp))
 
             // IPv6 DNS resolution checkbox
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        viewModel.onIpv6DnsResolutionChange(!uiState.ipv6DnsResolution)
-                    }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(
-                    checked = uiState.ipv6DnsResolution,
-                    onCheckedChange = viewModel::onIpv6DnsResolutionChange,
-                )
-                Spacer(Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_ipv6_dns_resolution_label),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_ipv6_dns_resolution_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            AccessibleCheckboxRow(
+                checked = uiState.ipv6DnsResolution,
+                onCheckedChange = viewModel::onIpv6DnsResolutionChange,
+                label = stringResource(R.string.settings_ipv6_dns_resolution_label),
+                description = stringResource(R.string.settings_ipv6_dns_resolution_desc),
+                labelFontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
 
             if (uiState.ipv6DnsResolution && !uiState.hasDeviceIpv6) {
                 Spacer(Modifier.height(6.dp))
@@ -224,33 +207,14 @@ fun SettingsScreen(
             Spacer(Modifier.height(8.dp))
 
             // IPv4 DNS resolution checkbox (mutually exclusive with IPv6)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        viewModel.onIpv4DnsResolutionChange(!uiState.ipv4DnsResolution)
-                    }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(
-                    checked = uiState.ipv4DnsResolution,
-                    onCheckedChange = viewModel::onIpv4DnsResolutionChange,
-                )
-                Spacer(Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_ipv4_dns_resolution_label),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_ipv4_dns_resolution_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            AccessibleCheckboxRow(
+                checked = uiState.ipv4DnsResolution,
+                onCheckedChange = viewModel::onIpv4DnsResolutionChange,
+                label = stringResource(R.string.settings_ipv4_dns_resolution_label),
+                description = stringResource(R.string.settings_ipv4_dns_resolution_desc),
+                labelFontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
 
             if (uiState.ipv4DnsResolution && !uiState.hasDeviceIpv4) {
                 Spacer(Modifier.height(6.dp))
@@ -697,52 +661,24 @@ fun SettingsScreen(
 
           // ── Diagnostics & Logging section ─────────────────────────────────────
         SettingsSectionCard(title = stringResource(R.string.settings_section_logging)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_logging_enable_label),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_logging_enable_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = uiState.appLoggingEnabled,
-                    onCheckedChange = viewModel::onAppLoggingEnabledChange,
-                )
-            }
+            AccessibleSwitchRow(
+                checked = uiState.appLoggingEnabled,
+                onCheckedChange = viewModel::onAppLoggingEnabledChange,
+                label = stringResource(R.string.settings_logging_enable_label),
+                description = stringResource(R.string.settings_logging_enable_desc),
+                labelFontWeight = FontWeight.Medium,
+            )
 
             Spacer(Modifier.height(12.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_logging_verbose_label),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_logging_verbose_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = uiState.appVerboseLoggingEnabled,
-                    onCheckedChange = viewModel::onVerboseLoggingEnabledChange,
-                    enabled = uiState.appLoggingEnabled,
-                )
-            }
+            AccessibleSwitchRow(
+                checked = uiState.appVerboseLoggingEnabled,
+                onCheckedChange = viewModel::onVerboseLoggingEnabledChange,
+                label = stringResource(R.string.settings_logging_verbose_label),
+                description = stringResource(R.string.settings_logging_verbose_desc),
+                enabled = uiState.appLoggingEnabled,
+                labelFontWeight = FontWeight.Medium,
+            )
 
             Spacer(Modifier.height(12.dp))
 
@@ -780,27 +716,13 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_logging_include_logcat_label),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_logging_include_logcat_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = uiState.includeLogcatOnExport,
-                    onCheckedChange = viewModel::onIncludeLogcatOnExportChange,
-                )
-            }
+            AccessibleSwitchRow(
+                checked = uiState.includeLogcatOnExport,
+                onCheckedChange = viewModel::onIncludeLogcatOnExportChange,
+                label = stringResource(R.string.settings_logging_include_logcat_label),
+                description = stringResource(R.string.settings_logging_include_logcat_desc),
+                labelFontWeight = FontWeight.Medium,
+            )
 
             Spacer(Modifier.height(12.dp))
             HorizontalDivider(
@@ -852,27 +774,13 @@ fun SettingsScreen(
 
         // ── 5. Bulk Actions ──────────────────────────────────────────────────
         SettingsSectionCard(title = stringResource(R.string.settings_section_bulk_actions)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_bulk_keep_screen_on_label),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_bulk_keep_screen_on_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = uiState.bulkActionsKeepScreenOn,
-                    onCheckedChange = viewModel::onBulkActionsKeepScreenOnChange,
-                )
-            }
+            AccessibleSwitchRow(
+                checked = uiState.bulkActionsKeepScreenOn,
+                onCheckedChange = viewModel::onBulkActionsKeepScreenOnChange,
+                label = stringResource(R.string.settings_bulk_keep_screen_on_label),
+                description = stringResource(R.string.settings_bulk_keep_screen_on_desc),
+                labelFontWeight = FontWeight.Medium,
+            )
         }
 
         // ── 6. Presets Management shortcut ───────────────────────────────────
