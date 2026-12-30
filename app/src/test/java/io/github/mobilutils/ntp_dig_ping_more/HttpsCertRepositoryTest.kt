@@ -274,4 +274,48 @@ class HttpsCertRepositoryTest {
         org.junit.Assert.assertNotNull(detail)
         assertTrue(detail!!.contains("--dns-server 1.0.0.1:5353"))
     }
+
+    @Test
+    fun `fetchCertificate passes explicit timeoutMs to proxied socket and keeps 10s default`() = runTest {
+        io.mockk.mockkObject(TlsSupport)
+        try {
+            val capturedConnect = mutableListOf<Int>()
+            val capturedRead = mutableListOf<Int>()
+            io.mockk.coEvery {
+                TlsSupport.createProxiedSSLSocket(
+                    targetHost = any(),
+                    targetPort = any(),
+                    proxy = any(),
+                    sslFactory = any(),
+                    hostResolver = any(),
+                    addressFamily = any(),
+                    connectTimeoutMs = capture(capturedConnect),
+                    readTimeoutMs = capture(capturedRead),
+                    onSocketCreated = any(),
+                )
+            } throws java.net.SocketTimeoutException("timed out")
+
+            val httpProxy = java.net.Proxy(
+                java.net.Proxy.Type.HTTP,
+                java.net.InetSocketAddress.createUnresolved("proxy.corp.local", 8080),
+            )
+            val proxyResolver = io.mockk.mockk<io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver> {
+                io.mockk.coEvery { resolveProxyStrict(any()) } returns
+                    io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolutionResult.Resolved(httpProxy)
+            }
+            val repo = HttpsCertRepository(proxyResolver = proxyResolver)
+
+            val customRes = repo.fetchCertificate("example.com", 443, DnsAddressFamily.SYSTEM, timeoutMs = 25_000L)
+            assertTrue(customRes is HttpsCertResult.Timeout)
+            org.junit.Assert.assertEquals(25_000, capturedConnect.last())
+            org.junit.Assert.assertEquals(25_000, capturedRead.last())
+
+            val defaultRes = repo.fetchCertificate("example.com", 443, DnsAddressFamily.SYSTEM)
+            assertTrue(defaultRes is HttpsCertResult.Timeout)
+            org.junit.Assert.assertEquals(10_000, capturedConnect.last())
+            org.junit.Assert.assertEquals(10_000, capturedRead.last())
+        } finally {
+            io.mockk.unmockkObject(TlsSupport)
+        }
+    }
 }

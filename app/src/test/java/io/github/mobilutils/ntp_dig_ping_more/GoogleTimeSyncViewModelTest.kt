@@ -74,14 +74,14 @@ class GoogleTimeSyncViewModelTest {
             responseTimestamp = System.currentTimeMillis()
         )
 
-        coEvery { repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL) } returns
+        coEvery { repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL, DnsAddressFamily.SYSTEM, 5_000L) } returns
             GoogleTimeSyncResult.Success(defaultTimeResult)
 
         val viewModel = GoogleTimeSyncViewModel(repository, historyStore, fakeSettingsRepository())
         viewModel.syncTime("")
         advanceUntilIdle()
 
-        coVerify { repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL) }
+        coVerify { repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL, DnsAddressFamily.SYSTEM, 5_000L) }
     }
 
     @Test
@@ -100,14 +100,14 @@ class GoogleTimeSyncViewModelTest {
             responseTimestamp = System.currentTimeMillis()
         )
 
-        coEvery { repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL) } returns
+        coEvery { repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL, DnsAddressFamily.SYSTEM, 5_000L) } returns
             GoogleTimeSyncResult.Success(defaultTimeResult)
 
         val viewModel = GoogleTimeSyncViewModel(repository, historyStore, fakeSettingsRepository())
         viewModel.syncTime(url)
         advanceUntilIdle()
 
-        coVerify { repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL) }
+        coVerify { repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL, DnsAddressFamily.SYSTEM, 5_000L) }
     }
 
     @Test
@@ -125,7 +125,7 @@ class GoogleTimeSyncViewModelTest {
             responseTimestamp = 1705312200060L
         )
 
-        coEvery { repository.fetchGoogleTime(any()) } returns
+        coEvery { repository.fetchGoogleTime(any(), any<DnsAddressFamily>(), any()) } returns
             GoogleTimeSyncResult.Success(timeResult)
 
         val viewModel = GoogleTimeSyncViewModel(repository, historyStore, fakeSettingsRepository())
@@ -145,7 +145,7 @@ class GoogleTimeSyncViewModelTest {
         val historyStore = mockk<GoogleTimeSyncHistoryStore>(relaxed = true)
         coEvery { historyStore.historyFlow } returns flowOf(emptyList())
 
-        coEvery { repository.fetchGoogleTime(any()) } returns
+        coEvery { repository.fetchGoogleTime(any(), any<DnsAddressFamily>(), any()) } returns
             GoogleTimeSyncResult.NoNetwork
 
         val viewModel = GoogleTimeSyncViewModel(repository, historyStore, fakeSettingsRepository())
@@ -164,7 +164,7 @@ class GoogleTimeSyncViewModelTest {
         val historyStore = mockk<GoogleTimeSyncHistoryStore>(relaxed = true)
         coEvery { historyStore.historyFlow } returns flowOf(emptyList())
 
-        coEvery { repository.fetchGoogleTime(any()) } returns
+        coEvery { repository.fetchGoogleTime(any(), any<DnsAddressFamily>(), any()) } returns
             GoogleTimeSyncResult.Timeout("http://clients2.google.com/time/1/current")
 
         val viewModel = GoogleTimeSyncViewModel(repository, historyStore, fakeSettingsRepository())
@@ -183,7 +183,7 @@ class GoogleTimeSyncViewModelTest {
         val historyStore = mockk<GoogleTimeSyncHistoryStore>(relaxed = true)
         coEvery { historyStore.historyFlow } returns flowOf(emptyList())
 
-        coEvery { repository.fetchGoogleTime(any()) } returns
+        coEvery { repository.fetchGoogleTime(any(), any<DnsAddressFamily>(), any()) } returns
             GoogleTimeSyncResult.HttpError(500, "http://clients2.google.com/time/1/current")
 
         val viewModel = GoogleTimeSyncViewModel(repository, historyStore, fakeSettingsRepository())
@@ -202,7 +202,7 @@ class GoogleTimeSyncViewModelTest {
         val historyStore = mockk<GoogleTimeSyncHistoryStore>(relaxed = true)
         coEvery { historyStore.historyFlow } returns flowOf(emptyList())
 
-        coEvery { repository.fetchGoogleTime(any()) } returns
+        coEvery { repository.fetchGoogleTime(any(), any<DnsAddressFamily>(), any()) } returns
             GoogleTimeSyncResult.ParseError("Missing field: current_time_millis")
 
         val viewModel = GoogleTimeSyncViewModel(repository, historyStore, fakeSettingsRepository())
@@ -221,7 +221,7 @@ class GoogleTimeSyncViewModelTest {
         val historyStore = mockk<GoogleTimeSyncHistoryStore>(relaxed = true)
         coEvery { historyStore.historyFlow } returns flowOf(emptyList())
 
-        coEvery { repository.fetchGoogleTime(any()) } returns
+        coEvery { repository.fetchGoogleTime(any(), any<DnsAddressFamily>(), any()) } returns
             GoogleTimeSyncResult.Error("Connection refused")
 
         val viewModel = GoogleTimeSyncViewModel(repository, historyStore, fakeSettingsRepository())
@@ -249,7 +249,7 @@ class GoogleTimeSyncViewModelTest {
             responseTimestamp = System.currentTimeMillis()
         )
 
-        coEvery { repository.fetchGoogleTime(any()) } returns
+        coEvery { repository.fetchGoogleTime(any(), any<DnsAddressFamily>(), any()) } returns
             GoogleTimeSyncResult.Success(timeResult)
 
         val viewModel = GoogleTimeSyncViewModel(repository, historyStore, fakeSettingsRepository())
@@ -274,7 +274,7 @@ class GoogleTimeSyncViewModelTest {
             responseTimestamp = System.currentTimeMillis()
         )
 
-        coEvery { repository.fetchGoogleTime(any()) } returns
+        coEvery { repository.fetchGoogleTime(any(), any<DnsAddressFamily>(), any()) } returns
             GoogleTimeSyncResult.Success(timeResult)
 
         val viewModel = GoogleTimeSyncViewModel(repository, historyStore, fakeSettingsRepository())
@@ -317,7 +317,7 @@ class GoogleTimeSyncViewModelTest {
             responseTimestamp = System.currentTimeMillis()
         )
 
-        coEvery { repository.fetchGoogleTime(any()) } returns
+        coEvery { repository.fetchGoogleTime(any(), any<DnsAddressFamily>(), any()) } returns
             GoogleTimeSyncResult.Success(timeResult)
 
         val viewModel = GoogleTimeSyncViewModel(repository, historyStore, fakeSettingsRepository())
@@ -327,7 +327,7 @@ class GoogleTimeSyncViewModelTest {
         advanceUntilIdle()
 
         assertEquals("http://clients2.google.com/time/1/current", callbackUrl)
-        coVerify { repository.fetchGoogleTime("http://clients2.google.com/time/1/current") }
+        coVerify { repository.fetchGoogleTime("http://clients2.google.com/time/1/current", DnsAddressFamily.SYSTEM, 5_000L) }
     }
 
     @Test
@@ -345,7 +345,7 @@ class GoogleTimeSyncViewModelTest {
             responseTimestamp = System.currentTimeMillis()
         )
 
-        coEvery { repository.fetchGoogleTime(any()) } returns
+        coEvery { repository.fetchGoogleTime(any(), any<DnsAddressFamily>(), any()) } returns
             GoogleTimeSyncResult.Success(timeResult)
 
         val viewModel = GoogleTimeSyncViewModel(repository, historyStore, fakeSettingsRepository())
@@ -377,7 +377,7 @@ class GoogleTimeSyncViewModelTest {
             responseTimestamp = System.currentTimeMillis()
         )
 
-        coEvery { repository.fetchGoogleTime(any()) } returns
+        coEvery { repository.fetchGoogleTime(any(), any<DnsAddressFamily>(), any()) } returns
             GoogleTimeSyncResult.Success(timeResult)
 
         val viewModel = GoogleTimeSyncViewModel(repository, historyStore, fakeSettingsRepository())
@@ -406,9 +406,9 @@ class GoogleTimeSyncViewModelTest {
             requestTimestamp = System.currentTimeMillis(),
             responseTimestamp = System.currentTimeMillis()
         )
-        coEvery { repository.fetchGoogleTime("http://proxied.example.com/time/1/current") } returns
+        coEvery { repository.fetchGoogleTime("http://proxied.example.com/time/1/current", DnsAddressFamily.SYSTEM, 5_000L) } returns
             GoogleTimeSyncResult.Success(timeResult, isProxyfied = true)
-        coEvery { repository.fetchGoogleTime("http://direct.example.com/time/1/current") } returns
+        coEvery { repository.fetchGoogleTime("http://direct.example.com/time/1/current", DnsAddressFamily.SYSTEM, 5_000L) } returns
             GoogleTimeSyncResult.Success(timeResult, isProxyfied = false)
 
         val capturedEntries = mutableListOf<List<GoogleTimeSyncHistoryEntry>>()
@@ -441,17 +441,42 @@ class GoogleTimeSyncViewModelTest {
         }
 
         coEvery {
-            repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL, true)
+            repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL, DnsAddressFamily.IPV6_ONLY, 5_000L)
         } returns GoogleTimeSyncResult.Error("No AAAA record found")
 
         val viewModel = GoogleTimeSyncViewModel(repository, historyStore, settingsRepo)
         viewModel.syncTime(GoogleTimeSyncRepository.DEFAULT_URL)
         advanceUntilIdle()
 
-        coVerify { repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL, true) }
+        coVerify { repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL, DnsAddressFamily.IPV6_ONLY, 5_000L) }
         val syncState = viewModel.uiState.value.syncState
         assertTrue(syncState is GoogleTimeSyncUiState.Error)
         assertTrue((syncState as GoogleTimeSyncUiState.Error).isIpv6)
         assertTrue(viewModel.uiState.value.history.first().isIpv6)
+    }
+
+    @Test
+    fun `syncTime propagates configured timeoutMs to repository`() = runTest {
+        val repository = mockk<GoogleTimeSyncRepository>(relaxed = true)
+        val historyStore = mockk<GoogleTimeSyncHistoryStore>(relaxed = true)
+        coEvery { historyStore.historyFlow } returns flowOf(emptyList())
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(25)
+            coEvery { it.proxyConfigFlow } returns flowOf(io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig(enabled = false))
+        }
+        val capturedTimeout = io.mockk.slot<Long>()
+        val timeResult = TimeSyncResult(1000L, 10L, 5L, 1005L, 995L, 1005L)
+        coEvery {
+            repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL, DnsAddressFamily.SYSTEM, capture(capturedTimeout))
+        } returns GoogleTimeSyncResult.Success(timeResult)
+
+        val viewModel = GoogleTimeSyncViewModel(repository, historyStore, settingsRepo)
+        viewModel.syncTime(GoogleTimeSyncRepository.DEFAULT_URL)
+        advanceUntilIdle()
+
+        assertEquals(25_000L, capturedTimeout.captured)
+        coVerify(exactly = 1) {
+            repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL, DnsAddressFamily.SYSTEM, 25_000L)
+        }
     }
 }

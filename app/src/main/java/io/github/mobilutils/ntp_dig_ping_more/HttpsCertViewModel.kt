@@ -19,6 +19,7 @@ import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.collectKey
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -27,6 +28,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -232,6 +235,7 @@ class HttpsCertViewModel(
                 )?.let { _snackbarEvents.tryEmit(it) }
             }
 
+            val timeoutMs = SettingsRepository.resolveTimeoutMs(settingsRepository)
             val globalFamily = SettingsRepository.resolveDnsAddressFamily(settingsRepository)
             val targetFamily = if (replayEntry != null) {
                 globalFamily
@@ -240,10 +244,14 @@ class HttpsCertViewModel(
             }
             val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(h, targetFamily)
             val effectiveForcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(h, targetFamily)
-            val result = when (targetFamily) {
-                DnsAddressFamily.IPV6_ONLY -> repository.fetchCertificate(h, p, true)
-                DnsAddressFamily.IPV4_ONLY -> repository.fetchCertificate(h, p, DnsAddressFamily.IPV4_ONLY)
-                DnsAddressFamily.SYSTEM -> repository.fetchCertificate(h, p)
+            val result = try {
+                withTimeout(timeoutMs) {
+                    withContext(DnsTimeoutBudget(timeoutMs)) {
+                        repository.fetchCertificate(h, p, targetFamily, timeoutMs)
+                    }
+                }
+            } catch (_: TimeoutCancellationException) {
+                HttpsCertResult.Timeout(h)
             }
             val isProxyfied = result.isProxyfied
             val newState = when (result) {

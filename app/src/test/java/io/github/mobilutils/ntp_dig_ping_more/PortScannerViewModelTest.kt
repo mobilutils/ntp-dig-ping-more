@@ -425,4 +425,65 @@ class PortScannerViewModelTest {
         assertFalse(state.isIpv6)
         assertTrue(state.history.first().forceIpv4)
     }
+
+    @Test
+    fun `startScan timeout sets localized timeout banner preserves partial ports and saves history`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(2)
+        }
+        val historyStore = mockk<PortScannerHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+            coEvery { it.save(any()) } coAnswers { }
+        }
+        val fakeResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress =
+                java.net.InetAddress.getLoopbackAddress()
+            override fun hasDeviceIpv6Address(): Boolean = true
+        }
+        val portScannerRepo = mockk<PortScannerRepository>()
+        coEvery {
+            portScannerRepo.scanPorts(
+                address = any(),
+                ports = any(),
+                protocol = any(),
+                tcpTimeoutMs = any(),
+                udpTimeoutMs = any(),
+                concurrencyLimit = any(),
+                abortOnNetworkUnreachable = any(),
+                scanDispatcher = any(),
+                onProgress = any(),
+            )
+        } coAnswers {
+            val onProgress = arg<suspend (Int, Int, List<Int>) -> Unit>(8)
+            onProgress(1, 2, listOf(22))
+            kotlinx.coroutines.delay(60_000L)
+            PortScannerRepository.ScanResult(openPorts = listOf(22), networkUnreachableError = null)
+        }
+
+        val viewModel = PortScannerViewModel(
+            historyStore = historyStore,
+            settingsRepository = settingsRepo,
+            scanDispatcher = testDispatcher,
+            hostResolver = fakeResolver,
+            portScannerRepository = portScannerRepo,
+        )
+        viewModel.onHostChange("example.com")
+        viewModel.onPortsSpecChange("22,80")
+        viewModel.startScan()
+
+        // 2 ports -> estimated deadline 12_000ms
+        testDispatcher.scheduler.advanceTimeBy(13_000L)
+        testDispatcher.scheduler.runCurrent()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isRunning)
+        assertTrue(state.isScanFinished)
+        assertEquals(listOf(22), state.discoveredPorts)
+        assertTrue(state.errorUiText is UiText.Res)
+        assertEquals(R.string.port_scanner_msg_scan_timed_out, (state.errorUiText as UiText.Res).resId)
+        coVerify { historyStore.save(any()) }
+    }
 }

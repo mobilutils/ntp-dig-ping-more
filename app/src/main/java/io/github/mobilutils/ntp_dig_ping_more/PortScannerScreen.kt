@@ -258,105 +258,7 @@ fun PortScannerScreen(
                     modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))
                 )
             }
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                ),
-            ) {
-                val errText = uiState.errorUiText?.resolve() ?: uiState.errorMessage
-                val openHeader = stringResource(R.string.port_scanner_result_open_ports, uiState.discoveredPorts.size)
-                val noOpenMsg = stringResource(R.string.port_scanner_msg_no_open_ports)
-                val copyText = buildString {
-                    appendLine(openHeader)
-                    uiState.resolvedIp?.let { appendLine("IP: $it") }
-                    when {
-                        errText != null && uiState.isScanFinished -> append(errText)
-                        uiState.discoveredPorts.isEmpty() && uiState.isScanFinished -> append(noOpenMsg)
-                        else -> uiState.discoveredPorts.forEach { port ->
-                            appendLine("$port/${uiState.protocol.name}")
-                        }
-                    }
-                }.trimEnd()
-                SelectionContainer {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = if (uiState.resolvedIp != null) 2.dp else 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = openHeader,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (uiState.isIpv6) {
-                            Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
-                        } else if (uiState.isForcedIpv4) {
-                            Ipv4Badge(contentDescriptionText = stringResource(R.string.cd_ipv4_used))
-                        }
-                        CopyResultIconButton(textToCopy = { copyText })
-                    }
-                    uiState.resolvedIp?.let { ip ->
-                        Text(
-                            text = "${stringResource(R.string.common_label_resolved_ip)}: $ip",
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 8.dp)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-                                shape = RoundedCornerShape(8.dp),
-                            )
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(8.dp),
-                        ) {
-                            if ((uiState.errorUiText != null || uiState.errorMessage != null) && uiState.isScanFinished) {
-                                Text(
-                                    text = uiState.errorUiText?.resolve() ?: uiState.errorMessage!!,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.padding(4.dp)
-                                )
-                            } else if (uiState.discoveredPorts.isEmpty() && uiState.isScanFinished) {
-                                Text(
-                                    text = stringResource(R.string.port_scanner_msg_no_open_ports),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.padding(4.dp)
-                                )
-                            }
-                            uiState.discoveredPorts.forEach { port ->
-                                Text(
-                                    text = stringResource(R.string.port_scanner_result_open_port_format, port, uiState.protocol.name),
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 14.sp,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(2.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-                }
-            }
+            PortScannerResultCard(uiState = uiState)
         }
 
         AnimatedVisibility(
@@ -405,6 +307,114 @@ fun PortScannerScreen(
             uiState.portsSpecError == null,
         modalState = presetModalState,
     )
+}
+
+@Composable
+internal fun PortScannerResultCard(uiState: PortScannerUiState) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        ),
+    ) {
+        val errText = uiState.errorUiText?.resolve() ?: uiState.errorMessage
+        val openHeader = stringResource(R.string.port_scanner_result_open_ports, uiState.discoveredPorts.size)
+        val noOpenMsg = stringResource(R.string.port_scanner_msg_no_open_ports)
+        val copyText = buildString {
+            appendLine(openHeader)
+            uiState.resolvedIp?.let { appendLine("IP: $it") }
+            if (errText != null && uiState.isScanFinished) {
+                appendLine(errText)
+                uiState.discoveredPorts.forEach { port ->
+                    appendLine("$port/${uiState.protocol.name}")
+                }
+            } else if (uiState.discoveredPorts.isEmpty() && uiState.isScanFinished) {
+                append(noOpenMsg)
+            } else {
+                uiState.discoveredPorts.forEach { port ->
+                    appendLine("$port/${uiState.protocol.name}")
+                }
+            }
+        }.trimEnd()
+        SelectionContainer {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = if (uiState.resolvedIp != null) 2.dp else 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = openHeader,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (uiState.isIpv6) {
+                        Ipv6Badge(contentDescriptionText = stringResource(R.string.cd_ipv6_used))
+                    } else if (uiState.isForcedIpv4) {
+                        Ipv4Badge(contentDescriptionText = stringResource(R.string.cd_ipv4_used))
+                    }
+                    CopyResultIconButton(textToCopy = { copyText })
+                }
+                uiState.resolvedIp?.let { ip ->
+                    Text(
+                        text = "${stringResource(R.string.common_label_resolved_ip)}: $ip",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
+                            shape = RoundedCornerShape(8.dp),
+                        )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(8.dp),
+                    ) {
+                        if (errText != null && uiState.isScanFinished) {
+                            Text(
+                                text = errText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(4.dp)
+                            )
+                        } else if (uiState.discoveredPorts.isEmpty() && uiState.isScanFinished) {
+                            Text(
+                                text = noOpenMsg,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(4.dp)
+                            )
+                        }
+                        uiState.discoveredPorts.forEach { port ->
+                            Text(
+                                text = stringResource(R.string.port_scanner_result_open_port_format, port, uiState.protocol.name),
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 14.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(2.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

@@ -121,7 +121,7 @@ class NtpViewModelTest {
 
         val state = viewModel.uiState.value
         assertFalse(state.isLoading)
-        coVerify(exactly = 0) { repository.query(any(), any()) }
+        coVerify(exactly = 0) { repository.query(any(), any(), any<DnsAddressFamily>(), any()) }
     }
 
     @Test
@@ -137,7 +137,7 @@ class NtpViewModelTest {
         viewModel.onServerAddressChange("pool.ntp.org")
         viewModel.onPortChange("123")
 
-        coEvery { repository.query("pool.ntp.org", 123) } returns NtpResult.Success(
+        coEvery { repository.query("pool.ntp.org", 123, DnsAddressFamily.SYSTEM, 5_000L) } returns NtpResult.Success(
             serverTime = "2024-01-15 10:30:00 UTC",
             offsetMs = 45L,
             delayMs = 120L
@@ -152,7 +152,7 @@ class NtpViewModelTest {
         assertFalse(state.isLoading)
         assertTrue(state.result is NtpResult.Success)
 
-        coVerify { repository.query("pool.ntp.org", 123) }
+        coVerify { repository.query("pool.ntp.org", 123, DnsAddressFamily.SYSTEM, 5_000L) }
     }
 
     @Test
@@ -167,7 +167,7 @@ class NtpViewModelTest {
         val viewModel = SimpleNtpViewModel(repository, historyStore, fakeSettingsRepository())
         viewModel.onServerAddressChange("invalid.host.xyz")
 
-        coEvery { repository.query("invalid.host.xyz", 123) } returns NtpResult.DnsFailure("invalid.host.xyz")
+        coEvery { repository.query("invalid.host.xyz", 123, DnsAddressFamily.SYSTEM, 5_000L) } returns NtpResult.DnsFailure("invalid.host.xyz")
 
         viewModel.checkReachability()
         advanceUntilIdle()
@@ -188,7 +188,7 @@ class NtpViewModelTest {
         val viewModel = SimpleNtpViewModel(repository, historyStore, fakeSettingsRepository())
         viewModel.onServerAddressChange("slow.server.com")
 
-        coEvery { repository.query("slow.server.com", 123) } returns NtpResult.Timeout("slow.server.com")
+        coEvery { repository.query("slow.server.com", 123, DnsAddressFamily.SYSTEM, 5_000L) } returns NtpResult.Timeout("slow.server.com")
 
         viewModel.checkReachability()
         advanceUntilIdle()
@@ -209,7 +209,7 @@ class NtpViewModelTest {
         val viewModel = SimpleNtpViewModel(repository, historyStore, fakeSettingsRepository())
         viewModel.onServerAddressChange("pool.ntp.org")
 
-        coEvery { repository.query("pool.ntp.org", 123) } returns NtpResult.NoNetwork
+        coEvery { repository.query("pool.ntp.org", 123, DnsAddressFamily.SYSTEM, 5_000L) } returns NtpResult.NoNetwork
 
         viewModel.checkReachability()
         advanceUntilIdle()
@@ -230,7 +230,7 @@ class NtpViewModelTest {
         val viewModel = SimpleNtpViewModel(repository, historyStore, fakeSettingsRepository())
         viewModel.onServerAddressChange("pool.ntp.org")
 
-        coEvery { repository.query("pool.ntp.org", 123) } returns NtpResult.Success(
+        coEvery { repository.query("pool.ntp.org", 123, DnsAddressFamily.SYSTEM, 5_000L) } returns NtpResult.Success(
             serverTime = "2024-01-15 10:30:00 UTC",
             offsetMs = 45L,
             delayMs = 120L
@@ -247,7 +247,7 @@ class NtpViewModelTest {
         val repository = mockk<NtpRepository>(relaxed = true)
         val historyStore = mockk<NtpHistoryStore>(relaxed = true)
         coEvery { historyStore.historyFlow } returns flowOf(emptyList())
-        coEvery { repository.query(any(), any()) } coAnswers {
+        coEvery { repository.query(any(), any(), any<DnsAddressFamily>(), any()) } coAnswers {
             kotlinx.coroutines.awaitCancellation()
         }
 
@@ -305,7 +305,7 @@ class NtpViewModelTest {
             success = true
         )
 
-        coEvery { repository.query("time.google.com", 123) } returns NtpResult.Success(
+        coEvery { repository.query("time.google.com", 123, DnsAddressFamily.SYSTEM, 5_000L) } returns NtpResult.Success(
             serverTime = "2024-01-15 10:30:00 UTC",
             offsetMs = 45L,
             delayMs = 120L
@@ -332,7 +332,7 @@ class NtpViewModelTest {
         val viewModel = SimpleNtpViewModel(repository, historyStore, fakeSettingsRepository())
         viewModel.onServerAddressChange("pool.ntp.org")
 
-        coEvery { repository.query(any(), any()) } returns NtpResult.Success(
+        coEvery { repository.query(any(), any(), any<DnsAddressFamily>(), any()) } returns NtpResult.Success(
             serverTime = "2024-01-15 10:30:00 UTC",
             offsetMs = 45L,
             delayMs = 120L
@@ -355,7 +355,7 @@ class NtpViewModelTest {
         val repository = mockk<NtpRepository>(relaxed = true)
         val historyStore = mockk<NtpHistoryStore>(relaxed = true)
         coEvery { historyStore.historyFlow } returns flowOf(emptyList())
-        coEvery { repository.query(any(), any()) } returns NtpResult.Success(
+        coEvery { repository.query(any(), any(), any<DnsAddressFamily>(), any()) } returns NtpResult.Success(
             serverTime = "2024-01-15 10:30:00 UTC",
             offsetMs = 45L,
             delayMs = 120L
@@ -390,7 +390,7 @@ class NtpViewModelTest {
         viewModel.onServerAddressChange("pool.ntp.org")
         viewModel.onPortChange("abc")
 
-        coEvery { repository.query("pool.ntp.org", 123) } returns NtpResult.Success(
+        coEvery { repository.query("pool.ntp.org", 123, DnsAddressFamily.SYSTEM, 5_000L) } returns NtpResult.Success(
             serverTime = "2024-01-15 10:30:00 UTC",
             offsetMs = 45L,
             delayMs = 120L
@@ -399,7 +399,7 @@ class NtpViewModelTest {
         viewModel.checkReachability()
         advanceUntilIdle()
 
-        coVerify { repository.query("pool.ntp.org", 123) }
+        coVerify { repository.query("pool.ntp.org", 123, DnsAddressFamily.SYSTEM, 5_000L) }
     }
 
     @Test
@@ -415,7 +415,7 @@ class NtpViewModelTest {
         viewModel.onServerAddressChange("pool.ntp.org")
 
         // First query that takes a long time
-        coEvery { repository.query("pool.ntp.org", 123) } returns NtpResult.Success(
+        coEvery { repository.query("pool.ntp.org", 123, DnsAddressFamily.SYSTEM, 5_000L) } returns NtpResult.Success(
             serverTime = "2024-01-15 10:30:00 UTC",
             offsetMs = 45L,
             delayMs = 120L
@@ -449,12 +449,12 @@ class NtpViewModelTest {
         val viewModel = SimpleNtpViewModel(repository, historyStore, settingsRepo)
         viewModel.onServerAddressChange("pool.ntp.org")
 
-        coEvery { repository.query("pool.ntp.org", 123, true) } returns NtpResult.DnsFailure("pool.ntp.org")
+        coEvery { repository.query("pool.ntp.org", 123, DnsAddressFamily.IPV6_ONLY, 5_000L) } returns NtpResult.DnsFailure("pool.ntp.org")
 
         viewModel.checkReachability()
         advanceUntilIdle()
 
-        coVerify { repository.query("pool.ntp.org", 123, true) }
+        coVerify { repository.query("pool.ntp.org", 123, DnsAddressFamily.IPV6_ONLY, 5_000L) }
         assertTrue(viewModel.uiState.value.result is NtpResult.DnsFailure)
         assertTrue(viewModel.uiState.value.resultIsIpv6)
         assertTrue(viewModel.uiState.value.history.first().isIpv6)
@@ -474,8 +474,8 @@ class NtpViewModelTest {
                 ipv6Enabled = firstArg()
             }
         }
-        coEvery { repository.query("pool.ntp.org", 123) } returns NtpResult.Success("t", 1L, 10L)
-        coEvery { repository.query("pool.ntp.org", 123, true) } returns NtpResult.DnsFailure("pool.ntp.org")
+        coEvery { repository.query("pool.ntp.org", 123, DnsAddressFamily.SYSTEM, 5_000L) } returns NtpResult.Success("t", 1L, 10L)
+        coEvery { repository.query("pool.ntp.org", 123, DnsAddressFamily.IPV6_ONLY, 5_000L) } returns NtpResult.DnsFailure("pool.ntp.org")
 
         val testDispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(testDispatcher)
@@ -600,9 +600,9 @@ class NtpViewModelTest {
                 if (ipv6Enabled) ipv4Enabled = false
             }
         }
-        coEvery { repository.query("pool.ntp.org", 123, DnsAddressFamily.IPV4_ONLY) } returns
+        coEvery { repository.query("pool.ntp.org", 123, DnsAddressFamily.IPV4_ONLY, 5_000L) } returns
             NtpResult.Success("v4", 1L, 8L)
-        coEvery { repository.query("pool.ntp.org", 123) } returns
+        coEvery { repository.query("pool.ntp.org", 123, DnsAddressFamily.SYSTEM, 5_000L) } returns
             NtpResult.Success("sys", 2L, 9L)
 
         val testDispatcher = StandardTestDispatcher(testScheduler)
@@ -613,7 +613,7 @@ class NtpViewModelTest {
         viewModel.checkReachability()
         advanceUntilIdle()
 
-        coVerify { repository.query("pool.ntp.org", 123, DnsAddressFamily.IPV4_ONLY) }
+        coVerify { repository.query("pool.ntp.org", 123, DnsAddressFamily.IPV4_ONLY, 5_000L) }
         assertTrue(viewModel.uiState.value.resultIsForcedIpv4)
         assertFalse(viewModel.uiState.value.resultIsIpv6)
         assertTrue(viewModel.uiState.value.history.single().forceIpv4)
@@ -632,5 +632,27 @@ class NtpViewModelTest {
         assertTrue(ipv4Enabled)
         assertFalse(ipv6Enabled)
         assertTrue(viewModel.uiState.value.resultIsForcedIpv4)
+    }
+
+    @Test
+    fun `checkReachability propagates configured timeoutMs to repository`() = runTest {
+        val repository = mockk<NtpRepository>(relaxed = true)
+        val historyStore = mockk<NtpHistoryStore>(relaxed = true)
+        coEvery { historyStore.historyFlow } returns flowOf(emptyList())
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(25)
+        }
+        val capturedTimeout = io.mockk.slot<Long>()
+        coEvery {
+            repository.query("pool.ntp.org", 123, DnsAddressFamily.SYSTEM, capture(capturedTimeout))
+        } returns NtpResult.Success("2026-12-30 12:00:00 UTC", 1L, 5L)
+
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val viewModel = SimpleNtpViewModel(repository, historyStore, settingsRepo)
+        viewModel.checkReachability()
+        advanceUntilIdle()
+
+        assertEquals(25_000L, capturedTimeout.captured)
+        coVerify(exactly = 1) { repository.query("pool.ntp.org", 123, DnsAddressFamily.SYSTEM, 25_000L) }
     }
 }

@@ -147,7 +147,12 @@ class GoogleTimeSyncRepository(
     suspend fun fetchGoogleTime(
         url: String,
         addressFamily: DnsAddressFamily,
+        timeoutMs: Long? = null,
     ): GoogleTimeSyncResult = withContext(Dispatchers.IO) {
+        val connectTimeoutMs = (timeoutMs ?: CONNECT_TIMEOUT_MS.toLong())
+            .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+        val readTimeoutMs = (timeoutMs ?: READ_TIMEOUT_MS.toLong())
+            .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
         var connection: HttpURLConnection? = null
         var usedProxy = false
         var usedProxyTarget: String? = null
@@ -192,8 +197,8 @@ class GoogleTimeSyncRepository(
                 addressFamily = addressFamily,
                 hostResolver = hostResolver,
                 method = "GET",
-                connectTimeoutMs = CONNECT_TIMEOUT_MS,
-                readTimeoutMs = READ_TIMEOUT_MS,
+                connectTimeoutMs = connectTimeoutMs,
+                readTimeoutMs = readTimeoutMs,
             ) { conn ->
                 conn.setRequestProperty("Accept", "application/json")
             }

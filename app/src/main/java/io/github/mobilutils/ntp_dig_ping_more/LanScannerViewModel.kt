@@ -48,6 +48,8 @@ data class LanScannerUiState(
     val history: List<LanScannerHistoryEntry> = emptyList(),
     /** Last error message, if any. */
     val errorMsg: String? = null,
+    /** Localized non-fatal scan notice (e.g., timeout with partial results). */
+    val errorUiText: UiText? = null,
     /** Non-fatal warning when custom DNS PTR lookups fail during a scan. */
     val dnsWarning: UiText? = null,
 )
@@ -85,7 +87,8 @@ class LanScannerViewModel(
             subnetInfo = info,
             startIp = info?.let { repository.longToIp(it.baseIp + 1) } ?: "",
             endIp = info?.let { repository.longToIp(it.baseIp + it.numHosts) } ?: "",
-            errorMsg = if (info == null) "No WiFi / Ethernet connection detected." else null
+            errorMsg = if (info == null) "No WiFi / Ethernet connection detected." else null,
+            errorUiText = null,
         )
     }
 
@@ -110,7 +113,7 @@ class LanScannerViewModel(
         }
 
         val subnetInfo = repository.getLocalSubnetInfo()
-        _uiState.value = _uiState.value.copy(subnetInfo = subnetInfo, errorMsg = null)
+        _uiState.value = _uiState.value.copy(subnetInfo = subnetInfo, errorMsg = null, errorUiText = null)
 
         if (_uiState.value.isScanning) stopScan()
 
@@ -139,7 +142,11 @@ class LanScannerViewModel(
         )
 
         scanJob = viewModelScope.launch(ioDispatcher) {
-            val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
+            val baseTimeoutMs = SettingsRepository.resolveTimeoutMs(settingsRepository)
+            // LAN scan runs ping (-W 1) + optional PTR lookup in batches of concurrencyLimit = 20;
+            // scale outer deadline by batch count (49s for /24) capped at 5 minutes.
+            val estimatedScanTimeout = ((ipsToScan.size + 19) / 20) * 3_000L + 10_000L
+            val timeoutMs = maxOf(baseTimeoutMs, minOf(estimatedScanTimeout, 300_000L))
             val customDns = SettingsRepository.resolveDnsServerSpec(settingsRepository)
             val routerIp = subnetInfo?.let { repository.longToIp(it.baseIp + 1) }
 
@@ -150,7 +157,7 @@ class LanScannerViewModel(
                         ips = ipsToScan,
                         routerIp = routerIp,
                         dnsServer = customDns,
-                        timeoutMs = timeoutMs,
+                        timeoutMs = baseTimeoutMs,
                         concurrencyLimit = 20,
                         ioDispatcher = ioDispatcher,
                         onPtrWarning = { e ->
@@ -203,7 +210,10 @@ class LanScannerViewModel(
             } catch (_: TimeoutCancellationException) {
                 AppLogger.w(LogCategory.LAN_SCAN, "LAN scan $startStr-$endStr timed out")
                 withContext(Dispatchers.Main) {
-                    _uiState.value = _uiState.value.copy(isScanning = false)
+                    _uiState.value = _uiState.value.copy(
+                        isScanning = false,
+                        errorUiText = UiText.Res(R.string.lan_scanner_msg_scan_timed_out),
+                    )
                     saveHistory(isFullScan)
                 }
             }

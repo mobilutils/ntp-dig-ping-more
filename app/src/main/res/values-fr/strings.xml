@@ -137,6 +137,7 @@
     <string name="port_scanner_label_protocol_udp">UDP</string>
     <string name="port_scanner_result_open_ports">Ports ouverts trouvés : %1$d</string>
     <string name="port_scanner_msg_no_open_ports">Aucun port ouvert trouvé.</string>
+    <string name="port_scanner_msg_scan_timed_out">Analyse expirée (résultats partiels)</string>
     <string name="port_scanner_history_title">Scans récents</string>
 
     <!-- ══════════════════════════════════════════════════════════════ -->
@@ -547,6 +548,7 @@
     <string name="cd_dns_active">Serveur DNS personnalisé actif (%1$s). Appuyer pour ouvrir les Paramètres.</string>
     <string name="dns_trace_resolved_via">Résolu %1$s -> %2$s via %3$s</string>
     <string name="lan_scanner_custom_dns_ptr_warning">Échec de la résolution PTR via le DNS personnalisé %1$s (%2$s) ; recherches de noms d\'hôte suivantes ignorées.</string>
+    <string name="lan_scanner_msg_scan_timed_out">Analyse expirée (résultats partiels)</string>
     <string name="history_sync_ipv6_enabled">Résolution DNS IPv6 globale activée</string>
     <string name="history_sync_ipv6_disabled">Résolution DNS IPv6 globale désactivée</string>
     <string name="history_sync_ipv4_enabled">Résolution DNS IPv4 globale activée</string>

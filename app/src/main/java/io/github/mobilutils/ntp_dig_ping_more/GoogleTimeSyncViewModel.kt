@@ -134,18 +134,14 @@ class GoogleTimeSyncViewModel(
                 )?.let { _snackbarEvents.tryEmit(it) }
             }
 
-            val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
+            val timeoutMs = SettingsRepository.resolveTimeoutMs(settingsRepository)
             val targetFamily = SettingsRepository.resolveDnsAddressFamily(settingsRepository)
             val effectiveIpv6 = DnsResolutionHelper.isEffectiveIpv6(effectiveUrl, targetFamily)
             val effectiveForcedIpv4 = DnsResolutionHelper.isEffectiveForcedIpv4(effectiveUrl, targetFamily)
             val result = try {
                 withTimeout(timeoutMs) {
                     withContext(DnsTimeoutBudget(timeoutMs)) {
-                        when (targetFamily) {
-                            DnsAddressFamily.IPV6_ONLY -> repository.fetchGoogleTime(effectiveUrl, true)
-                            DnsAddressFamily.IPV4_ONLY -> repository.fetchGoogleTime(effectiveUrl, DnsAddressFamily.IPV4_ONLY)
-                            DnsAddressFamily.SYSTEM -> repository.fetchGoogleTime(effectiveUrl)
-                        }
+                        repository.fetchGoogleTime(effectiveUrl, targetFamily, timeoutMs)
                     }
                 }
             } catch (_: TimeoutCancellationException) {

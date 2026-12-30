@@ -234,7 +234,12 @@ class HttpsCertRepository(
         host: String,
         port: Int,
         addressFamily: DnsAddressFamily,
+        timeoutMs: Long? = null,
     ): HttpsCertResult = withContext(Dispatchers.IO) {
+        val connectTimeoutMs = (timeoutMs ?: CONNECT_TIMEOUT_MS.toLong())
+            .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+        val readTimeoutMs = (timeoutMs ?: READ_TIMEOUT_MS.toLong())
+            .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
 
         // Check for cancellation before SSL context setup
         ensureActive()
@@ -304,8 +309,8 @@ class HttpsCertRepository(
                     sslFactory       = sslContext.socketFactory,
                     hostResolver     = hostResolver,
                     addressFamily    = addressFamily,
-                    connectTimeoutMs = CONNECT_TIMEOUT_MS,
-                    readTimeoutMs    = READ_TIMEOUT_MS,
+                    connectTimeoutMs = connectTimeoutMs,
+                    readTimeoutMs    = readTimeoutMs,
                 )
             } else if (proxy != null && proxy.type() == Proxy.Type.SOCKS) {
                 // SOCKS proxy: resolve the SOCKS proxy host via hostResolver when needed,
@@ -313,11 +318,11 @@ class HttpsCertRepository(
                 val effectiveSocksProxy = TlsSupport.resolveSocksProxy(proxy, hostResolver, addressFamily)
                 val socksSocket = Socket(effectiveSocksProxy)
                 try {
-                    socksSocket.connect(InetSocketAddress.createUnresolved(host, port), CONNECT_TIMEOUT_MS)
-                    socksSocket.soTimeout = READ_TIMEOUT_MS
+                    socksSocket.connect(InetSocketAddress.createUnresolved(host, port), connectTimeoutMs)
+                    socksSocket.soTimeout = readTimeoutMs
                     (sslContext.socketFactory.createSocket(socksSocket, host, port, true) as SSLSocket).also { s ->
                         DnsResolutionHelper.applySniHostName(s, host)
-                        s.soTimeout = READ_TIMEOUT_MS
+                        s.soTimeout = readTimeoutMs
                         s.useClientMode = true
                     }
                 } catch (e: Throwable) {
@@ -331,8 +336,8 @@ class HttpsCertRepository(
                 val targetSocketAddr = InetSocketAddress(resolvedAddr, port)
                 (sslContext.socketFactory.createSocket() as SSLSocket).also { s ->
                     DnsResolutionHelper.applySniHostName(s, host)
-                    s.connect(targetSocketAddr, CONNECT_TIMEOUT_MS)
-                    s.soTimeout = READ_TIMEOUT_MS
+                    s.connect(targetSocketAddr, connectTimeoutMs)
+                    s.soTimeout = readTimeoutMs
                     s.useClientMode = true
                 }
             }

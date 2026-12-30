@@ -40,7 +40,7 @@ Interrogez n'importe quel serveur NTP pour vérifier sa joignabilité, mesurer l
 ## Conseils & limites
 
 <Callout type="info">
-Les erreurs — échec DNS, absence d'enregistrement `AAAA` (`No AAAA record found`, journalisé en `ERROR`), aucun IPv6 routable, délai d'attente ou absence de réseau — sont gérées proprement sans plantage.
+Les erreurs — échec DNS, absence d'enregistrement `AAAA` (`No AAAA record found`, journalisé en `ERROR`), aucun IPv6 routable, délai d'attente ou absence de réseau — sont gérées proprement sans plantage. Le délai socket et DNS suit le **Délai d'attente opérationnel** global configuré dans les [Paramètres](/fr/available-features/settings) (`1–60` s).
 </Callout>
 
 ## Sous le capot

@@ -36,7 +36,7 @@ Découvrez les appareils actifs sur votre sous-réseau Wi-Fi ou Ethernet local, 
 ## Conseils & limites
 
 <Callout type="info">
-Selon la version d'Android et les restrictions d'accès ARP du système, la récupération de l'adresse MAC peut être limitée sur les versions récentes.
+Selon la version d'Android et les restrictions d'accès ARP du système, la récupération de l'adresse MAC peut être limitée sur les versions récentes. Chaque sonde ICMP utilise un délai fixe de `1 s` (`ping -c 1 -W 1`) par lots de `20` hôtes afin que les balayages `/24` restent rapides ; la limite globale du scan est ajustée selon le nombre de lots (`((hôtes + 19) / 20) * 3 s + 10 s`, soit `49 s` pour un `/24`, plafonnée à `300 s` et avec comme plancher le **Délai d'attente opérationnel** des [Paramètres](/fr/available-features/settings)), tandis que les requêtes PTR DNS personnalisées appliquent directement le délai configuré. Si la limite globale expire, un bandeau **Analyse expirée (résultats partiels)** s'affiche et les appareils déjà découverts sont conservés.
 </Callout>
 
 ## Sous le capot

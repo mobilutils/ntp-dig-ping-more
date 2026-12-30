@@ -222,4 +222,38 @@ class GoogleTimeSyncRepositoryTest {
         assertTrue(aErr is GoogleTimeSyncResult.Error)
         assertTrue((aErr as GoogleTimeSyncResult.Error).message.contains("No A record"))
     }
+
+    @Test
+    fun `fetchGoogleTime passes explicit timeoutMs for connect and read and keeps 10s_15s defaults`() = runTest {
+        io.mockk.mockkObject(DnsResolutionHelper)
+        try {
+            val capturedConnect = mutableListOf<Int>()
+            val capturedRead = mutableListOf<Int>()
+            io.mockk.coEvery {
+                DnsResolutionHelper.openHttpConnection(
+                    urlStr = any(),
+                    proxy = any(),
+                    addressFamily = any(),
+                    hostResolver = any(),
+                    method = any(),
+                    connectTimeoutMs = capture(capturedConnect),
+                    readTimeoutMs = capture(capturedRead),
+                    configure = any(),
+                )
+            } throws java.net.SocketTimeoutException("timed out")
+
+            val repo = GoogleTimeSyncRepository()
+            val customRes = repo.fetchGoogleTime("http://example.com/time/1/current", DnsAddressFamily.SYSTEM, timeoutMs = 25_000L)
+            assertTrue(customRes is GoogleTimeSyncResult.Timeout)
+            org.junit.Assert.assertEquals(25_000, capturedConnect.last())
+            org.junit.Assert.assertEquals(25_000, capturedRead.last())
+
+            val defaultRes = repo.fetchGoogleTime("http://example.com/time/1/current", DnsAddressFamily.SYSTEM)
+            assertTrue(defaultRes is GoogleTimeSyncResult.Timeout)
+            org.junit.Assert.assertEquals(10_000, capturedConnect.last())
+            org.junit.Assert.assertEquals(15_000, capturedRead.last())
+        } finally {
+            io.mockk.unmockkObject(DnsResolutionHelper)
+        }
+    }
 }

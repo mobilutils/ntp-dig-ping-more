@@ -36,7 +36,7 @@ Discover live hosts on your local Wi-Fi or Ethernet subnet, displaying IP addres
 ## Tips & Limits
 
 <Callout type="info">
-On newer Android versions, ARP MAC visibility may be restricted by OS privacy limits depending on the device and Android release.
+On newer Android versions, ARP MAC visibility may be restricted by OS privacy limits depending on the device and Android release. Individual ICMP probes use a fixed `1 s` timeout (`ping -c 1 -W 1`) in batches of `20` hosts so `/24` sweeps stay fast; the outer scan deadline scales with batch count (`((hosts + 19) / 20) * 3 s + 10 s`, e.g. `49 s` for `/24`, capped at `300 s`, floored by the global **Operation Timeout** in [Settings](/en/available-features/settings)), while custom DNS PTR lookups honor the user-configured timeout directly. If the outer deadline expires, a **Scan timed out (partial results)** banner is shown and devices discovered so far are preserved.
 </Callout>
 
 ## Under the Hood

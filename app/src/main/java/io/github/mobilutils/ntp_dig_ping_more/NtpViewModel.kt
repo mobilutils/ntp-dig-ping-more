@@ -220,7 +220,7 @@ class SimpleNtpViewModel(
                 )?.let { _snackbarEvents.tryEmit(it) }
             }
 
-            val timeoutMs = settingsRepository.timeoutSecondsFlow.first() * 1000L
+            val timeoutMs = SettingsRepository.resolveTimeoutMs(settingsRepository)
             val globalFamily = SettingsRepository.resolveDnsAddressFamily(settingsRepository)
             val targetFamily = if (replayEntry != null) {
                 globalFamily
@@ -232,11 +232,7 @@ class SimpleNtpViewModel(
             val result = try {
                 withTimeout(timeoutMs) {
                     withContext(DnsTimeoutBudget(timeoutMs)) {
-                        when (targetFamily) {
-                            DnsAddressFamily.IPV6_ONLY -> repository.query(host, port, true)
-                            DnsAddressFamily.IPV4_ONLY -> repository.query(host, port, DnsAddressFamily.IPV4_ONLY)
-                            DnsAddressFamily.SYSTEM -> repository.query(host, port)
-                        }
+                        repository.query(host, port, targetFamily, timeoutMs)
                     }
                 }
             } catch (_: TimeoutCancellationException) {

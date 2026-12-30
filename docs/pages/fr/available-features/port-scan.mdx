@@ -36,7 +36,7 @@ Vérifiez quels ports TCP ou UDP sont ouverts sur une adresse IP ou un nom d'hô
 ## Conseils & limites
 
 <Callout type="info">
-Limitez la largeur des plages sur des réseaux lents afin d'éviter d'atteindre le **Délai d'attente opérationnel** global configuré dans Paramètres.
+Limitez la largeur des plages sur des réseaux lents afin d'éviter d'atteindre la limite de durée du scan (calculée selon le nombre de ports jusqu'à `300` s, avec comme plancher le **Délai d'attente opérationnel** des [Paramètres](/fr/available-features/settings)). Si un scan expire, un avertissement **Analyse expirée (résultats partiels)** s'affiche au lieu de « Aucun port ouvert trouvé. », et les ports ouverts déjà découverts restent affichés et copiés.
 </Callout>
 
 ## Sous le capot
