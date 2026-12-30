@@ -604,7 +604,13 @@ class ScreenshotCaptureAndroidTest {
                         )
                         openMoreTool(R.string.nav_bulk_actions)
                     }
-                    waitForText(str(R.string.bulk_btn_write_to_file), timeoutMs = 45_000L)
+                    waitForAnyText(
+                        listOf(
+                            str(R.string.bulk_btn_write_csv),
+                            str(R.string.bulk_btn_write_txt),
+                        ),
+                        timeoutMs = 45_000L,
+                    )
                     waitForText(str(R.string.bulk_btn_run), timeoutMs = 45_000L)
                     capture("6_screencap_bulkactions")
                 }

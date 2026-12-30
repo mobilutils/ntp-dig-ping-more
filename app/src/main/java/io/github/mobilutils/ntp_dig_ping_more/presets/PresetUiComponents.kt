@@ -2,6 +2,7 @@ package io.github.mobilutils.ntp_dig_ping_more.presets
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -1168,7 +1169,6 @@ private fun PresetPickerRow(
     val isChecked = selectionOrderNumber != null
 
     Surface(
-        onClick = onSelect,
         shape = RoundedCornerShape(12.dp),
         color = if (isChecked || (!multiSelectMode && isSelected)) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
@@ -1180,7 +1180,20 @@ private fun PresetPickerRow(
         } else {
             null
         },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .then(
+                if (multiSelectMode) {
+                    Modifier.toggleable(
+                        value = isChecked,
+                        role = Role.Checkbox,
+                        onValueChange = { onSelect() },
+                    )
+                } else {
+                    Modifier.clickable(onClick = onSelect)
+                },
+            ),
     ) {
         Row(
             modifier = Modifier
@@ -1191,7 +1204,7 @@ private fun PresetPickerRow(
             if (multiSelectMode) {
                 Checkbox(
                     checked = isChecked,
-                    onCheckedChange = { onSelect() },
+                    onCheckedChange = null,
                 )
                 if (selectionOrderNumber != null) {
                     Surface(

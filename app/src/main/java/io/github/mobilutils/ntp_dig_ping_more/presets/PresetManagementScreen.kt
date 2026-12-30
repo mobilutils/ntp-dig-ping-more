@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -95,9 +96,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -115,6 +118,7 @@ import io.github.mobilutils.ntp_dig_ping_more.ResolveTargetParseResult
 import io.github.mobilutils.ntp_dig_ping_more.SensitiveHeaderHelper
 import io.github.mobilutils.ntp_dig_ping_more.UiText
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogExporter
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.AccessibleSwitchRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1436,7 +1440,18 @@ private fun ManagedPresetListCard(
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (multiSelectMode) Modifier.clickable(onClick = onToggleSelect) else Modifier),
+            .clip(RoundedCornerShape(12.dp))
+            .then(
+                if (multiSelectMode) {
+                    Modifier.toggleable(
+                        value = isChecked,
+                        role = Role.Checkbox,
+                        onValueChange = { onToggleSelect() },
+                    )
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         Row(
             modifier = Modifier
@@ -1452,7 +1467,7 @@ private fun ManagedPresetListCard(
             if (multiSelectMode) {
                 Checkbox(
                     checked = isChecked,
-                    onCheckedChange = { onToggleSelect() },
+                    onCheckedChange = null,
                 )
                 if (selectionOrderNumber != null) {
                     Surface(
@@ -1957,14 +1972,11 @@ private fun PresetFormDialog(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(stringResource(R.string.preset_mgmt_label_use_https))
-                            Switch(checked = curlHttps, onCheckedChange = { curlHttps = it })
-                        }
+                        AccessibleSwitchRow(
+                            checked = curlHttps,
+                            onCheckedChange = { curlHttps = it },
+                            label = stringResource(R.string.preset_mgmt_label_use_https),
+                        )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -2784,34 +2796,20 @@ private fun ExportPresetsDialog(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 if (isEnvironmentExport || isWorkflowExport) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.env_export_include_referenced_label),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                text = stringResource(
-                                    if (isWorkflowExport) {
-                                        R.string.wf_export_include_referenced_desc
-                                    } else {
-                                        R.string.env_export_include_referenced_desc
-                                    }
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = includeReferencedPresets,
-                            onCheckedChange = onToggleIncludeReferencedPresets,
-                        )
-                    }
+                    AccessibleSwitchRow(
+                        checked = includeReferencedPresets,
+                        onCheckedChange = onToggleIncludeReferencedPresets,
+                        label = stringResource(R.string.env_export_include_referenced_label),
+                        description = stringResource(
+                            if (isWorkflowExport) {
+                                R.string.wf_export_include_referenced_desc
+                            } else {
+                                R.string.env_export_include_referenced_desc
+                            }
+                        ),
+                        labelStyle = MaterialTheme.typography.bodyMedium,
+                        labelFontWeight = FontWeight.Medium,
+                    )
                 }
                 if (exportResult.excludedMdmCount > 0) {
                     Text(
@@ -3398,36 +3396,19 @@ private fun EnvironmentFormDialog(
                 }
 
                 if (!isEdit) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.env_form_activate_on_save),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Switch(
-                            checked = selectAfterCreate,
-                            onCheckedChange = { selectAfterCreate = it },
-                        )
-                    }
+                    AccessibleSwitchRow(
+                        checked = selectAfterCreate,
+                        onCheckedChange = { selectAfterCreate = it },
+                        label = stringResource(R.string.env_form_activate_on_save),
+                        labelStyle = MaterialTheme.typography.bodyMedium,
+                    )
                 } else if (isActiveEnvironment) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.env_form_reapply_on_save),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Switch(
-                            checked = reapplyIfActive,
-                            onCheckedChange = { reapplyIfActive = it },
-                        )
-                    }
+                    AccessibleSwitchRow(
+                        checked = reapplyIfActive,
+                        onCheckedChange = { reapplyIfActive = it },
+                        label = stringResource(R.string.env_form_reapply_on_save),
+                        labelStyle = MaterialTheme.typography.bodyMedium,
+                    )
                 }
             }
         },

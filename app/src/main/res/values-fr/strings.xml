@@ -40,8 +40,6 @@
     <string name="common_placeholder_eg_google">ex. google.com</string>
     <string name="common_placeholder_port_123">123</string>
     <string name="common_placeholder_port_443">443</string>
-    <string name="common_cd_stop">Arrêter</string>
-    <string name="common_cd_navigate">Naviguer</string>
     <string name="common_cd_refresh">Rafraîchir</string>
     <string name="common_cd_success">Succès</string>
     <string name="common_cd_failed">Échec</string>
@@ -90,6 +88,7 @@
     <string name="dig_btn_run">Exécuter DIG</string>
     <string name="dig_btn_resolving">Résolution…</string>
     <string name="dig_status_resolved">Résolu</string>
+    <string name="dig_status_failed">Échec de la recherche</string>
     <string name="dig_status_no_records">Aucun enregistrement</string>
     <string name="dig_status_nxdomain">Non trouvé (NXDOMAIN)</string>
     <string name="dig_status_resolver_error">Erreur de résolveur</string>
@@ -102,7 +101,9 @@
     <!-- Ping screen                                                    -->
     <!-- ══════════════════════════════════════════════════════════════ -->
     <string name="ping_btn_start">Ping</string>
-    <string name="ping_cd_ping">Ping</string>
+    <string name="ping_status_all_success">Tous les paquets reçus</string>
+    <string name="ping_status_partial">Perte partielle de paquets</string>
+    <string name="ping_status_all_failed">Aucune réponse reçue</string>
     <string name="ping_stats_label_packets">Paquets</string>
     <string name="ping_stats_label_latency">Latence (RTT)</string>
     <string name="ping_history_title">Pings récents</string>
@@ -116,7 +117,9 @@
     <string name="traceroute_placeholder_max_hops">30</string>
     <string name="traceroute_error_invalid_max_hops">Le nombre max de sauts doit être compris entre 1 et 255</string>
     <string name="traceroute_btn_start">Traceroute</string>
-    <string name="traceroute_cd_traceroute">Traceroute</string>
+    <string name="traceroute_status_all_success">Destination atteinte</string>
+    <string name="traceroute_status_partial">Certains sauts ont répondu</string>
+    <string name="traceroute_status_all_failed">Aucun saut n\'a répondu</string>
     <string name="traceroute_history_title">Traceroutes récentes</string>
     <!-- Header line and timeout marker injected into the terminal stream -->
     <string name="traceroute_header_line">traceroute vers %1$s, %2$d sauts max</string>
@@ -132,7 +135,6 @@
     <string name="port_scanner_error_out_of_range">Port %1$d hors plage (1–65535)</string>
     <string name="port_scanner_error_reversed_range">Plage invalide %1$d–%2$d (début doit être ≤ fin)</string>
     <string name="port_scanner_btn_scan">Scanner les ports</string>
-    <string name="port_scanner_cd_scan">Scanner</string>
     <string name="port_scanner_label_protocol_tcp">TCP</string>
     <string name="port_scanner_label_protocol_udp">UDP</string>
     <string name="port_scanner_result_open_ports">Ports ouverts trouvés : %1$d</string>
@@ -154,7 +156,6 @@
     <string name="lan_scanner_label_stop_scan">Arrêter le scan</string>
     <string name="lan_scanner_label_quick_scan">Scan rapide</string>
     <string name="lan_scanner_label_full_scan">Scan complet</string>
-    <string name="lan_scanner_cd_cancel_scan">Annuler le scan</string>
     <string name="lan_scanner_label_no_connection">Pas de connexion. Plage IP manuelle fournie.</string>
     <string name="lan_scanner_cd_network_state">État du réseau</string>
     <string name="lan_scanner_cd_refresh_interface">Rafraîchir l\'interface</string>
@@ -204,8 +205,13 @@
     <string name="https_cert_error_no_network">Pas de connexion réseau</string>
     <string name="https_cert_error_hostname_unresolved">Impossible de résoudre le nom d\'hôte \"%1$s\"</string>
     <string name="https_cert_error_timeout">Connexion expirée (%1$s)</string>
-    <string name="https_cert_warning_expired">⚠️ Certificat expiré — %1$s</string>
-    <string name="https_cert_warning_untrusted">⚠️ Chaîne non approuvée — %1$s</string>
+    <string name="https_cert_warning_expired">Certificat expiré — %1$s</string>
+    <string name="https_cert_warning_untrusted">Chaîne non approuvée — %1$s</string>
+    <string name="cert_status_valid">Certificat valide</string>
+    <string name="cert_status_expiring_soon">Certificat bientôt expiré</string>
+    <string name="cert_status_expired">Certificat expiré</string>
+    <string name="cert_status_untrusted">Certificat non fiable</string>
+    <string name="cert_status_error">Échec de la vérification</string>
     <string name="https_cert_section_subject">Sujet</string>
     <string name="https_cert_section_issuer">Émetteur</string>
     <string name="https_cert_section_validity">Période de validité</string>
@@ -323,7 +329,6 @@
     <string name="bulk_config_timeout">délai d\'attente : %1$ds</string>
     <string name="bulk_btn_run">Exécuter toutes les commandes</string>
     <string name="bulk_btn_stop">Arrêter</string>
-    <string name="bulk_cd_run">Exécuter</string>
     <string name="bulk_btn_write_to_file">Écrire dans le fichier</string>
     <string name="bulk_btn_write_csv">Écrire CSV</string>
     <string name="bulk_btn_write_txt">Écrire TXT</string>

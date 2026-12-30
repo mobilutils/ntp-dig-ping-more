@@ -1,6 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
 import io.github.mobilutils.ntp_dig_ping_more.ui.components.ToolHistoryCard
+import io.github.mobilutils.ntp_dig_ping_more.ui.theme.AppTheme
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -189,7 +190,7 @@ fun GoogleTimeSyncScreen() {
                 Spacer(Modifier.width(8.dp))
                 Icon(
                     Icons.Filled.Stop,
-                    contentDescription = stringResource(R.string.common_cd_stop),
+                    contentDescription = null,
                     modifier           = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(4.dp))
@@ -285,8 +286,8 @@ private fun TimeSyncResultCard(
 ) {
     val offsetAbs = abs(result.offsetMillis)
     val offsetColor = when {
-        offsetAbs < 100L -> MaterialTheme.colorScheme.secondary
-        offsetAbs < 500L -> Color(0xFFE65100)           // deep-orange
+        offsetAbs < 100L -> AppTheme.semanticColors.success
+        offsetAbs < 500L -> AppTheme.semanticColors.warning
         else             -> MaterialTheme.colorScheme.error
     }
     val offsetSign  = if (result.offsetMillis >= 0) "+" else ""

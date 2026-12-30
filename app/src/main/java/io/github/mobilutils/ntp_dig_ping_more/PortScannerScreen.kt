@@ -1,5 +1,6 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.AccessibleRadioRow
 import io.github.mobilutils.ntp_dig_ping_more.ui.components.ToolHistoryCard
 
 import androidx.compose.animation.AnimatedVisibility
@@ -134,22 +135,18 @@ fun PortScannerScreen(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { if (!uiState.isRunning) vm.onProtocolChange(PortScannerProtocol.TCP) }) {
-                RadioButton(
-                    selected = uiState.protocol == PortScannerProtocol.TCP,
-                    onClick = { vm.onProtocolChange(PortScannerProtocol.TCP) },
-                    enabled = !uiState.isRunning
-                )
-                Text(stringResource(R.string.port_scanner_label_protocol_tcp))
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { if (!uiState.isRunning) vm.onProtocolChange(PortScannerProtocol.UDP) }) {
-                RadioButton(
-                    selected = uiState.protocol == PortScannerProtocol.UDP,
-                    onClick = { vm.onProtocolChange(PortScannerProtocol.UDP) },
-                    enabled = !uiState.isRunning
-                )
-                Text(stringResource(R.string.port_scanner_label_protocol_udp))
-            }
+            AccessibleRadioRow(
+                selected = uiState.protocol == PortScannerProtocol.TCP,
+                onSelect = { vm.onProtocolChange(PortScannerProtocol.TCP) },
+                label = stringResource(R.string.port_scanner_label_protocol_tcp),
+                enabled = !uiState.isRunning,
+            )
+            AccessibleRadioRow(
+                selected = uiState.protocol == PortScannerProtocol.UDP,
+                onSelect = { vm.onProtocolChange(PortScannerProtocol.UDP) },
+                label = stringResource(R.string.port_scanner_label_protocol_udp),
+                enabled = !uiState.isRunning,
+            )
         }
 
         OutlinedTextField(
@@ -224,7 +221,7 @@ fun PortScannerScreen(
                     Spacer(Modifier.width(8.dp))
                     Icon(
                         imageVector = Icons.Filled.Stop,
-                        contentDescription = stringResource(R.string.common_cd_stop),
+                        contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(4.dp))
@@ -232,7 +229,7 @@ fun PortScannerScreen(
                 } else {
                     Icon(
                         imageVector = Icons.Filled.Search,
-                        contentDescription = stringResource(R.string.port_scanner_cd_scan),
+                        contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(8.dp))
@@ -465,7 +462,11 @@ private fun PortScannerHistorySection(
             val badgeColor = if (entry.openPortsCount > 0)
                 MaterialTheme.colorScheme.primary
             else
-                MaterialTheme.colorScheme.error
+                MaterialTheme.colorScheme.surfaceVariant
+            val badgeTextColor = if (entry.openPortsCount > 0)
+                MaterialTheme.colorScheme.onPrimary
+            else
+                MaterialTheme.colorScheme.onSurfaceVariant
             Surface(
                 color = badgeColor,
                 shape = RoundedCornerShape(12.dp),
@@ -474,7 +475,7 @@ private fun PortScannerHistorySection(
                     text = "${entry.openPortsCount}",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimary,
+                    color = badgeTextColor,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                 )
             }

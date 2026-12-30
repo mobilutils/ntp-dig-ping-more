@@ -373,7 +373,7 @@ private fun ScanControlsBar(
                         color = MaterialTheme.colorScheme.onError,
                     )
                     Spacer(Modifier.width(8.dp))
-                    Icon(Icons.Filled.Stop, contentDescription = stringResource(R.string.lan_scanner_cd_cancel_scan), modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.lan_scanner_label_stop_scan), fontWeight = FontWeight.Medium)
                 }

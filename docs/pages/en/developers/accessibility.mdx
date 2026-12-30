@@ -1,0 +1,66 @@
+---
+title: Accessibility
+description: Compose semantics, icon descriptions, status indicators, and WCAG contrast conventions
+---
+
+# Accessibility
+
+Conventions for TalkBack semantics, icons, status indicators, and color contrast across the Jetpack Compose UI.
+
+## Single Merged Semantics Node per Control
+
+Never place `Modifier.clickable` on a row that wraps a `Switch`, `Checkbox`, or `RadioButton` with its own `onCheckedChange` / `onClick` — that creates two TalkBack focus targets without the proper control role. And never attach `onCheckedChange` only to an inner `Switch` beside inert label text.
+
+Use the shared helpers in `ui/components/AccessibleRows.kt`:
+
+- `AccessibleSwitchRow` — applies `Modifier.toggleable(role = Role.Switch)` on the row and passes `onCheckedChange = null` to `Switch`. Supports `leadingControl = true`, `fillMaxWidth = false` (for inline controls like Curl's `HTTPS` switch), label styling, disabled `0.38f` alpha, and a `48.dp` minimum row height.
+- `AccessibleCheckboxRow` — same contract with `Role.Checkbox` and `leadingControl = true` by default.
+- `AccessibleRadioRow` — applies `Modifier.selectable(role = Role.RadioButton)` on the row and passes `onClick = null` to `RadioButton`.
+
+Keep interactive `trailing` actions (for example, Bulk Actions' help `IconButton`) **outside** the `toggleable` `Row` (the helpers place `trailing` as a sibling in a non-merged outer `Row`).
+
+For rich conditional cards (such as multi-select preset cards), apply `Modifier.toggleable(value = isChecked, role = Role.Checkbox, ...)` directly on the card `Surface` only when `multiSelectMode` is enabled, and pass `Checkbox(onCheckedChange = null)`.
+
+## Decorative Icons
+
+Set `contentDescription = null` on any `Icon` that sits beside visible text inside a labeled `Button`, `NavigationBarItem`, badge, or `ToolCard` (including trailing chevrons). Otherwise TalkBack stutters duplicated announcements such as *"Stop, Stop, Button"* or *"Traceroute, Navigate, Button"*.
+
+Use a localized non-null `contentDescription` only when the icon carries meaning without accompanying text (for example, standalone `IconButton`s or history-row status icons).
+
+## Status Indicators (No Raw Emoji)
+
+Do not render raw emoji glyphs (`✅`, `🤷‍♂️`, `❌`, `🟢`, `🟡`, `🔴`, `⚠️`, `🛡️`) as UI status indicators — TalkBack reads emoji names literally (for example, *"Man shrugging"* or *"Yellow circle"*).
+
+Use Material vector `Icon`s with localized `contentDescription` strings in both `values/strings.xml` and `values-fr/strings.xml`:
+
+| Screen | Icons & announced labels |
+|---|---|
+| Ping | `CheckCircle` (*All packets received*), `Warning` (*Partial packet loss*), `Error` (*No reply received*) |
+| Traceroute | `CheckCircle` (*Destination reached*), `Warning` (*Some hops replied*), `Error` (*No hop replied*) |
+| DIG | `CheckCircle` (*Resolved*, reusing `dig_status_resolved`), `Error` (*Lookup failed*) |
+| HTTPS Cert | `CheckCircle` (*Certificate valid*), `Schedule` (*Certificate expiring soon*), `EventBusy` (*Certificate expired*), `GppBad` (*Certificate untrusted*), `Error` (*Certificate check failed*) |
+
+When a warning banner already displays a `Warning` icon, omit emoji prefixes from the banner message text.
+
+## Color Contrast (WCAG AA ≥ 4.5:1)
+
+Do not hardcode `Color(0xFF…)` values directly inside screens for status or terminal text, and do not rely on `MaterialTheme.colorScheme.secondary` / `tertiary` for green/amber/blue meaning (Android 12+ dynamic wallpaper colors shift them arbitrarily, and the fallback dark palette collapses `primary`, `secondary`, and `onSurfaceVariant` into similar lavender-greys).
+
+Use `AppTheme.semanticColors` (`success`, `warning`, `info`) from `ui/theme/Theme.kt`, plus `MaterialTheme.colorScheme.error`:
+
+- Light: `success` (`#1B5E20`), `warning` (`#8A3B00`), `info` (`#0D47A1`)
+- Dark: `success` (`#A5D6A7`), `warning` (`#FFB74D`), `info` (`#90CAF9`)
+
+All pairs are verified to clear `4.5:1` on `surface`, `secondaryContainer`, and `surfaceVariant` by `SemanticColorsContrastTest`.
+
+For `AnnotatedString` builders (such as `CurlScreen`), always include semantic color values in `remember(...)` keys so theme changes recompute text spans immediately.
+
+## Verification
+
+1. Run unit tests: `./gradlew test` (includes `SemanticColorsContrastTest`).
+2. Run instrumented UI tests:
+   ```bash
+   ./gradlew connectedDebugAndroidTest \
+     -Pandroid.testInstrumentationRunnerArguments.class=io.github.mobilutils.ntp_dig_ping_more.AccessibleControlsUiTest,io.github.mobilutils.ntp_dig_ping_more.DnsFamilyUiTest,io.github.mobilutils.ntp_dig_ping_more.DigRecordTypesUiTest
+   ```
+3. Perform a manual TalkBack pass in both Light and Dark modes, confirming one announcement per control and no raw emoji or stuttered icon descriptions.

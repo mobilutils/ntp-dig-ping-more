@@ -17,6 +17,7 @@ export default {
   'presets': 'Presets Engine',
   'app-logs': 'App Logs',
   'more-menu': '...More',
+  'accessibility': 'Accessibility',
   'managed-configuration-mdm': 'Managed Config (MDM)',
   'tests': 'Tests',
   'local-docs': 'Local Docs',

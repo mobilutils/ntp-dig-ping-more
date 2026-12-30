@@ -525,7 +525,7 @@ Text("${entry.timestamp}   [${entry.protocol}]")
 Text("${entry.host} : ${entry.startPort}-${entry.endPort}")
 ```
 
-History entries show the protocol in brackets next to the timestamp, and the port range as `start-end` (not individual ports). No status emoji — unlike Ping/Traceroute, Port Scanner has no meaningful success/partial/failed distinction.
+History entries show the protocol in brackets next to the timestamp, and the port range as `start-end` (not individual ports). Port Scanner uses a numeric open-port badge (`primary`/`onPrimary` when `openPortsCount > 0`, neutral `surfaceVariant`/`onSurfaceVariant` when `0`) rather than a status icon — unlike Ping/Traceroute, there is no success/partial/failed distinction.
 
 ## Test Coverage
 

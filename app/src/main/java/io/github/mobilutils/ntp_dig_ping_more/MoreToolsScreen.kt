@@ -233,7 +233,7 @@ private fun ToolCard(
             }
             Icon(
                 imageVector = Icons.Filled.ChevronRight,
-                contentDescription = stringResource(R.string.common_cd_navigate),
+                contentDescription = null,
                 tint = if (enabled) {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 } else {

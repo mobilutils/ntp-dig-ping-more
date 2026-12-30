@@ -20,9 +20,9 @@ The feature reports:
 
 - **Live hop output** — each TTL line as it's probed (e.g. `01   192.168.1.1   12 ms`)
 - **Status summary** — derived from the collected hops:
-      - **ALL_SUCCESS** ✅ — destination reached
-      - **PARTIAL** 🤷 — some hops replied but destination not reached / stopped early
-      - **ALL_FAILED** ❌ — no hop replied at all
+      - **ALL_SUCCESS** (`CheckCircle`) — destination reached
+      - **PARTIAL** (`Warning`) — some hops replied but destination not reached / stopped early
+      - **ALL_FAILED** (`Error`) — no hop replied at all
 
 The feature is implemented across **three files** (no separate Repository — the subprocess logic lives directly in the ViewModel):
 
@@ -400,7 +400,7 @@ The Traceroute screen uses the **same layout strategy as Ping**: pinned input ar
 │ └────────────────────────────────────┘   │
 ├─────────────────────────────────────────┤
 │ ┌─ Recent Traceroutes ─────────────┐     │
-│ │ 2026/05/10 14:30:00   google.com   ✅│     │
+│ │ 2026/05/10 14:30:00   google.com  [✓]│     │
 │ └──────────────────────────────────┘     │
 └─────────────────────────────────────────┘
 ```

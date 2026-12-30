@@ -442,24 +442,25 @@ class DnsFamilyUiTest {
         composeRule.onNodeWithText(v6Label).assertIsDisplayed()
         composeRule.onNodeWithText(v4Label).assertIsDisplayed()
 
-        // First two toggleable controls on SettingsScreen are IPv6 then IPv4 checkboxes
-        val toggles = composeRule.onAllNodes(isToggleable())
-        composeRule.onNodeWithText(v4Label).performClick()
+        // Match IPv6/IPv4 checkboxes by label + toggleable semantics (robust to row reordering)
+        val v6Row = composeRule.onNode(hasText(v6Label) and isToggleable())
+        val v4Row = composeRule.onNode(hasText(v4Label) and isToggleable())
+        v4Row.performClick()
         composeRule.waitForIdle()
-        toggles[0].assertIsOff()
-        toggles[1].assertIsOn()
+        v6Row.assertIsOff()
+        v4Row.assertIsOn()
 
         // Enabling IPv6 automatically unchecks IPv4
-        composeRule.onNodeWithText(v6Label).performClick()
+        v6Row.performClick()
         composeRule.waitForIdle()
-        toggles[0].assertIsOn()
-        toggles[1].assertIsOff()
+        v6Row.assertIsOn()
+        v4Row.assertIsOff()
 
         // Unchecking IPv6 leaves both unchecked (System DNS)
-        composeRule.onNodeWithText(v6Label).performClick()
+        v6Row.performClick()
         composeRule.waitForIdle()
-        toggles[0].assertIsOff()
-        toggles[1].assertIsOff()
+        v6Row.assertIsOff()
+        v4Row.assertIsOff()
     }
 
     @Test

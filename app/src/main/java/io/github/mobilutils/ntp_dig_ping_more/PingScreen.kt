@@ -2,6 +2,7 @@ package io.github.mobilutils.ntp_dig_ping_more
 
 import io.github.mobilutils.ntp_dig_ping_more.ui.components.ToolHistoryCard
 import io.github.mobilutils.ntp_dig_ping_more.ui.components.verticalScrollbar
+import io.github.mobilutils.ntp_dig_ping_more.ui.theme.AppTheme
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -29,10 +30,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -308,7 +312,7 @@ fun PingScreen(
                     Spacer(Modifier.width(8.dp))
                     Icon(
                         imageVector = Icons.Filled.Stop,
-                        contentDescription = stringResource(R.string.common_cd_stop),
+                        contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(4.dp))
@@ -316,7 +320,7 @@ fun PingScreen(
                 } else {
                     Icon(
                         imageVector = Icons.Filled.Terminal,
-                        contentDescription = stringResource(R.string.ping_cd_ping),
+                        contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(8.dp))
@@ -495,7 +499,7 @@ fun PingScreen(
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun PingHistorySection(
+internal fun PingHistorySection(
     entries: List<PingHistoryEntry>,
     isEntryMatchedByPreset: (PingHistoryEntry) -> Boolean,
     onEntryClick: (PingHistoryEntry) -> Unit,
@@ -524,13 +528,28 @@ private fun PingHistorySection(
         },
         trailingContent = { entry ->
             HistoryContextBadges(isIpv6 = entry.isIpv6, isForcedIpv4 = entry.forceIpv4)
-            Text(
-                text = when (entry.status) {
-                    PingStatus.ALL_SUCCESS -> "✅"
-                    PingStatus.PARTIAL     -> "\uD83E\uDD37\u200D\u2642\uFE0F"
-                    PingStatus.ALL_FAILED  -> "❌"
-                },
-                style = MaterialTheme.typography.bodyMedium,
+            val (statusIcon, statusTint, statusCd) = when (entry.status) {
+                PingStatus.ALL_SUCCESS -> Triple(
+                    Icons.Filled.CheckCircle,
+                    AppTheme.semanticColors.success,
+                    stringResource(R.string.ping_status_all_success),
+                )
+                PingStatus.PARTIAL -> Triple(
+                    Icons.Filled.Warning,
+                    AppTheme.semanticColors.warning,
+                    stringResource(R.string.ping_status_partial),
+                )
+                PingStatus.ALL_FAILED -> Triple(
+                    Icons.Filled.Error,
+                    MaterialTheme.colorScheme.error,
+                    stringResource(R.string.ping_status_all_failed),
+                )
+            }
+            Icon(
+                imageVector = statusIcon,
+                contentDescription = statusCd,
+                tint = statusTint,
+                modifier = Modifier.size(18.dp),
             )
             HistoryRowPresetStarButton(
                 isSavedAsPreset = isEntryMatchedByPreset(entry),

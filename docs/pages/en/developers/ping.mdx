@@ -13,9 +13,9 @@ The feature reports:
 
 - **Live output** — each line from the `ping` process as it arrives (ICMP echo requests/replies, statistics)
 - **Status summary** — derived from the collected output:
-     - **ALL_SUCCESS** ✅ — every sent packet got a reply (`received == sent > 0`)
-     - **PARTIAL** 🤷 — some packets lost (`0 < received < sent`)
-     - **ALL_FAILED** ❌ — no reply received (`received == 0`)
+     - **ALL_SUCCESS** (`CheckCircle`) — every sent packet got a reply (`received == sent > 0`)
+     - **PARTIAL** (`Warning`) — some packets lost (`0 < received < sent`)
+     - **ALL_FAILED** (`Error`) — no reply received (`received == 0`)
 - **History** — last 5 distinct host pings with status
 
 The feature is implemented across **three files** (no separate Repository — the subprocess logic lives directly in the ViewModel):
@@ -180,11 +180,11 @@ private fun computeStatus(lines: List<String>): PingStatus {
 }
 ```
 
-| Status | Condition | Emoji |
-|---|---|---|
-| `ALL_SUCCESS` | `received >= sent > 0` | ✅ |
-| `PARTIAL` | `0 < received < sent` | 🤷‍♂️ |
-| `ALL_FAILED` | `received == 0` | ❌ |
+| Status | Condition | Icon | Announced label |
+|---|---|---|---|
+| `ALL_SUCCESS` | `received >= sent > 0` | `Icons.Filled.CheckCircle` | All packets received |
+| `PARTIAL` | `0 < received < sent` | `Icons.Filled.Warning` | Partial packet loss |
+| `ALL_FAILED` | `received == 0` | `Icons.Filled.Error` | No reply received |
 
 **How it works:**
 
@@ -314,7 +314,7 @@ The Ping screen has a **different layout strategy** from NTP and DIG. Instead of
 │ └────────────────────────────────────┘  │
 ├─────────────────────────────────────────┤
 │ ┌─ Recent Pings ───────────────────┐    │
-│ │ 2026/05/10 14:30:00   google.com  ✅│    │
+│ │ 2026/05/10 14:30:00   google.com [✓]│    │
 │ └──────────────────────────────────┘    │
 └─────────────────────────────────────────┘
 ```

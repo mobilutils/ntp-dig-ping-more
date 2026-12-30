@@ -11,10 +11,40 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+
+@Immutable
+data class AppSemanticColors(
+    val success: Color,
+    val warning: Color,
+    val info: Color,
+)
+
+val LightSemanticColors = AppSemanticColors(
+    success = SemanticSuccessLight,
+    warning = SemanticWarningLight,
+    info = SemanticInfoLight,
+)
+
+val DarkSemanticColors = AppSemanticColors(
+    success = SemanticSuccessDark,
+    warning = SemanticWarningDark,
+    info = SemanticInfoDark,
+)
+
+val LocalAppSemanticColors = staticCompositionLocalOf { LightSemanticColors }
+
+object AppTheme {
+    val semanticColors: AppSemanticColors
+        @Composable get() = LocalAppSemanticColors.current
+}
 
 private val DarkColorScheme = darkColorScheme(
     primary = Purple80,
@@ -55,11 +85,15 @@ fun NtpDigPingMoreTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content,
-    )
+    val semanticColors = if (darkTheme) DarkSemanticColors else LightSemanticColors
+
+    CompositionLocalProvider(LocalAppSemanticColors provides semanticColors) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content,
+        )
+    }
 }
 
 tailrec fun Context.findActivity(): Activity? = when (this) {

@@ -1,6 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
 import io.github.mobilutils.ntp_dig_ping_more.ui.components.ToolHistoryCard
+import io.github.mobilutils.ntp_dig_ping_more.ui.theme.AppTheme
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -303,7 +304,7 @@ fun DigScreen(
                     Spacer(Modifier.width(8.dp))
                     Icon(
                         imageVector = Icons.Filled.Stop,
-                        contentDescription = stringResource(R.string.common_cd_stop),
+                        contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(4.dp))
@@ -384,7 +385,7 @@ fun DigScreen(
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun DigHistorySection(
+internal fun DigHistorySection(
     entries: List<DigHistoryEntry>,
     isEntryMatchedByPreset: (DigHistoryEntry) -> Boolean,
     onEntryClick: (DigHistoryEntry) -> Unit,
@@ -435,12 +436,23 @@ private fun DigHistorySection(
             }
         },
         trailingContent = { entry ->
-            Text(
-                text = when (entry.status) {
-                    DigStatus.SUCCESS -> "✅"
-                    DigStatus.FAILED  -> "❌"
-                },
-                style = MaterialTheme.typography.bodyMedium,
+            val (statusIcon, statusTint, statusCd) = when (entry.status) {
+                DigStatus.SUCCESS -> Triple(
+                    Icons.Filled.CheckCircle,
+                    AppTheme.semanticColors.success,
+                    stringResource(R.string.dig_status_resolved),
+                )
+                DigStatus.FAILED -> Triple(
+                    Icons.Filled.Error,
+                    MaterialTheme.colorScheme.error,
+                    stringResource(R.string.dig_status_failed),
+                )
+            }
+            Icon(
+                imageVector = statusIcon,
+                contentDescription = statusCd,
+                tint = statusTint,
+                modifier = Modifier.size(18.dp),
             )
             HistoryRowPresetStarButton(
                 isSavedAsPreset = isEntryMatchedByPreset(entry),
