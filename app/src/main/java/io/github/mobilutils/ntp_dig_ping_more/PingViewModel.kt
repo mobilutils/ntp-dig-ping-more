@@ -337,10 +337,12 @@ class PingViewModel(
                         listOf(timeoutMs / 1000),
                     ),
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {
-                // Interrupted or cancelled – treat as stopped
+                // Interrupted or I/O error – treat as stopped
             } finally {
-                pingProcess?.destroy()
+                pingProcess?.destroyForcibly()
                 pingProcess = null
 
                 val wasRunning = _uiState.value.isRunning
@@ -363,7 +365,7 @@ class PingViewModel(
 
     /** Stops the currently running ping and saves a history entry. */
     fun stopPing() {
-        pingProcess?.destroy()
+        pingProcess?.destroyForcibly()
         pingJob?.cancel()
         pingProcess = null
 

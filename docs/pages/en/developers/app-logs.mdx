@@ -68,7 +68,7 @@ When exporting via **Share** (`FileProvider` URI at `cacheDir/exports/ntp-dig-pi
 
 1. **Scope Choice:** If filters (search text, non-`ALL` severity, or category chips) are active, `AppLogsScreen` prompts the user to export either **Filtered** or **All** entries.
 2. **Diagnostic Header (`DiagnosticMetadata`):** Includes non-PII context only — app version & versionCode, Android release & SDK level, device model, active network transport, IPv6 DNS resolution flag, Proxy enabled flag, MDM managed state, and export timestamp. Sensitive identifiers (`IMEI`, `serial`, `ICCID`) are never collected.
-3. **Optional Same-PID Logcat Tail:** When `export_include_logcat` is enabled, `collectProcessLogcatLines()` executes `logcat -d -v threadtime --pid=<pid> -t 500` with a 2-second timeout, excluding `ntp_dig/` lines already present in the structured app log section to prevent duplication.
+3. **Optional Same-PID Logcat Tail:** When `export_include_logcat` is enabled, `collectProcessLogcatLines()` executes `logcat -d -v threadtime --pid=<pid> -t 500` with a 2-second timeout via `runLogcatProcess()` (using `Collections.synchronizedList` + a `synchronized` snapshot and `destroyForcibly()` teardown to avoid concurrent reader/caller races), excluding `ntp_dig/` lines already present in the structured app log section to prevent duplication.
 
 ---
 

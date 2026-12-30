@@ -113,4 +113,20 @@ class LogExporterTest {
         )
         assertTrue(disabledText.contains("Custom DNS Active: false"))
     }
+
+    @Test
+    fun `runLogcatProcess collects multi-line output and handles slow draining streams without data race`() {
+        val burstLines = LogExporter.runLogcatProcess(
+            listOf("sh", "-c", "i=1; while [ \$i -le 100 ]; do echo \"line_\$i\"; i=\$((i+1)); done"),
+        )
+        assertEquals(100, burstLines.size)
+        assertEquals("line_1", burstLines.first())
+        assertEquals("line_100", burstLines.last())
+
+        // Timeout case (exceeds LOGCAT_TIMEOUT_MS = 2000ms) while streaming lines continuously
+        val timedOutLines = LogExporter.runLogcatProcess(
+            listOf("sh", "-c", "echo first_line; exec sleep 10"),
+        )
+        assertTrue(timedOutLines.contains("first_line"))
+    }
 }

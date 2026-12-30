@@ -1,6 +1,8 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
-import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 
 /**
  * Shared single-hop TTL-based traceroute probing and ICMP output parsing used by
@@ -58,26 +60,28 @@ class TracerouteRepository {
      * (or `ping6` with fallback to `ping -6` for IPv6 targets).
      * Elapsed time is measured per hop.
      */
-    internal fun probeHop(host: String, ttl: Int, isIpv6: Boolean = false): HopResult {
+    internal suspend fun probeHop(
+        host: String,
+        ttl: Int,
+        isIpv6: Boolean = false,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ): HopResult {
         val safeHost = HostValidator.requireValidTargetHost(host)
         probeHopOverride?.let { return it(safeHost, ttl) }
         val paddedTtl = ttl.toString().padStart(2)
         return try {
             val t0 = System.currentTimeMillis()
             val args = buildHopArgs(safeHost, ttl, isIpv6)
-            val proc = if (isIpv6) {
-                try {
-                    ProcessBuilder(args).redirectErrorStream(true).start()
-                } catch (_: IOException) {
-                    ProcessBuilder(buildIpv6FallbackArgs(safeHost, ttl)).redirectErrorStream(true).start()
-                }
-            } else {
-                ProcessBuilder(args).redirectErrorStream(true).start()
-            }
-            val combined = proc.inputStream.bufferedReader().readText()
-            proc.waitFor()
+            val fallbackArgs = if (isIpv6) buildIpv6FallbackArgs(safeHost, ttl) else null
+            val result = SubprocessRunner.runCollectingText(
+                args = args,
+                fallbackArgs = fallbackArgs,
+                ioDispatcher = ioDispatcher,
+            )
             val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
-            parseHopOutput(ttl, combined, elapsed)
+            parseHopOutput(ttl, result.output, elapsed)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             HopResult("$paddedTtl  * * *", isReachable = false, isDestination = false, hopIp = null)
         }

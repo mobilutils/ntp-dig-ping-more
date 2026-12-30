@@ -26,7 +26,7 @@ The feature is implemented across **four files** (the only screen with a Reposit
 
 | File | Role |
 |---|---|
-| `LanScannerRepository.kt` | Network I/O — `ConnectivityManager`, `Runtime.exec("ping")`, `/proc/net/arp`, reverse DNS, IP conversion utilities |
+| `LanScannerRepository.kt` | Network I/O — `ConnectivityManager`, cancellable `SubprocessRunner` (`ProcessBuilder("ping", ...)`), per-batch `/proc/net/arp` parsing (`readArpTable()`), reverse DNS, IP conversion utilities |
 | `LanScannerViewModel.kt` | State management — `StateFlow<LanScannerUiState>`, concurrent ping scanning, quick vs full scan modes |
 | `LanScannerHistoryStore.kt` | Persistence — **JSON-based** DataStore (unique among all features) |
 | `LanScannerScreen.kt` | UI — Jetpack Compose screen with subnet info card, scan controls, device list, history |
@@ -103,67 +103,36 @@ fun getLocalSubnetInfo(): SubnetInfo? {
        )
       ```
 
-### Ping via ICMP subprocess
+### Ping via cancellable ICMP subprocess (`SubprocessRunner`)
 
 ```kotlin
 suspend fun ping(ip: String): Int? = withContext(Dispatchers.IO) {
+    val safeIp = HostValidator.validateTargetHost(ip).getOrElse { return@withContext null }
     try {
-        val process = Runtime.getRuntime().exec(arrayOf("ping", "-c", "1", "-W", "1", ip))
-        val reader = BufferedReader(InputStreamReader(process.inputStream))
         var timeMs: Int? = null
-        var line: String?
-        while (reader.readLine().also { line = it } != null) {
-            if (line?.contains("time=") == true) {
-                  // Extract e.g. "time=2.45 ms"
-                val timeStr = line?.substringAfter("time=")?.substringBefore(" ms")
-                timeMs = timeStr?.toFloatOrNull()?.toInt()
-                 }
-             }
-        process.waitFor()
-        if (process.exitValue() == 0) {
-            timeMs ?: 1 // At least 1ms if successful but couldn't parse time
-             } else {
-            null
-             }
-         } catch (e: Exception) {
+        val exitCode = SubprocessRunner.runStreaming(
+            args = listOf("ping", "-c", "1", "-W", "1", "--", safeIp),
+            ioDispatcher = Dispatchers.IO,
+        ) { line ->
+            if (line.contains("time=")) {
+                val timeStr = line.substringAfter("time=").substringBefore(" ms")
+                timeMs = timeStr.toFloatOrNull()?.toInt()
+            }
+        }
+        if (exitCode == 0) timeMs ?: 1 else null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
         null
-     }
+    }
 }
 ```
 
-- `-c 1` — send exactly 1 ICMP echo request
-- `-W 1` — wait 1 second for a reply per packet
-- Parses `time=2.45 ms` from the output to extract latency in milliseconds
-- Returns `null` if the ping fails (non-zero exit code or exception)
-- Returns at least `1` ms even if the time couldn't be parsed (as long as the exit code was 0)
+- Uses `SubprocessRunner` (`ProcessBuilder` with `redirectErrorStream(true)`) and registers a coroutine completion hook so cancelling a scan immediately runs `process.destroyForcibly()` and rethrows `CancellationException`.
 
-**Note:** This uses `Runtime.exec("ping")` — the same subprocess approach as Ping and Traceroute screens. This is different from Port Scanner, which uses direct TCP/UDP socket I/O.
+### MAC address from ARP table (once per batch)
 
-### MAC address from ARP table
-
-```kotlin
-suspend fun getMacFromArpTable(ip: String): String? = withContext(Dispatchers.IO) {
-    var mac: String? = null
-    try {
-        val reader = BufferedReader(java.io.FileReader("/proc/net/arp"))
-        var line: String?
-        while (reader.readLine().also { line = it } != null) {
-            val tokens = line!!.split(Regex("\\s+"))
-            if (tokens.size >= 4 && ip == tokens[0]) {
-                val macAddress = tokens[3]
-                if (macAddress.matches(Regex("..:..:..:..:..:..")) && macAddress != "00:00:00:00:00:00") {
-                    mac = macAddress
-                    break
-                     }
-                  }
-              }
-        reader.close()
-         } catch (e: Exception) {
-          // Ignore /proc/net/arp read failures
-         }
-    mac
-}
-```
+`LanScannerRepository.readArpTable()` parses `/proc/net/arp` once into a `Map<String, String>` (`IP -> MAC`) via `parseArpTableLines()`, and `scanIps()` lazily caches that map once per batch of 20 IPs (skipping `/proc/net/arp` entirely for batches with zero responding hosts), while `getMacFromArpTable(ip)` delegates to `readArpTable()[ip]`.
 
 - Reads `/proc/net/arp` — the kernel ARP cache exposed as a file
 - Each line has format: `IP address       HW type     HW address    Type    Interface`
@@ -450,7 +419,7 @@ fun startScan(isFullScan: Boolean) {
 
 5. **Unique device insertion** — `currentList.none { it.ip == ip }` prevents duplicate entries if the same IP is scanned twice (can happen in quick scan if the sample points overlap after filtering).
 
-6. **IP-based sorting** — devices are sorted by the last octet (`parts[3].toIntOrNull()`) after each insertion. This is a simple O(n) sort that works well for the small device lists typical of LAN scanning.
+6. **Full 32-bit IPv4 numeric sorting** — discovered devices are sorted numerically across all four octets via `repository.ipToLong(d.ip)` so `/16`–`/24` ranges always appear in strict ascending IPv4 order.
 
 7. **`isActive` check** — `if (!isActive) break` inside the chunk loop checks coroutine cancellation on each chunk boundary.
 

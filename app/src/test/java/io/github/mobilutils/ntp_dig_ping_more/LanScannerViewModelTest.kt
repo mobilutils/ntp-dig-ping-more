@@ -562,7 +562,7 @@ class LanScannerViewModelTest {
 
         coEvery { repository.ping("192.168.1.1") } returns 5
         coEvery { repository.ping("192.168.1.2") } returns null
-        coEvery { repository.getMacFromArpTable(any()) } returns "AA:BB:CC:DD:EE:FF"
+        coEvery { repository.readArpTable() } returns mapOf("192.168.1.1" to "AA:BB:CC:DD:EE:FF")
         coEvery { repository.resolveHostname(any()) } returns "device.local"
 
         viewModel.startScan(isFullScan = true)
@@ -616,7 +616,7 @@ class LanScannerViewModelTest {
             5
         }
         coEvery { repository.ping(neq("192.168.1.1")) } returns null
-        coEvery { repository.getMacFromArpTable(any()) } returns null
+        coEvery { repository.readArpTable() } returns emptyMap()
         coEvery { repository.resolveHostname("192.168.1.1", customDns, 30_000L) } returns "router.local"
 
         val viewModel = LanScannerViewModel(repository, historyStore, testDispatcher, settingsRepo, mockContext())
@@ -667,7 +667,7 @@ class LanScannerViewModelTest {
             kotlinx.coroutines.delay(60_000L)
             null
         }
-        coEvery { repository.getMacFromArpTable(any()) } returns null
+        coEvery { repository.readArpTable() } returns emptyMap()
         coEvery { repository.resolveHostname(any()) } returns null
 
         val viewModel = LanScannerViewModel(repository, historyStore, testDispatcher, settingsRepo, mockContext())
@@ -686,5 +686,52 @@ class LanScannerViewModelTest {
         assertEquals(1, state.activeDevices.size)
         assertEquals("192.168.1.1", state.activeDevices.single().ip)
         coVerify { historyStore.save(any()) }
+    }
+
+    @Test
+    fun `startScan sorts discovered devices numerically by full IPv4 address across octets`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val repository = mockk<LanScannerRepository>(relaxed = true)
+        val historyStore = mockk<LanScannerHistoryStore>(relaxed = true)
+        every { repository.getLocalSubnetInfo() } returns sampleSubnetInfo
+        coEvery { historyStore.historyFlow } returns flowOf(emptyList())
+        coEvery { historyStore.save(any()) } coAnswers { }
+        every { repository.ipToLong(any()) } answers {
+            val parts = firstArg<String>().split(".")
+            (parts[0].toLong() shl 24) or (parts[1].toLong() shl 16) or (parts[2].toLong() shl 8) or parts[3].toLong()
+        }
+        every { repository.longToIp(any()) } answers {
+            val ipLong = firstArg<Long>()
+            "${(ipLong shr 24) and 0xff}.${(ipLong shr 16) and 0xff}.${(ipLong shr 8) and 0xff}.${ipLong and 0xff}"
+        }
+        coEvery { repository.readArpTable() } returns emptyMap()
+        coEvery { repository.resolveHostname(any()) } returns null
+
+        // Make higher IPs finish pinging BEFORE lower IPs across a /23 boundary (192.168.0.250 vs 192.168.1.2 vs 192.168.1.10)
+        coEvery { repository.ping("192.168.1.10") } returns 1
+        coEvery { repository.ping("192.168.1.2") } coAnswers {
+            kotlinx.coroutines.delay(50L)
+            2
+        }
+        coEvery { repository.ping("192.168.0.250") } coAnswers {
+            kotlinx.coroutines.delay(100L)
+            3
+        }
+        coEvery {
+            repository.ping(match { it !in setOf("192.168.0.250", "192.168.1.2", "192.168.1.10") })
+        } returns null
+
+        val viewModel = LanScannerViewModel(repository, historyStore, testDispatcher, fakeSettingsRepository(), mockContext())
+        viewModel.onStartIpChange("192.168.0.248")
+        viewModel.onEndIpChange("192.168.1.12")
+        viewModel.startScan(isFullScan = true)
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf("192.168.0.250", "192.168.1.2", "192.168.1.10"),
+            viewModel.uiState.value.activeDevices.map { it.ip },
+        )
     }
 }

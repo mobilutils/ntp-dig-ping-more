@@ -421,6 +421,7 @@ class HttpsCertRepository(
             HttpsCertResult.HostnameUnresolved(host, isProxyfied = usedProxy, noAaaaRecord = false, proxyTarget = usedProxyTarget)
 
         } catch (e: java.net.ConnectException) {
+            ensureActive()
             val msg = e.message.orEmpty()
             if (msg.contains("ENETUNREACH", ignoreCase = true) ||
                 msg.contains(ERROR_NETWORK_UNREACHABLE, ignoreCase = true)
@@ -433,6 +434,7 @@ class HttpsCertRepository(
             }
 
         } catch (e: java.io.IOException) {
+            ensureActive()
             val msg = e.message.orEmpty()
             if (msg.contains("ENETUNREACH", ignoreCase = true) ||
                 msg.contains(ERROR_NETWORK_UNREACHABLE, ignoreCase = true)

@@ -113,14 +113,16 @@ class PortScannerRepository {
                 }
                 try {
                     socket.connect(InetSocketAddress(address, port), timeoutMs.coerceAtLeast(1))
-                    continuation.resume(PortProbeResult.Open)
+                    if (continuation.isActive) continuation.resume(PortProbeResult.Open)
                 } catch (_: SocketTimeoutException) {
-                    continuation.resume(PortProbeResult.Closed)
+                    if (continuation.isActive) continuation.resume(PortProbeResult.Closed)
                 } catch (e: Exception) {
-                    if (isUnreachableMessage(e.message)) {
-                        continuation.resume(PortProbeResult.NetworkUnreachable(e.message ?: "Network is unreachable"))
-                    } else {
-                        continuation.resume(PortProbeResult.Closed)
+                    if (continuation.isActive) {
+                        if (isUnreachableMessage(e.message)) {
+                            continuation.resume(PortProbeResult.NetworkUnreachable(e.message ?: "Network is unreachable"))
+                        } else {
+                            continuation.resume(PortProbeResult.Closed)
+                        }
                     }
                 }
             }
@@ -153,14 +155,16 @@ class PortScannerRepository {
                     val receiveData = ByteArray(1024)
                     val receivePacket = DatagramPacket(receiveData, receiveData.size)
                     ds.receive(receivePacket)
-                    continuation.resume(PortProbeResult.Open)
+                    if (continuation.isActive) continuation.resume(PortProbeResult.Open)
                 } catch (_: SocketTimeoutException) {
-                    continuation.resume(PortProbeResult.Closed)
+                    if (continuation.isActive) continuation.resume(PortProbeResult.Closed)
                 } catch (e: Exception) {
-                    if (isUnreachableMessage(e.message)) {
-                        continuation.resume(PortProbeResult.NetworkUnreachable(e.message ?: "Network is unreachable"))
-                    } else {
-                        continuation.resume(PortProbeResult.Closed)
+                    if (continuation.isActive) {
+                        if (isUnreachableMessage(e.message)) {
+                            continuation.resume(PortProbeResult.NetworkUnreachable(e.message ?: "Network is unreachable"))
+                        } else {
+                            continuation.resume(PortProbeResult.Closed)
+                        }
                     }
                 }
             }

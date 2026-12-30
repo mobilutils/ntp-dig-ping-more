@@ -1,5 +1,14 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.logging.LogLevel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -27,7 +36,7 @@ class TracerouteRepositoryTest {
     }
 
     @Test
-    fun `probeHop rejects leading hyphen host`() {
+    fun `probeHop rejects leading hyphen host`() = runTest {
         val rejected = runCatching { repo.probeHop("-n", ttl = 1) }.exceptionOrNull()
         assertTrue(rejected is HostValidationException)
     }
@@ -65,12 +74,43 @@ class TracerouteRepositoryTest {
     }
 
     @Test
-    fun `probeHopOverride intercepts probing`() {
+    fun `probeHopOverride intercepts probing`() = runTest {
         repo.probeHopOverride = { host, ttl ->
             TracerouteRepository.HopResult("$ttl  $host  5 ms", isReachable = true, isDestination = true, hopIp = host)
         }
         val result = repo.probeHop("1.1.1.1", ttl = 2)
         assertEquals("2  1.1.1.1  5 ms", result.displayLine)
         assertTrue(result.isDestination)
+    }
+
+    @Test
+    fun `probeHop rethrows CancellationException without logging ERROR`() = runBlocking {
+        AppLogger.resetInstance()
+        val tempLog = java.io.File.createTempFile("traceroute-cancel-test", ".log").apply { deleteOnExit() }
+        val logger = AppLogger.getInstance(tempLog)
+        val entered = CompletableDeferred<Unit>()
+        var rethrewCancellation = false
+
+        val job = launch(Dispatchers.IO) {
+            val testRepo = TracerouteRepository()
+            try {
+                // Unroutable TEST-NET-1 address blocks up to -W 2 unless killed immediately on cancel
+                entered.complete(Unit)
+                testRepo.probeHop("192.0.2.1", ttl = 1, isIpv6 = false, ioDispatcher = Dispatchers.IO)
+            } catch (e: CancellationException) {
+                rethrewCancellation = true
+                throw e
+            }
+        }
+
+        withTimeout(2_000L) { entered.await() }
+        kotlinx.coroutines.delay(50L)
+        job.cancel()
+        withTimeout(2_000L) { job.join() }
+
+        assertTrue("probeHop must propagate CancellationException", rethrewCancellation)
+        val errorLogs = logger.entriesFlow.value.filter { it.level == LogLevel.ERROR }
+        assertTrue("Cancellation must not log ERROR entries, got: $errorLogs", errorLogs.isEmpty())
+        AppLogger.resetInstance()
     }
 }

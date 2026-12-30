@@ -2,13 +2,6 @@ package io.github.mobilutils.ntp_dig_ping_more
 
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
-import java.io.BufferedReader
-import java.io.IOException
-import java.io.InputStreamReader
 
 internal data class PingOutputMetrics(
     val resolvedIp: String?,
@@ -61,33 +54,14 @@ class PingRepository {
             count = count,
             perPacketTimeoutSec = perPacketTimeoutSec,
         )
-        var process: Process? = null
-        try {
-            process = withContext(ioDispatcher) {
-                if (isIpv6Target) {
-                    try {
-                        ProcessBuilder(args).redirectErrorStream(true).start()
-                    } catch (_: IOException) {
-                        ProcessBuilder(buildIpv6FallbackArgs(args)).redirectErrorStream(true).start()
-                    }
-                } else {
-                    ProcessBuilder(args).redirectErrorStream(true).start()
-                }
-            }
-            onProcessStarted?.invoke(process)
-            val activeProcess = process
-            val reader = BufferedReader(InputStreamReader(activeProcess.inputStream))
-            return withContext(ioDispatcher) {
-                var line: String? = null
-                while (isActive && reader.readLine().also { line = it } != null) {
-                    onLine(line!!)
-                }
-                currentCoroutineContext().ensureActive()
-                activeProcess.waitFor()
-            }
-        } finally {
-            process?.destroy()
-        }
+        val fallbackArgs = if (isIpv6Target) buildIpv6FallbackArgs(args) else null
+        return SubprocessRunner.runStreaming(
+            args = args,
+            fallbackArgs = fallbackArgs,
+            ioDispatcher = ioDispatcher,
+            onProcessStarted = onProcessStarted,
+            onLine = onLine,
+        )
     }
 
     /**

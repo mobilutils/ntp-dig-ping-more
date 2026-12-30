@@ -254,4 +254,29 @@ class SystemInfoRepositoryTest {
         assertFalse(SystemInfoRepository.isNotExposedByOsValue("", ""))
         assertFalse(SystemInfoRepository.isNotExposedByOsValue("10m 5s", frLabel))
     }
+
+    @Test
+    fun `resolveImeisForSubscriptions uses subInfo simSlotIndex instead of list index and skips negative slots`() {
+        val telephonyManager = mockk<TelephonyManager>(relaxed = true) {
+            every { getImei(0) } returns "IMEI_SLOT_0_WRONG"
+            every { getImei(1) } returns "356789012345678"
+        }
+        val activeEsimOnSlot1 = mockk<android.telephony.SubscriptionInfo>(relaxed = true) {
+            every { simSlotIndex } returns 1
+        }
+        val unassignedSubscription = mockk<android.telephony.SubscriptionInfo>(relaxed = true) {
+            every { simSlotIndex } returns -1
+        }
+
+        val imeis = SystemInfoRepository.resolveImeisForSubscriptions(
+            subscriptionInfoList = listOf(activeEsimOnSlot1, unassignedSubscription),
+            sdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+            telephonyManager = telephonyManager,
+        )
+
+        assertEquals(listOf("356789012345678"), imeis)
+        verify(exactly = 1) { telephonyManager.getImei(1) }
+        verify(exactly = 0) { telephonyManager.getImei(0) }
+        verify(exactly = 0) { telephonyManager.getImei(-1) }
+    }
 }

@@ -137,6 +137,27 @@ class LanScannerRepositoryTest {
         assertEquals(16777216L, repository.ipToLong("1.0.0.0"))
     }
 
+    @Test
+    fun `parseArpTableLines parses valid entries skips header zero MAC and malformed rows`() {
+        val arpSample = sequenceOf(
+            "IP address       HW type     Flags       HW address            Mask     Device",
+            "192.168.1.1      0x1         0x2         aa:bb:cc:dd:ee:01     *        wlan0",
+            "192.168.1.50     0x1         0x0         00:00:00:00:00:00     *        wlan0",
+            "192.168.1.99     0x1         0x2         invalid_mac           *        wlan0",
+            "malformed_short_line",
+            "192.168.0.200    0x1         0x2         11:22:33:44:55:66     *        wlan0",
+        )
+
+        val parsed = LanScannerRepository.parseArpTableLines(arpSample)
+        assertEquals(
+            mapOf(
+                "192.168.1.1" to "aa:bb:cc:dd:ee:01",
+                "192.168.0.200" to "11:22:33:44:55:66",
+            ),
+            parsed,
+        )
+    }
+
     // ─────────────────────────────────────────────────────────────────────
     // Helper stub to access pure functions without Android dependencies
     // ─────────────────────────────────────────────────────────────────────

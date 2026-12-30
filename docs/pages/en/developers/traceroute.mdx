@@ -228,7 +228,7 @@ private fun probeHop(host: String, ttl: Int): HopResult {
 
 ### Key implementation details
 
-1. **Subprocess command** — `Runtime.getRuntime().exec(arrayOf("ping", "-c", "1", "-t", ttl.toString(), "-W", "2", host))`:
+1. **Subprocess command (`TracerouteRepository` + `SubprocessRunner`)** — `TracerouteRepository.probeHop()` is a `suspend` function backed by `SubprocessRunner.runCollectingText()` (`ProcessBuilder` with `redirectErrorStream(true)` merging stdout and stderr, `ping -c 1 -t <ttl> -W 2 -- <host>`, and `ping6` → `ping -6` fallback), forcibly destroying any in-flight `ping` process and rethrowing `CancellationException` when cancelled:
        - `-c 1` — send exactly 1 packet
        - `-t <ttl>` — set the TTL to the current hop number
        - `-W 2` — wait 2 seconds for a reply per packet

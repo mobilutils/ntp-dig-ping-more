@@ -205,4 +205,27 @@ class DigRepositoryTest {
         assertTrue((defaultRes as DigResult.DnsServerError).detail.contains("5s"))
         io.mockk.verify { failingResolver.setTimeout(java.time.Duration.ofMillis(5_000L)) }
     }
+
+    @Test
+    fun `resolve rethrows CancellationException without logging ERROR`() = runTest {
+        io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger.resetInstance()
+        val tempLog = java.io.File.createTempFile("dig-cancel-test", ".log").apply { deleteOnExit() }
+        val logger = io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger.getInstance(tempLog)
+
+        val cancellingResolver = io.mockk.mockk<org.xbill.DNS.Resolver>(relaxed = true) {
+            io.mockk.every { send(any()) } throws kotlinx.coroutines.CancellationException("cancelled")
+        }
+        val repo = DigRepository(resolverFactory = { cancellingResolver })
+
+        val thrown = runCatching {
+            repo.resolve("1.1.1.1", "example.com")
+        }.exceptionOrNull()
+
+        assertTrue("Expected CancellationException, got $thrown", thrown is kotlinx.coroutines.CancellationException)
+        val errorLogs = logger.entriesFlow.value.filter {
+            it.level == io.github.mobilutils.ntp_dig_ping_more.logging.LogLevel.ERROR
+        }
+        assertTrue("Cancellation must not log ERROR, got $errorLogs", errorLogs.isEmpty())
+        io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger.resetInstance()
+    }
 }

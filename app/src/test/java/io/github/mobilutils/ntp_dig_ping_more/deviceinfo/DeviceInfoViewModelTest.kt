@@ -1,12 +1,20 @@
 package io.github.mobilutils.ntp_dig_ping_more.deviceinfo
 
-import io.mockk.coEvery
+import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -21,8 +29,6 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class DeviceInfoViewModelTest {
 
-    private val testDispatcher = UnconfinedTestDispatcher()
-    private lateinit var viewModel: DeviceInfoViewModel
     private lateinit var repository: SystemInfoRepository
 
     private val sampleDeviceInfo = DeviceInfo(
@@ -61,39 +67,68 @@ class DeviceInfoViewModelTest {
 
     @Before
     fun setup() {
-        Dispatchers.setMain(testDispatcher)
         repository = mockk()
-
         every { repository.getDeviceInfo() } returns sampleDeviceInfo
         every { repository.getCurrentDeviceTime() } returns "2024-01-15 10:30:00"
         every { repository.getTimeSinceReboot() } returns "2h 15m 30s"
         every { repository.getBatteryLevel() } returns 85
         every { repository.isCharging() } returns false
-
-        viewModel = DeviceInfoViewModel(repository)
-        // Cancel infinite periodic update coroutine to prevent test hangs
-        viewModel.stopPeriodicUpdates()
     }
 
     @After
     fun tearDown() {
         Dispatchers.resetMain()
-        viewModel.stopPeriodicUpdates()
+    }
+
+    private fun TestScope.createSubscribedViewModel(): Pair<DeviceInfoViewModel, kotlinx.coroutines.Job> {
+        val mainDispatcher = StandardTestDispatcher(testScheduler)
+        val ioDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(mainDispatcher)
+        val vm = DeviceInfoViewModel(repository = repository, ioDispatcher = ioDispatcher)
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect()
+        }
+        return vm to collector
     }
 
     @Test
-    fun `initial state is Loading`() = runTest {
-        val state = viewModel.uiState.value
-        assertTrue(state is DeviceInfoState.Loading)
+    fun `initial state is Loading before IO dispatcher executes`() = runTest {
+        val mainDispatcher = StandardTestDispatcher(testScheduler)
+        val ioDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(mainDispatcher)
+
+        val vm = DeviceInfoViewModel(repository = repository, ioDispatcher = ioDispatcher)
+        assertTrue(vm.uiState.value is DeviceInfoState.Loading)
+    }
+
+    @Test
+    fun `loadDeviceInfo executes on ioDispatcher without artificial 300ms delay`() = runTest {
+        val mainDispatcher = UnconfinedTestDispatcher(testScheduler)
+        val ioDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(mainDispatcher)
+
+        val vm = DeviceInfoViewModel(repository = repository, ioDispatcher = ioDispatcher)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect()
+        }
+
+        // Main ran immediately, but ioDispatcher hasn't run yet -> getDeviceInfo() must NOT have run on Main!
+        verify(exactly = 0) { repository.getDeviceInfo() }
+        assertTrue(vm.uiState.value is DeviceInfoState.Loading)
+
+        // Running current tasks at t = 0ms (without advancing 300ms!) completes getDeviceInfo() on ioDispatcher
+        runCurrent()
+        assertEquals(0L, testScheduler.currentTime)
+        verify(exactly = 1) { repository.getDeviceInfo() }
+        assertTrue(vm.uiState.value is DeviceInfoState.Success)
     }
 
     @Test
     fun `loadDeviceInfo transitions to Success state`() = runTest {
-        every { repository.getDeviceInfo() } returns sampleDeviceInfo
+        val (viewModel, _) = createSubscribedViewModel()
 
-        // Trigger loading by calling onPermissionsResult
         viewModel.onPermissionsResult(true)
-        testDispatcher.scheduler.advanceUntilIdle()
+        runCurrent()
 
         val state = viewModel.uiState.value
         assertTrue(state is DeviceInfoState.Success)
@@ -105,10 +140,13 @@ class DeviceInfoViewModelTest {
 
     @Test
     fun `loadDeviceInfo handles exceptions`() = runTest {
+        val (viewModel, _) = createSubscribedViewModel()
+        runCurrent()
+
         every { repository.getDeviceInfo() } throws RuntimeException("Test error")
 
         viewModel.onPermissionsResult(true)
-        testDispatcher.scheduler.advanceUntilIdle()
+        runCurrent()
 
         val state = viewModel.uiState.value
         assertTrue(state is DeviceInfoState.Error)
@@ -119,8 +157,10 @@ class DeviceInfoViewModelTest {
 
     @Test
     fun `onPermissionsResult with granted sets Success state`() = runTest {
+        val (viewModel, _) = createSubscribedViewModel()
+
         viewModel.onPermissionsResult(true)
-        testDispatcher.scheduler.advanceUntilIdle()
+        runCurrent()
 
         val state = viewModel.uiState.value
         assertTrue(state is DeviceInfoState.Success)
@@ -131,6 +171,9 @@ class DeviceInfoViewModelTest {
 
     @Test
     fun `onPermissionsResult with denied still loads Success state with Denied permission`() = runTest {
+        val (viewModel, _) = createSubscribedViewModel()
+        runCurrent()
+
         val deniedInfo = sampleDeviceInfo.copy(
             imeiList = emptyList(),
             imeiFallback = "Phone permission denied",
@@ -140,9 +183,8 @@ class DeviceInfoViewModelTest {
         )
         every { repository.getDeviceInfo() } returns deniedInfo
 
-        testDispatcher.scheduler.advanceUntilIdle()
         viewModel.onPermissionsResult(false)
-        testDispatcher.scheduler.advanceUntilIdle()
+        runCurrent()
 
         val state = viewModel.uiState.value
         assertTrue(state is DeviceInfoState.Success)
@@ -157,24 +199,50 @@ class DeviceInfoViewModelTest {
     }
 
     @Test
-    fun `periodic updates device time`() = runTest {
-        testDispatcher.scheduler.advanceUntilIdle()
-        viewModel.onPermissionsResult(true)
-        testDispatcher.scheduler.advanceUntilIdle()
+    fun `periodic updates refresh time and battery every 1s while subscribed and halt within 5s of unsubscribing`() =
+        runTest {
+            val (viewModel, collector) = createSubscribedViewModel()
+            runCurrent()
+            assertTrue(viewModel.uiState.value is DeviceInfoState.Success)
 
-        // Initial load
-        assertTrue(viewModel.uiState.value is DeviceInfoState.Success)
+            every { repository.getCurrentDeviceTime() } returns "2024-01-15 10:30:01"
+            every { repository.getTimeSinceReboot() } returns "2h 15m 31s"
+            every { repository.getBatteryLevel() } returns 84
+            every { repository.isCharging() } returns true
 
-        // Periodic updates are stopped in @Before, so state should remain Success
-        val state = viewModel.uiState.value
-        assertTrue(state is DeviceInfoState.Success)
-    }
+            advanceTimeBy(1_000L)
+            runCurrent()
+
+            val updated = (viewModel.uiState.value as DeviceInfoState.Success).deviceInfo
+            assertEquals("2024-01-15 10:30:01", updated.deviceTime)
+            assertEquals("2h 15m 31s", updated.timeSinceReboot)
+            assertEquals(84, updated.batteryLevel)
+            assertEquals(true, updated.isCharging)
+
+            // Simulate app backgrounding (collectAsStateWithLifecycle stops collecting)
+            collector.cancel()
+            runCurrent()
+
+            // Advance through the 5_000ms WhileSubscribed stopTimeoutMillis window
+            advanceTimeBy(5_000L)
+            runCurrent()
+
+            clearMocks(repository, answers = false, recordedCalls = true)
+
+            // Advancing another 10 seconds in background must perform ZERO periodic polling calls
+            advanceTimeBy(10_000L)
+            runCurrent()
+            verify(exactly = 0) { repository.getCurrentDeviceTime() }
+            verify(exactly = 0) { repository.getTimeSinceReboot() }
+            verify(exactly = 0) { repository.getBatteryLevel() }
+            verify(exactly = 0) { repository.isCharging() }
+        }
 
     @Test
     fun `periodic updates remain eligible when phone permission is denied`() = runTest {
-        testDispatcher.scheduler.advanceUntilIdle()
+        val (viewModel, _) = createSubscribedViewModel()
         viewModel.onPermissionsResult(false)
-        testDispatcher.scheduler.advanceUntilIdle()
+        runCurrent()
 
         val state = viewModel.uiState.value
         assertTrue(state is DeviceInfoState.Success)
@@ -182,31 +250,15 @@ class DeviceInfoViewModelTest {
     }
 
     @Test
-    fun `periodic updates check for actual changes`() = runTest {
-        testDispatcher.scheduler.advanceUntilIdle()
-        viewModel.onPermissionsResult(true)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        // Keep values the same
-        every { repository.getCurrentDeviceTime() } returns "2024-01-15 10:30:00"
-        every { repository.getTimeSinceReboot() } returns "2h 15m 30s"
-        every { repository.getBatteryLevel() } returns 85
-        every { repository.isCharging() } returns false
-
-        // State should remain Success
-        assertTrue(viewModel.uiState.value is DeviceInfoState.Success)
-    }
-
-    @Test
     fun `loadDeviceInfo reflects permission state transition from denied to granted`() = runTest {
+        val (viewModel, _) = createSubscribedViewModel()
         viewModel.onPermissionsResult(false)
-        testDispatcher.scheduler.advanceUntilIdle()
+        runCurrent()
         val deniedState = viewModel.uiState.value as DeviceInfoState.Success
         assertTrue(deniedState.permissionState is PermissionState.Denied)
 
-        // Now grant and reload
         viewModel.onPermissionsResult(true)
-        testDispatcher.scheduler.advanceUntilIdle()
+        runCurrent()
 
         val grantedState = viewModel.uiState.value as DeviceInfoState.Success
         assertTrue(grantedState.permissionState is PermissionState.Granted)
@@ -214,19 +266,18 @@ class DeviceInfoViewModelTest {
 
     @Test
     fun `onPermissionsResult triggers full device info reload when permission changes`() = runTest {
+        val (viewModel, _) = createSubscribedViewModel()
         val deniedInfo = sampleDeviceInfo.copy(carrierName = "Phone permission denied")
         every { repository.getDeviceInfo() } returns deniedInfo
 
-        testDispatcher.scheduler.advanceUntilIdle()
         viewModel.onPermissionsResult(false)
-        testDispatcher.scheduler.advanceUntilIdle()
+        runCurrent()
         val deniedState = viewModel.uiState.value as DeviceInfoState.Success
         assertEquals("Phone permission denied", deniedState.deviceInfo.carrierName)
 
-        // Grant permissions and return updated carrier
         every { repository.getDeviceInfo() } returns sampleDeviceInfo
         viewModel.onPermissionsResult(true)
-        testDispatcher.scheduler.advanceUntilIdle()
+        runCurrent()
 
         val successState = viewModel.uiState.value as DeviceInfoState.Success
         assertTrue(successState.permissionState is PermissionState.Granted)
@@ -235,8 +286,9 @@ class DeviceInfoViewModelTest {
 
     @Test
     fun `DeviceInfo contains all expected fields`() = runTest {
+        val (viewModel, _) = createSubscribedViewModel()
         viewModel.onPermissionsResult(true)
-        testDispatcher.scheduler.advanceUntilIdle()
+        runCurrent()
 
         val state = viewModel.uiState.value as DeviceInfoState.Success
         val info = state.deviceInfo
@@ -260,28 +312,29 @@ class DeviceInfoViewModelTest {
 
     @Test
     fun `repository exception during load shows error message`() = runTest {
+        val (viewModel, _) = createSubscribedViewModel()
+        runCurrent()
+
         every { repository.getDeviceInfo() } throws SecurityException("Permission denied")
 
         viewModel.onPermissionsResult(true)
-        testDispatcher.scheduler.advanceUntilIdle()
+        runCurrent()
 
         val state = viewModel.uiState.value
         assertTrue(state is DeviceInfoState.Error)
 
         val errorState = state as DeviceInfoState.Error
-        assertTrue(errorState.message.contains("SecurityException") || 
-                   errorState.message.contains("Failed to gather"))
+        assertTrue(
+            errorState.message.contains("SecurityException") ||
+                errorState.message.contains("Failed to gather")
+        )
     }
 
     @Test
     fun `ViewModel initializes with device info load automatically`() = runTest {
-        // ViewModel should start loading in init block
-        // Wait for the initial load to complete
-        testDispatcher.scheduler.advanceUntilIdle()
+        val (viewModel, _) = createSubscribedViewModel()
+        runCurrent()
 
-        // Should have attempted to load device info
-        val state = viewModel.uiState.value
-        // Either Loading (if delay hasn't completed) or Success
-        assertTrue(state is DeviceInfoState.Loading || state is DeviceInfoState.Success)
+        assertTrue(viewModel.uiState.value is DeviceInfoState.Success)
     }
 }

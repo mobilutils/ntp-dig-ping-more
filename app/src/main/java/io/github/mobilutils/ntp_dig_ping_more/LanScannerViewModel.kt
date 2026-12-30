@@ -181,8 +181,7 @@ class LanScannerViewModel(
                                 if (currentList.none { it.ip == device.ip }) {
                                     currentList.add(device)
                                     currentList.sortBy { d ->
-                                        val parts = d.ip.split(".")
-                                        if (parts.size == 4) parts[3].toIntOrNull() ?: 0 else 0
+                                        runCatching { repository.ipToLong(d.ip) }.getOrDefault(Long.MAX_VALUE)
                                     }
                                     _uiState.value = _uiState.value.copy(activeDevices = currentList)
                                 }

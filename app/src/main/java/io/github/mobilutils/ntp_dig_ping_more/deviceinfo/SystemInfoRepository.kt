@@ -192,28 +192,20 @@ class SystemInfoRepository(
         if (!hasPhoneStatePermission()) return emptyList()
         return try {
             // Use SubscriptionManager to get all active SIM subscriptions
-            val subscriptionManager = SubscriptionManager.from(context)
-            val subscriptionInfoList = subscriptionManager.activeSubscriptionInfoList
+            val subscriptionManager =
+                context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? SubscriptionManager
+                    ?: @Suppress("DEPRECATION") SubscriptionManager.from(context)
+            val subscriptionInfoList = subscriptionManager?.activeSubscriptionInfoList
 
-            if (subscriptionInfoList == null || subscriptionInfoList.isEmpty()) {
+            if (subscriptionInfoList.isNullOrEmpty()) {
                 // No active subscriptions - no SIMs or access restricted
                 emptyList()
             } else {
-                // For each subscription, get the IMEI
-                subscriptionInfoList.mapIndexed { index, _ ->
-                    try {
-                        // Use getImei(slotId) for multi-SIM support (API 23+)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                            telephonyManager.getImei(index)
-                        } else {
-                            @Suppress("DEPRECATION")
-                            telephonyManager.getDeviceId()
-                        }
-                    } catch (e: Exception) {
-                        // IMEI access failed for this slot (permission denied, no SIM, etc.)
-                        null
-                    }
-                }.filterNotNull()
+                resolveImeisForSubscriptions(
+                    subscriptionInfoList = subscriptionInfoList,
+                    sdkInt = Build.VERSION.SDK_INT,
+                    telephonyManager = telephonyManager,
+                )
             }
         } catch (e: Exception) {
             emptyList()
@@ -995,6 +987,32 @@ class SystemInfoRepository(
             if (sdkInt < Build.VERSION_CODES.P) return false
             return getPrivateDnsServerName() != null ||
                 (sdkInt >= Build.VERSION_CODES.Q && getIsPrivateDnsActive())
+        }
+
+        /**
+         * Resolves IMEIs for active subscriptions using each subscription's hardware
+         * [SubscriptionInfo.getSimSlotIndex] rather than its list position.
+         */
+        @SuppressLint("MissingPermission", "HardwareIds")
+        internal fun resolveImeisForSubscriptions(
+            subscriptionInfoList: List<SubscriptionInfo>,
+            sdkInt: Int,
+            telephonyManager: TelephonyManager,
+        ): List<String> {
+            return subscriptionInfoList.mapNotNull { subInfo ->
+                try {
+                    if (sdkInt >= Build.VERSION_CODES.O) {
+                        val slotIndex = subInfo.simSlotIndex
+                        if (slotIndex >= 0) telephonyManager.getImei(slotIndex) else null
+                    } else {
+                        @Suppress("DEPRECATION")
+                        telephonyManager.getDeviceId()
+                    }
+                } catch (_: Exception) {
+                    // IMEI access failed for this slot (permission denied, no SIM, etc.)
+                    null
+                }
+            }
         }
     }
 }
