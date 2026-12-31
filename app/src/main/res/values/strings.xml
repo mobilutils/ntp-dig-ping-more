@@ -1147,4 +1147,26 @@
     <string name="ctx_sheet_proxy_pac_not_configured">No PAC URL or file configured yet</string>
     <string name="ctx_sheet_proxy_edit_link">Edit PAC in Network settings →</string>
 
+    <!-- UX #243 Wave 2B: Shared Tool Screen Template Components -->
+    <string name="common_cd_share">Share</string>
+    <string name="common_copied_value">Copied %1$s</string>
+
+    <string name="tool_sticky_bar_running">Running…</string>
+
+    <string name="verdict_cd_success">Success status</string>
+    <string name="verdict_cd_warning">Warning status</string>
+    <string name="verdict_cd_error">Error status</string>
+    <string name="verdict_cd_neutral">Status</string>
+
+    <string name="tool_options_title">Options</string>
+    <string name="tool_options_cd_expand">Expand options</string>
+    <string name="tool_options_cd_collapse">Collapse options</string>
+    <string name="tool_command_preview_label">Command preview</string>
+
+    <string name="tool_next_steps_title">Next steps</string>
+
+    <string name="tool_history_empty">No recent runs yet</string>
+    <string name="tool_history_see_all_activity">See all runs in Activity →</string>
+    <string name="tool_history_cd_replay">Run again</string>
+
 </resources>
