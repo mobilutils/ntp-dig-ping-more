@@ -1006,4 +1006,232 @@ class CurlRepositoryTest {
         assertEquals(0, rawDeflateBinary.curlExitCode)
         assertTrue(rawDeflateBinary.toPlainText().contains("binary output suppressed"))
     }
+
+    @Test
+    fun `multi-hop redirect populates hops, pinnedByResolve on hop 1 only, strippedSensitiveHeaders, finalUrl, responseBody, and timingBreakdown`() = withServer(
+        handler = { server ->
+            val port = server.localPort
+            // Hop 1 (pinned via --resolve): 301 -> same host different path
+            server.accept().use { c ->
+                val req = readHttpRequestHeaders(c)
+                assertTrue(req.any { it == "Authorization: Bearer tok123" })
+                c.getOutputStream().write(
+                    ("HTTP/1.1 301 Moved Permanently\r\n" +
+                        "Location: http://hop1.example.local:$port/step2\r\n" +
+                        "Content-Length: 0\r\n\r\n").toByteArray(Charsets.US_ASCII)
+                )
+            }
+            // Hop 2 (same host/port, wait: let's redirect to a different host on hop 2 -> 302)
+            server.accept().use { c ->
+                val req = readHttpRequestHeaders(c)
+                assertTrue(req.any { it == "Authorization: Bearer tok123" })
+                c.getOutputStream().write(
+                    ("HTTP/1.1 302 Found\r\n" +
+                        "Location: http://final.example.local:$port/done\r\n" +
+                        "Content-Length: 0\r\n\r\n").toByteArray(Charsets.US_ASCII)
+                )
+            }
+            // Hop 3 (cross-host): 200 OK with body, sensitive headers stripped
+            server.accept().use { c ->
+                val req = readHttpRequestHeaders(c)
+                assertFalse(req.any { it.startsWith("Authorization:", ignoreCase = true) })
+                assertFalse(req.any { it.startsWith("Cookie:", ignoreCase = true) })
+                val body = "final-payload".toByteArray(Charsets.UTF_8)
+                c.getOutputStream().apply {
+                    write(
+                        ("HTTP/1.1 200 OK\r\n" +
+                            "Content-Type: text/plain\r\n" +
+                            "Content-Length: ${body.size}\r\n\r\n").toByteArray(Charsets.US_ASCII)
+                    )
+                    write(body)
+                    flush()
+                }
+            }
+        }
+    ) { port ->
+        val repo = CurlRepository(hostResolver = localLoopbackResolver())
+        val result = repo.execute(
+            CurlRequest(
+                host = "hop1.example.local",
+                port = port,
+                path = "/start",
+                https = false,
+                followRedirects = true,
+                timing = true,
+                headers = listOf(
+                    "Authorization" to "Bearer tok123",
+                    "Cookie" to "sid=abc",
+                    "X-Trace" to "keep",
+                ),
+                // Matches hop 1 & 2 (same host:port), does NOT match hop 3 (final.example.local)
+                resolveRules = listOf(CurlResolveRule("hop1.example.local", port, listOf("127.0.0.1"))),
+            )
+        )
+
+        assertEquals(0, result.curlExitCode)
+        assertEquals(200, result.httpStatus)
+        assertEquals("http://final.example.local:$port/done", result.finalUrl)
+        assertEquals("final-payload", result.responseBody)
+        assertNull(result.tlsInfo)
+
+        assertEquals(3, result.hops.size)
+
+        val h1 = result.hops[0]
+        assertEquals(1, h1.hopNumber)
+        assertEquals("GET", h1.method)
+        assertEquals("http", h1.scheme)
+        assertEquals("hop1.example.local", h1.host)
+        assertEquals(port, h1.port)
+        assertEquals("/start", h1.path)
+        assertEquals(301, h1.statusCode)
+        assertEquals("Moved Permanently", h1.reasonPhrase)
+        assertEquals("http://hop1.example.local:$port/step2", h1.locationHeader)
+        assertTrue(h1.pinnedByResolve)
+        assertTrue(h1.strippedSensitiveHeaders.isEmpty())
+        assertEquals("127.0.0.1", h1.remoteIp)
+        assertTrue(h1.requestHeaders.any { it.first == "Authorization" && it.second == "Bearer tok123" })
+
+        val h2 = result.hops[1]
+        assertEquals(2, h2.hopNumber)
+        assertEquals(302, h2.statusCode)
+        assertEquals("Found", h2.reasonPhrase)
+        assertEquals("http://final.example.local:$port/done", h2.locationHeader)
+        assertTrue(h2.pinnedByResolve)
+        assertTrue(h2.strippedSensitiveHeaders.isEmpty())
+
+        val h3 = result.hops[2]
+        assertEquals(3, h3.hopNumber)
+        assertEquals(200, h3.statusCode)
+        assertEquals("OK", h3.reasonPhrase)
+        assertNull(h3.locationHeader)
+        assertFalse(h3.pinnedByResolve)
+        assertEquals(listOf("Authorization", "Cookie"), h3.strippedSensitiveHeaders)
+        assertFalse(h3.requestHeaders.any { it.first.equals("Authorization", ignoreCase = true) })
+        assertTrue(h3.requestHeaders.any { it.first == "X-Trace" && it.second == "keep" })
+        assertTrue(h3.responseHeaders.any { it.first == "Content-Type" && it.second == "text/plain" })
+
+        val tb = result.timingBreakdown
+        assertNotNull(tb)
+        assertEquals(0L, tb!!.tlsDeltaMs)
+        assertTrue(tb.nameLookupMs >= 0L)
+        assertTrue(tb.connectDeltaMs >= 0L)
+        assertTrue(tb.waitDeltaMs >= 0L)
+        assertTrue(tb.transferDeltaMs >= 0L)
+        assertEquals(
+            tb.totalMs,
+            tb.nameLookupMs + tb.connectDeltaMs + tb.tlsDeltaMs + tb.waitDeltaMs + tb.transferDeltaMs,
+        )
+    }
+
+    @Test
+    fun `multi-hop redirect pins hop 1 only when hop 2 changes host and populates tlsInfo on HTTPS hop`() = runTest {
+        val rootCa = TestX509ChainHelper.generateCert(
+            subjectCn = "Test Root CA",
+            subjectOrg = "Test Org",
+            isCa = true,
+        )
+        val leafCert = TestX509ChainHelper.generateCert(
+            subjectCn = "tls.example.local",
+            subjectOrg = "Test Org",
+            issuerCn = "Test Root CA",
+            issuerOrg = "Test Org",
+            signingKey = rootCa.keyPair.private,
+            dnsSans = listOf("tls.example.local", "*.example.local"),
+        )
+        val tlsServer = TestX509ChainHelper.createServerSocket(
+            leafKey = leafCert.keyPair.private,
+            chain = arrayOf(leafCert.cert, rootCa.cert),
+        )
+        val plainServer = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val tlsPort = tlsServer.localPort
+        val plainPort = plainServer.localPort
+
+        val plainThread = thread(isDaemon = true) {
+            runCatching {
+                plainServer.accept().use { c ->
+                    readHttpRequestHeaders(c)
+                    c.getOutputStream().write(
+                        ("HTTP/1.1 301 Moved Permanently\r\n" +
+                            "Location: https://tls.example.local:$tlsPort/secure\r\n" +
+                            "Content-Length: 0\r\n\r\n").toByteArray(Charsets.US_ASCII)
+                    )
+                }
+            }
+        }
+        val tlsThread = thread(isDaemon = true) {
+            runCatching {
+                tlsServer.accept().use { c ->
+                    readHttpRequestHeaders(c)
+                    val body = "secure-ok".toByteArray(Charsets.UTF_8)
+                    c.getOutputStream().apply {
+                        write(
+                            ("HTTP/1.1 200 OK\r\n" +
+                                "Content-Type: text/plain\r\n" +
+                                "Content-Length: ${body.size}\r\n\r\n").toByteArray(Charsets.US_ASCII)
+                        )
+                        write(body)
+                        flush()
+                    }
+                }
+            }
+        }
+
+        try {
+            val repo = CurlRepository(hostResolver = localLoopbackResolver())
+            val result = repo.execute(
+                CurlRequest(
+                    host = "plain.example.local",
+                    port = plainPort,
+                    path = "/start",
+                    https = false,
+                    followRedirects = true,
+                    insecure = true,
+                    timing = true,
+                    headers = listOf("Authorization" to "Bearer secret"),
+                    resolveRules = listOf(CurlResolveRule("plain.example.local", plainPort, listOf("127.0.0.1"))),
+                )
+            )
+
+            assertEquals(0, result.curlExitCode)
+            assertEquals(200, result.httpStatus)
+            assertEquals("https://tls.example.local:$tlsPort/secure", result.finalUrl)
+            assertEquals("secure-ok", result.responseBody)
+            assertEquals(2, result.hops.size)
+
+            // Hop 1: HTTP, pinned by --resolve, no TLS
+            assertTrue(result.hops[0].pinnedByResolve)
+            assertNull(result.hops[0].tlsInfo)
+
+            // Hop 2: HTTPS, NOT pinned by --resolve, Authorization stripped, TLS metadata populated
+            val h2 = result.hops[1]
+            assertFalse(h2.pinnedByResolve)
+            assertEquals(listOf("Authorization"), h2.strippedSensitiveHeaders)
+            assertNotNull(h2.tlsInfo)
+            assertEquals(h2.tlsInfo, result.tlsInfo)
+
+            val tls = result.tlsInfo!!
+            assertTrue("Expected TLS protocol, got ${tls.protocol}", tls.protocol.startsWith("TLS"))
+            assertTrue(tls.cipherSuite.isNotBlank())
+            assertTrue(tls.subjectDn.orEmpty().contains("CN=tls.example.local"))
+            assertTrue(tls.issuerDn.orEmpty().contains("CN=Test Root CA"))
+            assertTrue(tls.subjectAltNames.contains("DNS:tls.example.local"))
+            assertTrue(tls.subjectAltNames.contains("DNS:*.example.local"))
+            assertNotNull(tls.notBeforeIso)
+            assertNotNull(tls.notAfterIso)
+            assertTrue((tls.daysUntilExpiry ?: 0L) > 0L)
+            assertTrue(tls.verificationSkipped)
+            assertFalse(tls.verified)
+
+            val tb = result.timingBreakdown!!
+            assertEquals(
+                tb.totalMs,
+                tb.nameLookupMs + tb.connectDeltaMs + tb.tlsDeltaMs + tb.waitDeltaMs + tb.transferDeltaMs,
+            )
+        } finally {
+            runCatching { plainServer.close() }
+            runCatching { tlsServer.close() }
+            plainThread.join(1500)
+            tlsThread.join(1500)
+        }
+    }
 }
