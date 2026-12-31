@@ -14,10 +14,15 @@ import java.net.Proxy
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.security.cert.CertPathBuilderException
+import java.security.cert.CertPathValidatorException
+import java.security.cert.CertificateException
 import java.security.cert.CertificateExpiredException
 import java.security.cert.X509Certificate
+import java.util.Locale
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
@@ -52,6 +57,130 @@ enum class CertValidityStatus {
     EXPIRING_SOON,
     /** Certificate has already expired. */
     EXPIRED,
+}
+
+/**
+ * Structured diagnosis category for TLS certificate verification failures so the UI can
+ * pinpoint the failing certificate and explain the failure without scraping reason strings.
+ */
+enum class CertFailureDiagnosisKind {
+    LEAF_EXPIRED,
+    INTERMEDIATE_OR_ROOT_EXPIRED,
+    SELF_SIGNED_LEAF,
+    UNTRUSTED_ROOT_CA,
+    HOSTNAME_MISMATCH,
+    OTHER_TLS_ERROR,
+}
+
+/**
+ * Result of splitting a raw pasted target string into host and port fields for HTTPS Cert.
+ */
+data class SplitHttpsTarget(
+    val host: String,
+    val port: String,
+    val droppedPathOrQuery: Boolean = false,
+)
+
+/**
+ * Pure splitter for pasted HTTPS Cert target inputs (`https://host:8443/docs?a=1`,
+ * `http://host/path`, `[2001:db8::1]:8443`, `host:8443`, or plain `host`), while leaving
+ * [HostValidator.validateTargetHost] unchanged.
+ */
+object HttpsCertTargetSplitter {
+
+    private const val DEFAULT_HTTPS_PORT = "443"
+
+    fun split(rawInput: String, currentPort: String = DEFAULT_HTTPS_PORT): SplitHttpsTarget {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) {
+            return SplitHttpsTarget(host = "", port = currentPort, droppedPathOrQuery = false)
+        }
+
+        val (hasExplicitScheme, afterScheme) = when {
+            trimmed.startsWith("https://", ignoreCase = true) -> true to trimmed.substring(8)
+            trimmed.startsWith("http://", ignoreCase = true) -> true to trimmed.substring(7)
+            else -> false to trimmed
+        }
+
+        if (!hasExplicitScheme && DnsResolutionHelper.parseIpv6LiteralStrict(trimmed) != null) {
+            return SplitHttpsTarget(host = trimmed, port = currentPort, droppedPathOrQuery = false)
+        }
+
+        val delimIdx = listOf(
+            afterScheme.indexOf('/'),
+            afterScheme.indexOf('?'),
+            afterScheme.indexOf('#'),
+        ).filter { it >= 0 }.minOrNull()
+
+        val rawAuthority = if (delimIdx != null) afterScheme.substring(0, delimIdx) else afterScheme
+        val remainder = if (delimIdx != null) afterScheme.substring(delimIdx) else ""
+        val droppedPathOrQuery = remainder.isNotEmpty() && remainder != "/"
+
+        val authority = if (hasExplicitScheme) {
+            rawAuthority.substringAfterLast('@').trim()
+        } else {
+            rawAuthority.trim()
+        }
+
+        val defaultPort = if (hasExplicitScheme) DEFAULT_HTTPS_PORT else currentPort
+
+        if (authority.startsWith("[")) {
+            val closeIdx = authority.indexOf(']')
+            if (closeIdx > 1) {
+                val innerHost = authority.substring(1, closeIdx)
+                val afterBracket = authority.substring(closeIdx + 1)
+                if (afterBracket.isEmpty()) {
+                    return SplitHttpsTarget(
+                        host = innerHost,
+                        port = defaultPort,
+                        droppedPathOrQuery = droppedPathOrQuery,
+                    )
+                }
+                if (afterBracket.startsWith(":")) {
+                    val portStr = afterBracket.substring(1)
+                    val validPort = portStr.takeIf { it.all(Char::isDigit) }
+                        ?.toIntOrNull()?.takeIf { it in 1..65535 }
+                    if (validPort != null) {
+                        return SplitHttpsTarget(
+                            host = innerHost,
+                            port = validPort.toString(),
+                            droppedPathOrQuery = droppedPathOrQuery,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (DnsResolutionHelper.parseIpv6LiteralStrict(authority) != null) {
+            return SplitHttpsTarget(
+                host = authority,
+                port = defaultPort,
+                droppedPathOrQuery = droppedPathOrQuery,
+            )
+        }
+
+        val firstColon = authority.indexOf(':')
+        val lastColon = authority.lastIndexOf(':')
+        if (firstColon > 0 && firstColon == lastColon && lastColon < authority.length - 1) {
+            val candidateHost = authority.substring(0, lastColon).trim()
+            val candidatePortStr = authority.substring(lastColon + 1).trim()
+            val validPort = candidatePortStr.takeIf { it.all(Char::isDigit) }
+                ?.toIntOrNull()?.takeIf { it in 1..65535 }
+            if (candidateHost.isNotEmpty() && validPort != null) {
+                return SplitHttpsTarget(
+                    host = candidateHost,
+                    port = validPort.toString(),
+                    droppedPathOrQuery = droppedPathOrQuery,
+                )
+            }
+        }
+
+        return SplitHttpsTarget(
+            host = authority,
+            port = defaultPort,
+            droppedPathOrQuery = droppedPathOrQuery,
+        )
+    }
 }
 
 /**
@@ -96,6 +225,7 @@ sealed class HttpsCertResult {
         val info: CertificateInfo,
         override val isProxyfied: Boolean = false,
         override val proxyTarget: String? = null,
+        val chain: List<CertificateInfo> = listOf(info),
     ) : HttpsCertResult()
 
     /** No active network connection. */
@@ -119,7 +249,7 @@ sealed class HttpsCertResult {
     ) : HttpsCertResult()
 
     /**
-     * The leaf certificate is expired. The full chain is still extracted
+     * A certificate in the chain is expired. The full chain is still extracted
      * and exposed so the UI can display each cert in the chain with a warning.
      */
     data class CertExpired(
@@ -127,6 +257,8 @@ sealed class HttpsCertResult {
         val reason: String,
         override val isProxyfied: Boolean = false,
         override val proxyTarget: String? = null,
+        val failedChainPosition: Int = 0,
+        val diagnosisKind: CertFailureDiagnosisKind = CertFailureDiagnosisKind.LEAF_EXPIRED,
     ) : HttpsCertResult()
 
     /**
@@ -139,6 +271,8 @@ sealed class HttpsCertResult {
         val reason: String,
         override val isProxyfied: Boolean = false,
         override val proxyTarget: String? = null,
+        val failedChainPosition: Int = 0,
+        val diagnosisKind: CertFailureDiagnosisKind = CertFailureDiagnosisKind.OTHER_TLS_ERROR,
     ) : HttpsCertResult()
 
      /** Any other error during the handshake or parsing phase. */
@@ -186,6 +320,7 @@ sealed class HttpsCertResult {
 class HttpsCertRepository(
     private val proxyResolver: ProxyResolver? = null,
     private val hostResolver: HostResolver = AndroidHostResolver(),
+    private val trustManagerOverride: X509TrustManager? = null,
 ) {
 
     companion object {
@@ -200,6 +335,82 @@ class HttpsCertRepository(
         const val ERROR_UNKNOWN_HOST = "Unknown host"
         const val SAN_TYPE_DNS = TlsSupport.SAN_TYPE_DNS
         const val SAN_TYPE_IP = TlsSupport.SAN_TYPE_IP
+
+        /**
+         * Identifies the 0-based chain index and diagnosis kind for an expired certificate chain.
+         */
+        internal fun diagnoseExpiredChain(
+            chain: List<CertificateInfo>,
+        ): Pair<Int, CertFailureDiagnosisKind> {
+            val failedPos = chain.indexOfFirst { it.validityStatus == CertValidityStatus.EXPIRED }
+                .takeIf { it >= 0 } ?: 0
+            val kind = if (failedPos == 0) {
+                CertFailureDiagnosisKind.LEAF_EXPIRED
+            } else {
+                CertFailureDiagnosisKind.INTERMEDIATE_OR_ROOT_EXPIRED
+            }
+            return failedPos to kind
+        }
+
+        /**
+         * Classifies an untrusted TLS handshake failure and pinpoints the 0-based chain index
+         * responsible (leaf for self-signed / hostname mismatch, root/top-most cert for untrusted CA).
+         */
+        internal fun diagnoseUntrustedChain(
+            chain: List<CertificateInfo>,
+            rawChain: Array<out X509Certificate>? = null,
+            error: Throwable? = null,
+        ): Pair<Int, CertFailureDiagnosisKind> {
+            val causes = if (error != null) generateSequence(error) { it.cause }.toList() else emptyList()
+            val messagesLower = causes.mapNotNull { it.message?.lowercase(Locale.US) }
+
+            val isHostnameMismatch = causes.any { it is SSLPeerUnverifiedException } ||
+                messagesLower.any { msg ->
+                    msg.contains("hostname") ||
+                        msg.contains("host name") ||
+                        msg.contains("no subject alternative") ||
+                        msg.contains("subject alternative") ||
+                        msg.contains("does not match")
+                }
+            if (isHostnameMismatch) {
+                return 0 to CertFailureDiagnosisKind.HOSTNAME_MISMATCH
+            }
+
+            if (chain.isEmpty()) {
+                return 0 to CertFailureDiagnosisKind.OTHER_TLS_ERROR
+            }
+
+            val leafIsSelfSigned = if (rawChain != null && rawChain.isNotEmpty()) {
+                rawChain[0].subjectX500Principal == rawChain[0].issuerX500Principal
+            } else {
+                chain.first().subject == chain.first().issuer
+            }
+
+            if (chain.size == 1 && leafIsSelfSigned) {
+                return 0 to CertFailureDiagnosisKind.SELF_SIGNED_LEAF
+            }
+
+            val isTrustPathError = causes.any {
+                it is CertPathValidatorException ||
+                    it is CertPathBuilderException ||
+                    it is CertificateException
+            } || messagesLower.any { msg ->
+                msg.contains("trust anchor") ||
+                    msg.contains("certification path") ||
+                    msg.contains("pkix") ||
+                    msg.contains("untrusted") ||
+                    msg.contains("self-signed") ||
+                    msg.contains("self signed") ||
+                    msg.contains("unknown ca") ||
+                    msg.contains("certificate_unknown")
+            }
+
+            if (isTrustPathError || chain.size > 1) {
+                return (chain.size - 1).coerceAtLeast(0) to CertFailureDiagnosisKind.UNTRUSTED_ROOT_CA
+            }
+
+            return 0 to CertFailureDiagnosisKind.OTHER_TLS_ERROR
+        }
     }
 
     // ── Public API ────────────────────────────────────────────────────────────
@@ -250,12 +461,14 @@ class HttpsCertRepository(
         }
 
         // ── Build the recording SSLContext ────────────────────────────────
-        val systemTmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
-        systemTmf.init(null as java.security.KeyStore?) // use system key store
-        val systemTm = systemTmf.trustManagers
-            .filterIsInstance<X509TrustManager>()
-            .firstOrNull()
-            ?: return@withContext HttpsCertResult.Error("No system X509TrustManager found")
+        val systemTm = trustManagerOverride ?: run {
+            val systemTmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+            systemTmf.init(null as java.security.KeyStore?) // use system key store
+            systemTmf.trustManagers
+                .filterIsInstance<X509TrustManager>()
+                .firstOrNull()
+                ?: return@withContext HttpsCertResult.Error("No system X509TrustManager found")
+        }
 
         val recorder = RecordingTrustManager(systemTm)
 
@@ -359,29 +572,73 @@ class HttpsCertRepository(
                 LogCategory.HTTPS_CERT,
                 "Cert $host:$port status=${chainInfo.first().validityStatus} depth=${chainInfo.size} proxy=$usedProxy",
             )
-            HttpsCertResult.Success(chainInfo.first(), isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
+            HttpsCertResult.Success(
+                info = chainInfo.first(),
+                isProxyfied = usedProxy,
+                proxyTarget = usedProxyTarget,
+                chain = chainInfo,
+            )
 
         } catch (e: CertificateExpiredException) {
             // Chain was recorded before PKIX expiry check — always available.
-            val chainInfo = TlsSupport.parseChain(host, port, recorder.chain!!, resolvedTargetIp)
-            AppLogger.w(LogCategory.HTTPS_CERT, "Cert $host:$port expired (${chainInfo.first().notAfter})")
-            HttpsCertResult.CertExpired(chainInfo, "Certificate expired ${chainInfo.first().notAfter}", isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
+            val rawChain = recorder.chain
+            if (rawChain.isNullOrEmpty()) {
+                return@withContext HttpsCertResult.Error(
+                    e.localizedMessage ?: ERROR_TLS_HANDSHAKE_FAILED,
+                    isProxyfied = usedProxy,
+                    proxyTarget = usedProxyTarget,
+                )
+            }
+            val chainInfo = TlsSupport.parseChain(host, port, rawChain, resolvedTargetIp)
+            val (failedPos, diagnosisKind) = diagnoseExpiredChain(chainInfo)
+            val failedCert = chainInfo.getOrElse(failedPos) { chainInfo.first() }
+            AppLogger.w(LogCategory.HTTPS_CERT, "Cert $host:$port expired (${failedCert.notAfter})")
+            HttpsCertResult.CertExpired(
+                chain = chainInfo,
+                reason = "Certificate expired ${failedCert.notAfter}",
+                isProxyfied = usedProxy,
+                proxyTarget = usedProxyTarget,
+                failedChainPosition = failedPos,
+                diagnosisKind = diagnosisKind,
+            )
 
         } catch (e: SSLHandshakeException) {
             // Could be self-signed, wrong host, or other trust failure.
-            // Chain was recorded before PKIX validation — always available.
-            val chainInfo = TlsSupport.parseChain(host, port, recorder.chain!!, resolvedTargetIp)
+            // Chain was recorded before PKIX validation — always available when server sent certs.
+            val rawChain = recorder.chain
             val reason = e.localizedMessage ?: ERROR_TLS_HANDSHAKE_FAILED
+            if (rawChain.isNullOrEmpty()) {
+                AppLogger.w(LogCategory.HTTPS_CERT, "Cert $host:$port TLS handshake failed without peer chain: $reason")
+                return@withContext HttpsCertResult.Error(reason, isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
+            }
+            val chainInfo = TlsSupport.parseChain(host, port, rawChain, resolvedTargetIp)
 
             // Distinguish expired specifically (PKIX embeds it in the handshake ex)
             val causeIsExpiry = generateSequence(e.cause) { it.cause }
                 .any { it is CertificateExpiredException }
             if (causeIsExpiry) {
-                AppLogger.w(LogCategory.HTTPS_CERT, "Cert $host:$port expired (${chainInfo.first().notAfter})")
-                HttpsCertResult.CertExpired(chainInfo, "Certificate expired ${chainInfo.first().notAfter}", isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
+                val (failedPos, diagnosisKind) = diagnoseExpiredChain(chainInfo)
+                val failedCert = chainInfo.getOrElse(failedPos) { chainInfo.first() }
+                AppLogger.w(LogCategory.HTTPS_CERT, "Cert $host:$port expired (${failedCert.notAfter})")
+                HttpsCertResult.CertExpired(
+                    chain = chainInfo,
+                    reason = "Certificate expired ${failedCert.notAfter}",
+                    isProxyfied = usedProxy,
+                    proxyTarget = usedProxyTarget,
+                    failedChainPosition = failedPos,
+                    diagnosisKind = diagnosisKind,
+                )
             } else {
+                val (failedPos, diagnosisKind) = diagnoseUntrustedChain(chainInfo, rawChain, e)
                 AppLogger.w(LogCategory.HTTPS_CERT, "Cert $host:$port untrusted chain: $reason")
-                HttpsCertResult.UntrustedChain(chainInfo, reason, isProxyfied = usedProxy, proxyTarget = usedProxyTarget)
+                HttpsCertResult.UntrustedChain(
+                    chain = chainInfo,
+                    reason = reason,
+                    isProxyfied = usedProxy,
+                    proxyTarget = usedProxyTarget,
+                    failedChainPosition = failedPos,
+                    diagnosisKind = diagnosisKind,
+                )
             }
 
         } catch (e: NoIpv6NetworkException) {

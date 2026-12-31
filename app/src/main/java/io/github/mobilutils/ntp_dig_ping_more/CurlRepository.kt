@@ -45,6 +45,7 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 import kotlin.coroutines.coroutineContext
+import kotlin.math.roundToLong
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Domain models
@@ -203,6 +204,11 @@ data class CurlResult(
     val resolvedIp: String? = null,
     val proxyTarget: String? = null,
     val proxyBypassedByResolve: Boolean = false,
+    val hops: List<CurlHop> = emptyList(),
+    val finalUrl: String? = null,
+    val responseBody: String? = null,
+    val tlsInfo: CurlTlsInfo? = null,
+    val timingBreakdown: CurlTimingBreakdown? = null,
 ) {
     fun toPlainText(): String = lines.joinToString("\n") { it.text }
 }
@@ -764,6 +770,10 @@ open class CurlRepository(
         var lastHttpStatus: Int? = null
         var lastBodySize = 0L
         var lastTruncated = false
+        var lastResponseBody: String? = null
+        var lastHopWasHttps = false
+        val recordedHops = mutableListOf<CurlHop>()
+        var pendingStrippedSensitiveHeaders: List<String> = emptyList()
 
         var timeNamelookup = 0.0
         var timeConnect = 0.0
@@ -794,6 +804,10 @@ open class CurlRepository(
             while (true) {
                 ensureActive()
                 checkDeadline()
+
+                val hopStartNs = System.nanoTime()
+                var hopTlsInfo: CurlTlsInfo? = null
+                lastHopWasHttps = currentHttps
 
                 currentHost = HostValidator.validateTargetHost(currentHost).getOrElse { err ->
                     throw CurlBadTargetException(err.message ?: "Invalid target host")
@@ -1160,6 +1174,16 @@ open class CurlRepository(
                         } else if (request.verbose) {
                             outputLines.add(CurlLine(CurlLineKind.INFO, "* SSL certificate verify ok."))
                         }
+
+                        hopTlsInfo = buildCurlTlsInfo(
+                            socket = connectedSocket,
+                            host = currentHost,
+                            port = currentPort,
+                            chain = chain,
+                            resolvedIp = lastRemoteIp,
+                            verificationSkipped = request.insecure && verifyFailureReason != null,
+                            verified = verifyFailureReason == null,
+                        )
                     }
 
                     checkDeadline()
@@ -1182,6 +1206,7 @@ open class CurlRepository(
                         userAgent = request.userAgent?.takeIf { it.isNotBlank() } ?: defaultUserAgent,
                         userHeaders = currentHeaders,
                     )
+                    val hopRequestHeaders = parseHeaderLines(wireRequestLines.drop(1))
 
                     if (request.verbose) {
                         wireRequestLines.forEach { line ->
@@ -1247,17 +1272,41 @@ open class CurlRepository(
 
                     // 8. Redirects (-L)
                     val location = parsedHeaders.firstHeader("Location")
+                    val hopReasonPhrase = parseReasonPhrase(parsedHeaders.statusLine)
                     if (request.followRedirects &&
                         parsedHeaders.statusCode in setOf(301, 302, 303, 307, 308) &&
                         !location.isNullOrBlank()
                     ) {
+                        val hopDurationMs = ((System.nanoTime() - hopStartNs) / 1_000_000L).coerceAtLeast(0L)
+                        recordedHops.add(
+                            CurlHop(
+                                hopNumber = recordedHops.size + 1,
+                                method = currentMethod,
+                                url = hopUrl,
+                                scheme = if (currentHttps) "https" else "http",
+                                host = currentHost,
+                                port = currentPort,
+                                path = currentPath,
+                                statusCode = parsedHeaders.statusCode,
+                                reasonPhrase = hopReasonPhrase,
+                                durationMs = hopDurationMs,
+                                remoteIp = lastRemoteIp,
+                                pinnedByResolve = matchedResolveRule != null,
+                                locationHeader = location,
+                                strippedSensitiveHeaders = pendingStrippedSensitiveHeaders,
+                                requestHeaders = hopRequestHeaders,
+                                responseHeaders = parsedHeaders.headers,
+                                tlsInfo = hopTlsInfo,
+                            )
+                        )
+
                         if (redirectCount >= MAX_REDIRECTS) {
                             throw CurlTooManyRedirectsException()
                         }
                         redirectCount++
 
                         val nextTarget = resolveRedirectTarget(hopUrl, location)
-                        currentHeaders = stripSensitiveHeadersOnRedirect(
+                        val nextHeaders = stripSensitiveHeadersOnRedirect(
                             headers = currentHeaders,
                             fromHost = currentHost,
                             fromPort = currentPort,
@@ -1266,6 +1315,12 @@ open class CurlRepository(
                             toPort = nextTarget.port ?: defaultPort(nextTarget.https),
                             toHttps = nextTarget.https,
                         )
+                        val keptLower = nextHeaders.map { it.first.trim().lowercase(Locale.US) }.toSet()
+                        pendingStrippedSensitiveHeaders = currentHeaders
+                            .map { it.first.trim() }
+                            .filter { it.isNotEmpty() && it.lowercase(Locale.US) !in keptLower }
+                            .distinctBy { it.lowercase(Locale.US) }
+                        currentHeaders = nextHeaders
                         if (parsedHeaders.statusCode in setOf(301, 302, 303) &&
                             !currentMethod.equals("HEAD", ignoreCase = true)
                         ) {
@@ -1322,6 +1377,7 @@ open class CurlRepository(
                                         bytes = bodyOutcome.decodedBytes,
                                         contentType = parsedHeaders.firstHeader("Content-Type"),
                                     )
+                                    lastResponseBody = text
                                     text.split("\n").forEach { rawLine ->
                                         outputLines.add(CurlLine(CurlLineKind.BODY, rawLine.removeSuffix("\r")))
                                     }
@@ -1329,6 +1385,29 @@ open class CurlRepository(
                             }
                         }
                     }
+
+                    val finalHopDurationMs = ((System.nanoTime() - hopStartNs) / 1_000_000L).coerceAtLeast(0L)
+                    recordedHops.add(
+                        CurlHop(
+                            hopNumber = recordedHops.size + 1,
+                            method = currentMethod,
+                            url = hopUrl,
+                            scheme = if (currentHttps) "https" else "http",
+                            host = currentHost,
+                            port = currentPort,
+                            path = currentPath,
+                            statusCode = parsedHeaders.statusCode,
+                            reasonPhrase = hopReasonPhrase,
+                            durationMs = finalHopDurationMs,
+                            remoteIp = lastRemoteIp,
+                            pinnedByResolve = matchedResolveRule != null,
+                            locationHeader = location,
+                            strippedSensitiveHeaders = pendingStrippedSensitiveHeaders,
+                            requestHeaders = hopRequestHeaders,
+                            responseHeaders = parsedHeaders.headers,
+                            tlsInfo = hopTlsInfo,
+                        )
+                    )
 
                     break
                 } finally {
@@ -1338,8 +1417,8 @@ open class CurlRepository(
             }
 
             val totalSec = elapsedSec()
+            val effectiveUrl = buildUrlString(currentHttps, currentHost, currentPort, currentPath)
             if (request.timing) {
-                val effectiveUrl = buildUrlString(currentHttps, currentHost, currentPort, currentPath)
                 appendTimingLines(
                     outputLines = outputLines,
                     timeNamelookup = timeNamelookup,
@@ -1356,6 +1435,14 @@ open class CurlRepository(
             }
 
             val totalDurationMs = elapsedMs().coerceAtLeast(0L)
+            val timingBreakdown = computeTimingBreakdown(
+                timeNamelookupSec = timeNamelookup,
+                timeConnectSec = timeConnect,
+                timeAppConnectSec = timeAppConnect,
+                timeStartTransferSec = timeStartTransfer,
+                timeTotalSec = totalSec,
+                finalHopWasHttps = lastHopWasHttps,
+            )
             AppLogger.i(
                 LogCategory.CURL,
                 "Curl $currentMethod ${if (currentHttps) "https" else "http"}://$currentHost:$currentPort$currentPath -> HTTP ${lastHttpStatus ?: "-"} (${totalDurationMs}ms, proxy=$proxyUsed, ipv6=$effectiveIpv6)",
@@ -1374,6 +1461,11 @@ open class CurlRepository(
                 resolvedIp = resolveOverrideIp ?: lastTargetIp ?: lastRemoteIp,
                 proxyTarget = proxyTarget,
                 proxyBypassedByResolve = proxyBypassedByResolve,
+                hops = recordedHops.toList(),
+                finalUrl = effectiveUrl,
+                responseBody = lastResponseBody,
+                tlsInfo = recordedHops.lastOrNull { it.tlsInfo != null }?.tlsInfo,
+                timingBreakdown = timingBreakdown,
             )
         } catch (e: CancellationException) {
             throw e
@@ -1400,6 +1492,10 @@ open class CurlRepository(
                 resolvedIp = resolveOverrideIp ?: lastTargetIp ?: lastRemoteIp,
                 proxyTarget = proxyTarget,
                 proxyBypassedByResolve = proxyBypassedByResolve,
+                hops = recordedHops.toList(),
+                finalUrl = recordedHops.lastOrNull()?.url,
+                responseBody = lastResponseBody,
+                tlsInfo = recordedHops.lastOrNull { it.tlsInfo != null }?.tlsInfo,
             )
         } finally {
             completionHandle.dispose()
@@ -1534,6 +1630,94 @@ open class CurlRepository(
                 socket.sslParameters = params
             }
         }
+    }
+
+    private fun buildCurlTlsInfo(
+        socket: SSLSocket,
+        host: String,
+        port: Int,
+        chain: Array<out X509Certificate>,
+        resolvedIp: String?,
+        verificationSkipped: Boolean,
+        verified: Boolean,
+    ): CurlTlsInfo {
+        val session = socket.session
+        val alpn = extractAlpnProtocol(socket)
+        val leafCert = chain.firstOrNull()
+        val parsedLeaf = if (chain.isNotEmpty()) {
+            TlsSupport.parseChain(host, port, chain, resolvedIp).firstOrNull()
+        } else {
+            null
+        }
+        return CurlTlsInfo(
+            protocol = session.protocol.orEmpty(),
+            cipherSuite = session.cipherSuite.orEmpty(),
+            alpnProtocol = alpn,
+            subjectDn = leafCert?.subjectX500Principal?.name,
+            issuerDn = leafCert?.issuerX500Principal?.name,
+            subjectAltNames = parsedLeaf?.subjectAltNames?.map { "${it.type}:${it.value}" }.orEmpty(),
+            notBeforeIso = leafCert?.notBefore?.toInstant()?.toString(),
+            notAfterIso = leafCert?.notAfter?.toInstant()?.toString(),
+            daysUntilExpiry = parsedLeaf?.daysUntilExpiry,
+            verificationSkipped = verificationSkipped,
+            verified = verified,
+        )
+    }
+
+    private fun extractAlpnProtocol(socket: SSLSocket): String? {
+        val raw = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+                runCatching { socket.applicationProtocol }.getOrNull()
+            Build.VERSION.SDK_INT == 0 ->
+                runCatching {
+                    SSLSocket::class.java.getMethod("getApplicationProtocol").invoke(socket) as? String
+                }.getOrNull()
+            else -> null
+        }
+        return raw?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun parseHeaderLines(lines: List<String>): List<Pair<String, String>> =
+        lines.mapNotNull { line ->
+            val colonIdx = line.indexOf(':')
+            if (colonIdx > 0) {
+                line.substring(0, colonIdx).trim() to line.substring(colonIdx + 1).trim()
+            } else {
+                null
+            }
+        }
+
+    private fun parseReasonPhrase(statusLine: String): String {
+        val match = Regex("""^HTTP/\S+\s+\d{3}(?:\s+(.*))?$""").find(statusLine.trim())
+        return match?.groupValues?.getOrNull(1)?.trim().orEmpty()
+    }
+
+    private fun computeTimingBreakdown(
+        timeNamelookupSec: Double,
+        timeConnectSec: Double,
+        timeAppConnectSec: Double,
+        timeStartTransferSec: Double,
+        timeTotalSec: Double,
+        finalHopWasHttps: Boolean,
+    ): CurlTimingBreakdown {
+        val nlMs = (timeNamelookupSec * 1000.0).roundToLong().coerceAtLeast(0L)
+        val connMs = (timeConnectSec * 1000.0).roundToLong().coerceAtLeast(nlMs)
+        val hasTls = finalHopWasHttps && timeAppConnectSec > 0.0
+        val appConnMs = if (hasTls) {
+            (timeAppConnectSec * 1000.0).roundToLong().coerceAtLeast(connMs)
+        } else {
+            connMs
+        }
+        val startTransferMs = (timeStartTransferSec * 1000.0).roundToLong().coerceAtLeast(appConnMs)
+        val totalMs = maxOf((timeTotalSec * 1000.0).roundToLong(), startTransferMs)
+        return CurlTimingBreakdown(
+            nameLookupMs = nlMs,
+            connectDeltaMs = (connMs - nlMs).coerceAtLeast(0L),
+            tlsDeltaMs = if (hasTls) (appConnMs - connMs).coerceAtLeast(0L) else 0L,
+            waitDeltaMs = (startTransferMs - maxOf(appConnMs, connMs)).coerceAtLeast(0L),
+            transferDeltaMs = (totalMs - startTransferMs).coerceAtLeast(0L),
+            totalMs = totalMs,
+        )
     }
 
     private fun appendVerboseCertLines(

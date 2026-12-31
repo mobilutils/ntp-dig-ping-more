@@ -318,4 +318,215 @@ class HttpsCertRepositoryTest {
             io.mockk.unmockkObject(TlsSupport)
         }
     }
+
+    // ────────────────────────────────────────────────────────────────────────
+    // Wave 1B: full verified chain, expiry pinpointing & untrusted diagnosis
+    // ────────────────────────────────────────────────────────────────────────
+
+    private fun loopbackHostResolver() = object : HostResolver {
+        override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress =
+            java.net.InetAddress.getByAddress(host, byteArrayOf(127, 0, 0, 1))
+        override fun hasDeviceIpv6Address(): Boolean = true
+        override fun hasDeviceIpv4Address(): Boolean = true
+    }
+
+    private fun withTlsServer(
+        leafKey: java.security.PrivateKey,
+        chain: Array<java.security.cert.X509Certificate>,
+        block: suspend (Int) -> Unit,
+    ) = runTest {
+        val server = TestX509ChainHelper.createServerSocket(leafKey, chain)
+        val thread = kotlin.concurrent.thread(isDaemon = true) {
+            runCatching {
+                server.accept().use { sock ->
+                    (sock as javax.net.ssl.SSLSocket).startHandshake()
+                }
+            }
+        }
+        try {
+            block(server.localPort)
+        } finally {
+            runCatching { server.close() }
+            thread.join(1500)
+        }
+    }
+
+    @Test
+    fun `fetchCertificate Success exposes full verified chain from leaf to root`() {
+        val root = TestX509ChainHelper.generateCert(
+            subjectCn = "Test Root CA",
+            subjectOrg = "Test Trust",
+            isCa = true,
+        )
+        val intermediate = TestX509ChainHelper.generateCert(
+            subjectCn = "Test Intermediate CA",
+            subjectOrg = "Test Trust",
+            issuerCn = "Test Root CA",
+            issuerOrg = "Test Trust",
+            signingKey = root.keyPair.private,
+            isCa = true,
+        )
+        val leaf = TestX509ChainHelper.generateCert(
+            subjectCn = "leaf.example.test",
+            issuerCn = "Test Intermediate CA",
+            issuerOrg = "Test Trust",
+            signingKey = intermediate.keyPair.private,
+            dnsSans = listOf("leaf.example.test"),
+        )
+        val trustManager = TestX509ChainHelper.createTrustManager(root.cert)
+
+        withTlsServer(leaf.keyPair.private, arrayOf(leaf.cert, intermediate.cert, root.cert)) { port ->
+            val repo = HttpsCertRepository(
+                hostResolver = loopbackHostResolver(),
+                trustManagerOverride = trustManager,
+            )
+            val result = repo.fetchCertificate("leaf.example.test", port)
+            assertTrue("Expected Success, got $result", result is HttpsCertResult.Success)
+            val success = result as HttpsCertResult.Success
+            org.junit.Assert.assertEquals("leaf.example.test", success.info.subject.cn)
+            org.junit.Assert.assertEquals(3, success.chain.size)
+            org.junit.Assert.assertEquals(
+                listOf("leaf.example.test", "Test Intermediate CA", "Test Root CA"),
+                success.chain.map { it.subject.cn },
+            )
+            org.junit.Assert.assertEquals(listOf(0, 1, 2), success.chain.map { it.chainPosition })
+        }
+    }
+
+    @Test
+    fun `fetchCertificate CertExpired pinpoints leaf vs intermediate failedChainPosition`() {
+        val now = java.time.Instant.now()
+        val root = TestX509ChainHelper.generateCert(
+            subjectCn = "Test Root CA",
+            isCa = true,
+            notBefore = now.minusSeconds(86400L * 365),
+            notAfter = now.plusSeconds(86400L * 3650),
+        )
+        val trustManager = TestX509ChainHelper.createTrustManager(root.cert)
+
+        // 1. Expired leaf, valid intermediate & root -> position 0, LEAF_EXPIRED
+        val validInt = TestX509ChainHelper.generateCert(
+            subjectCn = "Valid Intermediate CA",
+            issuerCn = "Test Root CA",
+            signingKey = root.keyPair.private,
+            isCa = true,
+            notBefore = now.minusSeconds(86400L * 180),
+            notAfter = now.plusSeconds(86400L * 365),
+        )
+        val expiredLeaf = TestX509ChainHelper.generateCert(
+            subjectCn = "expired-leaf.example.test",
+            issuerCn = "Valid Intermediate CA",
+            signingKey = validInt.keyPair.private,
+            notBefore = now.minusSeconds(86400L * 100),
+            notAfter = now.minusSeconds(86400L * 5),
+            dnsSans = listOf("expired-leaf.example.test"),
+        )
+        withTlsServer(expiredLeaf.keyPair.private, arrayOf(expiredLeaf.cert, validInt.cert, root.cert)) { port ->
+            val repo = HttpsCertRepository(
+                hostResolver = loopbackHostResolver(),
+                trustManagerOverride = trustManager,
+            )
+            val result = repo.fetchCertificate("expired-leaf.example.test", port)
+            assertTrue("Expected CertExpired, got $result", result is HttpsCertResult.CertExpired)
+            val expired = result as HttpsCertResult.CertExpired
+            org.junit.Assert.assertEquals(0, expired.failedChainPosition)
+            org.junit.Assert.assertEquals(CertFailureDiagnosisKind.LEAF_EXPIRED, expired.diagnosisKind)
+            org.junit.Assert.assertEquals(3, expired.chain.size)
+        }
+
+        // 2. Valid leaf, expired intermediate -> position 1, INTERMEDIATE_OR_ROOT_EXPIRED
+        val expiredInt = TestX509ChainHelper.generateCert(
+            subjectCn = "Expired Intermediate CA",
+            issuerCn = "Test Root CA",
+            signingKey = root.keyPair.private,
+            isCa = true,
+            notBefore = now.minusSeconds(86400L * 200),
+            notAfter = now.minusSeconds(86400L * 10),
+        )
+        val validLeaf = TestX509ChainHelper.generateCert(
+            subjectCn = "valid-leaf.example.test",
+            issuerCn = "Expired Intermediate CA",
+            signingKey = expiredInt.keyPair.private,
+            notBefore = now.minusSeconds(86400L * 30),
+            notAfter = now.plusSeconds(86400L * 90),
+            dnsSans = listOf("valid-leaf.example.test"),
+        )
+        withTlsServer(validLeaf.keyPair.private, arrayOf(validLeaf.cert, expiredInt.cert, root.cert)) { port ->
+            val repo = HttpsCertRepository(
+                hostResolver = loopbackHostResolver(),
+                trustManagerOverride = trustManager,
+            )
+            val result = repo.fetchCertificate("valid-leaf.example.test", port)
+            assertTrue("Expected CertExpired, got $result", result is HttpsCertResult.CertExpired)
+            val expired = result as HttpsCertResult.CertExpired
+            org.junit.Assert.assertEquals(1, expired.failedChainPosition)
+            org.junit.Assert.assertEquals(
+                CertFailureDiagnosisKind.INTERMEDIATE_OR_ROOT_EXPIRED,
+                expired.diagnosisKind,
+            )
+            org.junit.Assert.assertEquals(3, expired.chain.size)
+        }
+    }
+
+    @Test
+    fun `fetchCertificate UntrustedChain classifies SELF_SIGNED_LEAF vs UNTRUSTED_ROOT_CA`() {
+        // 1. Self-signed single leaf -> position 0, SELF_SIGNED_LEAF
+        val selfSigned = TestX509ChainHelper.generateCert(
+            subjectCn = "selfsigned.example.test",
+            dnsSans = listOf("selfsigned.example.test"),
+        )
+        withTlsServer(selfSigned.keyPair.private, arrayOf(selfSigned.cert)) { port ->
+            val repo = HttpsCertRepository(hostResolver = loopbackHostResolver())
+            val result = repo.fetchCertificate("selfsigned.example.test", port)
+            assertTrue("Expected UntrustedChain, got $result", result is HttpsCertResult.UntrustedChain)
+            val untrusted = result as HttpsCertResult.UntrustedChain
+            org.junit.Assert.assertEquals(0, untrusted.failedChainPosition)
+            org.junit.Assert.assertEquals(CertFailureDiagnosisKind.SELF_SIGNED_LEAF, untrusted.diagnosisKind)
+        }
+
+        // 2. Leaf signed by private untrusted root CA -> position 1 (root), UNTRUSTED_ROOT_CA
+        val corpRoot = TestX509ChainHelper.generateCert(
+            subjectCn = "Corp Private Root CA",
+            subjectOrg = "Corp IT",
+            isCa = true,
+        )
+        val corpLeaf = TestX509ChainHelper.generateCert(
+            subjectCn = "mail.corp.local",
+            subjectOrg = "Corp",
+            issuerCn = "Corp Private Root CA",
+            issuerOrg = "Corp IT",
+            signingKey = corpRoot.keyPair.private,
+            dnsSans = listOf("mail.corp.local"),
+        )
+        withTlsServer(corpLeaf.keyPair.private, arrayOf(corpLeaf.cert, corpRoot.cert)) { port ->
+            val repo = HttpsCertRepository(hostResolver = loopbackHostResolver())
+            val result = repo.fetchCertificate("mail.corp.local", port)
+            assertTrue("Expected UntrustedChain, got $result", result is HttpsCertResult.UntrustedChain)
+            val untrusted = result as HttpsCertResult.UntrustedChain
+            org.junit.Assert.assertEquals(1, untrusted.failedChainPosition)
+            org.junit.Assert.assertEquals(CertFailureDiagnosisKind.UNTRUSTED_ROOT_CA, untrusted.diagnosisKind)
+            org.junit.Assert.assertEquals(2, untrusted.chain.size)
+        }
+    }
+
+    @Test
+    fun `diagnoseUntrustedChain identifies HOSTNAME_MISMATCH and OTHER_TLS_ERROR`() {
+        val leafCert = TestX509ChainHelper.generateCert(subjectCn = "other.example.test")
+        val chainInfo = TlsSupport.parseChain("expected.example.test", 443, arrayOf(leafCert.cert))
+
+        val (hostPos, hostKind) = HttpsCertRepository.diagnoseUntrustedChain(
+            chain = chainInfo,
+            rawChain = arrayOf(leafCert.cert),
+            error = javax.net.ssl.SSLPeerUnverifiedException("Hostname expected.example.test not verified"),
+        )
+        org.junit.Assert.assertEquals(0, hostPos)
+        org.junit.Assert.assertEquals(CertFailureDiagnosisKind.HOSTNAME_MISMATCH, hostKind)
+
+        val (emptyPos, emptyKind) = HttpsCertRepository.diagnoseUntrustedChain(
+            chain = emptyList(),
+            error = javax.net.ssl.SSLHandshakeException("handshake aborted"),
+        )
+        org.junit.Assert.assertEquals(0, emptyPos)
+        org.junit.Assert.assertEquals(CertFailureDiagnosisKind.OTHER_TLS_ERROR, emptyKind)
+    }
 }
