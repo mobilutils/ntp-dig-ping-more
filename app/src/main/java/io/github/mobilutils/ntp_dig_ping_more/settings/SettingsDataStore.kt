@@ -112,4 +112,15 @@ object SettingsKeys {
 
     /** Persisted UI language override (`system`, `en`, `fr`). Defaults to `system`. */
     val APP_LANGUAGE = stringPreferencesKey("app_language")
+
+    // ── Tools Home / Pinned Tools keys ───────────────────────────────────────
+
+    /** Comma-separated list of pinned [io.github.mobilutils.ntp_dig_ping_more.history.ToolId] names (0–4 items). */
+    val PINNED_TOOLS = stringPreferencesKey("pinned_tools")
+
+    /** Default pinned tools applied when [PINNED_TOOLS] has never been persisted. */
+    const val DEFAULT_PINNED_TOOLS_CSV: String = "NTP,DIG,PING,CURL"
+
+    /** Maximum number of pinned tools allowed on Tools Home. */
+    const val MAX_PINNED_TOOLS: Int = 4
 }

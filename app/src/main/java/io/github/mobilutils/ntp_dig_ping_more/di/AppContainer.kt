@@ -2,6 +2,7 @@ package io.github.mobilutils.ntp_dig_ping_more.di
 
 import android.content.Context
 import io.github.mobilutils.ntp_dig_ping_more.AndroidHostResolver
+import io.github.mobilutils.ntp_dig_ping_more.BulkRunHistoryStore
 import io.github.mobilutils.ntp_dig_ping_more.CurlHistoryStore
 import io.github.mobilutils.ntp_dig_ping_more.DigHistoryStore
 import io.github.mobilutils.ntp_dig_ping_more.GoogleTimeSyncHistoryStore
@@ -32,6 +33,7 @@ class ToolHistoryStores(appContext: Context) {
     val googleTimeSync by lazy { GoogleTimeSyncHistoryStore(appContext) }
     val httpsCert by lazy { HttpsCertHistoryStore(appContext) }
     val curl by lazy { CurlHistoryStore(appContext) }
+    val bulkRuns by lazy { BulkRunHistoryStore(appContext) }
 
     suspend fun clearAllHistories() {
         ntp.clear()
@@ -43,6 +45,7 @@ class ToolHistoryStores(appContext: Context) {
         googleTimeSync.clear()
         httpsCert.clear()
         curl.clear()
+        bulkRuns.clear()
     }
 }
 
