@@ -21,9 +21,9 @@ The feature is implemented across **four files** that follow the project's stand
 | `NtpRepository.kt` | Network I/O — `NTPUDPClient` from Apache Commons Net |
 | `NtpViewModel.kt` | State management — `StateFlow<NtpUiState>`, coroutine orchestration |
 | `NtpHistoryStore.kt` | Persistence — DataStore-backed history (last 5 entries) |
-| `MainActivity.kt` (line 308) | UI — `NtpCheckScreen()` composable (no separate Screen file) |
+| `NtpScreen.kt` | UI — `NtpCheckScreen()` composable (`ResultCard`, `StatusHeader`, `MetricRow`, `HistorySection`) |
 
-> **Note:** The NTP screen lives inside `MainActivity.kt` rather than a separate `NtpScreen.kt` file. This is the only screen in the app that follows this pattern — all other screens have their own `*Screen.kt` files.
+> **Note:** `NtpCheckScreen` was extracted from `MainActivity.kt` into its own `NtpScreen.kt` file, matching every other tool screen in the app.
 
 ## NtpRepository — Network I/O
 
@@ -295,9 +295,9 @@ This means history is restored immediately on ViewModel construction — includi
 
 ## UI — NtpCheckScreen
 
-**File:** `app/src/main/java/.../MainActivity.kt` (line 308)
+**File:** `app/src/main/java/.../NtpScreen.kt`
 
-The NTP screen is the only one in the app without a separate `*Screen.kt` file. It lives as a file-scoped composable inside `MainActivity.kt`:
+`NtpCheckScreen` lives in its own `NtpScreen.kt` file (extracted from `MainActivity.kt`):
 
 ```kotlin
 @Composable

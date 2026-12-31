@@ -77,7 +77,6 @@ class GoogleTimeSyncScreenUiTest {
             repository = fakeRepo,
             historyStore = createIsolatedHistoryStore("gts-url"),
             settingsRepository = SettingsRepository(context),
-            context = context,
         )
 
         composeRule.setContent {
@@ -112,7 +111,6 @@ class GoogleTimeSyncScreenUiTest {
             repository = fakeRepo,
             historyStore = createIsolatedHistoryStore("gts-success"),
             settingsRepository = SettingsRepository(context),
-            context = context,
         )
 
         composeRule.setContent {
@@ -164,7 +162,6 @@ class GoogleTimeSyncScreenUiTest {
             repository = fakeRepo,
             historyStore = createIsolatedHistoryStore("gts-error"),
             settingsRepository = SettingsRepository(context),
-            context = context,
         )
 
         composeRule.setContent {

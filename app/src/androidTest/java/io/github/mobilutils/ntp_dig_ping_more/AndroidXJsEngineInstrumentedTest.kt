@@ -46,12 +46,12 @@ class AndroidXJsEngineInstrumentedTest {
             "JavaScriptSandbox is not supported on this device/emulator",
             JavaScriptSandbox.isSupported(),
         )
-        AndroidXJsEngine.resetSandbox()
+        AndroidXJsEngine.resetSandbox(context)
     }
 
     @After
     fun tearDown() = runBlocking {
-        AndroidXJsEngine.resetSandbox()
+        AndroidXJsEngine.resetSandbox(context)
     }
 
     @Test

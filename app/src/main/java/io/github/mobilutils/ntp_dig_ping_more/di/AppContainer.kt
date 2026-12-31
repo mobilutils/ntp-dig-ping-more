@@ -15,6 +15,7 @@ import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
 import io.github.mobilutils.ntp_dig_ping_more.presets.ManagedPresetProvider
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository
 import io.github.mobilutils.ntp_dig_ping_more.proxy.AndroidXJsEngine
+import io.github.mobilutils.ntp_dig_ping_more.proxy.PacSandboxManager
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyPacLogger
 import io.github.mobilutils.ntp_dig_ping_more.proxy.ProxyResolver
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
@@ -58,10 +59,15 @@ class AppContainer private constructor(context: Context) {
             dnsServerProvider = { SettingsRepository.resolveDnsServerSpec(settingsRepository) },
         )
     }
+    val pacSandboxManager: PacSandboxManager by lazy { PacSandboxManager() }
     val proxyResolver: ProxyResolver by lazy {
         ProxyResolver(
             settingsRepository = settingsRepository,
-            jsEngine = AndroidXJsEngine(appContext, hostResolver = hostResolver),
+            jsEngine = AndroidXJsEngine(
+                context = appContext,
+                hostResolver = hostResolver,
+                sandboxManager = pacSandboxManager,
+            ),
             logger = proxyPacLogger,
             appContext = appContext,
             hostResolver = hostResolver,

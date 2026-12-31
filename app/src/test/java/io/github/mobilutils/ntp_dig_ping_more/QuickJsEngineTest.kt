@@ -8,6 +8,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.SettableFuture
 import io.github.mobilutils.ntp_dig_ping_more.proxy.AndroidXJsEngine
 import io.github.mobilutils.ntp_dig_ping_more.proxy.PacEvaluationException
+import io.github.mobilutils.ntp_dig_ping_more.proxy.PacSandboxManager
 import io.github.mobilutils.ntp_dig_ping_more.proxy.QuickJsEngine
 import io.mockk.every
 import io.mockk.mockk
@@ -37,8 +38,9 @@ class QuickJsEngineTest {
 
     @Test
     fun `resetSandbox resets connection state`() = runTest {
-        QuickJsEngine.resetSandbox()
-        assertFalse(QuickJsEngine.isSandboxConnected())
+        val manager = PacSandboxManager()
+        manager.resetSandbox()
+        assertFalse(manager.isSandboxConnected())
     }
 
     // ── Host normalization & static PAC host extraction ─────────────────────
@@ -157,6 +159,7 @@ class QuickJsEngineTest {
             context = mockk<Context>(relaxed = true),
             hostResolver = fakeResolver,
             deviceIpProvider = { "10.10.1.99" },
+            sandboxManager = PacSandboxManager(),
         )
         val pac = """
             function FindProxyForURL(url, host) {
@@ -188,6 +191,7 @@ class QuickJsEngineTest {
             context = mockk<Context>(relaxed = true),
             hostResolver = cancellingResolver,
             deviceIpProvider = { "127.0.0.1" },
+            sandboxManager = PacSandboxManager(),
         )
         try {
             engine.preResolvePacHosts("function FindProxyForURL(u, h) { return 'DIRECT'; }", "example.com", DnsAddressFamily.SYSTEM)
@@ -199,7 +203,6 @@ class QuickJsEngineTest {
 
     @Test
     fun `evaluatePac throws PacEvaluationException when JavaScriptSandbox is unavailable instead of returning DIRECT`() = runTest {
-        QuickJsEngine.resetSandbox()
         val fakeResolver = object : HostResolver {
             override suspend fun resolve(host: String, forceIpv6: Boolean): InetAddress =
                 InetAddress.getByAddress(host, byteArrayOf(93, 184.toByte(), 216.toByte(), 34))
@@ -209,6 +212,7 @@ class QuickJsEngineTest {
             context = mockk<Context>(relaxed = true),
             hostResolver = fakeResolver,
             deviceIpProvider = { "192.168.1.25" },
+            sandboxManager = PacSandboxManager(),
         )
 
         try {
@@ -260,6 +264,7 @@ class QuickJsEngineTest {
             context = mockk<Context>(relaxed = true),
             hostResolver = fakeResolver,
             deviceIpProvider = { "10.0.0.20" },
+            sandboxManager = PacSandboxManager(),
             sandboxProvider = { recoveringSandbox },
         )
         val result = recoveringEngine.evaluatePac(
@@ -285,6 +290,7 @@ class QuickJsEngineTest {
             evalTimeoutMs = 50L,
             hostResolver = fakeResolver,
             deviceIpProvider = { "10.0.0.20" },
+            sandboxManager = PacSandboxManager(),
             sandboxProvider = { hungSandbox },
         )
         try {

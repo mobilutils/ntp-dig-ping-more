@@ -47,7 +47,7 @@ sealed class GoogleTimeSyncUiState {
 
     /** The sync failed for any reason. */
     data class Error(
-        val message: String,
+        val message: UiText,
         val isProxyfied: Boolean = false,
         val isIpv6: Boolean = false,
         val isForcedIpv4: Boolean = false,
@@ -84,7 +84,6 @@ class GoogleTimeSyncViewModel(
     private val historyStore : GoogleTimeSyncHistoryStore,
     private val settingsRepository: SettingsRepository,
     private val proxyResolver: ProxyResolver? = null,
-    private val context: Context,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(GoogleTimeSyncScreenState())
@@ -206,13 +205,13 @@ class GoogleTimeSyncViewModel(
                 }
                 else -> {
                     val message = when (result) {
-                        is GoogleTimeSyncResult.NoNetwork  -> context.getString(R.string.google_time_sync_error_no_network)
-                        is GoogleTimeSyncResult.Timeout    -> context.getString(R.string.google_time_sync_error_timeout)
-                        is GoogleTimeSyncResult.HttpError  -> context.getString(R.string.google_time_sync_error_http, result.code)
-                        is GoogleTimeSyncResult.ParseError -> context.getString(R.string.google_time_sync_error_parse, result.message)
-                        is GoogleTimeSyncResult.ProxyError -> context.getString(R.string.google_time_sync_error_proxy, result.reason)
-                        is GoogleTimeSyncResult.Error      -> result.message
-                        else                               -> context.getString(R.string.google_time_sync_error_unknown)
+                        is GoogleTimeSyncResult.NoNetwork  -> UiText.Res(R.string.google_time_sync_error_no_network)
+                        is GoogleTimeSyncResult.Timeout    -> UiText.Res(R.string.google_time_sync_error_timeout)
+                        is GoogleTimeSyncResult.HttpError  -> UiText.Res(R.string.google_time_sync_error_http, listOf(result.code))
+                        is GoogleTimeSyncResult.ParseError -> UiText.Res(R.string.google_time_sync_error_parse, listOf(result.message))
+                        is GoogleTimeSyncResult.ProxyError -> UiText.Res(R.string.google_time_sync_error_proxy, listOf(result.reason))
+                        is GoogleTimeSyncResult.Error      -> UiText.Plain(result.message)
+                        else                               -> UiText.Res(R.string.google_time_sync_error_unknown)
                     }
                     syncState = GoogleTimeSyncUiState.Error(
                         message = message,
@@ -288,7 +287,6 @@ class GoogleTimeSyncViewModel(
                         historyStore = container.historyStores.googleTimeSync,
                         settingsRepository = container.settingsRepository,
                         proxyResolver = container.proxyResolver,
-                        context = context,
                     ) as T
                 }
             }

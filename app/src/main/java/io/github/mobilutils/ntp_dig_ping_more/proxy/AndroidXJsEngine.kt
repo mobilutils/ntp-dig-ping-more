@@ -12,6 +12,7 @@ import io.github.mobilutils.ntp_dig_ping_more.AndroidHostResolver
 import io.github.mobilutils.ntp_dig_ping_more.DnsAddressFamily
 import io.github.mobilutils.ntp_dig_ping_more.DnsResolutionHelper
 import io.github.mobilutils.ntp_dig_ping_more.HostResolver
+import io.github.mobilutils.ntp_dig_ping_more.di.AppContainer
 import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import kotlinx.coroutines.CancellationException
@@ -22,8 +23,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.guava.await
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
@@ -68,28 +67,33 @@ class PacEvaluationException(
  * @param context Application or activity context.
  */
 class AndroidXJsEngine(
-    private val context: Context,
+    context: Context,
     private val maxHeapSizeBytes: Long = 16 * 1024 * 1024L,
     private val evalTimeoutMs: Long = 5_000L,
-    private val hostResolver: HostResolver = AndroidHostResolver(context),
+    private val hostResolver: HostResolver = AndroidHostResolver(context.applicationContext ?: context),
     private val deviceIpProvider: (DnsAddressFamily) -> String = { family ->
-        resolveActiveDeviceIp(context, family)
+        resolveActiveDeviceIp(context.applicationContext ?: context, family)
     },
+    private val sandboxManager: PacSandboxManager =
+        (context.applicationContext ?: context).let { AppContainer.getInstance(it).pacSandboxManager },
     private val sandboxProvider: suspend (Context) -> JavaScriptSandbox? = { ctx ->
-        getOrCreateSandbox(ctx)
+        sandboxManager.getOrCreateSandbox(ctx.applicationContext ?: ctx)
     },
 ) : JsEngine, Closeable {
 
+    private val appContext: Context = context.applicationContext ?: context
+
     /**
      * Returns a copy of this [AndroidXJsEngine] backed by [scopedHostResolver], preserving
-     * isolate heap bounds, evaluation timeout, [deviceIpProvider], and [sandboxProvider].
+     * isolate heap bounds, evaluation timeout, [deviceIpProvider], [sandboxManager], and [sandboxProvider].
      */
     fun withHostResolver(scopedHostResolver: HostResolver): AndroidXJsEngine = AndroidXJsEngine(
-        context = context,
+        context = appContext,
         maxHeapSizeBytes = maxHeapSizeBytes,
         evalTimeoutMs = evalTimeoutMs,
         hostResolver = scopedHostResolver,
         deviceIpProvider = deviceIpProvider,
+        sandboxManager = sandboxManager,
         sandboxProvider = sandboxProvider,
     )
 
@@ -126,7 +130,7 @@ class AndroidXJsEngine(
 
         // Attempt evaluation; if the sandbox was dead or closed, retry once after resetting
         for (attempt in 1..2) {
-            val sandbox = sandboxProvider(context)
+            val sandbox = sandboxProvider(appContext)
                 ?: throw PacEvaluationException("JavaScriptSandbox is not supported or unavailable on this device")
 
             try {
@@ -176,7 +180,7 @@ class AndroidXJsEngine(
                 throw e
             } catch (e: SandboxDeadException) {
                 logW("SandboxDeadException on attempt $attempt, resetting shared sandbox", e)
-                resetSandbox()
+                sandboxManager.resetSandbox()
                 if (attempt == 2) {
                     logE("PAC sandbox dead after retry for host $targetHost", e)
                     throw PacEvaluationException("JavaScriptSandbox crashed during PAC evaluation", e)
@@ -186,7 +190,7 @@ class AndroidXJsEngine(
                 throw PacEvaluationException(e.message ?: "PAC JavaScript evaluation error", e)
             } catch (e: IllegalStateException) {
                 logW("IllegalStateException on attempt $attempt, resetting shared sandbox", e)
-                resetSandbox()
+                sandboxManager.resetSandbox()
                 if (attempt == 2) {
                     logE("PAC sandbox unavailable after retry for host $targetHost", e)
                     throw PacEvaluationException(e.message ?: "JavaScriptSandbox illegal state", e)
@@ -264,56 +268,19 @@ class AndroidXJsEngine(
             AppLogger.e(LogCategory.PROXY, msg, throwable = tr)
         }
 
-        private val sandboxMutex = Mutex()
-
-        @Volatile
-        private var sharedSandbox: JavaScriptSandbox? = null
+        /**
+         * Convenience forwarder to [AppContainer.pacSandboxManager] for obtaining the process-wide
+         * [JavaScriptSandbox] connection.
+         */
+        suspend fun getOrCreateSandbox(context: Context): JavaScriptSandbox? =
+            AppContainer.getInstance(context).pacSandboxManager.getOrCreateSandbox(context)
 
         /**
-         * Returns the process-wide [JavaScriptSandbox] connection, initializing it if necessary.
-         *
-         * [JavaScriptSandbox] allows only one active connection per application process.
-         * Sharing this single connection across all [AndroidXJsEngine] instances avoids
-         * "Binding to already bound service" [IllegalStateException] errors and eliminates
-         * process spawning overhead.
+         * Convenience forwarder to [AppContainer.pacSandboxManager] for closing and resetting the
+         * process-wide [JavaScriptSandbox] connection.
          */
-        suspend fun getOrCreateSandbox(context: Context): JavaScriptSandbox? = sandboxMutex.withLock {
-            sharedSandbox?.let { return it }
-
-            val isSupported = runCatching { JavaScriptSandbox.isSupported() }
-                .onFailure { e -> logW("JavaScriptSandbox support check failed", e) }
-                .getOrDefault(false)
-            if (!isSupported) {
-                logW("JavaScriptSandbox is not supported on this device")
-                return null
-            }
-
-            return try {
-                val sandbox = JavaScriptSandbox
-                    .createConnectedInstanceAsync(context.applicationContext)
-                    .await()
-                sharedSandbox = sandbox
-                logD("Successfully connected to process-wide JavaScriptSandbox")
-                sandbox
-            } catch (e: Exception) {
-                logE("Failed to create JavaScriptSandbox connection", e)
-                null
-            }
-        }
-
-        /**
-         * Closes and resets the process-wide [JavaScriptSandbox] connection.
-         */
-        suspend fun resetSandbox() = sandboxMutex.withLock {
-            runCatching { sharedSandbox?.close() }
-            sharedSandbox = null
-            logD("Process-wide JavaScriptSandbox reset")
-        }
-
-        /**
-         * Returns `true` if a process-wide [JavaScriptSandbox] instance is currently connected.
-         */
-        fun isSandboxConnected(): Boolean = sharedSandbox != null
+        suspend fun resetSandbox(context: Context) =
+            AppContainer.getInstance(context).pacSandboxManager.resetSandbox()
 
         // ── Device IP & PAC host pre-resolution helpers ─────────────────────────
 

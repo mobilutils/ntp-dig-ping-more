@@ -187,9 +187,7 @@ class BulkComparisonBuilderTest {
 
     @Test
     fun `generateOutputContent_includesComparisonAboveSummary_andCsvRemainsUnchanged`() {
-        val mockContext = mockk<Context>(relaxed = true)
-        every { mockContext.contentResolver.openInputStream(any()) } returns null
-        val vm = BulkActionsViewModel(mockContext, mockk(relaxed = true))
+        val vm = BulkActionsViewModel(repository = mockk(relaxed = true))
 
         val results = listOf(
             BulkCommandSuccess(

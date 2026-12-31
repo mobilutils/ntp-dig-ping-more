@@ -223,7 +223,7 @@ fun GoogleTimeSyncScreen(
                 }
                 is GoogleTimeSyncUiState.Error -> {
                     ErrorCard(
-                        message = syncState.message,
+                        message = syncState.message.resolve(),
                         isProxyfied = syncState.isProxyfied,
                         isIpv6 = syncState.isIpv6,
                         isForcedIpv4 = syncState.isForcedIpv4,
