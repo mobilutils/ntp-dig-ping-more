@@ -14,7 +14,9 @@ internal data class PingOutputMetrics(
  * Shared native `ping` / `ping6` subprocess execution and output parsing used by
  * [PingViewModel] and [BulkActionsRepository].
  */
-class PingRepository {
+class PingRepository(
+    private val processStarter: (List<String>) -> Process = SubprocessRunner::defaultStartProcess,
+) {
 
     internal fun buildArgs(
         target: String,
@@ -45,6 +47,7 @@ class PingRepository {
         count: Int = 100,
         perPacketTimeoutSec: Int = 0,
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+        processStarter: (List<String>) -> Process = this.processStarter,
         onProcessStarted: ((Process) -> Unit)? = null,
         onLine: suspend (String) -> Unit,
     ): Int {
@@ -59,6 +62,7 @@ class PingRepository {
             args = args,
             fallbackArgs = fallbackArgs,
             ioDispatcher = ioDispatcher,
+            processStarter = processStarter,
             onProcessStarted = onProcessStarted,
             onLine = onLine,
         )

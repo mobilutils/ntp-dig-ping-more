@@ -546,35 +546,6 @@ class AndroidXJsEngine(
             })()
         """.trimIndent()
 
-        // ── IP parsing & subnet comparison helpers ──────────────────────────────
-        // Kept as public internal helpers so unit tests cover the pure-Kotlin logic.
-
-        /**
-         * Parses a dotted-decimal IPv4 string into a 4-element [IntArray].
-         */
-        fun parseIp(ip: String?): IntArray? {
-            if (ip == null) return null
-            val parts = ip.split(".")
-            if (parts.size != 4) return null
-            val result = IntArray(4)
-            for (i in 0..3) {
-                val octet = parts[i].toIntOrNull() ?: return null
-                if (octet !in 0..255) return null
-                result[i] = octet
-            }
-            return result
-        }
-
-        /**
-         * Compares two IPs under a subnet mask using unsigned bitwise AND.
-         */
-        fun compareSubnet(hostIp: IntArray, pattern: IntArray, mask: IntArray): Boolean {
-            for (i in 0..3) {
-                if ((hostIp[i] and mask[i]) != (pattern[i] and mask[i])) return false
-            }
-            return true
-        }
-
         /**
          * PAC standard utility functions implemented entirely in JavaScript.
          */

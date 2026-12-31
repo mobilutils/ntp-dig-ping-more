@@ -436,7 +436,7 @@ class PingViewModel(
 
     override fun onCleared() {
         super.onCleared()
-        pingProcess?.destroy()
+        pingProcess?.destroyForcibly()
         managedConfigRepository?.unregister()
     }
 

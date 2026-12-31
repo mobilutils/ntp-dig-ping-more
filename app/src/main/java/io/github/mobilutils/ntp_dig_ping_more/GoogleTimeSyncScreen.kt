@@ -85,12 +85,11 @@ import kotlin.math.abs
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-fun GoogleTimeSyncScreen() {
-    val context      = LocalContext.current
-    val vm: GoogleTimeSyncViewModel = viewModel(
-        factory = GoogleTimeSyncViewModel.factory(context)
-    )
-
+fun GoogleTimeSyncScreen(
+    vm: GoogleTimeSyncViewModel = viewModel(
+        factory = GoogleTimeSyncViewModel.factory(LocalContext.current)
+    ),
+) {
     val screenState      by vm.uiState.collectAsState()
     val url              by vm.url.collectAsState()
     val syncState         = screenState.syncState

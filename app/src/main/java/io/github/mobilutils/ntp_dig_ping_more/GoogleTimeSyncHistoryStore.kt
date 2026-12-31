@@ -40,10 +40,13 @@ data class GoogleTimeSyncHistoryEntry(
  * Legacy pipe-delimited entries (`timestamp|url|offsetMs|rttMs[|success|isProxyfied|isIpv6|forceIpv4]`)
  * are read seamlessly and rewritten as JSON on the next [save].
  */
-class GoogleTimeSyncHistoryStore(private val context: Context) {
+class GoogleTimeSyncHistoryStore internal constructor(
+    dataStore: DataStore<Preferences>,
+) {
+    constructor(context: Context) : this(context.googleTimeSyncHistoryDataStore)
 
     private val delegate = JsonHistoryStore(
-        dataStore = context.googleTimeSyncHistoryDataStore,
+        dataStore = dataStore,
         key = KEY,
         maxEntries = MAX_ENTRIES,
         toJson = Companion::toJson,
