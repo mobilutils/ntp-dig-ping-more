@@ -98,6 +98,10 @@ docs/.DS_Store
 notes/
 .codegraphy/*
 .github/ISSUE_TEMPLATE
+# NOTE: gitignore does not support trailing inline comments (the # must be at
+# line start), so keep this note on its own lines above the rule.
+# tmp/bulkactions.json, tmp/test-mcp.sh, tmp/test.sh were tracked before this
+# rule existed and were untracked with `git rm --cached` (files kept on disk).
 tmp/
 test-results/
 app/release/
