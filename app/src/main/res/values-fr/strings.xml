@@ -1088,4 +1088,58 @@
     <string name="search_setting_language_desc">Changer la langue d\'affichage (Système, English, Français)</string>
     <string name="search_setting_language_keywords">langue,language,locale,anglais,francais,traduction</string>
 
+    <!-- UX #243 Wave 2A: ContextStrip & Quick-Edit Bottom Sheets -->
+    <string name="ctx_strip_no_environment">Aucun environnement</string>
+    <string name="ctx_strip_dns_active">DNS %1$s</string>
+    <string name="ctx_strip_dns_system">DNS système</string>
+    <string name="ctx_strip_family_auto">IP auto</string>
+    <string name="ctx_strip_family_ipv4">IPv4</string>
+    <string name="ctx_strip_family_ipv6">IPv6</string>
+    <string name="ctx_strip_proxy_active">Proxy PAC</string>
+    <string name="ctx_strip_proxy_off">Proxy désactivé</string>
+    <string name="ctx_strip_it_managed">Géré par l\'IT</string>
+
+    <string name="ctx_strip_cd_environment">Environnement : %1$s</string>
+    <string name="ctx_strip_cd_dns">Serveur DNS : %1$s</string>
+    <string name="ctx_strip_cd_family">Famille IP DNS : %1$s</string>
+    <string name="ctx_strip_cd_proxy">Proxy PAC : %1$s</string>
+    <string name="ctx_strip_cd_it_managed">Voir les configurations MDM gérées par l\'IT</string>
+
+    <string name="ctx_sheet_mdm_locked_caption">Géré par l\'IT</string>
+    <string name="ctx_sheet_mdm_locked_detail">Contrôlé par votre organisation. La modification est désactivée.</string>
+    <string name="ctx_sheet_link_network_settings">Paramètres réseau →</string>
+
+    <string name="ctx_sheet_env_title">Environnement</string>
+    <string name="ctx_sheet_env_subtitle">Bascule les préréglages dans tous les outils en une fois.</string>
+    <string name="ctx_sheet_env_none_desc">Utiliser uniquement les préréglages par outil</string>
+    <string name="ctx_sheet_env_preset_count">%1$d préréglage(s) d\'outil</string>
+    <string name="ctx_sheet_env_drift_warning">Certains préréglages ont été modifiés depuis l\'application de cet environnement.</string>
+    <string name="ctx_sheet_env_reapply">Réappliquer</string>
+    <string name="ctx_sheet_env_manage_link">Gérer les environnements →</string>
+
+    <string name="ctx_sheet_dns_title">DNS personnalisé</string>
+    <string name="ctx_sheet_dns_switch_label">Utiliser un serveur DNS personnalisé</string>
+    <string name="ctx_sheet_dns_switch_desc">Strict, sans repli sur le DNS système</string>
+    <string name="ctx_sheet_dns_test_ok">OK · %1$d ms</string>
+    <string name="ctx_sheet_dns_test_failed">Échec : %1$s</string>
+    <string name="ctx_sheet_dns_turn_off">Désactiver le DNS personnalisé</string>
+
+    <string name="ctx_sheet_family_title">Résolution DNS</string>
+    <string name="ctx_sheet_family_subtitle">S\'applique à tous les outils DNS. Les adresses IP directes contournent le DNS.</string>
+    <string name="ctx_sheet_family_auto_label">Auto (système)</string>
+    <string name="ctx_sheet_family_auto_desc">Résolution système standard double pile</string>
+    <string name="ctx_sheet_family_ipv4_label">IPv4 uniquement (A)</string>
+    <string name="ctx_sheet_family_ipv4_desc">Forcer les requêtes d\'enregistrements A uniquement</string>
+    <string name="ctx_sheet_family_ipv6_label">IPv6 uniquement (AAAA)</string>
+    <string name="ctx_sheet_family_ipv6_desc">Forcer les requêtes d\'enregistrements AAAA uniquement</string>
+    <string name="ctx_sheet_family_no_ipv6_warning">Aucune adresse IPv6 routable détectée sur ce réseau. Les requêtes IPv6 forcées échoueront.</string>
+    <string name="ctx_sheet_family_switch_auto">Passer en Auto</string>
+
+    <string name="ctx_sheet_proxy_title">Proxy PAC</string>
+    <string name="ctx_sheet_proxy_switch_label">Routage Proxy PAC</string>
+    <string name="ctx_sheet_proxy_switch_desc">S\'applique à Curl, Certificat HTTPS et Heure Google</string>
+    <string name="ctx_sheet_proxy_pac_summary_label">Script PAC actif</string>
+    <string name="ctx_sheet_proxy_pac_not_configured">Aucune URL ni aucun fichier PAC configuré</string>
+    <string name="ctx_sheet_proxy_edit_link">Modifier le PAC dans Paramètres réseau →</string>
+
 </resources>

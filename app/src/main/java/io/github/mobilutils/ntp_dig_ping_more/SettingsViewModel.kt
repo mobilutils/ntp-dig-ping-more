@@ -560,6 +560,31 @@ class SettingsViewModel(
         }
     }
 
+    /**
+     * 3-way DNS address family selector writing to the existing mutually exclusive
+     * `ipv6_dns_resolution` and `ipv4_dns_resolution` preference keys.
+     */
+    fun onDnsAddressFamilyChange(family: DnsAddressFamily) {
+        when (family) {
+            DnsAddressFamily.SYSTEM -> {
+                _uiState.update {
+                    it.copy(
+                        ipv6DnsResolution = false,
+                        ipv4DnsResolution = false,
+                        hasDeviceIpv6 = deviceIpv6Checker(),
+                        hasDeviceIpv4 = deviceIpv4Checker(),
+                    )
+                }
+                viewModelScope.launch {
+                    settingsRepository.updateIpv6DnsResolution(false)
+                    settingsRepository.updateIpv4DnsResolution(false)
+                }
+            }
+            DnsAddressFamily.IPV4_ONLY -> onIpv4DnsResolutionChange(true)
+            DnsAddressFamily.IPV6_ONLY -> onIpv6DnsResolutionChange(true)
+        }
+    }
+
     // ── Custom DNS Server actions ────────────────────────────────────────────
 
     /**

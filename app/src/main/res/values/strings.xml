@@ -1093,4 +1093,58 @@
     <string name="search_setting_language_desc">Switch app display language (System, English, Français)</string>
     <string name="search_setting_language_keywords">language,locale,english,french,francais,translation</string>
 
+    <!-- UX #243 Wave 2A: ContextStrip & Quick-Edit Bottom Sheets -->
+    <string name="ctx_strip_no_environment">No environment</string>
+    <string name="ctx_strip_dns_active">DNS %1$s</string>
+    <string name="ctx_strip_dns_system">System DNS</string>
+    <string name="ctx_strip_family_auto">Auto IP</string>
+    <string name="ctx_strip_family_ipv4">IPv4</string>
+    <string name="ctx_strip_family_ipv6">IPv6</string>
+    <string name="ctx_strip_proxy_active">Proxy PAC</string>
+    <string name="ctx_strip_proxy_off">Proxy off</string>
+    <string name="ctx_strip_it_managed">IT managed</string>
+
+    <string name="ctx_strip_cd_environment">Environment: %1$s</string>
+    <string name="ctx_strip_cd_dns">DNS server: %1$s</string>
+    <string name="ctx_strip_cd_family">DNS IP family: %1$s</string>
+    <string name="ctx_strip_cd_proxy">Proxy PAC: %1$s</string>
+    <string name="ctx_strip_cd_it_managed">View IT managed MDM configurations</string>
+
+    <string name="ctx_sheet_mdm_locked_caption">Managed by IT</string>
+    <string name="ctx_sheet_mdm_locked_detail">Controlled by your organisation. Editing is disabled.</string>
+    <string name="ctx_sheet_link_network_settings">Network settings →</string>
+
+    <string name="ctx_sheet_env_title">Environment</string>
+    <string name="ctx_sheet_env_subtitle">Switches presets across all tools at once.</string>
+    <string name="ctx_sheet_env_none_desc">Use per-tool preset selections only</string>
+    <string name="ctx_sheet_env_preset_count">%1$d tool preset(s)</string>
+    <string name="ctx_sheet_env_drift_warning">Some tool presets were changed since this environment was applied.</string>
+    <string name="ctx_sheet_env_reapply">Re-apply</string>
+    <string name="ctx_sheet_env_manage_link">Manage environments →</string>
+
+    <string name="ctx_sheet_dns_title">Custom DNS</string>
+    <string name="ctx_sheet_dns_switch_label">Use custom DNS server</string>
+    <string name="ctx_sheet_dns_switch_desc">Strict, no fallback to system DNS</string>
+    <string name="ctx_sheet_dns_test_ok">OK · %1$d ms</string>
+    <string name="ctx_sheet_dns_test_failed">Failed: %1$s</string>
+    <string name="ctx_sheet_dns_turn_off">Turn off Custom DNS</string>
+
+    <string name="ctx_sheet_family_title">DNS resolution</string>
+    <string name="ctx_sheet_family_subtitle">Applies to all DNS-aware tools. Literal IPs bypass DNS.</string>
+    <string name="ctx_sheet_family_auto_label">Auto (system)</string>
+    <string name="ctx_sheet_family_auto_desc">Standard dual-stack system resolution</string>
+    <string name="ctx_sheet_family_ipv4_label">IPv4 only (A)</string>
+    <string name="ctx_sheet_family_ipv4_desc">Force A-record lookups only</string>
+    <string name="ctx_sheet_family_ipv6_label">IPv6 only (AAAA)</string>
+    <string name="ctx_sheet_family_ipv6_desc">Force AAAA-record lookups only</string>
+    <string name="ctx_sheet_family_no_ipv6_warning">No routable IPv6 address detected on this network. Forced IPv6 queries will fail.</string>
+    <string name="ctx_sheet_family_switch_auto">Switch to Auto</string>
+
+    <string name="ctx_sheet_proxy_title">Proxy PAC</string>
+    <string name="ctx_sheet_proxy_switch_label">Proxy PAC routing</string>
+    <string name="ctx_sheet_proxy_switch_desc">Applies to Curl, HTTPS Cert, Google Time Sync</string>
+    <string name="ctx_sheet_proxy_pac_summary_label">Active PAC script</string>
+    <string name="ctx_sheet_proxy_pac_not_configured">No PAC URL or file configured yet</string>
+    <string name="ctx_sheet_proxy_edit_link">Edit PAC in Network settings →</string>
+
 </resources>

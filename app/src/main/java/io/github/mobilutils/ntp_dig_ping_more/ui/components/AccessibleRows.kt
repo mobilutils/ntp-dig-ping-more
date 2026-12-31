@@ -124,17 +124,27 @@ fun AccessibleRadioRow(
     onSelect: () -> Unit,
     label: String,
     modifier: Modifier = Modifier,
+    description: String? = null,
     enabled: Boolean = true,
+    fillMaxWidth: Boolean = false,
     labelStyle: TextStyle = MaterialTheme.typography.bodyLarge,
     labelColor: Color = Color.Unspecified,
+    descriptionColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     controlSpacing: Dp = 4.dp,
+    trailing: @Composable (() -> Unit)? = null,
 ) {
     val resolvedLabelColor = labelColor
         .takeOrElse { MaterialTheme.colorScheme.onSurface }
         .let { if (enabled) it else it.copy(alpha = DISABLED_TEXT_ALPHA) }
+    val resolvedDescColor = if (enabled) {
+        descriptionColor
+    } else {
+        descriptionColor.copy(alpha = DISABLED_TEXT_ALPHA)
+    }
 
     Row(
         modifier = modifier
+            .then(if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier)
             .heightIn(min = 48.dp)
             .selectable(
                 selected = selected,
@@ -152,11 +162,24 @@ fun AccessibleRadioRow(
         if (controlSpacing > 0.dp) {
             Spacer(Modifier.width(controlSpacing))
         }
-        Text(
-            text = label,
-            style = labelStyle,
-            color = resolvedLabelColor,
-        )
+        Column(modifier = if (fillMaxWidth) Modifier.weight(1f) else Modifier) {
+            Text(
+                text = label,
+                style = labelStyle,
+                color = resolvedLabelColor,
+            )
+            if (description != null) {
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = resolvedDescColor,
+                )
+            }
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(8.dp))
+            trailing()
+        }
     }
 }
 
