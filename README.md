@@ -4,7 +4,7 @@
   <img src="docs/public/images/icon_ntp-dig-ping-more_macgiver.png" alt="App Icon" width="128" height="128">
 </p>
 
-A modern Android app for network diagnostics (**v4.14**, `versionCode 101`): **NTP reachability testing**, **DNS lookup (DIG)** (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY`), **Ping**, **Traceroute**, **Port Scanner**, **LAN Scanner**, **Google Time Sync**, **HTTPS Certificate Inspector**, **Curl (HTTP/1.1 & HTTPS)**, **Device Info**, **App Logs**, and **Bulk Actions** (batch execute commands from a JSON config with `--preset <id>` expansion), with a central **Presets** manager (per-tool quick chips, **Cross-Tool Environments / Site Profiles** for one-tap switching across tools, enterprise MDM managed presets & environments, versioned JSON import/export with conflict preview & undo, bundled sample pack, and published `presets.schema.json`). Includes a global **Settings** screen with configurable operation timeouts, optional **IPv6 dns resolution** (explicit AAAA DNS lookup) or mutually exclusive **IPv4 dns resolution** (explicit A-record lookup), optional **Custom DNS Configuration** (enable/disable switch, `IP[:port]` or `[IPv6]:port` override, persisted test history), optional **Proxy PAC** routing, **Diagnostics & Logging** (live log viewer, Quick-Peek TopAppBar sheet, and sanitized log/logcat export), and an in-app **General / Language** selector (`System default`, `English`, `Français`).
+A modern Android app for network diagnostics (**v4.15**, `versionCode 102`): **NTP reachability testing**, **DNS lookup (DIG)** (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `CAA`, `ANY`), **Ping**, **Traceroute**, **Port Scanner**, **LAN Scanner**, **Google Time Sync**, **HTTPS Certificate Inspector**, **Curl (HTTP/1.1 & HTTPS)**, **Device Info**, **App Logs**, and **Bulk Actions** (batch execute commands from a JSON config with `--preset <id>` expansion), with a central **Presets** manager (per-tool quick chips, **Cross-Tool Environments / Site Profiles** for one-tap switching across tools, enterprise MDM managed presets & environments, versioned JSON import/export with conflict preview & undo, bundled sample pack, and published `presets.schema.json`). Includes a global **Settings** screen with configurable operation timeouts, optional **IPv6 dns resolution** (explicit AAAA DNS lookup) or mutually exclusive **IPv4 dns resolution** (explicit A-record lookup), optional **Custom DNS Configuration** (enable/disable switch, `IP[:port]` or `[IPv6]:port` override, persisted test history), optional **Proxy PAC** routing, **Diagnostics & Logging** (live log viewer, Quick-Peek TopAppBar sheet, and sanitized log/logcat export), and an in-app **General / Language** selector (`System default`, `English`, `Français`).
 
 Available on the playstore: https://play.google.com/store/apps/details?id=io.github.mobilutils.ntp_dig_ping_more
 Github pages: [https://mobilutils.github.io/ntp-dig-ping-more/](https://mobilutils.github.io/ntp-dig-ping-more/)
@@ -55,7 +55,7 @@ More to Github pages : [Github Pages](https://mobilutils.github.io/ntp-dig-ping-
 
 **Custom DNS Server (`Settings`, Bulk `"dns-server"`, `--dns-server`):** Under **Settings → Custom DNS Configuration**, toggle **Enable Custom DNS** on/off without losing your saved server, and define a single IPv4 or IPv6 literal with optional `:port` (`1–65535`, default `53`; brackets required for IPv6 port, e.g. `[2001:4860:4860::8888]:5353`) to override system DNS across every DNS-using command via `dnsjava` with strict failure and no fallback to system DNS. Upgrades from v3.90–v3.92 keep an existing `dns_server` enabled automatically. Precedence: `--dns-server` > bulk JSON `"dns-server"` > App Settings `dns_server` (when enabled) > system DNS (`curl --resolve` stays highest). When enabled and valid, a tappable `DNS` badge appears in the top app bar on all 10 DNS-using screens (opening **Settings → Custom DNS Configuration**), **DIG** pre-fills/falls back to it, **Device Info** shows **App DNS Override**, and **Settings** provides Quick-Pick chips (`1.0.0.1`, `8.8.8.8`, `45.11.45.11`), Clear (`×`), and **Test DNS Server** (persisting the last test result and timestamp). Also manageable via MDM keys `dns_server_enabled` and `dns_server`.
 
-**Proxy PAC override (`url-proxypac`):** An optional global field that specifies a PAC script URL for proxy routing. When set, the HTTP-based pseudo-commands `checkcert` and `google-timesync` route traffic through the proxy resolved by the PAC script. This is independent of the app's Settings proxy configuration and does not modify persisted settings.
+**Proxy PAC override (`url-proxypac` / `file-proxypac`):** Optional mutually exclusive global fields specifying either a PAC script URL (`url-proxypac`) or a local PAC file path (`file-proxypac`) for proxy routing. When set, the HTTP/TLS pseudo-commands `checkcert`, `curl`, and `google-timesync` route traffic through the proxy resolved by the PAC script. This is independent of the app's Settings proxy configuration and does not modify persisted settings.
 
 **Curl `--resolve` override (`--resolve [+]host:port:addr[,addr]...`):** Pin a `host:port` to one or more literal IPv4/IPv6 addresses without modifying the HTTP `Host:` header, TLS SNI, or certificate hostname verification. Hops matching a `--resolve` rule skip DNS lookup and bypass PAC proxy routing (`DIRECT`) to reach private/staging endpoints directly:
 - **Interactive Curl screen (and Presets):** Check **`--resolve`** in the **Options** dropdown and enter `host:port:ip`, `host/path:port:ip1,ip2`, or `host:port:ip1,ip2/path` directly in the Target field (with explanatory inline validation on execute, automatic stripping back to a normal URL/target when `--resolve` is unchecked, a live copyable `Command preview` bar, and an `⇄ <ip>` badge on the output card).
@@ -85,7 +85,7 @@ APP_ID="io.github.mobilutils.ntp_dig_ping_more"
 PRIVATE_DIR="/data/user/0/$APP_ID/files/files"
 
 # 1. Push config (host-side pipe via run-as — avoids shell/sdcard permission issues)
-cat notes/config-files_bulk-actions/blkacts_single_ping_success.json \
+cat scripts/config-files_bulk-actions/blkacts_single_ping_success.json \
   | adb shell "run-as $APP_ID sh -c 'cat > $PRIVATE_DIR/blkacts_single_ping_success.json'"
 
 # 2. Launch with auto-load + auto-run (works cold or warm via onNewIntent — no am force-stop needed)
@@ -116,44 +116,44 @@ adb shell "run-as $APP_ID cat $PRIVATE_DIR/blkacts_single_ping_success.txt" \
 
 ```bash
 # Single config (default emulator)
-./BULKACTIONS-ADB-SCRIPT.sh -f blkacts_single_ping_success.json
+./scripts/BULKACTIONS-ADB-SCRIPT.sh -f blkacts_single_ping_success.json
 
 # Specific emulator
-./BULKACTIONS-ADB-SCRIPT.sh -f blkacts_multi_all9_success.json -e Medium_Phone_API_35
+./scripts/BULKACTIONS-ADB-SCRIPT.sh -f blkacts_multi_all9_success.json -e Medium_Phone_API_35
 
 # Fully unattended — no interactive prompts at the end
-./BULKACTIONS-ADB-SCRIPT.sh -f blkacts_multi_all9_success.json --no-interact
+./scripts/BULKACTIONS-ADB-SCRIPT.sh -f blkacts_multi_all9_success.json --no-interact
 
 # Show emulator window during run
-./BULKACTIONS-ADB-SCRIPT.sh -f blkacts_single_ping_success.json --show-emulator
+./scripts/BULKACTIONS-ADB-SCRIPT.sh -f blkacts_single_ping_success.json --show-emulator
 
 # Real device mode (skips all emulator commands)
-./BULKACTIONS-ADB-SCRIPT.sh -f blkacts_multi_all9_success.json --real-device --no-interact
+./scripts/BULKACTIONS-ADB-SCRIPT.sh -f blkacts_multi_all9_success.json --real-device --no-interact
 
 # Absolute path or tilde-expanded path to config
-./BULKACTIONS-ADB-SCRIPT.sh -f ~/Downloads/blkacts_single_ping_success.json --no-interact
+./scripts/BULKACTIONS-ADB-SCRIPT.sh -f ~/Downloads/blkacts_single_ping_success.json --no-interact
 ```
 
 #### Bundled script (Windows)
 
 ```cmd
 REM Single config (default emulator)
-BULKACTIONS-ADB-SCRIPT-NEW.bat -f blkacts_single_ping_success.json
+scripts\BULKACTIONS-ADB-SCRIPT.bat -f blkacts_single_ping_success.json
 
 REM Specific emulator
-BULKACTIONS-ADB-SCRIPT-NEW.bat -f blkacts_multi_all9_success.json -e Medium_Phone_API_35
+scripts\BULKACTIONS-ADB-SCRIPT.bat -f blkacts_multi_all9_success.json -e Medium_Phone_API_35
 
 REM Fully unattended — no interactive prompts at the end
-BULKACTIONS-ADB-SCRIPT-NEW.bat -f blkacts_multi_all9_success.json --no-interact
+scripts\BULKACTIONS-ADB-SCRIPT.bat -f blkacts_multi_all9_success.json --no-interact
 
 REM Show emulator window during run
-BULKACTIONS-ADB-SCRIPT-NEW.bat -f blkacts_single_ping_success.json --show-emulator
+scripts\BULKACTIONS-ADB-SCRIPT.bat -f blkacts_single_ping_success.json --show-emulator
 
 REM Real device mode (skips all emulator commands)
-BULKACTIONS-ADB-SCRIPT-NEW.bat -f blkacts_multi_all9_success.json --real-device --no-interact
+scripts\BULKACTIONS-ADB-SCRIPT.bat -f blkacts_multi_all9_success.json --real-device --no-interact
 
 REM Path with ~ expanded to %USERPROFILE%
-BULKACTIONS-ADB-SCRIPT-NEW.bat -f ~\Downloads\blkacts_single_ping_success.json --no-interact
+scripts\BULKACTIONS-ADB-SCRIPT.bat -f ~\Downloads\blkacts_single_ping_success.json --no-interact
 ```
 
 Options (both scripts share the same flags):
@@ -241,51 +241,46 @@ All values are **overridable defaults** — users retain full control.
 
 ```
 app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/
-├── MainActivity.kt              # NavHost, bottom navigation bar, QuickLogsBottomSheet, AppLogger init
-├── MoreToolsScreen.kt           # Overflow hub: Settings, App Logs, Bulk Actions, MDM viewer, tools
-├── MoreToolsViewModel.kt        # Live MDM badge & AppLogger entry count for the More hub
-├── NtpRepository.kt             # NTP network I/O (NTPUDPClient, sealed NtpResult)
-├── NtpViewModel.kt              # NTP UI state (StateFlow<NtpUiState>), coroutine lifecycle
-├── NtpHistoryStore.kt           # DataStore persistence for NTP query history
-├── DigScreen.kt                 # DIG test screen composable
-├── DigViewModel.kt              # DIG UI state, delegates to DigRepository
-├── DigRepository.kt             # DNS resolution via dnsjava SimpleResolver
-├── DnsResolutionHelper.kt       # Centralized HostResolver, literal IP bypass, AAAA-only DNS lookup
-├── PingScreen.kt                # Ping screen composable
-├── PingViewModel.kt             # Ping UI state, process lifecycle, three-state status
-├── PingHistoryStore.kt          # DataStore persistence for Ping history
-├── TracerouteScreen.kt          # Traceroute screen composable
-├── TracerouteViewModel.kt       # TTL-probing traceroute via ping, hop parsing, status
-├── TracerouteHistoryStore.kt    # DataStore persistence for Traceroute history
-├── PortScannerScreen.kt         # Port Scanner screen composable
-├── PortScannerViewModel.kt      # Port Scanner UI state, concurrent scanning logic
-├── PortScannerHistoryStore.kt   # DataStore persistence for Port Scanner history
-├── LanScannerScreen.kt          # LAN Scanner screen composable
-├── LanScannerViewModel.kt       # LAN Scanner UI state, concurrent ping/ARP sweep
-├── LanScannerRepository.kt      # Networking logic, subnet detection, ARP parsing
-├── LanScannerHistoryStore.kt    # DataStore persistence for LAN Scanner history
-├── GoogleTimeSyncRepository.kt  # HTTP fetch, XSSI strip, JSON parse, T1/T4 offset calc
-├── GoogleTimeSyncViewModel.kt   # Idle/Loading/Success/Error StateFlow, syncTime() & reset()
-├── GoogleTimeSyncScreen.kt      # Google Time Sync screen composable
-├── HttpsCertRepository.kt       # TLS handshake, cert extraction, CONNECT tunnel for proxied SSL
-├── HttpsCertViewModel.kt        # HTTPS Cert Inspector state, history, fetchCert()
-├── HttpsCertScreen.kt           # HTTPS Certificate screen composable
-├── HttpsCertHistoryStore.kt     # DataStore persistence for cert inspection history
-├── CurlModels.kt                # Curl request options & response models
-├── CurlRepository.kt            # HTTP/1.1 & HTTPS raw client with Proxy PAC, TLS inspection, --ipv6, and --resolve
-├── CurlViewModel.kt             # Curl UI state, flag toggles, --resolve validation, command preview, history integration
-├── CurlScreen.kt                # Curl diagnostic screen composable
-├── CurlHistoryStore.kt          # DataStore persistence for Curl history
-├── ShowMDMConfigurationsViewModel.kt # Reads live MDM ManagedConfig & system restrictions
-├── ShowMDMConfigurationsScreen.kt    # Active MDM Managed Configuration inspector UI
-├── SettingsViewModel.kt         # Settings state: timeout, IPv6/IPv4 DNS, Custom DNS toggle/test, proxy config, logging
-├── SettingsScreen.kt            # Settings screen: Network, Custom DNS, Proxy PAC, Diagnostics & Logging cards
+├── MainActivity.kt              # Activity entry point, edge-to-edge host, intent forwarding, AppLogger init
+├── AppNavHost.kt                # NavHost, bottom nav / responsive NavigationRail, QuickLogsBottomSheet
+├── MdmStartupSynchronizer.kt    # Applies startup MDM policies (logging, presets, language)
+├── MdmBulkAutoRunTracker.kt     # Tracks once-per-revision MDM Bulk Actions auto-run state
+├── NetworkBadges.kt             # Shared tappable IPv4/IPv6, DNS, and Proxy TopAppBar badges
+├── ToolUiComponents.kt          # Shared diagnostic screen UI helpers
+├── UiText.kt                    # String resource / dynamic message wrapper for ViewModels
+├── HostValidator.kt             # Shared host / IP / FQDN validation helpers
+├── PortSpecParser.kt            # Shared port list & range parser (TCP/UDP)
+├── SubprocessRunner.kt          # Cancellable streaming subprocess runner (ping / traceroute)
+├── DnsResolutionHelper.kt       # Centralized HostResolver, literal IP bypass, A/AAAA-only DNS lookup
+├── TlsSupport.kt                # Shared TLS socket, SNI, PKIX validation, and proxy tunnel helpers
+├── SensitiveHeaderHelper.kt     # Redaction helpers for HTTP headers, Curl commands, and MDM JSON
+├── MoreToolsScreen.kt / MoreToolsViewModel.kt # Overflow hub: Settings, App Logs, Bulk Actions, MDM viewer, tools
+├── Ntp{Screen,Repository,ViewModel,HistoryStore}.kt
+├── Dig{Screen,Repository,ViewModel,HistoryStore}.kt
+├── Ping{Screen,Repository,ViewModel,HistoryStore}.kt
+├── Traceroute{Screen,Repository,ViewModel,HistoryStore}.kt
+├── PortScanner{Screen,Repository,ViewModel,HistoryStore}.kt
+├── LanScanner{Screen,Repository,ViewModel,HistoryStore}.kt
+├── GoogleTimeSync{Screen,Repository,ViewModel,HistoryStore}.kt
+├── HttpsCert{Screen,Repository,ViewModel,HistoryStore}.kt
+├── Curl{Screen,Repository,ViewModel,HistoryStore}.kt
+├── BulkActions{Screen,Repository,ViewModel}.kt # Bulk Actions UI, orchestrator & state
+├── Bulk*.kt                     # Decomposed config/loader/parser, command runners, CSV/file exporters, telemetry & reports (17 files)
+├── ShowMDMConfigurations{Screen,ViewModel}.kt  # Active MDM Managed Configuration inspector (12 UI categories)
+├── Settings{Screen,ViewModel}.kt               # Timeouts, IPv6/IPv4 DNS, Custom DNS, Proxy PAC, Diagnostics, Language
+├── di/
+│   └── AppContainer.kt          # Process-scoped manual DI container (repositories, stores, PacSandboxManager)
+├── history/
+│   └── JsonHistoryStore.kt      # Shared DataStore JSON history store (5 entries default; 10 for LAN Scanner)
+├── presets/                     # Presets, Environments, Workflows, MDM managed presets, JSON codec/encryption & UI tabs/dialogs (21 files)
 ├── settings/
-│   ├── SettingsDataStore.kt     # DataStore keys: timeout, ipv6/ipv4_dns_resolution, dns_*, proxy_*, app_logging_*, quick_log_peek_mode, export_include_logcat
-│   ├── SettingsRepository.kt    # Reactive flows + mutations for all persisted settings
+│   ├── AppLanguage.kt           # In-app language enum & LocaleListCompat helpers (system, en, fr)
+│   ├── CustomDnsConfig.kt       # Custom DNS configuration & persisted test result
+│   ├── HistorySettingsSync.kt   # Syncs history entries with global settings changes
 │   ├── ManagedConfigRepository.kt # Reads RestrictionsManager, ManagedConfig (22 fields), live receiver
-│   ├── CustomDnsConfig.kt       # Data class for Custom DNS configuration & persisted test result
-│   └── ProxyConfig.kt           # Data class for proxy PAC configuration
+│   ├── ProxyConfig.kt           # Data class for proxy PAC configuration
+│   ├── SettingsDataStore.kt     # DataStore preference keys
+│   └── SettingsRepository.kt    # Reactive flows + mutations for all persisted settings
 ├── logging/
 │   ├── LogModels.kt             # LogLevel, LogCategory, LogLevelFilter, QuickLogPeekMode, LogEntry, LoggingConfig
 │   ├── AppLogger.kt             # Thread-safe singleton logger, rolling 2,000-entry file, secret redaction, crash hook
@@ -294,22 +289,25 @@ app/src/main/java/io/github/mobilutils/ntp_dig_ping_more/
 │   └── AppLogsScreen.kt         # Full App Logs viewer + QuickLogsBottomSheet (TopAppBar modal peek)
 ├── proxy/
 │   ├── JsEngine.kt              # Interface for PAC script evaluation
-│   ├── AndroidXJsEngine.kt      # AndroidX JavaScriptEngine FindProxyForURL evaluator, PAC utils, device IP & DNS bridges
+│   ├── PacSandboxManager.kt     # Process-scoped owner of the single JavaScriptSandbox connection
+│   ├── AndroidXJsEngine.kt      # AndroidX JavaScriptEngine FindProxyForURL evaluator, PAC utils & DNS bridges
 │   ├── ProxyPacLogger.kt        # Bridges Proxy PAC diagnostics into AppLogger (LogCategory.PROXY)
 │   └── ProxyResolver.kt         # Bounded 1 MB PAC fetch/file load, eval, parse, cache, proxy test
 ├── deviceinfo/
-│   ├── DeviceInfoModels.kt      # Data models: DeviceInfo, PermissionState, DeviceInfoState
+│   ├── DeviceInfoModels.kt      # DeviceInfo, PermissionState, DeviceInfoState
 │   ├── SystemInfoRepository.kt  # System API calls: identity, network, battery, storage, MDM
-│   ├── DeviceInfoViewModel.kt   # StateFlow<DeviceInfoState>, periodic updates
+│   ├── DeviceInfoViewModel.kt   # StateFlow<DeviceInfoState>, lifecycle-aware updates
 │   └── DeviceInfoScreen.kt      # Compose UI: LazyColumn, Cards, permission handling
-└── ui/theme/                    # Material 3 colors, typography, theme
+└── ui/
+    ├── components/              # AccessibleRows.kt, ScrollbarModifiers.kt, ToolHistoryCard.kt
+    └── theme/                   # Color.kt, Theme.kt, Type.kt
 ```
 
-Notice `app/src/main/res/xml/file_paths.xml` configures the `FileProvider` (`exports/` cache subdirectory) for one-tap log sharing, and `app/src/main/res/xml/app_restrictions.xml` defines all **22** MDM restriction keys across **12** UI categories.
+Notice `app/src/main/res/xml/file_paths.xml` configures the `FileProvider` (`exports/` cache subdirectory) for one-tap log sharing, and `app/src/main/res/xml/app_restrictions.xml` defines all **22** MDM restriction keys across **10** XML groups (displayed in **12** UI categories in `ShowMDMConfigurationsViewModel`).
 
 ## Requirements
 
-- Android Studio Hedgehog (2023.1.1) or newer
+- Android Studio (recent stable release supporting AGP 9.4.1) and JDK 17
 - Android SDK 37 installed (build-tools 36.0.0)
 - A device or emulator running Android 8.0+ (API 26+)
 
@@ -334,7 +332,7 @@ adb shell am start -n io.github.mobilutils.ntp_dig_ping_more/.MainActivity
 
 ## Testing
 
-This project includes a unit test suite (577 tests) covering business logic, ViewModels, IPv6/AAAA DNS resolution, proxy resolution, structured logging & export, MDM schema checks, data parsing, and certificate chain display formatting.
+This project includes a unit test suite (930 unit tests across 73 test files, plus 71 instrumented tests across 17 `androidTest` files) covering business logic, ViewModels, IPv6/AAAA and Custom DNS resolution, proxy resolution, Bulk Actions, Presets, structured logging & export, MDM schema checks, data parsing, accessibility, and Compose UI flows.
 
 ```bash
 # Run all unit tests

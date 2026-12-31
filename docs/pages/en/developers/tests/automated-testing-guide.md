@@ -1,28 +1,31 @@
 ---
 title: Automated Testing Guide
-description: Comprehensive unit test suite for business logic, ViewModels, and data parsing — running, coverage, patterns, and best practices.
+description: Comprehensive unit and instrumented test suites across diagnostics, Bulk Actions, Presets, Proxy PAC, logging, MDM, and Compose UI.
 ---
 
 # Automated Testing Guide
 
-This project maintains a comprehensive unit test suite covering business logic, ViewModels, and data parsing across all major feature modules.
+This project maintains **930 JVM unit tests across 73 test files** (`app/src/test/`) and **71 instrumented tests across 17 `androidTest` files** (`app/src/androidTest/`), covering business logic, ViewModels, repositories, parsers, history persistence, MDM schemas, Proxy PAC evaluation, accessibility, and Compose UI flows.
 
 ## Test Structure
 
-```
-app/src/test/java/io/github/mobilutils/ntp_dig_ping_more/
-├── LanScannerRepositoryTest.kt            # IP conversion utilities (pure functions)
-├── HistoryStoreParsingTest.kt             # History serialization/deserialization logic
-├── NtpViewModelTest.kt                    # NTP ViewModel with MockK
-├── GoogleTimeSyncViewModelTest.kt         # Google Time Sync ViewModel with MockK
-├── PortScannerViewModelTest.kt            # Port Scanner ViewModel
-├── DigViewModelTest.kt                    # DNS Dig ViewModel with MockK
-├── TracerouteViewModelTest.kt             # Traceroute ViewModel with MockK
-├── LanScannerViewModelTest.kt             # LAN Scanner ViewModel with MockK
-├── HttpsCertViewModelTest.kt              # HTTPS Certificate ViewModel with MockK
-└── deviceinfo/
-     └── DeviceInfoViewModelTest.kt        # Device Info ViewModel with MockK
-```
+### JVM Unit Tests (`app/src/test/java/io/github/mobilutils/ntp_dig_ping_more/`)
+
+- **Diagnostic tools (ViewModels, Repositories & parsers):** `Ntp*Test`, `Dig*Test`, `DigRecordTypesRepositoryTest`, `PingRepositoryTest`, `PingViewModelLifecycleTest`, `PingViewModelStatsTest`, `Traceroute*Test`, `PortScanner*Test`, `PortSpecParserTest`, `LanScanner*Test`, `LanScannerRepositoryScanTest`, `GoogleTimeSync*Test`, `HttpsCert*Test`, `Curl*Test`, `CurlHistoryStoreTest`, `deviceinfo/DeviceInfoViewModelTest`, `deviceinfo/SystemInfoRepositoryTest`
+- **Bulk Actions:** `BulkActionsCheckcertTest`, `BulkActionsCurlTest`, `BulkActionsRepositoryTest`, `BulkActionsViewModelTest`, `BulkComparisonBuilderTest`, `BulkConfigParserTest`, `BulkCsvExporterTest`, `BulkDigCommandParserTest`, `BulkIntentLaunchStoreTest`
+- **Presets, Environments & Workflows (`presets/`):** `BulkPresetExpanderTest`, `EnvironmentFeatureTest`, `ManagedPresetProviderTest`, `PresetBulkCompilerTest`, `PresetHeaderEncryptionTest`, `PresetJsonCodecTest`, `PresetManagementViewModelTest`, `PresetRepositoryTest`, `PresetUiSaversTest`, `PresetWorkflowCodecAndRepoTest`, `ToolPresetViewModelsTest`
+- **Networking, DNS, TLS & Proxy PAC:** `DnsResolutionHelperTest`, `HostValidatorTest`, `PacUtilsJsTest`, `ProxyPacLoggerTest`, `ProxyResolverTest`, `QuickJsEngineTest`, `SubprocessRunnerTest`, `TlsSupportProxyResolutionTest`
+- **Settings, MDM, Logging & Persistence:** `SettingsViewModelTest`, `settings/AppLanguageTest`, `ShowMDMConfigurationsViewModelTest`, `MdmBulkAutoRunTrackerTest`, `MdmStartupSynchronizerTest`, `AppRestrictionsXmlSchemaTest`, `BackupRulesXmlSchemaTest`, `logging/AppLoggerTest`, `logging/AppLogsViewModelTest`, `logging/LogExporterTest`, `history/JsonHistoryStoreTest`, `HistorySettingsSyncTest`, `HistoryStoreParsingTest`
+- **App shell, DI, UI helpers & parity:** `di/AppContainerTest`, `MoreToolsViewModelTest`, `SensitiveHeaderHelperTest`, `StringsParityTest`, `TopAppBarBadgeNavigationTest`, `ui/theme/SemanticColorsContrastTest`, `ui/theme/ThemeFindActivityTest`
+
+### Instrumented & Compose UI Tests (`app/src/androidTest/java/io/github/mobilutils/ntp_dig_ping_more/`)
+
+- `AccessibleControlsUiTest.kt`, `NestedScaffoldAndThemeUiTest.kt`, `DeviceInfoLocalizationUiTest.kt`
+- `CurlScreenUiTest.kt`, `GoogleTimeSyncScreenUiTest.kt`, `HttpsCertScreenUiTest.kt`, `DigRecordTypesUiTest.kt`, `DnsFamilyUiTest.kt`, `PortScannerTimeoutBannerUiTest.kt`
+- `BulkActionsIntentLifecycleUiTest.kt`, `MdmBulkActionsStartupUiTest.kt`
+- `PresetManagementUiTest.kt`, `PresetSelectorUiTest.kt`, `PresetWorkflowsAndComparisonUiTest.kt`
+- `AndroidXJsEngineInstrumentedTest.kt` (real WebView `JavaScriptSandbox` tests with `Assume` capability guards)
+- `di/AppContainerAndroidTest.kt`, `ScreenshotCaptureAndroidTest.kt` (excluded by default unless `-Pandroid.testInstrumentationRunnerArguments.captureScreenshots=true`)
 
 ## Running Tests
 
@@ -56,115 +59,13 @@ app/src/test/java/io/github/mobilutils/ntp_dig_ping_more/
 ./gradlew jacocoUnitTestReport
 ```
 
-## Test Coverage
+### Run instrumented tests (connected device or emulator)
 
-### Completed Tests
+```bash
+./gradlew connectedDebugAndroidTest
+```
 
-#### 1. LanScannerRepositoryTest (18 tests)
-
-- `longToIp()` — IP long-to-string conversion
-- `ipToLong()` — IP string-to-long conversion with validation
-- Edge cases: invalid IPs, out-of-range octets, format errors
-
-#### 2. HistoryStoreParsingTest (30+ tests)
-
-- NtpHistoryStore parsing (pipe-delimited, backward compatibility)
-- PingHistoryStore parsing (enum + old boolean format)
-- TracerouteHistoryStore parsing
-- PortScannerHistoryStore parsing (TCP/UDP protocols)
-- DigHistoryStore parsing (SUCCESS/FAILED status)
-- GoogleTimeSyncHistoryStore parsing (with offset/rtt)
-- HttpsCertHistoryStore parsing (with pipe character in summary)
-- LanScannerHistoryStore parsing (JSON-based)
-- PingViewModel `computeStatus()` logic (ALL_SUCCESS/PARTIAL/ALL_FAILED)
-
-#### 3. NtpViewModelTest (14 tests)
-
-- State mutations (`onServerAddressChange`, `onPortChange`)
-- Port input validation (digits only, max 5 chars)
-- `checkReachability()` with mocked repository
-- Error handling (DNS failure, timeout, no network)
-- History deduplication and capping at 5 entries
-- Coroutine cancellation
-
-#### 4. GoogleTimeSyncViewModelTest (14 tests)
-
-- URL blank-fallback to default
-- Success state with time data
-- Error state mapping (NoNetwork, Timeout, HttpError, ParseError, Error)
-- History management (deduplication, capping)
-- `reset()` functionality
-- `selectHistoryEntry()` callback
-
-#### 5. PortScannerViewModelTest (12 tests)
-
-- Input validation (blank host, port ranges)
-- State mutations (host, ports, protocol)
-- Scan lifecycle (start, stop)
-- History management
-
-#### 6. DigViewModelTest (14 tests)
-
-- Initial state validation
-- Input handlers (`onDnsServerChange`, `onFqdnChange`)
-- `runDigQuery()` with mocked repository
-- Error handling (NXDOMAIN, DnsServerError, NoNetwork)
-- History deduplication and capping at 5 entries
-- `selectHistoryEntry()` functionality
-- Coroutine cancellation
-
-#### 7. TracerouteViewModelTest (16 tests)
-
-- Initial state validation
-- Input handler (`onHostChange`)
-- `startTraceroute()` state management
-- `stopTraceroute()` functionality
-- Blank/empty input guards
-- History loading on init
-- History capping at 5 entries
-- `selectHistoryEntry()` functionality
-- Job cancellation
-
-#### 8. LanScannerViewModelTest (21 tests)
-
-- Initial state validation
-- Subnet info loading
-- Input handlers (`onStartIpChange`, `onEndIpChange`)
-- IP range validation (invalid format, reversed range, too large)
-- `startScan()` with full and quick scan modes
-- `stopScan()` functionality
-- Progress tracking
-- Active device detection
-- History management (loading, capping at 10 entries)
-- Error handling
-
-#### 9. DeviceInfoViewModelTest (13 tests)
-
-- Initial Loading state
-- `onPermissionsResult()` state transitions (non-blocking on denial)
-- Success state with device info (granted & denied phone permission)
-- Error handling for repository exceptions
-- Periodic updates for time-sensitive fields
-- Device info field validation (including `imeiFallback` and permission-denied comments)
-
-#### 10. HttpsCertViewModelTest (28 tests)
-
-- Initial Idle state
-- Default host and port values
-- Input handlers (`onHostChange`, `onPortChange`)
-- Port validation (non-numeric, out of range)
-- `fetchCert()` with all result variants (Success, CertExpired, UntrustedChain, NoNetwork, HostnameUnresolved, Timeout, Error)
-- `selectHistoryEntry()` functionality
-- `reset()` to Idle state
-- History management (loading, deduplication, capping at 5 entries)
-- State transitions and warning messages
-
-### Pending Test Coverage
-
-The following components can be tested using the same patterns established:
-
-1. **PingViewModel** — Ping functionality with `Runtime.exec` mocking
-2. **Compose UI tests** — UI component testing with Compose Test Runner
+See [Instrumented UI Tests (Connected Devices)](/en/developers/tests/instrumented-ui-tests) for emulator/device setup details.
 
 ## Testing Approach
 
@@ -172,9 +73,9 @@ The following components can be tested using the same patterns established:
 
 Functions with no side effects or external dependencies are tested directly:
 
-- IP conversion functions
-- String parsing/serialization
-- Status derivation logic
+- IP conversion and port-spec parsing
+- String/JSON parsing and serialization
+- Status derivation, redaction, and contrast helpers
 
 ### ViewModel Testing with MockK
 
@@ -210,6 +111,7 @@ Key patterns:
 - Use `testDispatcher.scheduler.advanceUntilIdle()` to execute coroutines
 - Mock suspend functions with `coEvery { ... } returns ...`
 - Verify calls with `coVerify { ... }`
+- For subprocess flows (`PingViewModelLifecycleTest`), inject a fake `processStarter` into `PingRepository` rather than mocking `Runtime.exec`
 
 ### State Testing
 
@@ -229,10 +131,12 @@ Configured in `gradle/libs.versions.toml`:
 [versions]
 mockk = "1.13.12"
 coroutinesTest = "1.8.1"
+orgJson = "20240303"
 
 [libraries]
 mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutinesTest" }
+org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 ```
 
 ## Best Practices
@@ -249,10 +153,10 @@ kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 ## Adding New Tests
 
 1. Create test file in `app/src/test/java/io/github/mobilutils/ntp_dig_ping_more/`
-2. Use `@RunWith(JUnit4::class)` if needed (optional with JUnit 4.13+)
-3. Setup mocks in `@Before` method
-4. Use `runTest` coroutine scope for all async tests
-5. Assert state changes using standard JUnit assertions
+2. Setup mocks in `@Before` method
+3. Use `runTest` coroutine scope for all async tests
+4. Assert state changes using standard JUnit assertions
+5. For UI flows, add Compose tests under `app/src/androidTest/`
 
 ### Example Template
 
@@ -297,9 +201,7 @@ Tests run automatically on:
 
 - Every `./gradlew test` command
 - Every `./gradlew build` command
-- CI pipelines (configure in `.github/workflows/`)
-
-To add to GitHub Actions:
+- CI pipelines (configured in `.github/workflows/`)
 
 ```yaml
 - name: Run Unit Tests
@@ -308,12 +210,9 @@ To add to GitHub Actions:
 
 ## Next Steps
 
-1. Add tests for **PingViewModel** with `Runtime.exec` mocking strategies
-2. Add integration tests in `androidTest/` for UI components
-3. Add Compose UI tests for screen interactions using Compose Test Runner (see [Instrumented UI Tests (Connected Devices)](/en/developers/tests/instrumented-ui-tests))
-4. Measure test coverage with JaCoCo (see [JaCoCo Setup Guide](/en/developers/tests/jacoco-setup))
-5. Set up continuous integration with automated test runs
-6. Add parameterized tests for extensive input validation scenarios
+1. Measure and enforce coverage thresholds with JaCoCo (see [JaCoCo Setup Guide](/en/developers/tests/jacoco-setup))
+2. Integrate coverage reporting with CI (e.g. Codecov)
+3. Expand parameterized tests for edge-case input validation scenarios
 
 ## References
 

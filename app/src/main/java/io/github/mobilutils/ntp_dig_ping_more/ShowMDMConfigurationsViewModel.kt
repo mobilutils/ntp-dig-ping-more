@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * 9 logical categories mirroring the sections in app_restrictions.xml.
+ * 12 logical UI categories covering the 10 sections in app_restrictions.xml.
  */
 enum class MdmFieldCategory(@get:StringRes val titleResId: Int) {
     NTP(R.string.mdm_section_ntp),
@@ -48,7 +48,7 @@ enum class ShowMdmConfigFilter {
 data class MdmRestrictionField(
     val key: String,
     @get:StringRes val titleResId: Int,
-    val type: String, // "string" or "bool"
+    val type: String, // "string", "bool", or "choice"
     val category: MdmFieldCategory,
     val defaultValue: String,
     val value: String?,

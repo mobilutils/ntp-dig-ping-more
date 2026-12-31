@@ -170,25 +170,22 @@ Check the exclusion filters in the JaCoCoReport task. Classes matching exclusion
 
 ## Current Coverage Status
 
-As of 2026-04-18:
-- **Total Tests**: 174+ unit tests
-- **Test Files**: 10 test files
-- **ViewModels Tested**: 8 out of 9 (all except PingViewModel)
+As of v4.15 (`versionCode 102`):
+- **Total Unit Tests**: 930 unit tests across 73 test files (including `PingViewModelLifecycleTest` and `PingViewModelStatsTest`)
+- **Instrumented Tests**: 71 `@Test` methods across 17 `androidTest` files (including Compose UI tests and `AndroidXJsEngineInstrumentedTest`)
+- **ViewModels Tested**: All ViewModels have unit test coverage (NTP, DIG, Ping, Traceroute, Port Scanner, LAN Scanner, Google Time Sync, HTTPS Cert, Curl, Device Info, More Tools, Settings, Show MDM Configurations, App Logs, Bulk Actions, and Preset Management)
 
-### Coverage by Module (Estimated)
-- **ViewModels**: High coverage (state management, input validation, error handling)
-- **Repositories**: Partial (some use Android APIs that are hard to mock)
-- **History Stores**: Full coverage (parsing logic tested)
-- **UI Components**: Not yet covered (requires instrumented tests)
+### Coverage by Module
+- **ViewModels & State Management**: Broad unit test coverage (state transitions, validation, error handling, coroutine cancellation, rotation/lifecycle)
+- **Repositories, Parsers & Helpers**: Covered across DNS/IPv4/IPv6, NTP, Ping, Traceroute, Port/LAN Scan, TLS/HTTPS Cert, Curl, Proxy PAC, Bulk Actions, Presets, Logging/Export, and MDM
+- **History Stores**: Covered via `JsonHistoryStoreTest`, `HistoryStoreParsingTest`, and `HistorySettingsSyncTest`
+- **UI Components & Accessibility**: Covered via 17 instrumented test files under `app/src/androidTest/`
 
 ## Next Steps
 
-1. Fix failing tests to get accurate coverage measurements
-2. Add PingViewModel tests
-3. Add instrumented tests for Compose UI
-4. Set up automated coverage gates in CI
-5. Integrate with Codecov or similar service for coverage tracking
-6. Create dashboard to track coverage trends over time
+1. Set up automated coverage gates in CI
+2. Integrate with Codecov or a similar service for coverage tracking
+3. Track coverage trends over time for new modules and refactors
 
 ## References
 
