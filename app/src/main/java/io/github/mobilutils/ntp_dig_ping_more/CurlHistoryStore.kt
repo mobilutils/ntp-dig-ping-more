@@ -61,10 +61,13 @@ data class CurlHistoryEntry(
  * are always masked via [SensitiveHeaderHelper.maskRawHeaders] before writing to disk and on read,
  * and any legacy unmasked entries are scrubbed in-place automatically.
  */
-class CurlHistoryStore(private val context: Context) {
+class CurlHistoryStore internal constructor(
+    dataStore: DataStore<Preferences>,
+) {
+    constructor(context: Context) : this(context.curlHistoryDataStore)
 
     private val delegate = JsonHistoryStore(
-        dataStore = context.curlHistoryDataStore,
+        dataStore = dataStore,
         key = KEY,
         maxEntries = MAX_ENTRIES,
         toJson = Companion::toJson,

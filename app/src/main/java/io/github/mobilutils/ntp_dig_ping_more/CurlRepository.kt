@@ -273,7 +273,7 @@ private class CurlBadTargetException(message: String) : IOException(message)
  * TLS certificate details, PAC/MDM proxy routing (HTTP `CONNECT`, HTTP absolute-form,
  * and SOCKS), forced IPv6 (`AAAA`-only), redirect header-stripping, and `-m` timing budgets.
  */
-class CurlRepository(
+open class CurlRepository(
     private val proxyResolver: ProxyResolver? = null,
     private val hostResolver: HostResolver = AndroidHostResolver(),
     private val defaultUserAgent: String = "ntp_dig_ping_more/1.0",
@@ -724,7 +724,7 @@ class CurlRepository(
         }
     }
 
-    suspend fun execute(request: CurlRequest): CurlResult = withContext(Dispatchers.IO) {
+    open suspend fun execute(request: CurlRequest): CurlResult = withContext(Dispatchers.IO) {
         val startNs = System.nanoTime()
         val maxBudgetMs = request.maxTimeSec.coerceAtLeast(1) * 1000L
         val outputLines = mutableListOf<CurlLine>()

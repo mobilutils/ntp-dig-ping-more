@@ -119,7 +119,7 @@ internal object SubprocessRunner {
         }
     }
 
-    private fun defaultStartProcess(command: List<String>): Process =
+    internal fun defaultStartProcess(command: List<String>): Process =
         ProcessBuilder(command)
             .redirectErrorStream(true)
             .start()

@@ -103,7 +103,7 @@ sealed class GoogleTimeSyncResult {
  * The response is prefixed with `)]}'` (XSSI protection) which is stripped
  * before JSON parsing.
  */
-class GoogleTimeSyncRepository(
+open class GoogleTimeSyncRepository(
     private val proxyResolver: ProxyResolver? = null,
     private val hostResolver: HostResolver = AndroidHostResolver(),
 ) {
@@ -144,7 +144,7 @@ class GoogleTimeSyncRepository(
     /**
      * Performs a synchronous HTTP GET on the IO dispatcher honoring [addressFamily].
      */
-    suspend fun fetchGoogleTime(
+    open suspend fun fetchGoogleTime(
         url: String,
         addressFamily: DnsAddressFamily,
         timeoutMs: Long? = null,
