@@ -355,7 +355,13 @@ See [automated-testing-guide.md](docs/pages/en/developers/tests/automated-testin
 
 `INTERNET`, `ACCESS_NETWORK_STATE`, and `ACCESS_WIFI_STATE` are normal permissions (auto-granted at install; `ACCESS_WIFI_STATE` provides best-effort Wi-Fi SSID on Android 8–9 without requesting Location permissions). `READ_PHONE_STATE` is an optional runtime permission requested via `ActivityResultContracts` for telephony fields (carrier name, and IMEI/ICCID/serial on Android 8–9); refusing it never blocks the Device Info screen, and affected fields display an inline note instead.
 
-> **Note:** `android:usesCleartextTraffic="true"` is set in `AndroidManifest.xml` because the Google Time Sync endpoint (`http://clients2.google.com/time/1/current`) is served over plain HTTP. All other features use HTTPS or non-HTTP protocols (UDP/ICMP/TCP sockets).
+> **Note:** `android:usesCleartextTraffic="true"` is set in `AndroidManifest.xml` — intentionally, without domain restrictions — to support plain `http://` network diagnostics:
+>
+> 1. **Proxy PAC fetching** — corporate/WPAD PAC scripts served over internal `http://` URLs (Settings `proxy_pac_url` / Bulk Actions `url-proxypac`), plus the HTTP connectivity probe (`http://connectivitycheck.gstatic.com/generate_204`)
+> 2. **Google Time Sync** — the default `http://clients2.google.com/time/1/current` endpoint and custom user/MDM-specified `http://` endpoints
+> 3. **Curl** — arbitrary `http://` diagnostic requests over raw TCP sockets
+>
+> All other features use HTTPS or non-HTTP protocols (UDP/ICMP/TCP sockets).
 
 ## Error States
 
