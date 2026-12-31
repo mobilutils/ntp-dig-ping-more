@@ -23,6 +23,9 @@ data class PortScannerHistoryEntry(
     val openPortsCount: Int = 0,
     val isIpv6: Boolean = false,
     val forceIpv4: Boolean = false,
+    val filteredPortsCount: Int = 0,
+    val closedPortsCount: Int = 0,
+    val durationMs: Long = 0L,
 )
 
 class PortScannerHistoryStore(private val context: Context) {
@@ -52,6 +55,9 @@ class PortScannerHistoryStore(private val context: Context) {
                 put("openPortsCount", entry.openPortsCount)
                 put("isIpv6", entry.isIpv6)
                 put("forceIpv4", entry.forceIpv4)
+                put("filteredPortsCount", entry.filteredPortsCount)
+                put("closedPortsCount", entry.closedPortsCount)
+                put("durationMs", entry.durationMs)
             }
 
         internal fun fromJson(obj: JSONObject): PortScannerHistoryEntry? {
@@ -68,6 +74,9 @@ class PortScannerHistoryStore(private val context: Context) {
                 openPortsCount = obj.optInt("openPortsCount", 0),
                 isIpv6 = obj.optBoolean("isIpv6", false),
                 forceIpv4 = obj.optBoolean("forceIpv4", false),
+                filteredPortsCount = obj.optInt("filteredPortsCount", 0),
+                closedPortsCount = obj.optInt("closedPortsCount", 0),
+                durationMs = obj.optLong("durationMs", 0L),
             )
         }
 

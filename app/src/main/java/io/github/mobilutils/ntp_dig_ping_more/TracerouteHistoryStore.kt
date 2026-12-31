@@ -24,6 +24,8 @@ data class TracerouteHistoryEntry(
     val isIpv6: Boolean = false,
     val forceIpv4: Boolean = false,
     val maxHops: Int = DEFAULT_MAX_HOPS,
+    val hopCount: Int = 0,
+    val finalRttMs: Long? = null,
 ) {
     companion object {
         const val DEFAULT_MAX_HOPS = 30
@@ -69,11 +71,20 @@ class TracerouteHistoryStore(private val context: Context) {
                 put("isIpv6", entry.isIpv6)
                 put("forceIpv4", entry.forceIpv4)
                 put("maxHops", coerceMaxHops(entry.maxHops))
+                put("hopCount", entry.hopCount)
+                if (entry.finalRttMs != null) {
+                    put("finalRttMs", entry.finalRttMs)
+                }
             }
 
         internal fun fromJson(obj: JSONObject): TracerouteHistoryEntry? {
             val rawMaxHops = if (obj.has("maxHops")) {
                 runCatching { obj.getInt("maxHops") }.getOrNull()
+            } else {
+                null
+            }
+            val finalRttMs = if (obj.has("finalRttMs") && !obj.isNull("finalRttMs")) {
+                runCatching { obj.getLong("finalRttMs") }.getOrNull()
             } else {
                 null
             }
@@ -84,6 +95,8 @@ class TracerouteHistoryStore(private val context: Context) {
                 isIpv6 = obj.optBoolean("isIpv6", false),
                 forceIpv4 = obj.optBoolean("forceIpv4", false),
                 maxHops = coerceMaxHops(rawMaxHops),
+                hopCount = obj.optInt("hopCount", 0),
+                finalRttMs = finalRttMs,
             )
         }
 

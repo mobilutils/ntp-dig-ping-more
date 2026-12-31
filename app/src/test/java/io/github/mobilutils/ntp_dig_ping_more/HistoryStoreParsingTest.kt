@@ -1,5 +1,6 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -294,6 +295,61 @@ class HistoryStoreParsingTest {
         assertTrue(entries[0].success)
         assertFalse(entries[0].isProxyfied)
         assertTrue(entries[0].isIpv6)
+    }
+
+    @Test
+    fun `GoogleTimeSyncHistoryStore appendChronological keeps duplicate URLs up to 10 entries`() =
+        kotlinx.coroutines.test.runTest {
+            val tempFile = java.io.File.createTempFile("gts-hist-", ".preferences_pb").apply {
+                delete()
+                deleteOnExit()
+            }
+            val dataStore = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
+                scope = backgroundScope,
+                produceFile = { tempFile },
+            )
+            val store = GoogleTimeSyncHistoryStore(dataStore)
+            val url = GoogleTimeSyncRepository.DEFAULT_URL
+
+            for (i in 0 until 12) {
+                store.appendChronological(
+                    GoogleTimeSyncHistoryEntry(
+                        timestamp = "2026/12/31 10:%02d:00".format(i),
+                        url = url,
+                        offsetMs = i * 10L,
+                        rttMs = 50L,
+                        success = true,
+                    )
+                )
+            }
+
+            val saved = store.historyFlow.first()
+            assertEquals(10, saved.size)
+            assertEquals(110L, saved.first().offsetMs)
+            assertEquals(20L, saved.last().offsetMs)
+            assertTrue(saved.all { it.url == url })
+        }
+
+    @Test
+    fun `computeClockDriftRate returns linear regression slope in ms per minute`() {
+        val url = GoogleTimeSyncRepository.DEFAULT_URL
+        val entries = listOf(
+            GoogleTimeSyncHistoryEntry("2026/12/31 10:00:00", url, offsetMs = 0L, rttMs = 40L, success = true),
+            GoogleTimeSyncHistoryEntry("2026/12/31 10:01:00", url, offsetMs = 5L, rttMs = 40L, success = true),
+            GoogleTimeSyncHistoryEntry("2026/12/31 10:02:00", url, offsetMs = 10L, rttMs = 40L, success = true),
+            GoogleTimeSyncHistoryEntry("2026/12/31 10:03:00", url, offsetMs = 999L, rttMs = 0L, success = false),
+        )
+        val slope = computeClockDriftRate(entries)
+        assertEquals(5.0, slope!!, 0.001)
+
+        // Fewer than 2 successful points -> null
+        assertEquals(null, computeClockDriftRate(entries.take(1)))
+        // Identical timestamps -> null
+        val sameTime = listOf(
+            GoogleTimeSyncHistoryEntry("2026/12/31 10:00:00", url, offsetMs = 0L, rttMs = 40L, success = true),
+            GoogleTimeSyncHistoryEntry("2026/12/31 10:00:00", url, offsetMs = 10L, rttMs = 40L, success = true),
+        )
+        assertEquals(null, computeClockDriftRate(sameTime))
     }
 
     // ─────────────────────────────────────────────────────────────────────

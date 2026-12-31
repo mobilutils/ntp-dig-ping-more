@@ -226,4 +226,89 @@ class NtpRepositoryTest {
         assertTrue("Cancellation must not log ERROR, got $errorLogs", errorLogs.isEmpty())
         io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger.resetInstance()
     }
+
+    @Test
+    fun `extractPacketDetails reads RFC 5905 fields from TimeInfo`() {
+        val t1 = 1_700_000_000_000L
+        val t2 = 1_700_000_000_012L
+        val t3 = 1_700_000_000_015L
+        val t4 = 1_700_000_000_028L
+        val packet = io.mockk.mockk<org.apache.commons.net.ntp.NtpV3Packet>(relaxed = true) {
+            io.mockk.every { stratum } returns 1
+            io.mockk.every { referenceIdString } returns "GOOG"
+            io.mockk.every { leapIndicator } returns 0
+            io.mockk.every { version } returns 4
+            io.mockk.every { mode } returns 4
+            io.mockk.every { modeName } returns "Server"
+            io.mockk.every { poll } returns 6
+            io.mockk.every { precision } returns -20
+            io.mockk.every { rootDelayInMillisDouble } returns 1.25
+            io.mockk.every { rootDispersionInMillisDouble } returns 2.5
+            io.mockk.every { originateTimeStamp } returns org.apache.commons.net.ntp.TimeStamp(java.util.Date(t1))
+            io.mockk.every { receiveTimeStamp } returns org.apache.commons.net.ntp.TimeStamp(java.util.Date(t2))
+            io.mockk.every { transmitTimeStamp } returns org.apache.commons.net.ntp.TimeStamp(java.util.Date(t3))
+        }
+        val info = io.mockk.mockk<org.apache.commons.net.ntp.TimeInfo>(relaxed = true) {
+            io.mockk.every { message } returns packet
+            io.mockk.every { returnTime } returns t4
+        }
+
+        val details = extractPacketDetails(info)
+        assertEquals(1, details.stratum)
+        assertEquals("GOOG", details.referenceIdString)
+        assertEquals(0, details.leapIndicator)
+        assertEquals(4, details.version)
+        assertEquals("Server (4)", details.modeName)
+        assertEquals(64, details.pollIntervalSec)
+        assertEquals(-20, details.precisionExp)
+        assertEquals(1.25, details.rootDelayMs, 0.001)
+        assertEquals(2.5, details.rootDispersionMs, 0.001)
+        assertEquals(t1, details.originateTimeMs)
+        assertEquals(t2, details.receiveTimeMs)
+        assertEquals(t3, details.transmitTimeMs)
+        assertEquals(t4, details.destinationTimeMs)
+    }
+
+    @Test
+    fun `NtpTargetSplitter splits scheme, port, and bracketed IPv6`() {
+        assertEquals(
+            SplitNtpTarget("time.google.com", "1230"),
+            NtpTargetSplitter.split("ntp://time.google.com:1230"),
+        )
+        assertEquals(
+            SplitNtpTarget("pool.ntp.org", "123"),
+            NtpTargetSplitter.split("pool.ntp.org:123"),
+        )
+        assertEquals(
+            SplitNtpTarget("2001:4860:4860::8888", "123"),
+            NtpTargetSplitter.split("[2001:4860:4860::8888]:123"),
+        )
+        assertEquals(
+            SplitNtpTarget("2001:4860:4860::8888", "1230"),
+            NtpTargetSplitter.split("[2001:4860:4860::8888]", currentPort = "1230"),
+        )
+        assertEquals(
+            SplitNtpTarget("2001:4860:4860::8888", "123"),
+            NtpTargetSplitter.split("2001:4860:4860::8888"),
+        )
+        assertEquals(
+            SplitNtpTarget("time.cloudflare.com", "123"),
+            NtpTargetSplitter.split("time.cloudflare.com"),
+        )
+    }
+
+    @Test
+    fun `formatNtpCommand emits Bulk-compatible preview omitting default port 123`() {
+        assertEquals("ntp pool.ntp.org", formatNtpCommand("pool.ntp.org", 123))
+        assertEquals(
+            "ntp --ipv6 -p 1230 -t 5 --dns-server 1.1.1.1 time.google.com",
+            formatNtpCommand(
+                host = "time.google.com",
+                port = 1230,
+                family = DnsAddressFamily.IPV6_ONLY,
+                customDns = "1.1.1.1",
+                timeoutSec = 5,
+            ),
+        )
+    }
 }

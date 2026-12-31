@@ -16,6 +16,136 @@ import java.util.Date
 import java.util.Locale
 
 /**
+ * Display-only RFC 5905 NTP packet metadata extracted from [TimeInfo.message].
+ */
+data class NtpPacketDetails(
+    val stratum: Int,
+    val referenceIdString: String,
+    val leapIndicator: Int,
+    val version: Int,
+    val modeName: String,
+    val pollIntervalSec: Int,
+    val precisionExp: Int,
+    val rootDelayMs: Double,
+    val rootDispersionMs: Double,
+    val originateTimeMs: Long,
+    val receiveTimeMs: Long,
+    val transmitTimeMs: Long,
+    val destinationTimeMs: Long,
+)
+
+/**
+ * Result of splitting a pasted NTP target string (e.g. `ntp://host:port`, `host:port`,
+ * `[2001:db8::1]:123`) into separate host and port strings.
+ */
+data class SplitNtpTarget(
+    val host: String,
+    val port: String,
+)
+
+/**
+ * Splits pasted NTP target strings into `(host, port)`.
+ */
+object NtpTargetSplitter {
+    fun split(rawInput: String, currentPort: String = "123"): SplitNtpTarget {
+        val fallbackPort = currentPort.trim().ifEmpty { "123" }
+        var s = rawInput.trim()
+        if (s.isEmpty()) return SplitNtpTarget(host = "", port = fallbackPort)
+
+        if (s.startsWith("ntp://", ignoreCase = true)) {
+            s = s.substring(6).substringBefore('/').substringBefore('?').substringBefore('#').trim()
+        }
+
+        // Bracketed IPv6 literal with optional :port, e.g. [2001:4860:4860::8888]:123
+        if (s.startsWith("[")) {
+            val closeIdx = s.indexOf(']')
+            if (closeIdx > 1) {
+                val host = s.substring(1, closeIdx)
+                val remainder = s.substring(closeIdx + 1)
+                if (remainder.startsWith(":")) {
+                    val maybePort = remainder.substring(1).trim()
+                    if (maybePort.isNotEmpty() && maybePort.all { it.isDigit() }) {
+                        return SplitNtpTarget(host = host, port = maybePort)
+                    }
+                }
+                return SplitNtpTarget(host = host, port = fallbackPort)
+            }
+        }
+
+        // Single colon -> host:port (multiple colons indicate a bare IPv6 literal)
+        val firstColon = s.indexOf(':')
+        val lastColon = s.lastIndexOf(':')
+        if (firstColon > 0 && firstColon == lastColon) {
+            val maybeHost = s.substring(0, firstColon).trim()
+            val maybePort = s.substring(firstColon + 1).trim()
+            if (maybeHost.isNotEmpty() && maybePort.isNotEmpty() && maybePort.all { it.isDigit() }) {
+                return SplitNtpTarget(host = maybeHost, port = maybePort)
+            }
+        }
+
+        return SplitNtpTarget(host = s, port = fallbackPort)
+    }
+}
+
+/**
+ * Formats a Bulk-compatible `ntp` pseudo-command preview:
+ * `ntp [--ipv6|--ipv4] [-p <port>] [-t <sec>] [--dns-server <dns>] <host>`.
+ * Omits `-p` when [port] is the RFC 5905 default `123`.
+ */
+fun formatNtpCommand(
+    host: String,
+    port: Int = 123,
+    family: DnsAddressFamily = DnsAddressFamily.SYSTEM,
+    customDns: String? = null,
+    timeoutSec: Int? = null,
+): String = buildList {
+    add("ntp")
+    when (family) {
+        DnsAddressFamily.IPV6_ONLY -> add("--ipv6")
+        DnsAddressFamily.IPV4_ONLY -> add("--ipv4")
+        DnsAddressFamily.SYSTEM -> Unit
+    }
+    if (port != 123 && port in 1..65535) {
+        add("-p")
+        add(port.toString())
+    }
+    if (timeoutSec != null && timeoutSec > 0) {
+        add("-t")
+        add(timeoutSec.toString())
+    }
+    val cleanDns = customDns?.trim().orEmpty()
+    if (cleanDns.isNotEmpty()) {
+        add("--dns-server")
+        add(cleanDns)
+    }
+    val cleanHost = host.trim()
+    if (cleanHost.isNotEmpty()) {
+        add(cleanHost)
+    }
+}.joinToString(" ")
+
+internal fun extractPacketDetails(info: TimeInfo): NtpPacketDetails {
+    val msg = info.message
+    val pollIntervalSec = if (msg.poll in 1..30) 1 shl msg.poll else 0
+    val modeName = msg.modeName?.let { "$it (${msg.mode})" } ?: "Mode (${msg.mode})"
+    return NtpPacketDetails(
+        stratum = msg.stratum,
+        referenceIdString = msg.referenceIdString.orEmpty(),
+        leapIndicator = msg.leapIndicator,
+        version = msg.version,
+        modeName = modeName,
+        pollIntervalSec = pollIntervalSec,
+        precisionExp = msg.precision,
+        rootDelayMs = msg.rootDelayInMillisDouble,
+        rootDispersionMs = msg.rootDispersionInMillisDouble,
+        originateTimeMs = msg.originateTimeStamp?.time ?: 0L,
+        receiveTimeMs = msg.receiveTimeStamp?.time ?: 0L,
+        transmitTimeMs = msg.transmitTimeStamp?.time ?: 0L,
+        destinationTimeMs = info.returnTime,
+    )
+}
+
+/**
  * Sealed hierarchy representing all possible outcomes of an NTP check.
  */
 sealed class NtpResult {
@@ -31,6 +161,8 @@ sealed class NtpResult {
         val offsetMs: Long,
         val delayMs: Long,
         val resolvedIp: String? = null,
+        val packetDetails: NtpPacketDetails? = null,
+        val deviceTimeMs: Long = 0L,
     ) : NtpResult()
 
     /**
@@ -190,6 +322,8 @@ class NtpRepository(
 
             val offset: Long = info.offset
             val delay: Long  = info.delay
+            val packetDetails = runCatching { extractPacketDetails(info) }.getOrNull()
+            val deviceTimeMs = info.returnTime
 
             val transmitTime: Long =
                 info.message.transmitTimeStamp?.time ?: System.currentTimeMillis()
@@ -205,6 +339,8 @@ class NtpRepository(
                 offsetMs   = offset,
                 delayMs    = delay,
                 resolvedIp = address.hostAddress,
+                packetDetails = packetDetails,
+                deviceTimeMs = deviceTimeMs,
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

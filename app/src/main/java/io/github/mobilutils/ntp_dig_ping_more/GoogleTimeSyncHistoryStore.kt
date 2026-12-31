@@ -3,11 +3,16 @@ package io.github.mobilutils.ntp_dig_ping_more
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.mobilutils.ntp_dig_ping_more.history.JsonHistoryStore
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONObject
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** Top-level DataStore instance for Google Time Sync history – one per app process. */
 private val Context.googleTimeSyncHistoryDataStore: DataStore<Preferences>
@@ -41,7 +46,7 @@ data class GoogleTimeSyncHistoryEntry(
  * are read seamlessly and rewritten as JSON on the next [save].
  */
 class GoogleTimeSyncHistoryStore internal constructor(
-    dataStore: DataStore<Preferences>,
+    private val dataStore: DataStore<Preferences>,
 ) {
     constructor(context: Context) : this(context.googleTimeSyncHistoryDataStore)
 
@@ -55,7 +60,7 @@ class GoogleTimeSyncHistoryStore internal constructor(
     )
 
     companion object {
-        internal const val MAX_ENTRIES = 5
+        internal const val MAX_ENTRIES = 10
         private val KEY = stringPreferencesKey("google_time_sync_history")
         private const val FIELD_SEP = "|"
 
@@ -115,6 +120,62 @@ class GoogleTimeSyncHistoryStore internal constructor(
     /** Persists [history] to disk, replacing whatever was there before. */
     suspend fun save(history: List<GoogleTimeSyncHistoryEntry>) = delegate.save(history)
 
+    /**
+     * Prepends [entry] chronologically without deduplicating by URL, capping at [MAX_ENTRIES].
+     * Enables the Trend tab to plot consecutive clock-drift checks against the same endpoint.
+     */
+    suspend fun appendChronological(entry: GoogleTimeSyncHistoryEntry) {
+        dataStore.edit { prefs ->
+            val current = prefs[KEY]?.let(delegate::decodeRaw).orEmpty()
+            val updated = (listOf(entry) + current).take(MAX_ENTRIES)
+            prefs[KEY] = delegate.encodeList(updated)
+        }
+    }
+
     /** Clears all persisted history entries. */
     suspend fun clear() = delegate.clear()
+}
+
+private val TIME_SYNC_TIMESTAMP_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss", Locale.US)
+
+/**
+ * Computes the ordinary-least-squares clock drift rate in `ms/min` across successful
+ * [entries] with parseable `"yyyy/MM/dd HH:mm:ss"` timestamps.
+ *
+ * Returns `null` when fewer than 2 valid entries exist or all timestamps collapse to
+ * the same instant.
+ */
+fun computeClockDriftRate(entries: List<GoogleTimeSyncHistoryEntry>): Double? {
+    val points = entries
+        .asSequence()
+        .filter { it.success }
+        .mapNotNull { entry ->
+            val epochMs = runCatching {
+                LocalDateTime.parse(entry.timestamp.trim(), TIME_SYNC_TIMESTAMP_FORMATTER)
+                    .toInstant(ZoneOffset.UTC)
+                    .toEpochMilli()
+            }.getOrNull() ?: return@mapNotNull null
+            epochMs to entry.offsetMs.toDouble()
+        }
+        .sortedBy { it.first }
+        .toList()
+
+    if (points.size < 2) return null
+
+    val baseEpochMs = points.first().first
+    val xs = points.map { (it.first - baseEpochMs) / 60_000.0 }
+    val ys = points.map { it.second }
+    if (xs.last() - xs.first() <= 0.0) return null
+
+    val xMean = xs.average()
+    val yMean = ys.average()
+    var numerator = 0.0
+    var denominator = 0.0
+    for (i in points.indices) {
+        val dx = xs[i] - xMean
+        numerator += dx * (ys[i] - yMean)
+        denominator += dx * dx
+    }
+    return if (denominator == 0.0) null else numerator / denominator
 }
