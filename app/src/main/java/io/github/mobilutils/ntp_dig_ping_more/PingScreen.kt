@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,6 +62,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -232,17 +235,26 @@ fun PingScreen(
 
     // Separate scroll state just for the output area
     val outputScrollState = rememberScrollState()
+    val rootScrollState = rememberScrollState()
     LaunchedEffect(uiState.outputLines.size) {
         outputScrollState.animateScrollTo(outputScrollState.maxValue)
     }
 
-    // ── Outer column: no scroll — input+button pinned, output gets remaining space
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
+    val fontScale = LocalDensity.current.fontScale
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        // Switch to a scrollable root with a bounded terminal viewport when vertical space is tight
+        // (landscape phones, compact split-screen) or when large font scale would crush the terminal.
+        val isConstrained = maxHeight < 480.dp || fontScale >= 1.3f || (maxHeight < 640.dp && uiState.history.size >= 3)
+
+        // ── Outer column: pinned in standard portrait, scrollable when constrained
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (isConstrained) Modifier.verticalScroll(rootScrollState) else Modifier)
+                .padding(horizontal = 16.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
         PresetSelectorBar(
             presetState = presetState,
             enabled = !uiState.isRunning,
@@ -352,15 +364,29 @@ fun PingScreen(
             )
         }
 
-        // ── Output terminal card (weight(1f) = fills all remaining space)
+        // ── Output terminal card (weight(1f) in portrait, bounded height when constrained)
+        val terminalModifier = if (isConstrained) {
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 200.dp, max = 320.dp)
+        } else {
+            Modifier.weight(1f)
+        }
+        val terminalContentModifier = if (isConstrained) {
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 200.dp, max = 320.dp)
+        } else {
+            Modifier.fillMaxSize()
+        }
         AnimatedVisibility(
             visible = uiState.outputLines.isNotEmpty() || uiState.errorMessage != null || uiState.dnsTraceLine != null,
-            modifier = Modifier.weight(1f),
+            modifier = terminalModifier,
             enter = fadeIn(tween(300)),
             exit = fadeOut(tween(200)),
         ) {
             Card(
-                modifier = Modifier.fillMaxSize(),
+                modifier = terminalContentModifier,
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -368,8 +394,7 @@ fun PingScreen(
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
             ) {
                 Box(
-                    modifier = Modifier
-                        .fillMaxSize()
+                    modifier = terminalContentModifier
                         .background(
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
                             shape = RoundedCornerShape(12.dp),
@@ -391,8 +416,7 @@ fun PingScreen(
                     SelectionContainer {
                     // Scrollable output content
                     Column(
-                        modifier = Modifier
-                            .fillMaxSize()
+                        modifier = terminalContentModifier
                             .padding(end = 40.dp)          // room for copy button & scrollbar
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                             .verticalScroll(outputScrollState)
@@ -482,6 +506,7 @@ fun PingScreen(
                 },
                 onClearHistory = vm::clearHistory,
             )
+        }
         }
     }
 

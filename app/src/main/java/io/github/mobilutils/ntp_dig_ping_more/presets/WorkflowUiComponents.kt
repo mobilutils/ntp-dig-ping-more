@@ -61,6 +61,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -424,17 +425,18 @@ internal fun WorkflowFormDialog(
 ) {
     val editing = draftInit.editingWorkflow
     val isEdit = editing != null
-    var name by remember(draftInit) { mutableStateOf(editing?.name ?: "") }
-    var description by remember(draftInit) { mutableStateOf(editing?.description ?: "") }
-    var tagsInput by remember(draftInit) { mutableStateOf(editing?.tags?.joinToString(", ") ?: "") }
-    var validationError by remember(draftInit) { mutableStateOf<String?>(null) }
+    val draftKey = editing?.ref?.toStorageKey() ?: "__create__"
+    var name by rememberSaveable(draftKey) { mutableStateOf(editing?.name ?: "") }
+    var description by rememberSaveable(draftKey) { mutableStateOf(editing?.description ?: "") }
+    var tagsInput by rememberSaveable(draftKey) { mutableStateOf(editing?.tags?.joinToString(", ") ?: "") }
+    var validationError by remember(draftKey) { mutableStateOf<String?>(null) }
 
     val defaultInitialStep = remember(catalog) {
         catalog.presets.firstOrNull()?.let {
             WorkflowStep.PresetCommand(feature = it.feature, presetId = it.id)
         } ?: WorkflowStep.Comment(text = "Check network")
     }
-    val steps = remember(draftInit) {
+    val steps = rememberSaveable(draftKey, saver = WorkflowStepStateListSaver) {
         mutableStateListOf<WorkflowStep>().apply {
             val seed = editing?.steps ?: draftInit.initialSteps
             if (seed.isNotEmpty()) {
@@ -446,7 +448,7 @@ internal fun WorkflowFormDialog(
     }
     // Tracks original selected Preset per step index when pre-populated via "Save as Workflow",
     // so shadowed personal presets can be warned and fixed in one tap.
-    val explicitSelectedPresets = remember(draftInit) {
+    val explicitSelectedPresets = rememberSaveable(draftKey, saver = ExplicitPresetsStateMapSaver) {
         mutableStateMapOf<Int, Preset>().apply {
             putAll(draftInit.initialSelectedPresetsByStep)
         }
@@ -860,7 +862,7 @@ private fun WorkflowStepEditorCard(
                 }
 
                 is WorkflowStep.Sleep -> {
-                    var secText by remember(index, step.seconds) { mutableStateOf(step.seconds.toString()) }
+                    var secText by rememberSaveable(index, step.seconds) { mutableStateOf(step.seconds.toString()) }
                     OutlinedTextField(
                         value = secText,
                         onValueChange = { raw ->

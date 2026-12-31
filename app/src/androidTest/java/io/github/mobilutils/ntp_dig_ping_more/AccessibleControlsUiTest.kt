@@ -352,7 +352,6 @@ class AccessibleControlsUiTest {
                 count,
             )
             composeRule.onNodeWithContentDescription(expectedCd)
-                .performScrollTo()
                 .assertIsDisplayed()
         }
     }

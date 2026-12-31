@@ -495,4 +495,81 @@ class GoogleTimeSyncViewModelTest {
             repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL, DnsAddressFamily.SYSTEM, 25_000L)
         }
     }
+
+    @Test
+    fun `url starts at default, updates via onUrlChange, and resets non-idle state`() = runTest {
+        val repository = mockk<GoogleTimeSyncRepository>(relaxed = true)
+        val historyStore = mockk<GoogleTimeSyncHistoryStore>(relaxed = true)
+        coEvery { historyStore.historyFlow } returns flowOf(emptyList())
+
+        val timeResult = TimeSyncResult(1000L, 10L, 5L, 1005L, 995L, 1005L)
+        coEvery {
+            repository.fetchGoogleTime("http://custom.example.com/time", DnsAddressFamily.SYSTEM, 5_000L)
+        } returns GoogleTimeSyncResult.Success(timeResult)
+
+        val viewModel = GoogleTimeSyncViewModel(repository, historyStore, fakeSettingsRepository(), context = mockContext())
+        assertEquals(GoogleTimeSyncRepository.DEFAULT_URL, viewModel.url.value)
+
+        viewModel.onUrlChange("http://custom.example.com/time")
+        assertEquals("http://custom.example.com/time", viewModel.url.value)
+
+        viewModel.syncTime()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.syncState is GoogleTimeSyncUiState.Success)
+
+        viewModel.onUrlChange("http://other.example.com/time")
+        assertEquals("http://other.example.com/time", viewModel.url.value)
+        assertTrue(viewModel.uiState.value.syncState is GoogleTimeSyncUiState.Idle)
+    }
+
+    @Test
+    fun `clearUrl clears url and resets state, and no-arg syncTime restores default when blank`() = runTest {
+        val repository = mockk<GoogleTimeSyncRepository>(relaxed = true)
+        val historyStore = mockk<GoogleTimeSyncHistoryStore>(relaxed = true)
+        coEvery { historyStore.historyFlow } returns flowOf(emptyList())
+
+        val timeResult = TimeSyncResult(1000L, 10L, 5L, 1005L, 995L, 1005L)
+        coEvery {
+            repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL, DnsAddressFamily.SYSTEM, 5_000L)
+        } returns GoogleTimeSyncResult.Success(timeResult)
+
+        val viewModel = GoogleTimeSyncViewModel(repository, historyStore, fakeSettingsRepository(), context = mockContext())
+        viewModel.onUrlChange("http://custom.example.com/time")
+        viewModel.clearUrl()
+        assertEquals("", viewModel.url.value)
+        assertTrue(viewModel.uiState.value.syncState is GoogleTimeSyncUiState.Idle)
+
+        viewModel.syncTime()
+        advanceUntilIdle()
+        assertEquals(GoogleTimeSyncRepository.DEFAULT_URL, viewModel.url.value)
+        coVerify(exactly = 1) {
+            repository.fetchGoogleTime(GoogleTimeSyncRepository.DEFAULT_URL, DnsAddressFamily.SYSTEM, 5_000L)
+        }
+    }
+
+    @Test
+    fun `selectHistoryEntry updates url StateFlow even without callback`() = runTest {
+        val repository = mockk<GoogleTimeSyncRepository>(relaxed = true)
+        val historyStore = mockk<GoogleTimeSyncHistoryStore>(relaxed = true)
+        coEvery { historyStore.historyFlow } returns flowOf(emptyList())
+
+        val timeResult = TimeSyncResult(1000L, 10L, 5L, 1005L, 995L, 1005L)
+        coEvery {
+            repository.fetchGoogleTime("http://history.example.com/time", DnsAddressFamily.SYSTEM, 5_000L)
+        } returns GoogleTimeSyncResult.Success(timeResult)
+
+        val viewModel = GoogleTimeSyncViewModel(repository, historyStore, fakeSettingsRepository(), context = mockContext())
+        val entry = GoogleTimeSyncHistoryEntry(
+            timestamp = "2026/12/30 12:00:00",
+            url = "http://history.example.com/time",
+            offsetMs = 5L,
+            rttMs = 10L,
+            success = true,
+        )
+
+        viewModel.selectHistoryEntry(entry)
+        assertEquals("http://history.example.com/time", viewModel.url.value)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.syncState is GoogleTimeSyncUiState.Success)
+    }
 }

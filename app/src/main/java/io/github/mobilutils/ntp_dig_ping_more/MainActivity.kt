@@ -39,9 +39,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,6 +52,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -92,6 +96,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -101,6 +107,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -607,11 +614,67 @@ fun AppRoot() {
             }
         },
     ) {
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = {
+    fun isPrimaryNavSelected(screen: AppScreen): Boolean {
+        val currentRoute = currentDest?.route
+        val isMoreToolsSelected = screen == AppScreen.MoreTools && isMoreToolsRoute(currentRoute)
+        return currentDest?.hierarchy?.any { it.route == screen.route } == true || isMoreToolsSelected
+    }
+
+    fun onSelectPrimaryNav(screen: AppScreen) {
+        val currentRoute = currentDest?.route
+        val selected = isPrimaryNavSelected(screen)
+        val poppedToSelf = if (currentDest?.route == screen.route) {
+            false
+        } else {
+            navController.popBackStack(screen.route, inclusive = false)
+        }
+        if (selected) {
+            // If clicking the already selected tab, act like a "pop to root" of that tab.
+            // When navigated directly to a nested destination (e.g. Settings via a TopAppBar
+            // badge) without screen.route on the back stack, fall back to navigating there
+            // without saving the badge target onto the start tab's back stack.
+            if (!poppedToSelf && currentDest?.route != screen.route) {
+                navController.navigate(screen.route) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = false
+                    }
+                    launchSingleTop = true
+                }
+            }
+        } else if (poppedToSelf) {
+            // Already popped directly back to screen (e.g. NTP -> IPv6 badge -> Settings -> NTP,
+            // or DIG -> DNS badge -> Settings -> DIG). Avoids NavController's saveState/restoreState
+            // trap where popUpTo(startDestination) { saveState = true } + restoreState = true
+            // saves Settings under startDestination and immediately re-restores it.
+        } else {
+            // Never save a direct More overlay (e.g. Settings opened via a TopAppBar badge)
+            // onto another tab's saved back stack.
+            val hasMoreOnBackStack = runCatching {
+                navController.getBackStackEntry(AppScreen.MoreTools.route)
+            }.isSuccess
+            val isDirectMoreOverlay = isMoreToolsRoute(currentRoute) &&
+                currentRoute != AppScreen.MoreTools.route &&
+                !hasMoreOnBackStack
+            navController.navigate(screen.route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = !isDirectMoreOverlay
+                }
+                launchSingleTop = true
+                restoreState = screen != AppScreen.NtpCheck
+            }
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useNavRail = maxWidth >= 840.dp || maxHeight < 480.dp
+        val capContentWidth = maxWidth >= 600.dp
+        val isTallViewport = maxHeight >= 480.dp
+
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                TopAppBar(
+                    title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = currentScreen.icon,
@@ -720,72 +783,84 @@ fun AppRoot() {
             )
         },
         bottomBar = {
-            NavigationBar {
-                bottomNavItems.forEach { screen ->
-                    val currentRoute = currentDest?.route
-                    val isMoreToolsSelected = screen == AppScreen.MoreTools && isMoreToolsRoute(currentRoute)
-                    val selected = currentDest?.hierarchy?.any { it.route == screen.route } == true || isMoreToolsSelected
-                    NavigationBarItem(
-                        icon = {
-                            Icon(
-                                imageVector = screen.icon,
-                                contentDescription = null,
-                            )
-                        },
-                        label = { Text(stringResource(screen.labelResId)) },
-                        selected = selected,
-                        onClick = {
-                            val poppedToSelf = if (currentDest?.route == screen.route) {
-                                false
-                            } else {
-                                navController.popBackStack(screen.route, inclusive = false)
-                            }
-                            if (selected) {
-                                // If clicking the already selected tab, act like a "pop to root" of that tab.
-                                // When navigated directly to a nested destination (e.g. Settings via a TopAppBar
-                                // badge) without screen.route on the back stack, fall back to navigating there
-                                // without saving the badge target onto the start tab's back stack.
-                                if (!poppedToSelf && currentDest?.route != screen.route) {
-                                    navController.navigate(screen.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = false
-                                        }
-                                        launchSingleTop = true
-                                    }
-                                }
-                            } else if (poppedToSelf) {
-                                // Already popped directly back to screen (e.g. NTP -> IPv6 badge -> Settings -> NTP,
-                                // or DIG -> DNS badge -> Settings -> DIG). Avoids NavController's saveState/restoreState
-                                // trap where popUpTo(startDestination) { saveState = true } + restoreState = true
-                                // saves Settings under startDestination and immediately re-restores it.
-                            } else {
-                                // Never save a direct More overlay (e.g. Settings opened via a TopAppBar badge)
-                                // onto another tab's saved back stack.
-                                val hasMoreOnBackStack = runCatching {
-                                    navController.getBackStackEntry(AppScreen.MoreTools.route)
-                                }.isSuccess
-                                val isDirectMoreOverlay = isMoreToolsRoute(currentRoute) &&
-                                    currentRoute != AppScreen.MoreTools.route &&
-                                    !hasMoreOnBackStack
-                                navController.navigate(screen.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = !isDirectMoreOverlay
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = screen != AppScreen.NtpCheck
-                                }
-                            }
-                        },
-                    )
+            if (!useNavRail) {
+                NavigationBar {
+                    bottomNavItems.forEach { screen ->
+                        NavigationBarItem(
+                            icon = {
+                                Icon(
+                                    imageVector = screen.icon,
+                                    contentDescription = null,
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = stringResource(screen.labelResId),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            selected = isPrimaryNavSelected(screen),
+                            onClick = { onSelectPrimaryNav(screen) },
+                        )
+                    }
                 }
             }
         },
     ) { innerPadding ->
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            if (useNavRail) {
+                NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    windowInsets = WindowInsets(0, 0, 0, 0),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(top = if (isTallViewport) 12.dp else 0.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = if (isTallViewport) Arrangement.Top else Arrangement.Center,
+                    ) {
+                        bottomNavItems.forEach { screen ->
+                            NavigationRailItem(
+                                icon = {
+                                    Icon(
+                                        imageVector = screen.icon,
+                                        contentDescription = null,
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = stringResource(screen.labelResId),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                selected = isPrimaryNavSelected(screen),
+                                onClick = { onSelectPrimaryNav(screen) },
+                            )
+                        }
+                    }
+                }
+                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .then(if (capContentWidth) Modifier.widthIn(max = 720.dp) else Modifier)
+                        .fillMaxSize(),
+                ) {
             if (currentScreen in environmentBarScreens && presetCatalog.environments.isNotEmpty()) {
                 EnvironmentContextSubBar(
                     catalog = presetCatalog,
@@ -905,8 +980,11 @@ fun AppRoot() {
             composable(AppScreen.ShowMdmConfigurations.route) {
                 ShowMDMConfigurationsScreen()
             }
+            }
+            }
         }
         }
+    }
     }
 
     if (showQuickLogsSheet) {

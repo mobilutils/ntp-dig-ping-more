@@ -73,6 +73,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -554,7 +555,8 @@ class ToolPresetModalState {
 }
 
 @Composable
-fun rememberToolPresetModalState(): ToolPresetModalState = remember { ToolPresetModalState() }
+fun rememberToolPresetModalState(): ToolPresetModalState =
+    rememberSaveable(saver = ToolPresetModalStateSaver) { ToolPresetModalState() }
 
 @Composable
 private fun SaveOrEditPresetDialog(
@@ -566,16 +568,18 @@ private fun SaveOrEditPresetDialog(
     onSave: (name: String, ipv6: Boolean?, description: String?, tags: List<String>) -> Unit,
 ) {
     val isEdit = editingPreset != null
-    var name by remember(editingPreset, configuration) {
+    val draftKey = editingPreset?.ref?.toStorageKey()
+        ?: "__new__:${configuration.feature.canonicalKey}:${configuration.targetPreview()}"
+    var name by rememberSaveable(draftKey) {
         mutableStateOf(editingPreset?.name ?: configuration.suggestedName().take(PresetValidator.MAX_NAME_LENGTH))
     }
-    var description by remember(editingPreset) {
+    var description by rememberSaveable(draftKey) {
         mutableStateOf(editingPreset?.description ?: "")
     }
-    var tagsInput by remember(editingPreset) {
+    var tagsInput by rememberSaveable(draftKey) {
         mutableStateOf(editingPreset?.tags?.joinToString(", ") ?: "")
     }
-    var ipv6Selection by remember(editingPreset, initialIpv6) {
+    var ipv6Selection by rememberSaveable(draftKey, initialIpv6) {
         mutableStateOf(if (feature.supportsIpv6Override) initialIpv6 else null)
     }
 

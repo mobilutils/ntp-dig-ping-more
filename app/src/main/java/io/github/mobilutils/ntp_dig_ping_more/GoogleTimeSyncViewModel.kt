@@ -90,6 +90,9 @@ class GoogleTimeSyncViewModel(
     private val _uiState = MutableStateFlow(GoogleTimeSyncScreenState())
     val uiState: StateFlow<GoogleTimeSyncScreenState> = _uiState.asStateFlow()
 
+    private val _url = MutableStateFlow(GoogleTimeSyncRepository.DEFAULT_URL)
+    val url: StateFlow<String> = _url.asStateFlow()
+
     private val _snackbarEvents = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
     val snackbarEvents: SharedFlow<UiText> = _snackbarEvents.asSharedFlow()
 
@@ -102,6 +105,32 @@ class GoogleTimeSyncViewModel(
                 _uiState.value = _uiState.value.copy(history = saved)
             }
         }
+    }
+
+    /** Updates the URL input field and resets non-idle state back to [GoogleTimeSyncUiState.Idle]. */
+    fun onUrlChange(newUrl: String) {
+        _url.value = newUrl
+        if (_uiState.value.syncState !is GoogleTimeSyncUiState.Idle) {
+            reset()
+        }
+    }
+
+    /** Clears the URL input field and cancels any active sync. */
+    fun clearUrl() {
+        _url.value = ""
+        reset()
+    }
+
+    /**
+     * Launches a time-sync request against the current [url] value, normalizing blank input
+     * back to [GoogleTimeSyncRepository.DEFAULT_URL].
+     */
+    fun syncTime() {
+        val effective = _url.value.ifBlank { GoogleTimeSyncRepository.DEFAULT_URL }
+        if (_url.value != effective) {
+            _url.value = effective
+        }
+        syncTime(url = effective, replayEntry = null)
     }
 
     /**
@@ -239,7 +268,8 @@ class GoogleTimeSyncViewModel(
     }
 
     /** Populates the URL field from a history entry, syncs global settings if needed, and runs a sync. */
-    fun selectHistoryEntry(entry: GoogleTimeSyncHistoryEntry, onUrlSelected: (String) -> Unit) {
+    fun selectHistoryEntry(entry: GoogleTimeSyncHistoryEntry, onUrlSelected: (String) -> Unit = {}) {
+        _url.value = entry.url
         onUrlSelected(entry.url)
         syncTime(url = entry.url, replayEntry = entry)
     }
