@@ -27,7 +27,15 @@ data class BulkConfig(
     val fileProxyPac: String? = null,
     val logProxy: Boolean? = null,
     val dnsServer: String? = null,
-)
+) {
+    /**
+     * Returns a copy of this config retaining only [selectedKeys] in original iteration order,
+     * preserving all header fields for "Re-run failed" and single-step re-runs.
+     */
+    fun subsetForKeys(selectedKeys: Set<String>): BulkConfig = copy(
+        commands = commands.filterKeys { it in selectedKeys }.toMap(LinkedHashMap()),
+    )
+}
 
 /**
  * Canonical transport / application protocol for CSV telemetry.

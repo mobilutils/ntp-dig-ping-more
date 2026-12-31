@@ -256,4 +256,42 @@ class GoogleTimeSyncRepositoryTest {
             io.mockk.unmockkObject(DnsResolutionHelper)
         }
     }
+
+    @Test
+    fun `fetchGoogleTime retains rawBody including XSSI prefix and responseCode`() = runTest {
+        val body = ")]}'\n{\"current_time_millis\":1700000000000}"
+        val loopback = java.net.InetAddress.getByName("127.0.0.1")
+        java.net.ServerSocket(0, 1, loopback).use { server ->
+            val port = server.localPort
+            val serverThread = Thread {
+                runCatching {
+                    server.accept().use { sock ->
+                        val reader = sock.getInputStream().bufferedReader()
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line.isEmpty()) break
+                        }
+                        val bytes = body.toByteArray(Charsets.UTF_8)
+                        val response = "HTTP/1.1 200 OK\r\n" +
+                            "Content-Type: application/json\r\n" +
+                            "Content-Length: ${bytes.size}\r\n" +
+                            "Connection: close\r\n\r\n"
+                        sock.getOutputStream().write(response.toByteArray(Charsets.UTF_8))
+                        sock.getOutputStream().write(bytes)
+                        sock.getOutputStream().flush()
+                    }
+                }
+            }.apply { isDaemon = true; start() }
+
+            val repo = GoogleTimeSyncRepository()
+            val result = repo.fetchGoogleTime("http://127.0.0.1:$port/time/1/current", DnsAddressFamily.SYSTEM)
+            serverThread.join(2000)
+
+            assertTrue("Expected Success, got $result", result is GoogleTimeSyncResult.Success)
+            val data = (result as GoogleTimeSyncResult.Success).data
+            org.junit.Assert.assertEquals(200, data.responseCode)
+            org.junit.Assert.assertEquals(body, data.rawBody)
+            org.junit.Assert.assertEquals(1700000000000L, data.serverTimeMillis)
+        }
+    }
 }

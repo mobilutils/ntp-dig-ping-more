@@ -3,6 +3,57 @@ package io.github.mobilutils.ntp_dig_ping_more
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlin.math.roundToLong
+
+/**
+ * Structured single traceroute hop for timeline rendering and latency-jump analysis.
+ */
+data class TracerouteHop(
+    val ttl: Int,
+    val hopIp: String?,
+    val elapsedMs: Long?,
+    val isReachable: Boolean,
+    val isDestination: Boolean,
+    val displayLine: String,
+)
+
+/**
+ * Latency delta derived for a [TracerouteHop] relative to the previous replying hop.
+ */
+data class HopLatencyMetric(
+    val hop: TracerouteHop,
+    val deltaFromPreviousReplyingHopMs: Long?,
+    val isLatencyJump: Boolean,
+)
+
+/**
+ * Computes per-hop latency deltas relative to the most recent replying hop (ignoring
+ * silent `* * *` hops where [TracerouteHop.elapsedMs] is `null`).
+ */
+fun computeHopDeltas(
+    hops: List<TracerouteHop>,
+    jumpThresholdMs: Long = 25L,
+): List<HopLatencyMetric> {
+    var previousReplyingElapsedMs: Long? = null
+    return hops.map { hop ->
+        val currentElapsed = hop.elapsedMs
+        if (currentElapsed == null) {
+            HopLatencyMetric(
+                hop = hop,
+                deltaFromPreviousReplyingHopMs = null,
+                isLatencyJump = false,
+            )
+        } else {
+            val delta = previousReplyingElapsedMs?.let { prev -> currentElapsed - prev }
+            previousReplyingElapsedMs = currentElapsed
+            HopLatencyMetric(
+                hop = hop,
+                deltaFromPreviousReplyingHopMs = delta,
+                isLatencyJump = delta != null && delta >= jumpThresholdMs,
+            )
+        }
+    }
+}
 
 /**
  * Shared single-hop TTL-based traceroute probing and ICMP output parsing used by
@@ -15,7 +66,18 @@ class TracerouteRepository {
         val isReachable: Boolean,
         val isDestination: Boolean,
         val hopIp: String? = null,
-    )
+        val ttl: Int = 0,
+        val elapsedMs: Long? = null,
+    ) {
+        fun toTracerouteHop(): TracerouteHop = TracerouteHop(
+            ttl = ttl,
+            hopIp = hopIp,
+            elapsedMs = elapsedMs,
+            isReachable = isReachable,
+            isDestination = isDestination,
+            displayLine = displayLine,
+        )
+    }
 
     internal var probeHopOverride: ((host: String, ttl: Int) -> HopResult)? = null
 
@@ -32,26 +94,62 @@ class TracerouteRepository {
     internal fun parseHopOutput(ttl: Int, combined: String, elapsedMs: Long): HopResult {
         val paddedTtl = ttl.toString().padStart(2)
         val elapsed = elapsedMs.coerceAtLeast(0L)
+        val parsedRttText = SINGLE_RTT_REGEX.find(combined)?.groupValues?.get(1)
+        val parsedRttMs = parsedRttText?.toDoubleOrNull()?.roundToLong()?.coerceAtLeast(0L)
         return when {
             TTL_EXCEEDED_IP_REGEX.containsMatchIn(combined) -> {
                 val ip = TTL_EXCEEDED_IP_REGEX.find(combined)!!.groupValues[1].trimEnd(':')
-                HopResult("$paddedTtl  $ip  ${elapsed} ms", isReachable = true, isDestination = false, hopIp = ip)
+                HopResult(
+                    displayLine = "$paddedTtl  $ip  ${elapsed} ms",
+                    isReachable = true,
+                    isDestination = false,
+                    hopIp = ip,
+                    ttl = ttl,
+                    elapsedMs = parsedRttMs ?: elapsed,
+                )
             }
             HOP_LIMIT_EXCEEDED_REGEX.containsMatchIn(combined) -> {
                 val ip = HOP_LIMIT_EXCEEDED_REGEX.find(combined)!!.groupValues[1].trimEnd(':')
-                HopResult("$paddedTtl  $ip  ${elapsed} ms", isReachable = true, isDestination = false, hopIp = ip)
+                HopResult(
+                    displayLine = "$paddedTtl  $ip  ${elapsed} ms",
+                    isReachable = true,
+                    isDestination = false,
+                    hopIp = ip,
+                    ttl = ttl,
+                    elapsedMs = parsedRttMs ?: elapsed,
+                )
             }
             DESTINATION_REPLY_REGEX.containsMatchIn(combined) -> {
                 val ip = DESTINATION_REPLY_REGEX.find(combined)!!.groupValues[1].trimEnd(':')
-                val rtt = SINGLE_RTT_REGEX.find(combined)
-                    ?.groupValues?.get(1)?.let { "$it ms" } ?: "${elapsed} ms"
-                HopResult("$paddedTtl  $ip  $rtt", isReachable = true, isDestination = true, hopIp = ip)
+                val rtt = parsedRttText?.let { "$it ms" } ?: "${elapsed} ms"
+                HopResult(
+                    displayLine = "$paddedTtl  $ip  $rtt",
+                    isReachable = true,
+                    isDestination = true,
+                    hopIp = ip,
+                    ttl = ttl,
+                    elapsedMs = parsedRttMs ?: elapsed,
+                )
             }
             TTL_EXCEEDED_ALT_REGEX.containsMatchIn(combined) -> {
                 val ip = TTL_EXCEEDED_ALT_REGEX.find(combined)!!.groupValues[1].trimEnd(':')
-                HopResult("$paddedTtl  $ip  ${elapsed} ms", isReachable = true, isDestination = false, hopIp = ip)
+                HopResult(
+                    displayLine = "$paddedTtl  $ip  ${elapsed} ms",
+                    isReachable = true,
+                    isDestination = false,
+                    hopIp = ip,
+                    ttl = ttl,
+                    elapsedMs = parsedRttMs ?: elapsed,
+                )
             }
-            else -> HopResult("$paddedTtl  * * *", isReachable = false, isDestination = false, hopIp = null)
+            else -> HopResult(
+                displayLine = "$paddedTtl  * * *",
+                isReachable = false,
+                isDestination = false,
+                hopIp = null,
+                ttl = ttl,
+                elapsedMs = null,
+            )
         }
     }
 
@@ -83,7 +181,14 @@ class TracerouteRepository {
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            HopResult("$paddedTtl  * * *", isReachable = false, isDestination = false, hopIp = null)
+            HopResult(
+                displayLine = "$paddedTtl  * * *",
+                isReachable = false,
+                isDestination = false,
+                hopIp = null,
+                ttl = ttl,
+                elapsedMs = null,
+            )
         }
     }
 

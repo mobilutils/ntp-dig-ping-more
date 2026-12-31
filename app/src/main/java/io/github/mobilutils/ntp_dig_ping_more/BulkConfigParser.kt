@@ -3,6 +3,7 @@ package io.github.mobilutils.ntp_dig_ping_more
 import android.os.Environment
 import org.json.JSONObject
 import java.io.File
+import java.util.Locale
 
 // ────────────────────────────────────────────────────────────────────
 // JSON parser
@@ -13,6 +14,12 @@ object BulkConfigParser {
     /** When true, skip file existence checks during parse (for unit tests). Default: false. */
     @Volatile
     internal var skipFileValidation: Boolean = false
+
+    /**
+     * Returns a fuzzy "Did you mean?" tool keyword suggestion for an unrecognized Bulk
+     * command keyword (e.g. `portscan` -> `port-scan`, `traceroute` -> `tracert`).
+     */
+    fun suggestToolKeyword(rawKeyword: String): String? = didYouMeanHint(rawKeyword)
 
     /**
      * Parses a per-command timeout from the command string (`-m`/`--max-time` for `curl`,
@@ -145,6 +152,20 @@ object BulkConfigParser {
             val key = keys.next()
             val value = runObj.getString(key).trim()
             if (value.isNotBlank()) {
+                val firstToken = value.split(Regex("\\s+"), limit = 2).firstOrNull().orEmpty()
+                val canonical = firstToken.lowercase(Locale.US)
+                if (canonical !in SUPPORTED_COMMANDS) {
+                    val hint = suggestToolKeyword(firstToken)
+                    val message = buildString {
+                        append("Unknown command '$firstToken' in step '$key'.")
+                        if (hint != null) {
+                            append(" Did you mean '$hint'?")
+                        } else {
+                            append(" Supported commands: $SUPPORTED_COMMAND_LIST.")
+                        }
+                    }
+                    throw IllegalArgumentException(message)
+                }
                 commands[key] = value
             }
         }

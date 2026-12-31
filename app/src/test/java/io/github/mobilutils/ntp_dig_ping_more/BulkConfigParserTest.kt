@@ -730,6 +730,139 @@ class BulkConfigParserTest {
         }
     }
 
+    // ────────────────────────────────────────────────────────────────
+    // Wave 1C: typo hints, BulkPlanBuilder, subsetForKeys
+    // ────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `parse reports typo suggestion hints for unknown command keywords`() {
+        val cases = mapOf(
+            "portscan example.com" to "port-scan",
+            "traceroute example.com" to "tracert",
+            "https-cert example.com" to "checkcert",
+            "lanscan" to "lan-scan",
+            "timesync" to "google-timesync",
+            "devinfo" to "device-info",
+        )
+        cases.forEach { (cmd, expectedHint) ->
+            assertEquals(expectedHint, BulkConfigParser.suggestToolKeyword(cmd.substringBefore(' ')))
+            val err = runCatching {
+                parseBulkConfig("""{"run":{"step1":"$cmd"}}""")
+            }.exceptionOrNull()
+            assertTrue("Expected IllegalArgumentException for '$cmd'", err is IllegalArgumentException)
+            assertTrue(
+                "Expected hint '$expectedHint' in '${err?.message}'",
+                err?.message?.contains("Did you mean '$expectedHint'?") == true,
+            )
+        }
+    }
+
+    @Test
+    fun `BulkPlanBuilder resolves precedence, masks secrets, expands presets, and emits non-blocking warnings`() {
+        val preset = io.github.mobilutils.ntp_dig_ping_more.presets.Preset(
+            id = "corp-api",
+            name = "Corp API",
+            feature = io.github.mobilutils.ntp_dig_ping_more.presets.PresetFeature.CURL,
+            source = io.github.mobilutils.ntp_dig_ping_more.presets.PresetSource.LOCAL,
+            configuration = io.github.mobilutils.ntp_dig_ping_more.presets.CurlPresetConfig(
+                target = "https://api.example.com/health",
+                https = true,
+                headers = listOf("Authorization" to "Bearer super-secret-token"),
+                options = setOf(io.github.mobilutils.ntp_dig_ping_more.presets.CurlOption.INSECURE),
+            ),
+        )
+        val catalog = io.github.mobilutils.ntp_dig_ping_more.presets.PresetCatalog(
+            presets = listOf(preset),
+        )
+        val config = BulkConfig(
+            outputFile = "/tmp/out.txt",
+            commands = linkedMapOf(
+                "s1" to "curl --preset corp-api -m 5",
+                "s2" to "ping --preset missing-preset --ipv6 --dns-server 9.9.9.9 example.com",
+                "s3" to "ntp pool.ntp.org",
+            ),
+            timeoutMs = 20_000L,
+            dnsServer = "1.1.1.1",
+        )
+
+        val plan = BulkPlanBuilder.buildPlan(
+            config = config,
+            presetCatalog = catalog,
+            appDnsServer = "8.8.8.8",
+            hasRoutableIpv6 = false,
+        )
+        assertEquals(3, plan.size)
+
+        // s1: expanded preset, secret masked, command timeout overrides bulk timeout, -k warning
+        val s1 = plan[0]
+        assertEquals("curl", s1.toolKeyword)
+        assertEquals("https://api.example.com/health", s1.target)
+        assertEquals("corp-api", s1.presetId)
+        assertEquals(5_000L, s1.effectiveTimeoutMs)
+        assertEquals(BulkOverrideSource.COMMAND_FLAG, s1.timeoutSource)
+        assertEquals("1.1.1.1", s1.effectiveDnsServer)
+        assertEquals(BulkOverrideSource.BULK_CONFIG, s1.dnsSource)
+        assertTrue(s1.expandedCommand!!.contains(SensitiveHeaderHelper.MASK))
+        assertTrue(!s1.expandedCommand!!.contains("super-secret-token"))
+        assertTrue(s1.warnings.any { it.code == BulkPlanWarningCode.INSECURE_TLS_K })
+
+        // s2: non-blocking MISSING_PRESET + IPV6_WITHOUT_ROUTABLE_NETWORK warnings + command DNS override
+        val s2 = plan[1]
+        assertEquals("ping", s2.toolKeyword)
+        assertEquals("example.com", s2.target)
+        assertEquals(20_000L, s2.effectiveTimeoutMs)
+        assertEquals(BulkOverrideSource.BULK_CONFIG, s2.timeoutSource)
+        assertEquals("9.9.9.9", s2.effectiveDnsServer)
+        assertEquals(BulkOverrideSource.COMMAND_FLAG, s2.dnsSource)
+        assertEquals(DnsAddressFamily.IPV6_ONLY, s2.addressFamily)
+        assertTrue(s2.warnings.any { it.code == BulkPlanWarningCode.MISSING_PRESET })
+        assertTrue(s2.warnings.any { it.code == BulkPlanWarningCode.IPV6_WITHOUT_ROUTABLE_NETWORK })
+
+        // s3: inherits app settings when config/command omit dns & timeout
+        val planDefaults = BulkPlanBuilder.buildPlan(
+            config = BulkConfig(outputFile = null, commands = mapOf("s3" to "ntp pool.ntp.org")),
+            appDnsServer = "8.8.8.8",
+            appTimeoutMs = 15_000L,
+        )
+        assertEquals(15_000L, planDefaults[0].effectiveTimeoutMs)
+        assertEquals(BulkOverrideSource.APP_SETTINGS, planDefaults[0].timeoutSource)
+        assertEquals("8.8.8.8", planDefaults[0].effectiveDnsServer)
+        assertEquals(BulkOverrideSource.APP_SETTINGS, planDefaults[0].dnsSource)
+
+        val planSystem = BulkPlanBuilder.buildPlan(
+            config = BulkConfig(outputFile = null, commands = mapOf("s3" to "ntp pool.ntp.org")),
+            appDnsServer = "",
+        )
+        assertNull(planSystem[0].effectiveDnsServer)
+        assertEquals(BulkOverrideSource.SYSTEM, planSystem[0].dnsSource)
+    }
+
+    @Test
+    fun `BulkConfig subsetForKeys preserves headers and original command order`() {
+        val original = BulkConfig(
+            outputFile = "/tmp/out.csv",
+            commands = linkedMapOf(
+                "a" to "ping 1.1.1.1",
+                "b" to "ntp pool.ntp.org",
+                "c" to "dig example.com",
+            ),
+            timeoutMs = 12_000L,
+            outputAsCsv = true,
+            urlProxyPac = "http://proxy/pac",
+            fileProxyPac = null,
+            logProxy = true,
+            dnsServer = "9.9.9.9",
+        )
+        val subset = original.subsetForKeys(setOf("c", "a"))
+        assertEquals(listOf("a", "c"), subset.commands.keys.toList())
+        assertEquals("/tmp/out.csv", subset.outputFile)
+        assertEquals(12_000L, subset.timeoutMs)
+        assertTrue(subset.outputAsCsv)
+        assertEquals("http://proxy/pac", subset.urlProxyPac)
+        assertEquals(true, subset.logProxy)
+        assertEquals("9.9.9.9", subset.dnsServer)
+    }
+
        // ────────────────────────────────────────────────────────────────
        // Helper: assertThrows for JUnit 4 compatibility
        // ────────────────────────────────────────────────────────────────

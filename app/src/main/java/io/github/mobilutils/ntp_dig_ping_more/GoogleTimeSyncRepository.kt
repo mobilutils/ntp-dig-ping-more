@@ -42,6 +42,8 @@ data class TimeSyncResult(
     val requestTimestamp: Long,
     val responseTimestamp: Long,
     val resolvedIp: String? = null,
+    val rawBody: String = "",
+    val responseCode: Int = 200,
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -268,6 +270,8 @@ open class GoogleTimeSyncRepository(
                     requestTimestamp          = t1,
                     responseTimestamp         = t4,
                     resolvedIp                = if (usedProxy) "via-proxy" else resolvedIp,
+                    rawBody                   = rawBody,
+                    responseCode              = responseCode,
                 ),
                 isProxyfied = usedProxy,
                 proxyTarget = usedProxyTarget,
