@@ -390,13 +390,13 @@ class BulkPresetExpanderTest {
                 )
             }
         }
-        val mockContext = mockk<Context>(relaxed = true) {
-            every { filesDir } returns dir
+        val mockStorage = object : io.github.mobilutils.ntp_dig_ping_more.BulkFileStorage {
+            override val filesDir = dir
         }
 
         val vm = BulkActionsViewModel(
-            context = mockContext,
             repository = mockBulkRepo,
+            fileStorage = mockStorage,
             managedConfigRepository = mdmRepo,
             presetRepository = presetRepo,
         )

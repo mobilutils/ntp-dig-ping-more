@@ -952,4 +952,58 @@ class CurlRepositoryTest {
         assertEquals(3, badRedirect.curlExitCode)
         assertTrue(badRedirect.toPlainText().contains("Invalid redirect Location"))
     }
+
+    @Test
+    fun `compressed gzip and deflate close cleanly on binary early exit and truncation`() = withServer(
+        handler = { server ->
+            repeat(3) { idx ->
+                val client = server.accept()
+                readHttpRequestHeaders(client)
+                val (enc, payload) = when (idx) {
+                    0 -> {
+                        val bos = ByteArrayOutputStream()
+                        GZIPOutputStream(bos).use { it.write(byteArrayOf(1, 2, 0, 4, 5)) }
+                        "gzip" to bos.toByteArray()
+                    }
+                    1 -> {
+                        val bos = ByteArrayOutputStream()
+                        DeflaterOutputStream(bos, Deflater(Deflater.DEFAULT_COMPRESSION, false)).use {
+                            it.write(ByteArray(300_000) { 'Z'.code.toByte() })
+                        }
+                        "deflate" to bos.toByteArray()
+                    }
+                    else -> {
+                        val bos = ByteArrayOutputStream()
+                        DeflaterOutputStream(bos, Deflater(Deflater.DEFAULT_COMPRESSION, true)).use {
+                            it.write(byteArrayOf(9, 8, 0, 7, 6))
+                        }
+                        "deflate" to bos.toByteArray()
+                    }
+                }
+                client.getOutputStream().apply {
+                    write(
+                        ("HTTP/1.1 200 OK\r\nContent-Encoding: $enc\r\nContent-Length: ${payload.size}\r\n\r\n")
+                            .toByteArray(Charsets.US_ASCII)
+                    )
+                    write(payload)
+                    flush()
+                }
+                client.close()
+            }
+        }
+    ) { port ->
+        val repo = CurlRepository(hostResolver = localLoopbackResolver())
+
+        val gzipBinary = repo.execute(CurlRequest(host = "127.0.0.1", port = port, https = false, compressed = true))
+        assertEquals(0, gzipBinary.curlExitCode)
+        assertTrue(gzipBinary.toPlainText().contains("binary output suppressed"))
+
+        val zlibTruncated = repo.execute(CurlRequest(host = "127.0.0.1", port = port, https = false, compressed = true))
+        assertEquals(0, zlibTruncated.curlExitCode)
+        assertTrue(zlibTruncated.toPlainText().contains("ZZZ"))
+
+        val rawDeflateBinary = repo.execute(CurlRequest(host = "127.0.0.1", port = port, https = false, compressed = true))
+        assertEquals(0, rawDeflateBinary.curlExitCode)
+        assertTrue(rawDeflateBinary.toPlainText().contains("binary output suppressed"))
+    }
 }

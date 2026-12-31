@@ -8,13 +8,15 @@ This document explains how the app is structured — the MVVM pattern, how data 
 ## Architecture Overview
 
 ```
-MainActivity.kt                  ← Entry point (singleTop), NavHost, bottom nav bar, onCreate/onNewIntent handoff (PendingBulkIntentLaunchStore)
+MainActivity.kt                  ← Entry point (singleTop), stale marker cleanup, onCreate/onNewIntent handoff (PendingBulkIntentLaunchStore)
          │
-         └── AppRoot()                ← Composable with NavHost + NavigationBar
+         ├── MdmStartupSynchronizer.kt ← Cold-start MDM reconciliation (logging, DNS, language) using application Context only
+         ├── NetworkBadges.kt         ← Shared TopAppBar/history badges & snackbar observer
+         └── AppNavHost.kt            ← AppScreen routes, AppRoot(), NavHost, NavigationBar / NavigationRail
               │
               ├── Screen modules (per tool):
               │       │
-              │       ├── *Screen.kt            ← Jetpack Compose UI (Material 3)
+              │       ├── *Screen.kt            ← Jetpack Compose UI (Material 3, including NtpScreen.kt)
               │       ├── *ViewModel.kt         ← StateFlow<UiState>, coroutine lifecycle, command dispatch
               │       ├── *Repository.kt        ← Network I/O (NTPUDPClient, dnsjava, HttpURLConnection, Runtime.exec)
               │       └── *HistoryStore.kt ← DataStore persistence (last 5–10 entries per tool)
@@ -23,7 +25,7 @@ MainActivity.kt                  ← Entry point (singleTop), NavHost, bottom na
               │       ├── SettingsDataStore.kt
               │       └── SettingsRepository.kt
               ├── logging/                  ← Centralized AppLogger, LogExporter, AppLogsScreen, QuickLogsBottomSheet
-              ├── proxy/                    ← AndroidXJsEngine, ProxyResolver, ProxyPacLogger → AppLogger
+              ├── proxy/                    ← PacSandboxManager (owned by AppContainer), AndroidXJsEngine, ProxyResolver, ProxyPacLogger → AppLogger
               └── deviceinfo/               ← Device identity, network, battery, storage, MDM status
 ```
 

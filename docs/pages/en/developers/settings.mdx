@@ -29,6 +29,7 @@ Supporting files across Settings, Logging, and Proxy:
 | `proxy/ProxyPacLogger.kt` | Thread-safe adapter bridging Proxy PAC events into `AppLogger` (`LogCategory.PROXY`) |
 | `proxy/ProxyResolver.kt` | PAC fetch/evaluate/cache, proxy resolution, connectivity test |
 | `proxy/JsEngine.kt` | Interface for PAC JS evaluation |
+| `proxy/PacSandboxManager.kt` | Instance-scoped owner (held `by lazy` on `AppContainer`) of the process-wide `JavaScriptSandbox` connection |
 | `proxy/AndroidXJsEngine.kt` | AndroidX `JavaScriptSandbox` (`androidx.javascriptengine`) PAC evaluator |
 | `logging/AppLogger.kt` | Singleton persistent logger (`filesDir/app-logs.log`, 2,000 entries, secret redaction, crash hook) |
 
@@ -899,7 +900,7 @@ The `JsEngine` implementation backed by AndroidX `JavaScriptSandbox` (`androidx.
 
 ### Key Characteristics
 
-- **Shared Process Sandbox:** Reuses a single process-wide `JavaScriptSandbox` instance (complying with Android's 1-sandbox-per-process limit), checking `JavaScriptSandbox.isSupported()` defensively.
+- **Shared Process Sandbox:** Reuses a single process-wide `JavaScriptSandbox` instance managed by `PacSandboxManager` (owned `by lazy` on `AppContainer`, complying with Android's 1-sandbox-per-process limit without static context-holding fields), checking `JavaScriptSandbox.isSupported()` defensively.
 - **Bounded & Resilient Execution:** Configures a 16 MB isolate heap cap via `IsolateStartupParameters`, enforces a 5-second `evalTimeoutMs`, escapes injected strings/maps with `JSONObject.quote` / `JSONObject`, recovers from `SandboxDeadException` by resetting and retrying once, and propagates JS syntax/runtime errors, missing `FindProxyForURL`, timeouts, or unavailable sandbox via `PacEvaluationException` so `ProxyResolver.resolveProxyStrict()` surfaces `PacFetchFailed` instead of caching a false `DIRECT` result.
 - **Spec-Compliant PAC Helpers & DNS/IP Injection:**
   - `myIpAddress()` reflects the active network's routable IPv4 address under `SYSTEM` / `IPV4_ONLY` (or routable IPv6 under `IPV6_ONLY` and on IPv6-only networks), stripping `%iface` zone suffixes and falling back to `127.0.0.1` only when offline.

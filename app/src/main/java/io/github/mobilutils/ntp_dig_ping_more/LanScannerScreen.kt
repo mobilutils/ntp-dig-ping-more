@@ -79,7 +79,7 @@ fun LanScannerScreen() {
             subnetInfo = uiState.subnetInfo,
             startIp = uiState.startIp,
             endIp = uiState.endIp,
-            errorMsg = uiState.errorMsg,
+            errorMsg = uiState.errorMsg?.resolve(),
             isScanning = uiState.isScanning,
             onStartIpChange = vm::onStartIpChange,
             onEndIpChange = vm::onEndIpChange,
@@ -509,8 +509,13 @@ private fun HistorySection(
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            val displayType = when (entry.type) {
+                "Full Scan" -> stringResource(R.string.lan_scanner_label_full_scan)
+                "Quick Scan" -> stringResource(R.string.lan_scanner_label_quick_scan)
+                else -> entry.type
+            }
             Text(
-                text = "${entry.subnet} • ${entry.type}",
+                text = "${entry.subnet} • $displayType",
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Medium,

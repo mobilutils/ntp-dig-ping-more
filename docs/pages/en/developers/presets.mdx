@@ -17,7 +17,7 @@ description: Architecture of the central Presets store, shared schemaVersion 1 J
 | `PresetJsonCodec.kt` | Shared `schemaVersion: 1` parser (`parseMdmPayload` / `parseImportPayload`) supporting `presets`, `environments`, and/or `workflows` (with cross-alias duplicate feature key checks), 1 MB import cap, conflict preview, and canonical JSON exporter (`includeReferencedPresets`) |
 | `PresetBulkCompiler.kt` | Compiles multi-preset selections, environments, and ordered `PresetWorkflow` definitions into `BulkConfig` (`PendingBulkLaunchStore` handoff to `BulkActionsViewModel`) and standalone Bulk `.json` (`toBulkJson()`) |
 | `ManagedPresetProvider.kt` | Observes `presets_json` via `ManagedConfigRepository`, pushes managed presets, environments & workflows atomically, retains last valid collection on error, publishes `MdmPresetDiagnostics` |
-| `PresetManagementViewModel.kt` & `PresetManagementScreen.kt` | Central manager with `Presets | Environments | Workflows` toggle (plus `?tab=` deep-link), debounced search (`150ms`), source & tag filters, tap-order multi-select + **Save as Workflow**, preset/environment/workflow CRUD/rename/repair, SAF/paste import, preview, undo snackbar, and export |
+| `PresetManagementViewModel.kt`, `PresetManagementScreen.kt`, `PresetsTab.kt`, `PresetFormDialog.kt`, `EnvironmentsTab.kt`, `WorkflowsTab.kt`, `PresetImportExportDialogs.kt` | Central manager with `Presets | Environments | Workflows` toggle (plus `?tab=` deep-link), debounced search (`150ms`), source & tag filters, tap-order multi-select + **Save as Workflow**, preset/environment/workflow CRUD/rename/repair, SAF/paste import, preview, undo snackbar, and export — decomposed into per-tab and per-dialog files (< 800 LOC each) |
 
 ---
 

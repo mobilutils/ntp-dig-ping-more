@@ -532,7 +532,7 @@ fun BulkActionsScreen() {
                 enter = fadeIn(tween(200)),
                 exit = fadeOut(tween(200)),
             ) {
-                val errorMsg = (uiState.validationMessage as? BulkActionsViewModel.ValidationMessage.Error)?.text ?: ""
+                val errorMsg = (uiState.validationMessage as? BulkActionsViewModel.ValidationMessage.Error)?.message?.resolve() ?: ""
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -574,7 +574,7 @@ fun BulkActionsScreen() {
                 enter = fadeIn(tween(200)),
                 exit = fadeOut(tween(200)),
             ) {
-                val infoMsg = (uiState.validationMessage as? BulkActionsViewModel.ValidationMessage.Info)?.text ?: ""
+                val infoMsg = (uiState.validationMessage as? BulkActionsViewModel.ValidationMessage.Info)?.message?.resolve() ?: ""
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),

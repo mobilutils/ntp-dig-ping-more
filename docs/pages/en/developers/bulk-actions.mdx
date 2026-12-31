@@ -25,14 +25,21 @@ The feature supports:
 - **CSV export** — toggleable output format
 - **Marker file** — `.running-tasks` file in the app's private directory signals active execution to external scripts
 
-The feature is implemented across **four files** (the most complex feature in the app):
+The feature is decomposed into focused single-responsibility files in the root package:
 
 | File | Role |
 |---|---|
-| `BulkActionsRepository.kt` | Command dispatch — `BulkConfigParser` (JSON parsing, non-destructive/traversal-safe `validateOutputFile()`), `BulkActionsRepository` (12 allowlisted command executors, `BulkCommandTelemetry`, `BulkErrorState`, `BulkProtocol`, `BulkCommandCancelled`) |
+| `BulkModels.kt` | `BulkConfig`, `BulkProtocol`, `BulkErrorState`, `BulkCommandTelemetry`, `BulkCommandResult` sealed hierarchy, `BulkProgress`, `BulkUiState` |
+| `BulkConfigParser.kt` | JSON parsing (`parse(json, filesDir)`), timeout extraction, non-destructive/traversal-safe `validateOutputFile(rawPath, filesDir)` — holds zero `Context` |
+| `BulkConfigLoader.kt` | Shared URI read/parse error mapping and config validation helpers |
+| `BulkActionsRepository.kt` | Core coordinator (`setupDnsServer`, `setupProxyResolver`, `executeCommands`, `executeSingleCommand`), shared companion result types & forwarders |
+| `BulkPingTracertRunner.kt`, `BulkDnsNtpRunner.kt`, `BulkHttpTlsRunner.kt`, `BulkScanDeviceRunner.kt`, `BulkUtilityRunner.kt` | Per-command `internal` extension runners on `BulkActionsRepository` (12 allowlisted commands + unknown-command handler) |
+| `BulkTelemetryClassifier.kt` & `BulkCommandParsers.kt` | Tool detection, error classifiers, parameter extractors, and per-command flag/target parsers |
+| `BulkBatchStepRunner.kt` | Per-step preset expansion (`--preset`), timeout/cancellation handling, and batch loop execution |
+| `BulkReportFormatter.kt` | Plain-text ASCII report formatter and export filename generator |
+| `BulkFileExporter.kt` | `BulkFileStorage` interface + `AndroidBulkFileExporter` (owns all `Context`, SAF, `FileProvider`, DataStore, and `.running-tasks` I/O) |
 | `BulkCsvExporter.kt` | Pure-Kotlin 16-column `;`-delimited RFC-4180 CSV formatter with ASCII `[REDACTED]` masking, 1-line `\n` encoding, untrusted formula-injection guard, and legacy `telemetry == null` fallback |
-| `BulkActionsViewModel.kt` | State management — `BulkUiState.csvOutputEnabled` (unified session/DataStore semantics), file I/O (SAF + direct + prefix-scoped `FileProvider` Share + Copy), marker file management, `CANCELLED` summary & `Total duration` across all outcomes |
-| `BulkActionsHistoryStore.kt` | Persistence — DataStore-backed config URI history (last 5 entries) |
+| `BulkActionsViewModel.kt` | `Context`-free state management (`UiText`-backed `ValidationMessage`), MDM auto-run coordination, delegating I/O to `BulkFileStorage` |
 | `BulkActionsScreen.kt` | UI — Jetpack Compose screen with post-run CSV/TXT toggle, Write CSV/TXT + Share + Copy bar, `ResultItem` rendering for `WARNING`/`TIMEOUT`/`CANCELLED`, and EN/FR localization |
 
 ## Pipeline at a glance
@@ -114,7 +121,7 @@ These are what users see documented as caveats on the [pseudo-commands page](/en
 
 ## BulkConfigParser — JSON Parsing
 
-**File:** `app/src/main/java/.../BulkActionsRepository.kt` (object `BulkConfigParser`)
+**File:** `app/src/main/java/.../BulkConfigParser.kt` (object `BulkConfigParser`)
 
 ### Expected JSON structure
 
@@ -306,7 +313,7 @@ Parses `-t N` from the command string and returns the timeout in milliseconds. F
 
 ## BulkActionsRepository — Command Dispatch
 
-**File:** `app/src/main/java/.../BulkActionsRepository.kt` (class `BulkActionsRepository`)
+**File:** `app/src/main/java/.../BulkActionsRepository.kt` (coordinator class) + `Bulk*Runner.kt` (per-command extensions)
 
 ### Constructor
 
@@ -1257,20 +1264,24 @@ The persisted default lives in DataStore (`bulk_actions_csv`, key `csv_output_en
 companion object {
     fun factory(context: Context): ViewModelProvider.Factory =
         object : ViewModelProvider.Factory {
-               @Suppress("UNCHECKED_CAST")
+            @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                // Set app context for BulkConfigParser to use private dir path expansion
-                BulkConfigParser.appContext = context.applicationContext
+                val container = AppContainer.getInstance(context)
+                container.managedPresetProvider
                 return BulkActionsViewModel(
-                    context = context.applicationContext,
-                    repository = BulkActionsRepository(context.applicationContext),
+                    repository = BulkActionsRepository(container.appContext, hostResolver = container.hostResolver),
+                    fileStorage = AndroidBulkFileExporter(container.appContext),
+                    managedConfigRepository = container.managedConfigRepository,
+                    presetRepository = container.presetRepository,
+                    settingsRepository = container.settingsRepository,
+                    mdmAutoRunTracker = PendingMdmBulkAutoRunStore.tracker,
                 ) as T
             }
         }
 }
 ```
 
-Note: `BulkConfigParser.appContext` is set as a **static property** on the companion object before creating the ViewModel. This is the only place in the app where a static property is set from a ViewModel factory — it's necessary because `BulkConfigParser` is a `object` (singleton) with no constructor parameters.
+`BulkActionsViewModel` and `BulkConfigParser` hold zero `Context` references: callers pass `filesDir: File?` explicitly to `BulkConfigParser.parse()` / `validateOutputFile()`, and `AndroidBulkFileExporter` encapsulates all Android I/O behind the `BulkFileStorage` interface.
 
 ## BulkActionsScreen — UI
 

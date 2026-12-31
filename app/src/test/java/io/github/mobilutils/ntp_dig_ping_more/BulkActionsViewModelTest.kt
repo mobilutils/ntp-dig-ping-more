@@ -1,6 +1,5 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
-import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -29,7 +28,6 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import java.io.ByteArrayInputStream
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,11 +50,11 @@ class BulkActionsViewModelTest {
     fun setup() {
         Dispatchers.setMain(testDispatcher)
         mockkObject(BulkConfigParser)
-        val mockContext = mockk<Context>(relaxed = true)
-        every { mockContext.contentResolver.openInputStream(any()) } returns null
+        val mockStorage = mockk<BulkFileStorage>(relaxed = true)
+        coEvery { mockStorage.readTextFromUri(any()) } returns null
         viewModel = BulkActionsViewModel(
-            context = mockContext,
             repository = mockk(relaxed = true),
+            fileStorage = mockStorage,
         )
     }
 
@@ -157,7 +155,6 @@ class BulkActionsViewModelTest {
         val mockRepo = mockk<ManagedConfigRepository>(relaxed = true)
         every { mockRepo.configFlow } returns MutableStateFlow(ManagedConfig(bulkActionsJson = null))
         val vm = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockk(relaxed = true),
             managedConfigRepository = mockRepo,
         )
@@ -175,7 +172,6 @@ class BulkActionsViewModelTest {
         val mockRepo = mockk<ManagedConfigRepository>(relaxed = true)
         every { mockRepo.configFlow } returns MutableStateFlow(ManagedConfig(bulkActionsJson = "   "))
         val vm = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockk(relaxed = true),
             managedConfigRepository = mockRepo,
         )
@@ -191,7 +187,7 @@ class BulkActionsViewModelTest {
     @Test
     fun `setLoadMdmChecked_whenMdmJsonValid_loadsConfigAndSetsCommandCount`() = runTest {
         val validJson = """{"run":{"cmd1":"ping -c 2 google.com","cmd2":"dig @1.1.1.1 example.com"}}"""
-        every { BulkConfigParser.parse(validJson) } returns BulkConfig(
+        every { BulkConfigParser.parse(validJson, any()) } returns BulkConfig(
             outputFile = null,
             commands = mapOf("cmd1" to "ping -c 2 google.com", "cmd2" to "dig @1.1.1.1 example.com"),
         )
@@ -199,7 +195,6 @@ class BulkActionsViewModelTest {
         val mockRepo = mockk<ManagedConfigRepository>(relaxed = true)
         every { mockRepo.configFlow } returns MutableStateFlow(ManagedConfig(bulkActionsJson = validJson))
         val vm = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockk(relaxed = true),
             managedConfigRepository = mockRepo,
         )
@@ -217,12 +212,11 @@ class BulkActionsViewModelTest {
     @Test
     fun `setLoadMdmChecked_whenMdmJsonMalformed_setsErrorValidationMessage`() = runTest {
         val malformedJson = "{ not valid json }"
-        every { BulkConfigParser.parse(malformedJson) } throws IllegalArgumentException("Malformed JSON")
+        every { BulkConfigParser.parse(malformedJson, any()) } throws IllegalArgumentException("Malformed JSON")
 
         val mockRepo = mockk<ManagedConfigRepository>(relaxed = true)
         every { mockRepo.configFlow } returns MutableStateFlow(ManagedConfig(bulkActionsJson = malformedJson))
         val vm = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockk(relaxed = true),
             managedConfigRepository = mockRepo,
         )
@@ -240,7 +234,7 @@ class BulkActionsViewModelTest {
     @Test
     fun `setLoadMdmChecked_whenMdmJsonEmptyCommands_leavesConfigUnloaded`() = runTest {
         val emptyCommandsJson = """{"run":{}}"""
-        every { BulkConfigParser.parse(emptyCommandsJson) } returns BulkConfig(
+        every { BulkConfigParser.parse(emptyCommandsJson, any()) } returns BulkConfig(
             outputFile = null,
             commands = emptyMap(),
         )
@@ -248,7 +242,6 @@ class BulkActionsViewModelTest {
         val mockRepo = mockk<ManagedConfigRepository>(relaxed = true)
         every { mockRepo.configFlow } returns MutableStateFlow(ManagedConfig(bulkActionsJson = emptyCommandsJson))
         val vm = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockk(relaxed = true),
             managedConfigRepository = mockRepo,
         )
@@ -265,7 +258,7 @@ class BulkActionsViewModelTest {
     @Test
     fun `setLoadMdmChecked_uncheck_clearsMdmConfig`() = runTest {
         val validJson = """{"run":{"cmd1":"ping -c 2 google.com"}}"""
-        every { BulkConfigParser.parse(validJson) } returns BulkConfig(
+        every { BulkConfigParser.parse(validJson, any()) } returns BulkConfig(
             outputFile = null,
             commands = mapOf("cmd1" to "ping -c 2 google.com"),
         )
@@ -273,7 +266,6 @@ class BulkActionsViewModelTest {
         val mockRepo = mockk<ManagedConfigRepository>(relaxed = true)
         every { mockRepo.configFlow } returns MutableStateFlow(ManagedConfig(bulkActionsJson = validJson))
         val vm = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockk(relaxed = true),
             managedConfigRepository = mockRepo,
         )
@@ -295,7 +287,7 @@ class BulkActionsViewModelTest {
     @Test
     fun `onRunClicked_whenMdmConfigLoaded_runsMdmBulkActionsPayload`() = runTest {
         val validJson = """{"run":{"ping_cmd":"ping -c 2 google.com"}}"""
-        every { BulkConfigParser.parse(validJson) } returns BulkConfig(
+        every { BulkConfigParser.parse(validJson, any()) } returns BulkConfig(
             outputFile = null,
             commands = mapOf("ping_cmd" to "ping -c 2 google.com"),
         )
@@ -308,7 +300,6 @@ class BulkActionsViewModelTest {
         } returns BulkCommandSuccess("ping_cmd", "ping -c 2 google.com", listOf("64 bytes from ..."), 15L)
 
         val vm = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockRepository,
             managedConfigRepository = mockRepo,
         )
@@ -343,7 +334,7 @@ class BulkActionsViewModelTest {
     @Test
     fun `mdmAutoRun_automaticallyChecksMdmAndRunsConfig`() = runTest {
         val validJson = """{"run":{"cmd_auto":"ping -c 1 127.0.0.1"}}"""
-        every { BulkConfigParser.parse(validJson) } returns BulkConfig(
+        every { BulkConfigParser.parse(validJson, any()) } returns BulkConfig(
             outputFile = null,
             commands = mapOf("cmd_auto" to "ping -c 1 127.0.0.1"),
         )
@@ -358,7 +349,6 @@ class BulkActionsViewModelTest {
         } returns BulkCommandSuccess("cmd_auto", "ping -c 1 127.0.0.1", listOf("1 packets received"), 5L)
 
         val vm = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockRepository,
             managedConfigRepository = mockRepo,
         )
@@ -377,11 +367,11 @@ class BulkActionsViewModelTest {
     fun `mdmAutoRun_withSharedSessionTracker_runsOnceAndDoesNotReplayOnRevisitUntilPolicyChanges`() = runTest {
         val jsonV1 = """{"run":{"cmd_v1":"ping -c 1 127.0.0.1"}}"""
         val jsonV2 = """{"run":{"cmd_v2":"ping -c 1 1.1.1.1"}}"""
-        every { BulkConfigParser.parse(jsonV1) } returns BulkConfig(
+        every { BulkConfigParser.parse(jsonV1, any()) } returns BulkConfig(
             outputFile = null,
             commands = mapOf("cmd_v1" to "ping -c 1 127.0.0.1"),
         )
-        every { BulkConfigParser.parse(jsonV2) } returns BulkConfig(
+        every { BulkConfigParser.parse(jsonV2, any()) } returns BulkConfig(
             outputFile = null,
             commands = mapOf("cmd_v2" to "ping -c 1 1.1.1.1"),
         )
@@ -403,7 +393,6 @@ class BulkActionsViewModelTest {
 
         // First ViewModel instance on startup executes jsonV1 once
         val vmStartup = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockBulkRepo,
             managedConfigRepository = mockMdmRepo,
             mdmAutoRunTracker = sharedTracker,
@@ -417,7 +406,6 @@ class BulkActionsViewModelTest {
 
         // User later manually revisits More -> Bulk Actions (new ViewModel instance, same session tracker)
         val vmRevisit = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockBulkRepo,
             managedConfigRepository = mockMdmRepo,
             mdmAutoRunTracker = sharedTracker,
@@ -442,7 +430,7 @@ class BulkActionsViewModelTest {
         clearViewModel(viewModel)
 
         val mdmJson = """{"run":{"mdm_cmd":"ping -c 1 10.0.0.1"}}"""
-        every { BulkConfigParser.parse(mdmJson) } returns BulkConfig(
+        every { BulkConfigParser.parse(mdmJson, any()) } returns BulkConfig(
             outputFile = null,
             commands = mapOf("mdm_cmd" to "ping -c 1 10.0.0.1"),
         )
@@ -467,7 +455,6 @@ class BulkActionsViewModelTest {
             BulkCommandSuccess("preset_cmd", "ntp pool.ntp.org", listOf("ok"), 5L)
 
         val vm = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockBulkRepo,
             managedConfigRepository = mockMdmRepo,
         )
@@ -485,7 +472,7 @@ class BulkActionsViewModelTest {
     @Test
     fun `setLoadMdmChecked_true_clearsPreviousRunResults`() = runTest {
         val validJson = """{"run":{"cmd1":"ping -c 2 google.com"}}"""
-        every { BulkConfigParser.parse(validJson) } returns BulkConfig(
+        every { BulkConfigParser.parse(validJson, any()) } returns BulkConfig(
             outputFile = null,
             commands = mapOf("cmd1" to "ping -c 2 google.com"),
         )
@@ -493,7 +480,6 @@ class BulkActionsViewModelTest {
         val mockRepo = mockk<ManagedConfigRepository>(relaxed = true)
         every { mockRepo.configFlow } returns MutableStateFlow(ManagedConfig(bulkActionsJson = validJson))
         val vm = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockk(relaxed = true),
             managedConfigRepository = mockRepo,
         )
@@ -524,12 +510,11 @@ class BulkActionsViewModelTest {
     @Test
     fun `setLoadMdmChecked_true_whenMdmMalformed_stillClearsPreviousRunResults`() = runTest {
         val malformedJson = "{ invalid"
-        every { BulkConfigParser.parse(malformedJson) } throws IllegalArgumentException("Malformed JSON")
+        every { BulkConfigParser.parse(malformedJson, any()) } throws IllegalArgumentException("Malformed JSON")
 
         val mockRepo = mockk<ManagedConfigRepository>(relaxed = true)
         every { mockRepo.configFlow } returns MutableStateFlow(ManagedConfig(bulkActionsJson = malformedJson))
         val vm = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockk(relaxed = true),
             managedConfigRepository = mockRepo,
         )
@@ -553,7 +538,6 @@ class BulkActionsViewModelTest {
     @Test
     fun `hasMdmBulkActions_whenNoRepo_isFalse`() = runTest {
         val vm = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockk(relaxed = true),
             managedConfigRepository = null,
         )
@@ -565,7 +549,6 @@ class BulkActionsViewModelTest {
         val mockRepoNull = mockk<ManagedConfigRepository>(relaxed = true)
         every { mockRepoNull.configFlow } returns MutableStateFlow(ManagedConfig(bulkActionsJson = null))
         val vmNull = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockk(relaxed = true),
             managedConfigRepository = mockRepoNull,
         )
@@ -574,7 +557,6 @@ class BulkActionsViewModelTest {
         val mockRepoBlank = mockk<ManagedConfigRepository>(relaxed = true)
         every { mockRepoBlank.configFlow } returns MutableStateFlow(ManagedConfig(bulkActionsJson = "   "))
         val vmBlank = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockk(relaxed = true),
             managedConfigRepository = mockRepoBlank,
         )
@@ -586,7 +568,6 @@ class BulkActionsViewModelTest {
         val mockRepo = mockk<ManagedConfigRepository>(relaxed = true)
         every { mockRepo.configFlow } returns MutableStateFlow(ManagedConfig(bulkActionsJson = """{"run":{"cmd":"ping"}}"""))
         val vm = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockk(relaxed = true),
             managedConfigRepository = mockRepo,
         )
@@ -599,7 +580,6 @@ class BulkActionsViewModelTest {
         val mockRepo = mockk<ManagedConfigRepository>(relaxed = true)
         every { mockRepo.configFlow } returns flow
         val vm = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockk(relaxed = true),
             managedConfigRepository = mockRepo,
         )
@@ -799,7 +779,7 @@ class BulkActionsViewModelTest {
     @Test
     fun `unrelated MDM update does not re-trigger autoRun execution`() = runTest {
         val validJson = """{"run":{"cmd1":"ping -c 1 1.1.1.1"}}"""
-        every { BulkConfigParser.parse(validJson) } returns BulkConfig(
+        every { BulkConfigParser.parse(validJson, any()) } returns BulkConfig(
             outputFile = null,
             commands = mapOf("cmd1" to "ping -c 1 1.1.1.1"),
         )
@@ -817,7 +797,6 @@ class BulkActionsViewModelTest {
         }
 
         val vm = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockRepo,
             managedConfigRepository = mockMdmRepo,
         )
@@ -840,7 +819,6 @@ class BulkActionsViewModelTest {
     @Test
     fun `generateOutputContent stamps IPv4 suffix when isForcedIpv4 is true`() = runTest {
         val vm = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockk(relaxed = true),
         )
         val results = listOf(
@@ -877,7 +855,6 @@ class BulkActionsViewModelTest {
             every { configFlow } returns mdmFlow
         }
         val vm = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockk(relaxed = true),
             managedConfigRepository = mockMdmRepo,
             settingsRepository = mockSettingsRepo,
@@ -903,12 +880,12 @@ class BulkActionsViewModelTest {
         try {
             val outFile = java.io.File(tempDir, "auto.csv")
             val validJson = """{"output-file":"${outFile.absolutePath}","output-as-csv":true,"run":{"c1":"ping -c 1 1.1.1.1"}}"""
-            every { BulkConfigParser.parse(validJson) } returns BulkConfig(
+            every { BulkConfigParser.parse(validJson, any()) } returns BulkConfig(
                 outputFile = outFile.absolutePath,
                 commands = mapOf("c1" to "ping -c 1 1.1.1.1"),
                 outputAsCsv = true,
             )
-            every { BulkConfigParser.validateOutputFile(outFile.absolutePath) } returns
+            every { BulkConfigParser.validateOutputFile(outFile.absolutePath, any()) } returns
                 BulkConfigParser.OutputFileValidationResult.Valid(outFile.absolutePath)
 
             val mockRepo = mockk<BulkActionsRepository>(relaxed = true)
@@ -922,9 +899,16 @@ class BulkActionsViewModelTest {
             val mockMdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
                 every { configFlow } returns mdmFlow
             }
+            val tempStorage = object : BulkFileStorage {
+                override val filesDir = tempDir
+                override suspend fun autoSaveOutput(outputPath: String, content: String): Boolean {
+                    java.io.File(outputPath).writeText(content, Charsets.UTF_8)
+                    return true
+                }
+            }
             val vm = BulkActionsViewModel(
-                context = mockk(relaxed = true),
                 repository = mockRepo,
+                fileStorage = tempStorage,
                 managedConfigRepository = mockMdmRepo,
             )
             assertFalse(vm.persistedCsvDefault.value)
@@ -992,7 +976,7 @@ class BulkActionsViewModelTest {
     @Test
     fun `onLoadAndRun_onStopClicked_immediatelyCancelsInFlightCommand`() = runTest {
         val json = """{"run":{"step1":"sleep 30","step2":"ping -c 1 1.1.1.1"}}"""
-        every { BulkConfigParser.parse(json) } returns BulkConfig(
+        every { BulkConfigParser.parse(json, any()) } returns BulkConfig(
             outputFile = null,
             commands = linkedMapOf(
                 "step1" to "sleep 30",
@@ -1002,10 +986,8 @@ class BulkActionsViewModelTest {
 
         val uri = mockk<Uri>()
         every { uri.toString() } returns "file:///data/user/0/pkg/files/stop_test.json"
-        val mockContext = mockk<Context>(relaxed = true)
-        every { mockContext.contentResolver.openInputStream(uri) } answers {
-            ByteArrayInputStream(json.toByteArray(Charsets.UTF_8))
-        }
+        val mockStorage = mockk<BulkFileStorage>(relaxed = true)
+        coEvery { mockStorage.readTextFromUri(uri) } answers { json }
 
         val step1Started = CompletableDeferred<Unit>()
         var step1Cancelled = false
@@ -1022,7 +1004,7 @@ class BulkActionsViewModelTest {
         }
 
         val vm = BulkActionsViewModel(
-            context = mockContext,
+            fileStorage = mockStorage,
             repository = mockRepo,
             ioDispatcher = testDispatcher,
         )
@@ -1050,7 +1032,7 @@ class BulkActionsViewModelTest {
     fun `onLoadAndRun_whenAlreadyExecuting_cancelsRunningBatchAndRunsNewBatch`() = runTest {
         val json1 = """{"dns-server":"1.1.1.1","run":{"old1":"sleep 30","old2":"ping -c 1 1.1.1.1"}}"""
         val json2 = """{"dns-server":"9.9.9.9","run":{"new1":"ping -c 1 9.9.9.9"}}"""
-        every { BulkConfigParser.parse(json1) } returns BulkConfig(
+        every { BulkConfigParser.parse(json1, any()) } returns BulkConfig(
             outputFile = null,
             dnsServer = "1.1.1.1",
             commands = linkedMapOf(
@@ -1058,7 +1040,7 @@ class BulkActionsViewModelTest {
                 "old2" to "ping -c 1 1.1.1.1",
             ),
         )
-        every { BulkConfigParser.parse(json2) } returns BulkConfig(
+        every { BulkConfigParser.parse(json2, any()) } returns BulkConfig(
             outputFile = null,
             dnsServer = "9.9.9.9",
             commands = linkedMapOf("new1" to "ping -c 1 9.9.9.9"),
@@ -1069,13 +1051,9 @@ class BulkActionsViewModelTest {
         every { uri1.toString() } returns "file:///batch1.json"
         every { uri2.toString() } returns "file:///batch2.json"
 
-        val mockContext = mockk<Context>(relaxed = true)
-        every { mockContext.contentResolver.openInputStream(uri1) } answers {
-            ByteArrayInputStream(json1.toByteArray(Charsets.UTF_8))
-        }
-        every { mockContext.contentResolver.openInputStream(uri2) } answers {
-            ByteArrayInputStream(json2.toByteArray(Charsets.UTF_8))
-        }
+        val mockStorage = mockk<BulkFileStorage>(relaxed = true)
+        coEvery { mockStorage.readTextFromUri(uri1) } answers { json1 }
+        coEvery { mockStorage.readTextFromUri(uri2) } answers { json2 }
 
         val old1Started = CompletableDeferred<Unit>()
         var old1Cancelled = false
@@ -1094,7 +1072,7 @@ class BulkActionsViewModelTest {
             BulkCommandSuccess("new1", "ping -c 1 9.9.9.9", listOf("1 received"), 12L)
 
         val vm = BulkActionsViewModel(
-            context = mockContext,
+            fileStorage = mockStorage,
             repository = mockRepo,
             ioDispatcher = testDispatcher,
         )
@@ -1133,19 +1111,17 @@ class BulkActionsViewModelTest {
     @Test
     fun `onLoadAndRun_whenStoppedBeforeCoroutineRuns_doesNotExecuteCommands`() = runTest {
         val json = """{"run":{"step1":"ping -c 1 1.1.1.1"}}"""
-        every { BulkConfigParser.parse(json) } returns BulkConfig(
+        every { BulkConfigParser.parse(json, any()) } returns BulkConfig(
             outputFile = null,
             commands = mapOf("step1" to "ping -c 1 1.1.1.1"),
         )
         val uri = mockk<Uri>()
         every { uri.toString() } returns "file:///early_stop.json"
-        val mockContext = mockk<Context>(relaxed = true)
-        every { mockContext.contentResolver.openInputStream(uri) } answers {
-            ByteArrayInputStream(json.toByteArray(Charsets.UTF_8))
-        }
+        val mockStorage = mockk<BulkFileStorage>(relaxed = true)
+        coEvery { mockStorage.readTextFromUri(uri) } answers { json }
         val mockRepo = mockk<BulkActionsRepository>(relaxed = true)
         val vm = BulkActionsViewModel(
-            context = mockContext,
+            fileStorage = mockStorage,
             repository = mockRepo,
             ioDispatcher = testDispatcher,
         )
@@ -1163,11 +1139,11 @@ class BulkActionsViewModelTest {
     fun `onFileSelected_whenAlreadyExecuting_cancelsRunningBatchAndLoadsNewConfig`() = runTest {
         val json1 = """{"run":{"slow":"sleep 30"}}"""
         val json2 = """{"run":{"loaded_cmd":"dig example.com"}}"""
-        every { BulkConfigParser.parse(json1) } returns BulkConfig(
+        every { BulkConfigParser.parse(json1, any()) } returns BulkConfig(
             outputFile = null,
             commands = mapOf("slow" to "sleep 30"),
         )
-        every { BulkConfigParser.parse(json2) } returns BulkConfig(
+        every { BulkConfigParser.parse(json2, any()) } returns BulkConfig(
             outputFile = null,
             commands = mapOf("loaded_cmd" to "dig example.com"),
         )
@@ -1176,13 +1152,9 @@ class BulkActionsViewModelTest {
         val uri2 = mockk<Uri>()
         every { uri1.toString() } returns "file:///running.json"
         every { uri2.toString() } returns "file:///load_only.json"
-        val mockContext = mockk<Context>(relaxed = true)
-        every { mockContext.contentResolver.openInputStream(uri1) } answers {
-            ByteArrayInputStream(json1.toByteArray(Charsets.UTF_8))
-        }
-        every { mockContext.contentResolver.openInputStream(uri2) } answers {
-            ByteArrayInputStream(json2.toByteArray(Charsets.UTF_8))
-        }
+        val mockStorage = mockk<BulkFileStorage>(relaxed = true)
+        coEvery { mockStorage.readTextFromUri(uri1) } answers { json1 }
+        coEvery { mockStorage.readTextFromUri(uri2) } answers { json2 }
 
         val slowStarted = CompletableDeferred<Unit>()
         var slowCancelled = false
@@ -1199,7 +1171,7 @@ class BulkActionsViewModelTest {
         }
 
         val vm = BulkActionsViewModel(
-            context = mockContext,
+            fileStorage = mockStorage,
             repository = mockRepo,
             ioDispatcher = testDispatcher,
         )
@@ -1225,11 +1197,11 @@ class BulkActionsViewModelTest {
     fun `handleIntentLaunch_respectsAutoRunFlag`() = runTest {
         val runJson = """{"run":{"c_run":"ping -c 1 1.1.1.1"}}"""
         val loadJson = """{"run":{"c_load":"dig example.com"}}"""
-        every { BulkConfigParser.parse(runJson) } returns BulkConfig(
+        every { BulkConfigParser.parse(runJson, any()) } returns BulkConfig(
             outputFile = null,
             commands = mapOf("c_run" to "ping -c 1 1.1.1.1"),
         )
-        every { BulkConfigParser.parse(loadJson) } returns BulkConfig(
+        every { BulkConfigParser.parse(loadJson, any()) } returns BulkConfig(
             outputFile = null,
             commands = mapOf("c_load" to "dig example.com"),
         )
@@ -1246,19 +1218,15 @@ class BulkActionsViewModelTest {
             every { Uri.parse("file:///data/run.json") } returns runUri
             every { Uri.parse("file:///data/load.json") } returns loadUri
 
-            val mockContext = mockk<Context>(relaxed = true)
-            every { mockContext.contentResolver.openInputStream(runUri) } answers {
-                ByteArrayInputStream(runJson.toByteArray(Charsets.UTF_8))
-            }
-            every { mockContext.contentResolver.openInputStream(loadUri) } answers {
-                ByteArrayInputStream(loadJson.toByteArray(Charsets.UTF_8))
-            }
+            val mockStorage = mockk<BulkFileStorage>(relaxed = true)
+        coEvery { mockStorage.readTextFromUri(runUri) } answers { runJson }
+        coEvery { mockStorage.readTextFromUri(loadUri) } answers { loadJson }
             val mockRepo = mockk<BulkActionsRepository>(relaxed = true)
             coEvery { mockRepo.executeSingleCommand("c_run", "ping -c 1 1.1.1.1", any()) } returns
                 BulkCommandSuccess("c_run", "ping -c 1 1.1.1.1", listOf("ok"), 5L)
 
             val vm = BulkActionsViewModel(
-                context = mockContext,
+                fileStorage = mockStorage,
                 repository = mockRepo,
                 ioDispatcher = testDispatcher,
             )
@@ -1286,7 +1254,7 @@ class BulkActionsViewModelTest {
     @Test
     fun `onRunClicked_whenStoppedImmediately_doesNotSetErrorValidationMessage`() = runTest {
         val validJson = """{"run":{"c1":"sleep 30"}}"""
-        every { BulkConfigParser.parse(validJson) } returns BulkConfig(
+        every { BulkConfigParser.parse(validJson, any()) } returns BulkConfig(
             outputFile = null,
             commands = mapOf("c1" to "sleep 30"),
         )
@@ -1294,7 +1262,6 @@ class BulkActionsViewModelTest {
         every { mockRepo.configFlow } returns MutableStateFlow(ManagedConfig(bulkActionsJson = validJson))
         val mockBulkRepo = mockk<BulkActionsRepository>(relaxed = true)
         val vm = BulkActionsViewModel(
-            context = mockk(relaxed = true),
             repository = mockBulkRepo,
             managedConfigRepository = mockRepo,
             ioDispatcher = testDispatcher,

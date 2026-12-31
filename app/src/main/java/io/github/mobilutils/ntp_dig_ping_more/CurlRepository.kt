@@ -1699,10 +1699,11 @@ open class CurlRepository(
         }
 
         val limitedWireStream = CappedInputStream(wireStream, wireLimit)
+        var customInflater: Inflater? = null
         val decodedStream: InputStream = if (shouldDecompress) {
             when (contentEncoding) {
                 "gzip", "x-gzip" -> GZIPInputStream(limitedWireStream)
-                "deflate" -> createDeflateStream(limitedWireStream)
+                "deflate" -> createDeflateStream(limitedWireStream).also { customInflater = it.second }.first
                 else -> limitedWireStream
             }
         } else {
@@ -1718,61 +1719,68 @@ open class CurlRepository(
         var truncated = false
         var detectedBinary = binaryContentType
 
-        while (true) {
-            if (remainingMs() <= 0L) {
-                throw CurlTimeoutException(elapsedMs())
-            }
-            val n = decodedStream.read(buf)
-            if (n == -1) {
-                if (limitedWireStream.hitCap) {
-                    truncated = true
-                    runCatching { socketToCloseOnCap.close() }
+        try {
+            while (true) {
+                if (remainingMs() <= 0L) {
+                    throw CurlTimeoutException(elapsedMs())
                 }
-                break
-            }
-            if (n == 0) continue
+                val n = decodedStream.read(buf)
+                if (n == -1) {
+                    if (limitedWireStream.hitCap) {
+                        truncated = true
+                        runCatching { socketToCloseOnCap.close() }
+                    }
+                    break
+                }
+                if (n == 0) continue
 
-            // Binary check on initial bytes
-            if (!detectedBinary && totalDecoded < 8192L) {
-                for (i in 0 until n) {
-                    if (buf[i] == 0.toByte()) {
-                        detectedBinary = true
-                        break
+                // Binary check on initial bytes
+                if (!detectedBinary && totalDecoded < 8192L) {
+                    for (i in 0 until n) {
+                        if (buf[i] == 0.toByte()) {
+                            detectedBinary = true
+                            break
+                        }
                     }
                 }
-            }
 
-            if (detectedBinary) {
-                totalDecoded += n
-                // Close early for binary responses once detected
-                runCatching { socketToCloseOnCap.close() }
-                break
-            }
-
-            val spaceLeft = MAX_BODY_BYTES - out.size()
-            if (n > spaceLeft) {
-                if (spaceLeft > 0) {
-                    out.write(buf, 0, spaceLeft)
-                    totalDecoded += spaceLeft
+                if (detectedBinary) {
+                    totalDecoded += n
+                    // Close early for binary responses once detected
+                    runCatching { socketToCloseOnCap.close() }
+                    break
                 }
-                truncated = true
-                runCatching { socketToCloseOnCap.close() }
-                break
-            } else {
-                out.write(buf, 0, n)
-                totalDecoded += n
-            }
-        }
 
-        return BodyOutcome(
-            decodedBytes = if (detectedBinary) ByteArray(0) else out.toByteArray(),
-            decodedByteCount = totalDecoded,
-            truncated = truncated,
-            isBinary = detectedBinary,
-        )
+                val spaceLeft = MAX_BODY_BYTES - out.size()
+                if (n > spaceLeft) {
+                    if (spaceLeft > 0) {
+                        out.write(buf, 0, spaceLeft)
+                        totalDecoded += spaceLeft
+                    }
+                    truncated = true
+                    runCatching { socketToCloseOnCap.close() }
+                    break
+                } else {
+                    out.write(buf, 0, n)
+                    totalDecoded += n
+                }
+            }
+
+            return BodyOutcome(
+                decodedBytes = if (detectedBinary) ByteArray(0) else out.toByteArray(),
+                decodedByteCount = totalDecoded,
+                truncated = truncated,
+                isBinary = detectedBinary,
+            )
+        } finally {
+            if (decodedStream !== limitedWireStream) {
+                runCatching { decodedStream.close() }
+            }
+            runCatching { customInflater?.end() }
+        }
     }
 
-    private fun createDeflateStream(raw: InputStream): InputStream {
+    private fun createDeflateStream(raw: InputStream): Pair<InputStream, Inflater> {
         val pb = PushbackInputStream(raw, 2)
         val header = ByteArray(2)
         val read = pb.read(header)
@@ -1786,7 +1794,8 @@ open class CurlRepository(
         } else {
             false
         }
-        return InflaterInputStream(pb, Inflater(!isZlib))
+        val inflater = Inflater(!isZlib)
+        return InflaterInputStream(pb, inflater) to inflater
     }
 
     private fun isBinaryContentType(contentType: String?): Boolean {

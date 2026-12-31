@@ -1,9 +1,7 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
-import android.content.Context
-import io.mockk.every
-import io.mockk.mockk
 import io.mockk.unmockkAll
+import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -21,18 +19,16 @@ class BulkConfigParserTest {
     fun setUp() {
         // Skip filesystem existence checks in unit tests unless a test overrides this
         BulkConfigParser.skipFileValidation = true
-        BulkConfigParser.appContext = null
     }
 
     @After
     fun tearDown() {
         unmockkAll()
         BulkConfigParser.skipFileValidation = false
-        BulkConfigParser.appContext = null
     }
 
-    private fun parseBulkConfig(json: String): BulkConfig =
-        BulkConfigParser.parse(json)
+    private fun parseBulkConfig(json: String, filesDir: File? = null): BulkConfig =
+        BulkConfigParser.parse(json, filesDir = filesDir)
 
        // ────────────────────────────────────────────────────────────────
        // Tests
@@ -147,9 +143,7 @@ class BulkConfigParserTest {
 
     @Test
     fun `parseTildePath expands tilde when appContext is set`() {
-        val mockCtx = mockk<Context>(relaxed = true)
-        every { mockCtx.applicationContext.filesDir.absolutePath } returns "/data/user/0/app/files"
-        BulkConfigParser.appContext = mockCtx
+        val fakeFilesDir = File("/data/user/0/app/files")
 
         val json = """
               {
@@ -160,7 +154,7 @@ class BulkConfigParserTest {
               }
           """.trimIndent()
 
-        val config = parseBulkConfig(json)
+        val config = parseBulkConfig(json, filesDir = fakeFilesDir)
 
         assertEquals("/data/user/0/app/files/Downloads/test-run.txt", config.outputFile)
     }
@@ -607,23 +601,15 @@ class BulkConfigParserTest {
 
        @Test
     fun `parseConfigWithFileProxyPac_andTilde_expands_whenAppContextSet`() {
-          // Set appContext for tilde expansion (mirrors BulkConfigParser behavior)
-        val mockCtx = mockk<Context>(relaxed = true)
-        every { mockCtx.applicationContext.filesDir.absolutePath } returns "/data/user/0/app/files"
+        val fakeFilesDir = File("/data/user/0/app/files")
 
-        try {
-            BulkConfigParser.appContext = mockCtx
+        val json = """{
+                 "run": { "ping_test": "ping -c 3 google.com" },
+                 "file-proxypac": "~/proxy.pac"
+             }"""
 
-            val json = """{
-                     "run": { "ping_test": "ping -c 3 google.com" },
-                     "file-proxypac": "~/proxy.pac"
-                 }"""
-
-            val config = parseBulkConfig(json)
-            assertEquals("/data/user/0/app/files/proxy.pac", config.fileProxyPac)
-          } finally {
-            BulkConfigParser.appContext = null
-           }
+        val config = parseBulkConfig(json, filesDir = fakeFilesDir)
+        assertEquals("/data/user/0/app/files/proxy.pac", config.fileProxyPac)
        }
 
        @Test
@@ -722,11 +708,6 @@ class BulkConfigParserTest {
     fun `validateOutputFile blocks canonical path traversal into protected app directories`() {
         val appDataDir = java.nio.file.Files.createTempDirectory("bulk_appdata_test").toFile()
         val filesDir = java.io.File(appDataDir, "files").apply { mkdirs() }
-        val mockCtx = mockk<Context>(relaxed = true) {
-            every { applicationContext } returns this
-            every { this@mockk.filesDir } returns filesDir
-        }
-        BulkConfigParser.appContext = mockCtx
         try {
             listOf(
                 "~/../datastore/settings.preferences_pb",
@@ -738,14 +719,13 @@ class BulkConfigParserTest {
                 "~/proxypac-logs.txt",
                 "~/.running-tasks",
             ).forEach { bad ->
-                val res = BulkConfigParser.validateOutputFile(bad)
+                val res = BulkConfigParser.validateOutputFile(bad, filesDir = filesDir)
                 assertTrue(
                     "Expected Invalid for protected path '$bad', got $res",
                     res is BulkConfigParser.OutputFileValidationResult.Invalid,
                 )
             }
         } finally {
-            BulkConfigParser.appContext = null
             appDataDir.deleteRecursively()
         }
     }
