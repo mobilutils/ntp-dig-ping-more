@@ -1,11 +1,14 @@
 package io.github.mobilutils.ntp_dig_ping_more.settings
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import io.github.mobilutils.ntp_dig_ping_more.DnsAddressFamily
 import io.github.mobilutils.ntp_dig_ping_more.DnsServerSource
 import io.github.mobilutils.ntp_dig_ping_more.DnsServerSpec
 import io.github.mobilutils.ntp_dig_ping_more.DnsServerTestResult
+import io.github.mobilutils.ntp_dig_ping_more.history.ToolId
 import io.github.mobilutils.ntp_dig_ping_more.logging.LoggingConfig
 import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogPeekMode
 import kotlinx.coroutines.flow.Flow
@@ -29,7 +32,10 @@ import kotlinx.coroutines.flow.map
  * Instantiation: create with an [android.app.Application] context so the
  * underlying DataStore singleton is shared across the process.
  */
-class SettingsRepository(private val context: Context) {
+class SettingsRepository internal constructor(
+    private val dataStore: DataStore<Preferences>,
+) {
+    constructor(context: Context) : this(context.settingsDataStore)
 
     // ── Timeout ───────────────────────────────────────────────────────────────
 
@@ -39,7 +45,7 @@ class SettingsRepository(private val context: Context) {
      * Defaults to [SettingsKeys.DEFAULT_TIMEOUT_SECONDS] when no value has
      * been written yet (i.e. first launch).
      */
-    val timeoutSecondsFlow: Flow<Int> = context.settingsDataStore.data.map { prefs ->
+    val timeoutSecondsFlow: Flow<Int> = dataStore.data.map { prefs ->
         prefs[SettingsKeys.TIMEOUT_SECONDS] ?: SettingsKeys.DEFAULT_TIMEOUT_SECONDS
     }
 
@@ -54,7 +60,7 @@ class SettingsRepository(private val context: Context) {
             SettingsKeys.MIN_TIMEOUT_SECONDS,
             SettingsKeys.MAX_TIMEOUT_SECONDS,
         )
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[SettingsKeys.TIMEOUT_SECONDS] = clamped
         }
     }
@@ -65,7 +71,7 @@ class SettingsRepository(private val context: Context) {
      * Emits whether FQDN resolution across supported features should explicitly
      * query AAAA (IPv6) records. Defaults to `false`.
      */
-    val ipv6DnsResolutionFlow: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+    val ipv6DnsResolutionFlow: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[SettingsKeys.IPV6_DNS_RESOLUTION] ?: false
     }
 
@@ -73,7 +79,7 @@ class SettingsRepository(private val context: Context) {
      * Emits whether FQDN resolution across supported features should explicitly
      * query A (IPv4) records. Mutually exclusive with [ipv6DnsResolutionFlow]; defaults to `false`.
      */
-    val ipv4DnsResolutionFlow: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+    val ipv4DnsResolutionFlow: Flow<Boolean> = dataStore.data.map { prefs ->
         val ipv6 = prefs[SettingsKeys.IPV6_DNS_RESOLUTION] ?: false
         if (ipv6) false else (prefs[SettingsKeys.IPV4_DNS_RESOLUTION] ?: false)
     }
@@ -90,7 +96,7 @@ class SettingsRepository(private val context: Context) {
      * Enabling IPv6 automatically clears forced IPv4 (mutually exclusive).
      */
     suspend fun updateIpv6DnsResolution(enabled: Boolean) {
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[SettingsKeys.IPV6_DNS_RESOLUTION] = enabled
             if (enabled) {
                 prefs[SettingsKeys.IPV4_DNS_RESOLUTION] = false
@@ -103,7 +109,7 @@ class SettingsRepository(private val context: Context) {
      * Enabling IPv4 automatically clears forced IPv6 (mutually exclusive).
      */
     suspend fun updateIpv4DnsResolution(enabled: Boolean) {
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[SettingsKeys.IPV4_DNS_RESOLUTION] = enabled
             if (enabled) {
                 prefs[SettingsKeys.IPV6_DNS_RESOLUTION] = false
@@ -120,7 +126,7 @@ class SettingsRepository(private val context: Context) {
      * (e.g. upgrades from v3.90–v3.92), a non-blank saved `dns_server` defaults to
      * `enabled = true` so existing user configurations remain active.
      */
-    val customDnsConfigFlow: Flow<CustomDnsConfig> = context.settingsDataStore.data.map { prefs ->
+    val customDnsConfigFlow: Flow<CustomDnsConfig> = dataStore.data.map { prefs ->
         val server = prefs[SettingsKeys.DNS_SERVER]?.trim() ?: ""
         val enabled = prefs[SettingsKeys.DNS_SERVER_ENABLED] ?: server.isNotEmpty()
         val lastTested = prefs[SettingsKeys.DNS_LAST_TESTED] ?: 0L
@@ -154,7 +160,7 @@ class SettingsRepository(private val context: Context) {
      * Emits the raw persisted custom DNS server (`ip[:port]` or `[ipv6]:port`),
      * or `""` if none is saved (regardless of whether custom DNS is currently enabled).
      */
-    val dnsServerFlow: Flow<String> = context.settingsDataStore.data.map { prefs ->
+    val dnsServerFlow: Flow<String> = dataStore.data.map { prefs ->
         prefs[SettingsKeys.DNS_SERVER]?.trim() ?: ""
     }
 
@@ -170,7 +176,7 @@ class SettingsRepository(private val context: Context) {
      * Persists whether the custom DNS server override is active.
      */
     suspend fun updateDnsServerEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[SettingsKeys.DNS_SERVER_ENABLED] = enabled
         }
     }
@@ -186,7 +192,7 @@ class SettingsRepository(private val context: Context) {
         if (trimmed.isNotEmpty() && DnsServerSpec.parse(trimmed, DnsServerSource.APP_SETTINGS) == null) {
             return
         }
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val previous = prefs[SettingsKeys.DNS_SERVER]?.trim() ?: ""
             if (trimmed.isEmpty()) {
                 prefs.remove(SettingsKeys.DNS_SERVER)
@@ -211,7 +217,7 @@ class SettingsRepository(private val context: Context) {
         val trimmed = config.server.trim()
         val isServerValid = trimmed.isEmpty() ||
             DnsServerSpec.parse(trimmed, DnsServerSource.APP_SETTINGS) != null
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[SettingsKeys.DNS_SERVER_ENABLED] = config.enabled
             if (isServerValid) {
                 if (trimmed.isEmpty()) {
@@ -261,7 +267,7 @@ class SettingsRepository(private val context: Context) {
      *
      * Defaults to a disabled config with empty PAC URL on first launch.
      */
-    val proxyConfigFlow: Flow<ProxyConfig> = context.settingsDataStore.data.map { prefs ->
+    val proxyConfigFlow: Flow<ProxyConfig> = dataStore.data.map { prefs ->
         ProxyConfig(
             enabled        = prefs[SettingsKeys.PROXY_ENABLED] ?: false,
             pacUrl         = prefs[SettingsKeys.PROXY_PAC_URL] ?: "",
@@ -275,7 +281,7 @@ class SettingsRepository(private val context: Context) {
      * Persists the full [ProxyConfig] atomically.
      */
     suspend fun saveProxyConfig(config: ProxyConfig) {
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[SettingsKeys.PROXY_ENABLED]          = config.enabled
             prefs[SettingsKeys.PROXY_PAC_URL]           = config.pacUrl
             prefs[SettingsKeys.PROXY_LAST_TESTED]       = config.lastTested
@@ -293,7 +299,7 @@ class SettingsRepository(private val context: Context) {
     /**
      * Emits the current [LoggingConfig] whenever any logging preference changes.
      */
-    val loggingConfigFlow: Flow<LoggingConfig> = context.settingsDataStore.data.map { prefs ->
+    val loggingConfigFlow: Flow<LoggingConfig> = dataStore.data.map { prefs ->
         LoggingConfig(
             enabled = prefs[SettingsKeys.APP_LOGGING_ENABLED] ?: true,
             verboseEnabled = prefs[SettingsKeys.APP_VERBOSE_LOGGING_ENABLED] ?: false,
@@ -303,25 +309,25 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun updateAppLoggingEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[SettingsKeys.APP_LOGGING_ENABLED] = enabled
         }
     }
 
     suspend fun updateVerboseLoggingEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[SettingsKeys.APP_VERBOSE_LOGGING_ENABLED] = enabled
         }
     }
 
     suspend fun updateQuickPeekMode(mode: QuickLogPeekMode) {
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[SettingsKeys.QUICK_LOG_PEEK_MODE] = mode.storageValue
         }
     }
 
     suspend fun updateIncludeLogcatOnExport(include: Boolean) {
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[SettingsKeys.EXPORT_INCLUDE_LOGCAT] = include
         }
     }
@@ -332,7 +338,7 @@ class SettingsRepository(private val context: Context) {
      * Emits whether the screen should be kept awake (`FLAG_KEEP_SCREEN_ON`) while
      * Bulk Actions are executing. Defaults to `false`.
      */
-    val bulkActionsKeepScreenOnFlow: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+    val bulkActionsKeepScreenOnFlow: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[SettingsKeys.BULK_ACTIONS_KEEP_SCREEN_ON] ?: false
     }
 
@@ -340,7 +346,7 @@ class SettingsRepository(private val context: Context) {
      * Persists [enabled] for keeping the screen awake during Bulk Actions execution.
      */
     suspend fun updateBulkActionsKeepScreenOn(enabled: Boolean) {
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[SettingsKeys.BULK_ACTIONS_KEEP_SCREEN_ON] = enabled
         }
     }
@@ -350,7 +356,7 @@ class SettingsRepository(private val context: Context) {
     /**
      * Emits the persisted [AppLanguage] override (`SYSTEM`, `ENGLISH`, or `FRENCH`).
      */
-    val appLanguageFlow: Flow<AppLanguage> = context.settingsDataStore.data.map { prefs ->
+    val appLanguageFlow: Flow<AppLanguage> = dataStore.data.map { prefs ->
         AppLanguage.fromStorageValue(prefs[SettingsKeys.APP_LANGUAGE])
     }
 
@@ -358,12 +364,50 @@ class SettingsRepository(private val context: Context) {
      * Persists [language] in DataStore and updates the synchronous cache for cold-start wrapping.
      */
     suspend fun updateAppLanguage(language: AppLanguage) {
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[SettingsKeys.APP_LANGUAGE] = language.storageValue
         }
     }
 
+    // ── Tools Home / Pinned Tools ────────────────────────────────────────────
+
+    /**
+     * Emits the ordered list of pinned tools (0–4 entries).
+     *
+     * Defaults to `NTP, DIG, PING, CURL` when the key has never been written;
+     * an explicitly persisted empty string emits an empty list.
+     */
+    val pinnedToolsFlow: Flow<List<ToolId>> = dataStore.data.map { prefs ->
+        parsePinnedTools(prefs[SettingsKeys.PINNED_TOOLS])
+    }
+
+    /**
+     * Persists [tools] as the pinned tools list, preserving order, deduplicating,
+     * and capping at [SettingsKeys.MAX_PINNED_TOOLS] (allowing 0–4 items).
+     */
+    suspend fun setPinnedTools(tools: List<ToolId>) {
+        val encoded = encodePinnedTools(tools)
+        dataStore.edit { prefs ->
+            prefs[SettingsKeys.PINNED_TOOLS] = encoded
+        }
+    }
+
     companion object {
+        /** Parses stored CSV into ordered, deduplicated [ToolId]s (max 4); `null` yields defaults. */
+        internal fun parsePinnedTools(raw: String?): List<ToolId> {
+            val source = raw ?: SettingsKeys.DEFAULT_PINNED_TOOLS_CSV
+            if (source.isBlank()) return emptyList()
+            return source.split(",")
+                .mapNotNull { ToolId.fromNameOrNull(it) }
+                .distinct()
+                .take(SettingsKeys.MAX_PINNED_TOOLS)
+        }
+
+        /** Encodes [tools] preserving order, deduplicating, and enforcing the 4-item maximum. */
+        internal fun encodePinnedTools(tools: List<ToolId>): String =
+            tools.distinct()
+                .take(SettingsKeys.MAX_PINNED_TOOLS)
+                .joinToString(",") { it.name }
         /**
          * Safely reads the persisted operation timeout in milliseconds, falling back
          * to [SettingsKeys.DEFAULT_TIMEOUT_SECONDS] when [repository] is null or

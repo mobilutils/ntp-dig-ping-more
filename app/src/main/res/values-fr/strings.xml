@@ -1031,4 +1031,61 @@
     <string name="settings_clear_all_histories_confirm_title">Effacer tous les historiques ?</string>
     <string name="settings_clear_all_histories_confirm_message">Supprime les entrées d\'historique de tous les outils. Les préréglages, paramètres et journaux sont conservés.</string>
 
+    <!-- UX #243 Wave 1A : Descriptions d'outils et catalogue de recherche -->
+    <string name="tool_desc_ntp">Vérifier la joignabilité d\'un serveur NTP, le décalage et la latence</string>
+    <string name="tool_desc_google_time_sync">Comparer l\'horloge de l\'appareil au service HTTPS de temps Google</string>
+    <string name="tool_desc_dig">Interroger les enregistrements DNS (A, AAAA, CNAME, MX, TXT, CAA, ANY)</string>
+    <string name="tool_desc_ping">Envoyer des requêtes ICMP pour mesurer la latence et la perte de paquets</string>
+    <string name="tool_desc_traceroute">Tracer les sauts réseau et la latence vers un hôte cible</string>
+    <string name="tool_desc_port_scanner">Scanner les ports TCP ou UDP sur un hôte cible</string>
+    <string name="tool_desc_curl">Exécuter des requêtes HTTP/HTTPS avec en-têtes, délais et redirections</string>
+    <string name="tool_desc_https_cert">Inspecter la chaîne de certificats TLS/SSL, les SAN et l\'expiration</string>
+    <string name="tool_desc_lan_scanner">Découvrir les hôtes actifs sur le réseau local</string>
+    <string name="tool_desc_device_info">Afficher interfaces réseau, adresses IP, DNS, Wi-Fi et détails de l\'appareil</string>
+    <string name="tool_desc_bulk_actions">Exécuter des lots de diagnostics multi-étapes et exporter les rapports</string>
+
+    <string name="tool_keywords_ntp">ntp,horloge,derive,decalage,temps,heure,udp,123,sntp,clock,drift</string>
+    <string name="tool_keywords_google_time_sync">google,temps,heure,sync,horloge,derive,decalage,https,clock,drift</string>
+    <string name="tool_keywords_dig">dns,nslookup,resolution,fqdn,a,aaaa,cname,mx,txt,caa,ptr,soa,ns</string>
+    <string name="tool_keywords_ping">ping,icmp,icmpv6,rtt,latence,perte,joignabilite,echo</string>
+    <string name="tool_keywords_traceroute">traceroute,tracert,trace,sauts,route,chemin,ttl,icmp</string>
+    <string name="tool_keywords_port_scanner">port,scan,tcp,udp,socket,ouvert,pare-feu,firewall,nmap</string>
+    <string name="tool_keywords_curl">curl,http,https,requete,en-tetes,statut,redirection,temps,api,rest</string>
+    <string name="tool_keywords_https_cert">ssl,tls,x509,cert,certificat,https,expiration,san,chaine,emetteur,empreinte</string>
+    <string name="tool_keywords_lan_scanner">lan,arp,sous-reseau,subnet,wifi,decouverte,hotes,local,scan,cidr</string>
+    <string name="tool_keywords_device_info">appareil,info,ip,interface,wifi,mac,dns,passerelle,mtu,android</string>
+    <string name="tool_keywords_bulk_actions">bulk,lot,groupe,automatisation,json,csv,workflow,mdm,rapport</string>
+
+    <string name="search_setting_custom_dns_title">Serveur DNS personnalisé</string>
+    <string name="search_setting_custom_dns_desc">Remplacer le DNS système par un résolveur IPv4 ou IPv6 personnalisé</string>
+    <string name="search_setting_custom_dns_keywords">dns,resolveur,serveur,personnalise,udp,53</string>
+
+    <string name="search_setting_proxy_pac_title">Proxy PAC</string>
+    <string name="search_setting_proxy_pac_desc">Configurer et tester le script de configuration automatique proxy (PAC)</string>
+    <string name="search_setting_proxy_pac_keywords">proxy,pac,autoconfig,http,https,routage</string>
+
+    <string name="search_setting_ip_version_title">Résolution IPv4 / IPv6</string>
+    <string name="search_setting_ip_version_desc">Forcer la résolution DNS IPv4 (A) ou IPv6 (AAAA) pour les outils</string>
+    <string name="search_setting_ip_version_keywords">ipv4,ipv6,ip,famille,aaaa,double-pile,forcer</string>
+
+    <string name="search_setting_timeouts_title">Délais d\'expiration</string>
+    <string name="search_setting_timeouts_desc">Ajuster le délai d\'expiration global des opérations en secondes</string>
+    <string name="search_setting_timeouts_keywords">timeout,delai,expiration,secondes,duree,limite</string>
+
+    <string name="search_setting_presets_title">Préréglages &amp; Environnements</string>
+    <string name="search_setting_presets_desc">Gérer les préréglages d\'outils, environnements et workflows enregistrés</string>
+    <string name="search_setting_presets_keywords">prereglages,presets,environnements,workflows,favoris,modeles,mdm</string>
+
+    <string name="search_setting_app_logs_title">Journaux de l\'application</string>
+    <string name="search_setting_app_logs_desc">Consulter et exporter les journaux de diagnostic et proxy PAC</string>
+    <string name="search_setting_app_logs_keywords">journaux,logs,logcat,debug,verbeux,export,diagnostics</string>
+
+    <string name="search_setting_bulk_actions_title">Actions groupées</string>
+    <string name="search_setting_bulk_actions_desc">Exécuter des lots multi-étapes et garder l\'écran allumé</string>
+    <string name="search_setting_bulk_actions_keywords">bulk,actions,groupees,lot,ecran,allume,json,csv,mdm</string>
+
+    <string name="search_setting_language_title">Langue</string>
+    <string name="search_setting_language_desc">Changer la langue d\'affichage (Système, English, Français)</string>
+    <string name="search_setting_language_keywords">langue,language,locale,anglais,francais,traduction</string>
+
 </resources>

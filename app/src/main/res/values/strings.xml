@@ -1036,4 +1036,61 @@
     <string name="settings_clear_all_histories_confirm_title">Clear all query histories?</string>
     <string name="settings_clear_all_histories_confirm_message">This deletes saved history entries from every tool. Presets, settings, and logs are kept.</string>
 
+    <!-- UX #243 Wave 1A: Tool descriptions & search catalog keywords -->
+    <string name="tool_desc_ntp">Check NTP server reachability, clock offset, and round-trip delay</string>
+    <string name="tool_desc_google_time_sync">Compare device clock against Google HTTPS time endpoint</string>
+    <string name="tool_desc_dig">Query DNS records (A, AAAA, CNAME, MX, TXT, CAA, ANY)</string>
+    <string name="tool_desc_ping">Send ICMP echo requests to measure latency and packet loss</string>
+    <string name="tool_desc_traceroute">Trace network hops and latency along the route to a host</string>
+    <string name="tool_desc_port_scanner">Scan TCP or UDP ports on a target host</string>
+    <string name="tool_desc_curl">Run HTTP/HTTPS requests with headers, timing, and redirect options</string>
+    <string name="tool_desc_https_cert">Inspect TLS/SSL certificate chain, SANs, and expiry date</string>
+    <string name="tool_desc_lan_scanner">Discover active hosts and devices on the local network</string>
+    <string name="tool_desc_device_info">View network interfaces, IP addresses, DNS, Wi-Fi, and device details</string>
+    <string name="tool_desc_bulk_actions">Run automated multi-step diagnostic batches and export reports</string>
+
+    <string name="tool_keywords_ntp">ntp,clock,drift,offset,time,udp,123,sntp</string>
+    <string name="tool_keywords_google_time_sync">google,time,sync,clock,drift,offset,https</string>
+    <string name="tool_keywords_dig">dns,nslookup,resolve,fqdn,a,aaaa,cname,mx,txt,caa,ptr,soa,ns</string>
+    <string name="tool_keywords_ping">ping,icmp,icmpv6,rtt,latency,loss,reachability,echo</string>
+    <string name="tool_keywords_traceroute">traceroute,tracert,trace,hops,route,path,ttl,icmp</string>
+    <string name="tool_keywords_port_scanner">port,scan,tcp,udp,socket,open,firewall,nmap</string>
+    <string name="tool_keywords_curl">curl,http,https,request,headers,status,redirect,timing,api,rest</string>
+    <string name="tool_keywords_https_cert">ssl,tls,x509,cert,certificate,https,expiry,san,chain,issuer,fingerprint</string>
+    <string name="tool_keywords_lan_scanner">lan,arp,subnet,wifi,discovery,hosts,local,scan,cidr</string>
+    <string name="tool_keywords_device_info">device,info,ip,interface,wifi,mac,dns,gateway,mtu,android</string>
+    <string name="tool_keywords_bulk_actions">bulk,batch,automation,json,csv,workflow,mdm,report</string>
+
+    <string name="search_setting_custom_dns_title">Custom DNS Server</string>
+    <string name="search_setting_custom_dns_desc">Override system DNS with a custom IPv4 or IPv6 resolver</string>
+    <string name="search_setting_custom_dns_keywords">dns,resolver,nameserver,custom,doh,udp,53</string>
+
+    <string name="search_setting_proxy_pac_title">Proxy PAC</string>
+    <string name="search_setting_proxy_pac_desc">Configure proxy auto-config (PAC) script routing and testing</string>
+    <string name="search_setting_proxy_pac_keywords">proxy,pac,autoconfig,http,https,routing</string>
+
+    <string name="search_setting_ip_version_title">IPv4 / IPv6 Resolution</string>
+    <string name="search_setting_ip_version_desc">Force IPv4 (A) or IPv6 (AAAA) DNS resolution across tools</string>
+    <string name="search_setting_ip_version_keywords">ipv4,ipv6,ip,family,aaaa,dual-stack,force</string>
+
+    <string name="search_setting_timeouts_title">Timeouts</string>
+    <string name="search_setting_timeouts_desc">Adjust global operation timeout in seconds</string>
+    <string name="search_setting_timeouts_keywords">timeout,seconds,duration,limit,deadline</string>
+
+    <string name="search_setting_presets_title">Presets &amp; Environments</string>
+    <string name="search_setting_presets_desc">Manage saved tool presets, environments, and workflows</string>
+    <string name="search_setting_presets_keywords">presets,environments,workflows,bookmarks,templates,mdm</string>
+
+    <string name="search_setting_app_logs_title">App Logs</string>
+    <string name="search_setting_app_logs_desc">Inspect and export diagnostic and proxy PAC logs</string>
+    <string name="search_setting_app_logs_keywords">logs,logcat,debug,verbose,export,diagnostics</string>
+
+    <string name="search_setting_bulk_actions_title">Bulk Actions</string>
+    <string name="search_setting_bulk_actions_desc">Run multi-step diagnostic batches and keep screen awake</string>
+    <string name="search_setting_bulk_actions_keywords">bulk,batch,keep screen on,awake,json,csv,mdm</string>
+
+    <string name="search_setting_language_title">Language</string>
+    <string name="search_setting_language_desc">Switch app display language (System, English, Français)</string>
+    <string name="search_setting_language_keywords">language,locale,english,french,francais,translation</string>
+
 </resources>
