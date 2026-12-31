@@ -32,16 +32,16 @@ adb devices
 ### Expected Output
 ```text
 List of devices attached
-RZCX40VDM4W	device
+<DEVICE_SERIAL>	device
 ```
 
 > [!NOTE]
-> We will target this physical device using the `-s RZCX40VDM4W` flag in all subsequent commands.
+> We will target this physical device using the `-s <DEVICE_SERIAL>` flag in all subsequent commands.
 
 Verify the OS release version on the device:
 
 ```bash
-adb -s RZCX40VDM4W shell getprop ro.build.version.release
+adb -s <DEVICE_SERIAL> shell getprop ro.build.version.release
 # Output should be: 16
 ```
 
@@ -49,10 +49,10 @@ adb -s RZCX40VDM4W shell getprop ro.build.version.release
 
 ## Step 2: Create a Work Profile via CLI (Samsung Android 16)
 
-Unlike device owner setup, creating a managed work profile does **not** require resetting the device or removing existing accounts (e.g. `john.pigeret@gmail.com` on user `0`). We can safely create a secure parallel partition user `10`:
+Unlike device owner setup, creating a managed work profile does **not** require resetting the device or removing existing accounts (e.g. `<user-account>` on user `0`). We can safely create a secure parallel partition user `10`:
 
 ```bash
-adb -s RZCX40VDM4W shell pm create-user --profileOf 0 --user-type android.os.usertype.profile.MANAGED "Work Profile"
+adb -s <DEVICE_SERIAL> shell pm create-user --profileOf 0 --user-type android.os.usertype.profile.MANAGED "Work Profile"
 ```
 
 ### Expected Output
@@ -66,7 +66,7 @@ Success: created user id 10
 Start the newly created profile user:
 
 ```bash
-adb -s RZCX40VDM4W shell am start-user USER_ID
+adb -s <DEVICE_SERIAL> shell am start-user USER_ID
 ```
 
 ---
@@ -77,12 +77,12 @@ Test DPC is an enterprise utility used to simulate device policy constraints.
 
 1. Install **Test DPC** to the managed profile user:
    ```bash
-   adb -s RZCX40VDM4W install --user USER_ID testdpc.apk
+   adb -s <DEVICE_SERIAL> install --user USER_ID testdpc.apk
    ```
 
 2. Register Test DPC as the official **Profile Owner** of the secure work profile:
    ```bash
-   adb -s RZCX40VDM4W shell dpm set-profile-owner --user USER_ID com.afwsamples.testdpc/.DeviceAdminReceiver
+   adb -s <DEVICE_SERIAL> shell dpm set-profile-owner --user USER_ID com.afwsamples.testdpc/.DeviceAdminReceiver
    ```
 
 ### Expected Output
@@ -97,7 +97,7 @@ Success: Active admin and profile owner set to com.afwsamples.testdpc/.DeviceAdm
 Install the project's debug APK inside the secure work profile:
 
 ```bash
-adb -s RZCX40VDM4W install --user USER_ID ./app/build/outputs/apk/debug/app-debug.apk
+adb -s <DEVICE_SERIAL> install --user USER_ID ./app/build/outputs/apk/debug/app-debug.apk
 ```
 
 ### Expected Output
@@ -113,7 +113,7 @@ Success
 Launch the NTP DIG PING MORE application launcher activity targeting the secure work profile user:
 
 ```bash
-adb -s RZCX40VDM4W shell am start --user USER_ID -n io.github.mobilutils.ntp_dig_ping_more/.MainActivity
+adb -s <DEVICE_SERIAL> shell am start --user USER_ID -n io.github.mobilutils.ntp_dig_ping_more/.MainActivity
 ```
 
 ### Expected Output
@@ -125,20 +125,20 @@ On your Samsung screen, you will now see the application open with a secure **br
 
 ---
 
-## Summary of command used to setup and run the app inside the Work Profile on Samsung RZCX40VDM4W
+## Summary of command used to setup and run the app inside the Work Profile on Samsung `<DEVICE_SERIAL>`
 
 Tracking Android execution and ADB commands for Work Profile setup on Samsung A34.
 
 | Timestamp | Command | Observation/Result |
 |-----------|---------|-------------------|
-| 2026-05-24 23:21:12 | adb devices | RZCX40VDM4W device |
-| 2026-05-24 23:21:40 | adb -s RZCX40VDM4W shell pm create-user --profileOf 0 --user-type android.os.usertype.profile.MANAGED "Work Profile" | Success: created user id 10 |
-| 2026-05-24 23:21:53 | adb -s RZCX40VDM4W shell am start-user 10 | Success: user started |
-| 2026-05-24 23:22:01 | adb -s RZCX40VDM4W install --user 10 testdpc.apk | Success |
-| 2026-05-24 23:22:23 | adb -s RZCX40VDM4W shell dpm set-profile-owner --user 10 com.afwsamples.testdpc/.DeviceAdminReceiver | Success: Active admin and profile owner set |
-| 2026-05-24 23:22:29 | adb -s RZCX40VDM4W install --user 10 app/build/outputs/apk/debug/app-debug.apk | Success |
-| 2026-05-24 23:23:09 | adb -s RZCX40VDM4W shell am start --user 10 -n io.github.mobilutils.ntp_dig_ping_more/.MainActivity | Starting: Intent ( cmp=io.github.mobilutils.ntp_dig_ping_more/.MainActivity ) |
-| 2026-05-24 23:23:16 | adb -s RZCX40VDM4W shell screencap -p /sdcard/workprofile_launch_samsung.png | Successfully captured screen of running Work Profile app on Samsung A34 |
+| 2026-05-24 23:21:12 | adb devices | `<DEVICE_SERIAL>` device |
+| 2026-05-24 23:21:40 | adb -s `<DEVICE_SERIAL>` shell pm create-user --profileOf 0 --user-type android.os.usertype.profile.MANAGED "Work Profile" | Success: created user id 10 |
+| 2026-05-24 23:21:53 | adb -s `<DEVICE_SERIAL>` shell am start-user 10 | Success: user started |
+| 2026-05-24 23:22:01 | adb -s `<DEVICE_SERIAL>` install --user 10 testdpc.apk | Success |
+| 2026-05-24 23:22:23 | adb -s `<DEVICE_SERIAL>` shell dpm set-profile-owner --user 10 com.afwsamples.testdpc/.DeviceAdminReceiver | Success: Active admin and profile owner set |
+| 2026-05-24 23:22:29 | adb -s `<DEVICE_SERIAL>` install --user 10 app/build/outputs/apk/debug/app-debug.apk | Success |
+| 2026-05-24 23:23:09 | adb -s `<DEVICE_SERIAL>` shell am start --user 10 -n io.github.mobilutils.ntp_dig_ping_more/.MainActivity | Starting: Intent ( cmp=io.github.mobilutils.ntp_dig_ping_more/.MainActivity ) |
+| 2026-05-24 23:23:16 | adb -s `<DEVICE_SERIAL>` shell screencap -p /sdcard/workprofile_launch_samsung.png | Successfully captured screen of running Work Profile app on Samsung A34 |
 
 ### Validation Results
 

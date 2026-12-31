@@ -11,15 +11,20 @@ KEY FEATURES:
 • LAN Scanner — Subnet device discovery via concurrent ping sweeps and ARP parsing
 • Google Time Sync — HTTP-based time sync with RTT and clock offset calculation
 • HTTPS Cert Inspector — Full TLS certificate chain analysis, expiry warnings, fingerprints
-• Bulk Actions — Execute batch commands from JSON configs (headless via ADB automation)
+• Curl (HTTP/1.1 & HTTPS) — Raw HTTP/HTTPS diagnostic client with --resolve pinning and header masking
+• Device Info — Device identity, network, battery, storage, and active DNS override overview
+• App Logs — In-app live diagnostic log viewer, Quick-Peek sheet, and sanitized log/logcat export
+• Presets & Environments — Per-tool quick chips, cross-tool site profiles, workflows, and JSON import/export
+• Bulk Actions — Execute batch commands from JSON configs with --preset expansion (headless via ADB automation)
 
 PROFESSIONAL-GRADE TOOLS:
-• Dual-stack IPv4/IPv6 support
+• Explicit IPv4 / IPv6 DNS resolution controls and custom DNS server override
 • Global configurable timeouts per operation
-• Persistent history for all tools (up to 10 entries each)
-• Proxy PAC script evaluation for corporate environments
-• MDM/EMM managed configuration support (Intune, Jamf, Workspace ONE, etc.)
-• 365+ unit tests ensure reliability and accuracy
+• Persistent history for all tools (5 entries each; 10 for LAN Scanner)
+• Proxy PAC script evaluation for corporate environments (URL or local file)
+• MDM/EMM managed configuration support (22 keys; Intune, Jamf, Workspace ONE, etc.)
+• In-app language selector (System default, English, Français)
+• 900+ unit tests ensure reliability and accuracy
 
 HEADLESS AUTOMATION:
 Bulk Actions enables fully automated network testing via ADB:
@@ -30,7 +35,7 @@ Bulk Actions enables fully automated network testing via ADB:
 
 TECHNICAL SPECS:
 • Built with Kotlin, Jetpack Compose, Material 3
-• Uses Apache Commons Net (NTP), dnsjava (DNS), QuickJS (PAC)
+• Uses Apache Commons Net (NTP), dnsjava (DNS), AndroidX JavaScriptEngine (PAC)
 • Min SDK: 26 | Target SDK: 37
 
 Whether you're troubleshooting corporate networks, validating infrastructure, or testing network configurations on the go — NTP DIG PING MORE puts  professional-grade tools in your pocket.

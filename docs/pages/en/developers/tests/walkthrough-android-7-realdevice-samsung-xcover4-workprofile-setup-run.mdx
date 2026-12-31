@@ -50,16 +50,16 @@ adb devices
 ### Expected Output
 ```text
 List of devices attached
-4200adedd0884423	device
+<DEVICE_SERIAL>	device
 ```
 
 > [!NOTE]
-> We will target this physical device using the `-s 4200adedd0884423` flag in all subsequent commands.
+> We will target this physical device using the `-s <DEVICE_SERIAL>` flag in all subsequent commands.
 
 Verify the OS release version on the device:
 
 ```bash
-adb -s 4200adedd0884423 shell getprop ro.build.version.release
+adb -s <DEVICE_SERIAL> shell getprop ro.build.version.release
 # Output should be: 7.0
 ```
 
@@ -72,7 +72,7 @@ Unlike device owner setup, creating a managed work profile does **not** require 
 On Android 7.0, the `--user-type` flag is not supported (it was introduced in Android 11). We must use the `--managed` flag to declare the new profile as a secure managed profile user:
 
 ```bash
-adb -s 4200adedd0884423 shell pm create-user --profileOf 0 --managed "Work Profile"
+adb -s <DEVICE_SERIAL> shell pm create-user --profileOf 0 --managed "Work Profile"
 ```
 
 ### Expected Output
@@ -86,7 +86,7 @@ Success: created user id 10
 Start the newly created profile user:
 
 ```bash
-adb -s 4200adedd0884423 shell am start-user USER_ID
+adb -s <DEVICE_SERIAL> shell am start-user USER_ID
 ```
 
 ---
@@ -99,17 +99,17 @@ Test DPC is an enterprise utility used to simulate device policy constraints.
 On physical Android 7.0 devices, standard ADB package verifiers over USB can sometimes block or freeze installations indefinitely. To prevent this, we globally disable package verifications before installing:
 
 ```bash
-adb -s 4200adedd0884423 shell "settings put global verifier_verify_adb_installs 0 && settings put global package_verifier_enable 0"
+adb -s <DEVICE_SERIAL> shell "settings put global verifier_verify_adb_installs 0 && settings put global package_verifier_enable 0"
 ```
 
 1. Install **Test DPC** to the managed profile user:
    ```bash
-   adb -s 4200adedd0884423 install -r -g --user USER_ID testdpc.apk
+   adb -s <DEVICE_SERIAL> install -r -g --user USER_ID testdpc.apk
    ```
 
 2. Register Test DPC as the official **Profile Owner** of the secure work profile:
    ```bash
-   adb -s 4200adedd0884423 shell dpm set-profile-owner --user USER_ID com.afwsamples.testdpc/.DeviceAdminReceiver
+   adb -s <DEVICE_SERIAL> shell dpm set-profile-owner --user USER_ID com.afwsamples.testdpc/.DeviceAdminReceiver
    ```
 
 ### Expected Output
@@ -124,7 +124,7 @@ Success: Active admin and profile owner set to (com.afwsamples.testdpc/com.afwsa
 Install our project's debug APK inside the secure work profile:
 
 ```bash
-adb -s 4200adedd0884423 install -r -g --user USER_ID ./app/build/outputs/apk/debug/app-debug.apk
+adb -s <DEVICE_SERIAL> install -r -g --user USER_ID ./app/build/outputs/apk/debug/app-debug.apk
 ```
 
 ### Expected Output & Error
@@ -146,7 +146,7 @@ adb: failed to install app/build/outputs/apk/debug/app-debug.apk: Failure [INSTA
 To confirm that the Work Profile container is active and functional despite the application's SDK constraint, we can successfully launch and view the Test DPC enterprise policy controller:
 
 ```bash
-adb -s 4200adedd0884423 shell am start --user USER_ID -n com.afwsamples.testdpc/.PolicyManagementActivity
+adb -s <DEVICE_SERIAL> shell am start --user USER_ID -n com.afwsamples.testdpc/.PolicyManagementActivity
 ```
 
 ### Expected Output
@@ -158,22 +158,22 @@ On your Samsung XCover4 screen, you will now see the Test DPC console open with 
 
 ---
 
-## Summary of command used to setup Work Profile on Samsung 4200adedd0884423
+## Summary of command used to setup Work Profile on Samsung `<DEVICE_SERIAL>`
 
 Tracking Android execution and ADB commands for Work Profile setup on Samsung XCover4.
 
 | Timestamp | Command | Observation/Result |
 |-----------|---------|-------------------|
-| 2026-05-25 10:41:10 | adb devices | 4200adedd0884423 device |
-| 2026-05-25 10:41:15 | adb -s 4200adedd0884423 shell "getprop ro.product.model && getprop ro.build.version.release" | SM-G390F, 7.0 (Android 7.0 Samsung XCover4) |
-| 2026-05-25 10:41:20 | adb -s 4200adedd0884423 shell pm create-user --profileOf 0 --managed "Work Profile" | Success: created user id 10 |
-| 2026-05-25 10:41:32 | adb -s 4200adedd0884423 shell am start-user 10 | Success: user started |
-| 2026-05-25 10:45:33 | adb -s 4200adedd0884423 shell "settings put global verifier_verify_adb_installs 0 && settings put global package_verifier_enable 0" | Success: Package verification disabled to unblock adb installs |
-| 2026-05-25 10:46:26 | adb -s 4200adedd0884423 install -r -g --user 10 testdpc.apk | Success: Streamed Install |
-| 2026-05-25 10:46:41 | adb -s 4200adedd0884423 shell dpm set-profile-owner --user 10 com.afwsamples.testdpc/.DeviceAdminReceiver | Success: Active admin and profile owner set |
-| 2026-05-25 10:48:07 | adb -s 4200adedd0884423 install -r -g --user 10 app/build/outputs/apk/debug/app-debug.apk | Failed: INSTALL_FAILED_OLDER_SDK (Requires newer SDK 26, current device is API 24) |
-| 2026-05-25 10:48:20 | adb -s 4200adedd0884423 shell am start --user 10 -n com.afwsamples.testdpc/.PolicyManagementActivity | Starting: Intent ( cmp=com.afwsamples.testdpc/.PolicyManagementActivity ) (Opened Test DPC to verify Work Profile active state) |
-| 2026-05-25 10:48:58 | adb -s 4200adedd0884423 shell screencap -p /sdcard/workprofile_launch_samsung_xcover4.png | Successfully captured screen of running Work Profile Test DPC on Samsung XCover4 |
+| 2026-05-25 10:41:10 | adb devices | `<DEVICE_SERIAL>` device |
+| 2026-05-25 10:41:15 | adb -s `<DEVICE_SERIAL>` shell "getprop ro.product.model && getprop ro.build.version.release" | SM-G390F, 7.0 (Android 7.0 Samsung XCover4) |
+| 2026-05-25 10:41:20 | adb -s `<DEVICE_SERIAL>` shell pm create-user --profileOf 0 --managed "Work Profile" | Success: created user id 10 |
+| 2026-05-25 10:41:32 | adb -s `<DEVICE_SERIAL>` shell am start-user 10 | Success: user started |
+| 2026-05-25 10:45:33 | adb -s `<DEVICE_SERIAL>` shell "settings put global verifier_verify_adb_installs 0 && settings put global package_verifier_enable 0" | Success: Package verification disabled to unblock adb installs |
+| 2026-05-25 10:46:26 | adb -s `<DEVICE_SERIAL>` install -r -g --user 10 testdpc.apk | Success: Streamed Install |
+| 2026-05-25 10:46:41 | adb -s `<DEVICE_SERIAL>` shell dpm set-profile-owner --user 10 com.afwsamples.testdpc/.DeviceAdminReceiver | Success: Active admin and profile owner set |
+| 2026-05-25 10:48:07 | adb -s `<DEVICE_SERIAL>` install -r -g --user 10 app/build/outputs/apk/debug/app-debug.apk | Failed: INSTALL_FAILED_OLDER_SDK (Requires newer SDK 26, current device is API 24) |
+| 2026-05-25 10:48:20 | adb -s `<DEVICE_SERIAL>` shell am start --user 10 -n com.afwsamples.testdpc/.PolicyManagementActivity | Starting: Intent ( cmp=com.afwsamples.testdpc/.PolicyManagementActivity ) (Opened Test DPC to verify Work Profile active state) |
+| 2026-05-25 10:48:58 | adb -s `<DEVICE_SERIAL>` shell screencap -p /sdcard/workprofile_launch_samsung_xcover4.png | Successfully captured screen of running Work Profile Test DPC on Samsung XCover4 |
 
 ### Validation Results
 

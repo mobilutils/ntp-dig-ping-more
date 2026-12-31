@@ -30,7 +30,7 @@ Technical stack, getting started, and useful commands for developers
 **Prerequisites:**
 
 - Android Studio (latest stable)
-- JDK 11 or later
+- JDK 17 or later
 - An Android device or emulator (API 26+)
 
 **Open the project:**
@@ -61,7 +61,8 @@ This produces a debug APK at `app/build/outputs/apk/debug/app-debug-dev.apk`.
 
 | Command | Purpose |
 |---|---|
-| `./gradlew test` | Run all unit tests (577 debug unit tests) |
+| `./gradlew test` | Run all unit tests (930 unit tests across 73 files) |
+| `./gradlew connectedDebugAndroidTest` | Run instrumented tests (71 tests across 17 `androidTest` files) |
 | `./gradlew test --tests "ClassName"` | Run a single test class |
 | `./gradlew testDebugUnitTest` | Run debug unit tests only |
 | `./gradlew jacocoUnitTestReport` | Generate JaCoCo coverage report (HTML + XML) |
