@@ -32,6 +32,7 @@ export const routes: Record<Locale, string[]> = {
     '/bulk-actions/sample-files-and-coverage',
     '/contributing',
     '/developers',
+    '/developers/accessibility',
     '/developers/app-logs',
     '/developers/bulk-actions',
     '/developers/curl',
