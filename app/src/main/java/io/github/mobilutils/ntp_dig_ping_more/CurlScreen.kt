@@ -78,6 +78,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -127,9 +128,9 @@ fun CurlScreen(
     val presetState by vm.presetUiState.collectAsState()
     val presetModalState = rememberToolPresetModalState()
 
-    var advancedExpanded by remember { mutableStateOf(false) }
-    var optionsExpanded by remember { mutableStateOf(false) }
-    var revealHeaders by remember { mutableStateOf(false) }
+    var advancedExpanded by rememberSaveable { mutableStateOf(false) }
+    var optionsExpanded by rememberSaveable { mutableStateOf(false) }
+    var revealHeaders by rememberSaveable { mutableStateOf(false) }
     val hasSensitiveHeaders = remember(headersRaw) {
         SensitiveHeaderHelper.hasSensitiveHeader(headersRaw)
     }
@@ -1003,7 +1004,7 @@ private fun CurlPseudoCommandBar(command: String) {
     val clipboardManager = LocalClipboardManager.current
     val maskedCommand = remember(command) { SensitiveHeaderHelper.maskCurlCommand(command) }
     val hasSensitive = maskedCommand != command
-    var revealCommand by remember { mutableStateOf(false) }
+    var revealCommand by rememberSaveable { mutableStateOf(false) }
     val effectiveCommand = if (hasSensitive && !revealCommand) maskedCommand else command
     var copied by remember(effectiveCommand) { mutableStateOf(false) }
 

@@ -93,6 +93,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -145,21 +146,37 @@ fun PresetManagementScreen(
     }
 
     var showOverflowMenu by remember { mutableStateOf(false) }
-    var showCreateDialog by remember { mutableStateOf(false) }
-    var editingPreset by remember { mutableStateOf<Preset?>(null) }
-    var renamingPreset by remember { mutableStateOf<Preset?>(null) }
-    var pendingDeletePreset by remember { mutableStateOf<Preset?>(null) }
-    var showCreateEnvDialog by remember { mutableStateOf(false) }
-    var editingEnvironment by remember { mutableStateOf<PresetEnvironment?>(null) }
-    var renamingEnvironment by remember { mutableStateOf<PresetEnvironment?>(null) }
-    var pendingDeleteEnvironment by remember { mutableStateOf<PresetEnvironment?>(null) }
-    var workflowDraftInit by remember { mutableStateOf<WorkflowDraftInit?>(null) }
-    var renamingWorkflow by remember { mutableStateOf<PresetWorkflow?>(null) }
-    var pendingDeleteWorkflow by remember { mutableStateOf<PresetWorkflow?>(null) }
-    var pendingBulkJsonExport by remember { mutableStateOf<Triple<String, String, String>?>(null) }
-    var multiSelectMode by remember { mutableStateOf(false) }
-    var selectedPresetOrder by remember { mutableStateOf<List<PresetRef>>(emptyList()) }
-    var showPasteDialog by remember { mutableStateOf(false) }
+    var showCreateDialog by rememberSaveable { mutableStateOf(false) }
+    var editingPreset by rememberSaveable(stateSaver = NullablePresetSaver) { mutableStateOf<Preset?>(null) }
+    var renamingPreset by rememberSaveable(stateSaver = NullablePresetSaver) { mutableStateOf<Preset?>(null) }
+    var pendingDeletePreset by rememberSaveable(stateSaver = NullablePresetSaver) { mutableStateOf<Preset?>(null) }
+    var showCreateEnvDialog by rememberSaveable { mutableStateOf(false) }
+    var editingEnvironment by rememberSaveable(stateSaver = NullablePresetEnvironmentSaver) {
+        mutableStateOf<PresetEnvironment?>(null)
+    }
+    var renamingEnvironment by rememberSaveable(stateSaver = NullablePresetEnvironmentSaver) {
+        mutableStateOf<PresetEnvironment?>(null)
+    }
+    var pendingDeleteEnvironment by rememberSaveable(stateSaver = NullablePresetEnvironmentSaver) {
+        mutableStateOf<PresetEnvironment?>(null)
+    }
+    var workflowDraftInit by rememberSaveable(stateSaver = NullableWorkflowDraftInitSaver) {
+        mutableStateOf<WorkflowDraftInit?>(null)
+    }
+    var renamingWorkflow by rememberSaveable(stateSaver = NullablePresetWorkflowSaver) {
+        mutableStateOf<PresetWorkflow?>(null)
+    }
+    var pendingDeleteWorkflow by rememberSaveable(stateSaver = NullablePresetWorkflowSaver) {
+        mutableStateOf<PresetWorkflow?>(null)
+    }
+    var pendingBulkJsonExport by rememberSaveable(stateSaver = NullableStringTripleSaver) {
+        mutableStateOf<Triple<String, String, String>?>(null)
+    }
+    var multiSelectMode by rememberSaveable { mutableStateOf(false) }
+    var selectedPresetOrder by rememberSaveable(stateSaver = PresetRefListSaver) {
+        mutableStateOf<List<PresetRef>>(emptyList())
+    }
+    var showPasteDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(uiState.activeTab) {
         if (uiState.activeTab != PresetMgmtTab.PRESETS && multiSelectMode) {
@@ -1676,15 +1693,16 @@ private fun PresetFormDialog(
         tags: List<String>,
     ) -> Unit,
 ) {
-    var feature by remember(editingPreset) {
+    val draftKey = editingPreset?.ref?.toStorageKey() ?: "__create__"
+    var feature by rememberSaveable(draftKey) {
         mutableStateOf(editingPreset?.feature ?: PresetFeature.PING)
     }
     var featureMenuExpanded by remember { mutableStateOf(false) }
 
-    var name by remember(editingPreset) { mutableStateOf(editingPreset?.name ?: "") }
-    var description by remember(editingPreset) { mutableStateOf(editingPreset?.description ?: "") }
-    var tagsInput by remember(editingPreset) { mutableStateOf(editingPreset?.tags?.joinToString(", ") ?: "") }
-    var ipv6Override by remember(editingPreset) { mutableStateOf(editingPreset?.ipv6) }
+    var name by rememberSaveable(draftKey) { mutableStateOf(editingPreset?.name ?: "") }
+    var description by rememberSaveable(draftKey) { mutableStateOf(editingPreset?.description ?: "") }
+    var tagsInput by rememberSaveable(draftKey) { mutableStateOf(editingPreset?.tags?.joinToString(", ") ?: "") }
+    var ipv6Override by rememberSaveable(draftKey) { mutableStateOf(editingPreset?.ipv6) }
 
     // Per-feature config states initialized from editingPreset when present
     val initNtp = editingPreset?.configuration as? NtpPresetConfig
@@ -1695,23 +1713,23 @@ private fun PresetFormDialog(
     val initTrace = editingPreset?.configuration as? TraceroutePresetConfig
     val initCurl = editingPreset?.configuration as? CurlPresetConfig
 
-    var ntpServer by remember(editingPreset) { mutableStateOf(initNtp?.server ?: "pool.ntp.org") }
-    var ntpPort by remember(editingPreset) { mutableStateOf((initNtp?.port ?: 123).toString()) }
-    var digServer by remember(editingPreset) { mutableStateOf(initDig?.server ?: "") }
-    var digFqdn by remember(editingPreset) { mutableStateOf(initDig?.fqdn ?: "") }
-    var digRecordTypes by remember(editingPreset) {
+    var ntpServer by rememberSaveable(draftKey) { mutableStateOf(initNtp?.server ?: "pool.ntp.org") }
+    var ntpPort by rememberSaveable(draftKey) { mutableStateOf((initNtp?.port ?: 123).toString()) }
+    var digServer by rememberSaveable(draftKey) { mutableStateOf(initDig?.server ?: "") }
+    var digFqdn by rememberSaveable(draftKey) { mutableStateOf(initDig?.fqdn ?: "") }
+    var digRecordTypes by rememberSaveable(draftKey, stateSaver = DigRecordTypesSaver) {
         mutableStateOf(
             DigRecordType.canonicalOrder(initDig?.recordTypes ?: DigRecordType.DEFAULT_SELECTION)
         )
     }
-    var pingHost by remember(editingPreset) { mutableStateOf(initPing?.host ?: "") }
-    var scanHost by remember(editingPreset) { mutableStateOf(initScan?.host ?: "") }
-    var scanPorts by remember(editingPreset) { mutableStateOf(initScan?.ports ?: "1-1024") }
-    var scanProto by remember(editingPreset) { mutableStateOf(initScan?.protocol ?: PortScannerProtocol.TCP) }
-    var certHost by remember(editingPreset) { mutableStateOf(initCert?.host ?: "") }
-    var certPort by remember(editingPreset) { mutableStateOf((initCert?.port ?: 443).toString()) }
-    var traceTarget by remember(editingPreset) { mutableStateOf(initTrace?.target ?: "") }
-    var traceMaxHops by remember(editingPreset) {
+    var pingHost by rememberSaveable(draftKey) { mutableStateOf(initPing?.host ?: "") }
+    var scanHost by rememberSaveable(draftKey) { mutableStateOf(initScan?.host ?: "") }
+    var scanPorts by rememberSaveable(draftKey) { mutableStateOf(initScan?.ports ?: "1-1024") }
+    var scanProto by rememberSaveable(draftKey) { mutableStateOf(initScan?.protocol ?: PortScannerProtocol.TCP) }
+    var certHost by rememberSaveable(draftKey) { mutableStateOf(initCert?.host ?: "") }
+    var certPort by rememberSaveable(draftKey) { mutableStateOf((initCert?.port ?: 443).toString()) }
+    var traceTarget by rememberSaveable(draftKey) { mutableStateOf(initTrace?.target ?: "") }
+    var traceMaxHops by rememberSaveable(draftKey) {
         mutableStateOf(initTrace?.normalizedMaxHops()?.toString() ?: "")
     }
     val initialCurlConversion = remember(editingPreset) {
@@ -1725,20 +1743,22 @@ private fun PresetFormDialog(
             null
         }
     }
-    var curlTarget by remember(editingPreset) {
+    var curlTarget by rememberSaveable(draftKey) {
         mutableStateOf(initialCurlConversion?.resolveTarget ?: initCurl?.target ?: "")
     }
-    var curlHttps by remember(editingPreset) { mutableStateOf(initCurl?.https ?: true) }
-    var curlOptions by remember(editingPreset) { mutableStateOf(initCurl?.options ?: emptySet()) }
-    var curlResolveTargetMode by remember(editingPreset) {
+    var curlHttps by rememberSaveable(draftKey) { mutableStateOf(initCurl?.https ?: true) }
+    var curlOptions by rememberSaveable(draftKey, stateSaver = CurlOptionsSaver) {
+        mutableStateOf(initCurl?.options ?: emptySet())
+    }
+    var curlResolveTargetMode by rememberSaveable(draftKey) {
         mutableStateOf((initCurl?.resolveTargetMode == true) || (initialCurlConversion?.resolveTarget != null))
     }
-    var curlHeadersRaw by remember(editingPreset) {
+    var curlHeadersRaw by rememberSaveable(draftKey) {
         mutableStateOf(
             initCurl?.headers?.joinToString("\n") { "${it.first}: ${it.second}" } ?: ""
         )
     }
-    var curlUserAgent by remember(editingPreset) { mutableStateOf(initCurl?.userAgent ?: "") }
+    var curlUserAgent by rememberSaveable(draftKey) { mutableStateOf(initCurl?.userAgent ?: "") }
     var validationError by remember { mutableStateOf<UiText?>(null) }
 
     AlertDialog(
@@ -2212,7 +2232,7 @@ private fun RenameItemDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
-    var name by remember(initialName) { mutableStateOf(initialName) }
+    var name by rememberSaveable(initialName) { mutableStateOf(initialName) }
     val trimmed = name.trim()
     val isValid = trimmed.isNotEmpty() && trimmed.length <= PresetValidator.MAX_NAME_LENGTH
 
@@ -2253,7 +2273,7 @@ private fun PasteImportJsonDialog(
     onDismiss: () -> Unit,
     onValidate: (String) -> Unit,
 ) {
-    var jsonText by remember { mutableStateOf("") }
+    var jsonText by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.preset_import_paste_title)) },
@@ -3249,13 +3269,14 @@ private fun EnvironmentFormDialog(
     ) -> Unit,
 ) {
     val isEdit = editingEnvironment != null
-    var name by remember(editingEnvironment) { mutableStateOf(editingEnvironment?.name ?: "") }
-    var description by remember(editingEnvironment) { mutableStateOf(editingEnvironment?.description ?: "") }
-    var selectAfterCreate by remember(editingEnvironment) { mutableStateOf(!isEdit) }
-    var reapplyIfActive by remember(editingEnvironment, isActiveEnvironment) {
+    val draftKey = editingEnvironment?.ref?.toStorageKey() ?: "__create__"
+    var name by rememberSaveable(draftKey) { mutableStateOf(editingEnvironment?.name ?: "") }
+    var description by rememberSaveable(draftKey) { mutableStateOf(editingEnvironment?.description ?: "") }
+    var selectAfterCreate by rememberSaveable(draftKey) { mutableStateOf(!isEdit) }
+    var reapplyIfActive by rememberSaveable(draftKey, isActiveEnvironment) {
         mutableStateOf(isEdit && isActiveEnvironment)
     }
-    var selections by remember(editingEnvironment) {
+    var selections by rememberSaveable(draftKey, stateSaver = FeatureSelectionsMapSaver) {
         mutableStateOf(editingEnvironment?.selections ?: emptyMap())
     }
 

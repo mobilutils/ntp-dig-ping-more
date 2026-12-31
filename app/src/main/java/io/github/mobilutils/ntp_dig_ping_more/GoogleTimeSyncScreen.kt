@@ -92,13 +92,13 @@ fun GoogleTimeSyncScreen() {
     )
 
     val screenState      by vm.uiState.collectAsState()
+    val url              by vm.url.collectAsState()
     val syncState         = screenState.syncState
     val focusManager      = LocalFocusManager.current
     val clipboardManager  = LocalClipboardManager.current
 
     ObserveSnackbarEvents(vm.snackbarEvents)
 
-    var url    by remember { mutableStateOf(GoogleTimeSyncRepository.DEFAULT_URL) }
     var copied by remember { mutableStateOf(false) }
 
     // Auto-reset the "Copied!" label after 2 s.
@@ -126,10 +126,7 @@ fun GoogleTimeSyncScreen() {
         // ── URL field ─────────────────────────────────────────────────
         OutlinedTextField(
             value       = url,
-            onValueChange = { newValue ->
-                url = newValue
-                if (syncState !is GoogleTimeSyncUiState.Idle) vm.reset()
-            },
+            onValueChange = vm::onUrlChange,
             label       = { Text(stringResource(R.string.google_time_sync_label_url)) },
             placeholder = { Text(GoogleTimeSyncRepository.DEFAULT_URL) },
             singleLine  = true,
@@ -137,10 +134,7 @@ fun GoogleTimeSyncScreen() {
             leadingIcon = { Icon(Icons.Filled.Language, contentDescription = null) },
             trailingIcon = {
                 if (url.isNotEmpty()) {
-                    IconButton(onClick = {
-                        url = ""
-                        vm.reset()
-                    }) {
+                    IconButton(onClick = vm::clearUrl) {
                         Icon(Icons.Filled.Clear, contentDescription = stringResource(R.string.google_time_sync_cd_clear_url))
                     }
                 }
@@ -152,8 +146,7 @@ fun GoogleTimeSyncScreen() {
             keyboardActions = KeyboardActions(
                 onGo = {
                     focusManager.clearFocus()
-                    if (url.isBlank()) url = GoogleTimeSyncRepository.DEFAULT_URL
-                    vm.syncTime(url)
+                    vm.syncTime()
                 }
             ),
         )
@@ -166,8 +159,7 @@ fun GoogleTimeSyncScreen() {
                 if (isLoading) {
                     vm.reset()
                 } else {
-                    if (url.isBlank()) url = GoogleTimeSyncRepository.DEFAULT_URL
-                    vm.syncTime(url)
+                    vm.syncTime()
                 }
             },
             enabled  = true,
@@ -237,8 +229,7 @@ fun GoogleTimeSyncScreen() {
                         isIpv6 = syncState.isIpv6,
                         isForcedIpv4 = syncState.isForcedIpv4,
                         onRetry = {
-                            if (url.isBlank()) url = GoogleTimeSyncRepository.DEFAULT_URL
-                            vm.syncTime(url)
+                            vm.syncTime()
                         },
                     )
                 }
@@ -256,7 +247,7 @@ fun GoogleTimeSyncScreen() {
                 entries      = screenState.history,
                 onEntryClick = { entry ->
                     focusManager.clearFocus()
-                    vm.selectHistoryEntry(entry) { url = it }
+                    vm.selectHistoryEntry(entry)
                 },
                 onClearHistory = vm::clearHistory,
             )

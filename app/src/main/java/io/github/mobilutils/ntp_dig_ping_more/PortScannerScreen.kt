@@ -17,9 +17,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -84,15 +88,6 @@ fun PortScannerScreen(
     val focusManager = LocalFocusManager.current
 
     ObserveSnackbarEvents(vm.snackbarEvents)
-
-    val outputScrollState = rememberScrollState()
-
-    // Auto-scroll to bottom only when new ports are discovered (not on every progress update)
-    LaunchedEffect(uiState.discoveredPorts.size, uiState.isRunning) {
-        if (uiState.discoveredPorts.isNotEmpty() && uiState.isRunning) {
-            outputScrollState.animateScrollTo(outputScrollState.maxValue)
-        }
-    }
 
     Column(
         modifier = Modifier
@@ -379,6 +374,13 @@ internal fun PortScannerResultCard(uiState: PortScannerUiState) {
                             shape = RoundedCornerShape(8.dp),
                         )
                 ) {
+                    val portListState = rememberLazyListState()
+                    LaunchedEffect(uiState.discoveredPorts.size, uiState.isRunning) {
+                        if (uiState.discoveredPorts.isNotEmpty() && uiState.isRunning) {
+                            portListState.animateScrollToItem(uiState.discoveredPorts.lastIndex)
+                        }
+                    }
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -399,16 +401,32 @@ internal fun PortScannerResultCard(uiState: PortScannerUiState) {
                                 modifier = Modifier.padding(4.dp)
                             )
                         }
-                        uiState.discoveredPorts.forEach { port ->
-                            Text(
-                                text = stringResource(R.string.port_scanner_result_open_port_format, port, uiState.protocol.name),
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 14.sp,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(2.dp)
-                            )
+                        if (uiState.discoveredPorts.isNotEmpty()) {
+                            LazyColumn(
+                                state = portListState,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 280.dp),
+                            ) {
+                                items(
+                                    items = uiState.discoveredPorts,
+                                    key = { it },
+                                ) { port ->
+                                    Text(
+                                        text = stringResource(
+                                            R.string.port_scanner_result_open_port_format,
+                                            port,
+                                            uiState.protocol.name,
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 14.sp,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(2.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -430,21 +448,6 @@ internal fun PortScannerHistorySection(
         entries = entries,
         onClearHistory = onClearHistory,
         onEntryClick = onEntryClick,
-        listContainer = { rows ->
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(120.dp),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    rows()
-                }
-            }
-        },
         leadingContent = { entry ->
             Text(
                 text = stringResource(R.string.port_scanner_history_timestamp_format, entry.timestamp, entry.protocol.name),
