@@ -105,3 +105,9 @@ notes/
 tmp/
 test-results/
 app/release/
+
+# Legacy scratch files and screenshots kept locally, untracked via git rm --cached (#227)
+notes.md
+TRACING-PROGRESS.md
+screenshots/v2.1/
+screenshots/v2.2/
