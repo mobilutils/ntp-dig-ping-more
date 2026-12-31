@@ -1142,4 +1142,26 @@
     <string name="ctx_sheet_proxy_pac_not_configured">Aucune URL ni aucun fichier PAC configuré</string>
     <string name="ctx_sheet_proxy_edit_link">Modifier le PAC dans Paramètres réseau →</string>
 
+    <!-- UX #243 Wave 2B: Shared Tool Screen Template Components -->
+    <string name="common_cd_share">Partager</string>
+    <string name="common_copied_value">%1$s copié</string>
+
+    <string name="tool_sticky_bar_running">Exécution…</string>
+
+    <string name="verdict_cd_success">Statut réussi</string>
+    <string name="verdict_cd_warning">Statut d\'avertissement</string>
+    <string name="verdict_cd_error">Statut d\'erreur</string>
+    <string name="verdict_cd_neutral">Statut</string>
+
+    <string name="tool_options_title">Options</string>
+    <string name="tool_options_cd_expand">Afficher les options</string>
+    <string name="tool_options_cd_collapse">Masquer les options</string>
+    <string name="tool_command_preview_label">Aperçu de la commande</string>
+
+    <string name="tool_next_steps_title">Étapes suivantes</string>
+
+    <string name="tool_history_empty">Aucune exécution récente</string>
+    <string name="tool_history_see_all_activity">Voir tout dans Activité →</string>
+    <string name="tool_history_cd_replay">Relancer</string>
+
 </resources>
