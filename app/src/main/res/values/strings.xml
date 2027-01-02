@@ -83,8 +83,8 @@
     <string name="dig_dns_server_hint_from_settings">Using App Settings DNS server (%1$s)</string>
     <string name="dig_dns_server_hint_override_settings">Overrides App Settings DNS server (%1$s)</string>
     <string name="dig_dns_server_hint_default_fallback">Blank uses App Settings DNS server (%1$s)</string>
-    <string name="dig_label_fqdn">FQDN to query</string>
-    <string name="dig_placeholder_fqdn">e.g. pool.ntp.org</string>
+    <string name="dig_label_fqdn">Domain to query</string>
+    <string name="dig_placeholder_fqdn">e.g. example.com</string>
     <string name="dig_btn_run">Run DIG</string>
     <string name="dig_btn_resolving">Resolving…</string>
     <string name="dig_status_resolved">Resolved</string>
@@ -1240,5 +1240,54 @@
     <string name="manage_about_version_label">App version</string>
     <string name="manage_mdm_summary">%1$d active managed restriction(s)</string>
     <string name="manage_mdm_view_btn">View MDM configuration</string>
+
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <!-- Wave 4.1 — DIG Screen Redesign                                 -->
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <string name="dig_server_caption">Server</string>
+    <string name="dig_server_chip_label">\@%1$s · %2$s</string>
+    <string name="dig_server_chip_cd">DNS server %1$s (%2$s). Tap to change</string>
+    <string name="dig_server_source_override">Override</string>
+    <string name="dig_server_source_custom_dns">Custom DNS</string>
+    <string name="dig_server_source_default">Default</string>
+    <string name="dig_server_sheet_title">DNS server</string>
+    <string name="dig_server_sheet_subtitle">Used for this query. App Settings follows Manage › Network (Custom DNS).</string>
+    <string name="dig_server_option_app_settings">App Settings DNS</string>
+    <string name="dig_server_option_app_settings_active">%1$s · from Manage › Network</string>
+    <string name="dig_server_option_app_settings_default">%1$s · Default resolver</string>
+    <string name="dig_server_option_google">Google Public DNS</string>
+    <string name="dig_server_option_cloudflare">Cloudflare DNS</string>
+    <string name="dig_server_option_quad9">Quad9 DNS</string>
+    <string name="dig_server_custom_placeholder">Custom IP or FQDN</string>
+    <string name="dig_server_btn_use">Use</string>
+    <string name="dig_server_link_manage">Manage DNS in Settings →</string>
+    <string name="dig_any_rfc8482_inline_warning">ANY often returns a minimal answer (RFC 8482). Prefer specific record types for the full record set.</string>
+    <string name="dig_any_rfc8482_result_notice">ANY returned a minimal answer (RFC 8482). Query specific types for the full record set.</string>
+    <string name="dig_running_status">Querying \@%1$s for %2$s…</string>
+    <string name="dig_idle_placeholder_title">Results show up here.</string>
+    <string name="dig_idle_placeholder_tip">Tip: type a host in Tools search to run several tools on it at once.</string>
+    <string name="dig_summary_meta_success">%1$d record(s) · %2$d ms · via %3$s (%4$s)</string>
+    <string name="dig_summary_meta_success_cname">%1$d record(s) · %2$d ms · via %3$s (%4$s) · via CNAME</string>
+    <string name="dig_summary_meta_zero">0 answers · %1$d ms · via %2$s (%3$s)</string>
+    <string name="dig_summary_meta_server_only">via %1$s (%2$s)</string>
+    <string name="dig_diagnosis_nodata">The name exists but has no %1$s records (NOERROR / NODATA).</string>
+    <string name="dig_diagnosis_nxdomain">\"%1$s\" does not exist on this resolver (NXDOMAIN). Check spelling or try another DNS server.</string>
+    <string name="dig_fix_query_default_types">Query A + AAAA and run again</string>
+    <string name="dig_fix_use_app_settings_dns">Use App Settings DNS (%1$s) and run again</string>
+    <string name="dig_cname_chain_title">Answer chain</string>
+    <string name="dig_cname_chain_steps">CNAME · %1$d step(s)</string>
+    <string name="dig_view_summary">Summary</string>
+    <string name="dig_view_raw">Raw dig output</string>
+    <string name="dig_records_count">%1$d record(s)</string>
+    <string name="dig_records_none">No record</string>
+    <string name="dig_ttl_label">TTL %1$ds</string>
+    <string name="dig_raw_copy_btn">Copy</string>
+    <string name="dig_cd_copy_record">Copy %1$s</string>
+    <string name="dig_next_ping_ip">Ping %1$s</string>
+    <string name="dig_next_traceroute">Traceroute</string>
+    <string name="dig_next_curl">Curl https://%1$s</string>
+    <string name="dig_next_check_cert">Check certificate</string>
+    <string name="dig_share_subject">DIG %1$s</string>
+    <string name="dig_history_sheet_title">DIG history</string>
 
 </resources>

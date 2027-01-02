@@ -1,5 +1,6 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -13,9 +14,10 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.platform.app.InstrumentationRegistry
@@ -23,6 +25,7 @@ import io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetSelectionStore
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetStore
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.ToolScreenTemplateTestTags
 import io.github.mobilutils.ntp_dig_ping_more.ui.theme.NtpDigPingMoreTheme
 import org.junit.Rule
 import org.junit.Test
@@ -73,12 +76,18 @@ class DigRecordTypesUiTest {
             presetRepository = presetRepo,
         )
 
+        var hostStateRef: SnackbarHostState? = null
         composeRule.setContent {
             val snackbarHostState = remember { SnackbarHostState() }
+            hostStateRef = snackbarHostState
             NtpDigPingMoreTheme {
                 CompositionLocalProvider(LocalAppSnackbarHostState provides snackbarHostState) {
-                    Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { _ ->
-                        DigScreen(viewModel = vm)
+                    Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { innerPadding ->
+                        androidx.compose.foundation.layout.Box(
+                            modifier = androidx.compose.ui.Modifier.padding(innerPadding),
+                        ) {
+                            DigScreen(viewModel = vm)
+                        }
                     }
                 }
             }
@@ -94,11 +103,15 @@ class DigRecordTypesUiTest {
         chipNode("MX").assertIsNotSelected()
         chipNode("ANY").assertIsNotSelected()
 
-        // Selecting ANY triggers the 3s RFC 8482 notification
+        // Selecting ANY triggers the 3s RFC 8482 notification and inline warning banner
         chipNode("ANY").performClick()
         composeRule.waitForIdle()
         chipNode("ANY").assertIsSelected()
         composeRule.onNodeWithText(context.getString(R.string.dig_tip_any_rfc8482)).assertIsDisplayed()
+        composeRule.onNodeWithTag(DigScreenTestTags.ANY_INLINE_WARNING).assertIsDisplayed()
+        // Dismiss snackbar so it does not overlay the sticky bottom Run DIG bar during synthetic tap
+        composeRule.runOnIdle { hostStateRef?.currentSnackbarData?.dismiss() }
+        composeRule.waitForIdle()
 
         // Toggling off A, AAAA keeps ANY as the mandatory single selected type
         chipNode("A").performClick()
@@ -107,18 +120,22 @@ class DigRecordTypesUiTest {
         composeRule.waitForIdle()
         chipNode("ANY").assertIsSelected()
 
-        // Entering an FQDN and running DIG against OfflineNoDataResolver shows No Matching Records card
+        // Entering a domain and running DIG via StickyRunBar against OfflineNoDataResolver shows No Matching Records card
+        composeRule.onNodeWithTag(ToolScreenTemplateTestTags.LAYOUT_LIST)
+            .performScrollToNode(hasText(context.getString(R.string.dig_label_fqdn)))
         composeRule.onNodeWithText(context.getString(R.string.dig_label_fqdn))
-            .performScrollTo()
             .performTextReplacement("example.com")
         composeRule.onNodeWithText(context.getString(R.string.dig_btn_run))
-            .performScrollTo()
             .performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             vm.uiState.value.result is DigResult.NoMatchingRecords
         }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(ToolScreenTemplateTestTags.LAYOUT_LIST)
+            .performScrollToNode(hasText(context.getString(R.string.dig_status_no_records)))
         composeRule.onNodeWithText(context.getString(R.string.dig_status_no_records))
-            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag(ToolScreenTemplateTestTags.VERDICT_FIX_BUTTON)
             .assertIsDisplayed()
     }
 }
