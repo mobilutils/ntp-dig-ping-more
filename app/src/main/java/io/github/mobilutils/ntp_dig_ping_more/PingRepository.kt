@@ -84,6 +84,13 @@ class PingRepository(
     internal fun parseOutputMetrics(output: List<String>): PingOutputMetrics =
         Companion.parseOutputMetrics(output)
 
+    /**
+     * Extracts the resolved IP address from a native ping header line
+     * (e.g. `PING example.com (93.184.216.34) 56(84) bytes of data.`).
+     */
+    internal fun extractResolvedIp(line: String): String? =
+        Companion.extractResolvedIp(line)
+
     companion object {
         private val ICMP_SEQ_REGEX = Regex("""icmp_seq=(\d+)""")
         private val RTT_REGEX = Regex("""time[=<](\d+\.?\d*)""")
@@ -142,10 +149,11 @@ class PingRepository(
             }
         }
 
+        internal fun extractResolvedIp(line: String): String? =
+            PING_HEADER_IP_REGEX.find(line)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+
         internal fun parseOutputMetrics(output: List<String>): PingOutputMetrics {
-            val resolvedIp = output.firstNotNullOfOrNull { line ->
-                PING_HEADER_IP_REGEX.find(line)?.groupValues?.get(1)?.trim()
-            }
+            val resolvedIp = output.firstNotNullOfOrNull(::extractResolvedIp)
             val lossMatch = output.firstNotNullOfOrNull { PING_LOSS_REGEX.find(it) }
             val lossStr = lossMatch?.groupValues?.get(1)
             val lossPct = lossStr?.toDoubleOrNull()

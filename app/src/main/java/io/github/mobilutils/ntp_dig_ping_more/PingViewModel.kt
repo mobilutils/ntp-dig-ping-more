@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import io.github.mobilutils.ntp_dig_ping_more.navigation.ToolsSearchIndex
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.ContextMdmLocks
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.withContext
@@ -66,11 +67,26 @@ data class PingStats(
 )
 
 /**
+ * Typed error categories for Ping failures so the UI can surface targeted 1-tap fixes.
+ */
+enum class PingErrorKind {
+    DNS_FAILURE,
+    NO_AAAA_RECORD,
+    NO_A_RECORD,
+    NO_IPV6_NETWORK,
+    NO_IPV4_NETWORK,
+    TIMEOUT,
+    INVALID_HOST,
+}
+
+/**
  * UI state for the Ping screen.
  */
 data class PingUiState(
     /** Text field content. */
     val host: String = "",
+    /** Validated target host for the current or most recent ping run. */
+    val activeHost: String = "",
     /** Whether a ping is currently running. */
     val isRunning: Boolean = false,
     /** Accumulated output lines from the ping process. */
@@ -79,6 +95,10 @@ data class PingUiState(
     val history: List<PingHistoryEntry> = emptyList(),
     /** Live statistics updated on every incoming ping line. */
     val stats: PingStats = PingStats(),
+    /** Resolved IP from pre-resolution or the `PING host (ip)` header line. */
+    val resolvedIp: String? = null,
+    /** Active custom DNS server trace label when used for the current/last run. */
+    val customDnsServer: String? = null,
     /** Whether the current/last ping run effectively targeted IPv6. */
     val isIpv6: Boolean = false,
     /** Whether the current/last ping run forced IPv4 A-record resolution on an FQDN. */
@@ -89,6 +109,12 @@ data class PingUiState(
     val timeoutMessage: UiText? = null,
     /** Set when DNS / IPv6 pre-resolution fails before spawning ping; rendered in error red. */
     val errorMessage: UiText? = null,
+    /** Typed classification of the error/timeout for actionable fix buttons. */
+    val errorKind: PingErrorKind? = null,
+    /** True when IT/MDM locks the global DNS address-family toggle. */
+    val isDnsFamilyMdmLocked: Boolean = false,
+    /** Monotonic run counter incremented on each ping start (drives auto-scroll & view reset). */
+    val lastRunId: Int = 0,
 )
 
 /**
@@ -149,6 +175,13 @@ class PingViewModel(
         // Apply MDM default host (overridable — user can still change it), without overriding active presets.
         managedConfigRepository?.let { repo ->
             viewModelScope.launch {
+                repo.configFlow.collect { config ->
+                    _uiState.update {
+                        it.copy(isDnsFamilyMdmLocked = ContextMdmLocks.from(config).dnsFamilyLocked)
+                    }
+                }
+            }
+            viewModelScope.launch {
                 presetRepository?.awaitReadyForMdmDefaults()
                 repo.collectKey(viewModelScope, { it.pingHost }) { newHost ->
                     val validated = HostValidator.validateTargetHost(newHost).getOrElse { err ->
@@ -198,6 +231,23 @@ class PingViewModel(
         }
     }
 
+    /**
+     * Switches the global DNS address-family preference back to Auto (System) and retries
+     * the current host. Respects IT/MDM locks.
+     */
+    fun switchToAutoDnsAndRetry() {
+        if (_uiState.value.isRunning) return
+        if (_uiState.value.isDnsFamilyMdmLocked) {
+            _snackbarEvents.tryEmit(UiText.Res(R.string.ctx_sheet_mdm_locked_detail))
+            return
+        }
+        viewModelScope.launch {
+            settingsRepository.updateIpv6DnsResolution(false)
+            settingsRepository.updateIpv4DnsResolution(false)
+            startPing()
+        }
+    }
+
     /** Starts pinging [PingUiState.host]. No-op if already running. */
     fun startPing() {
         startPing(replayEntry = null)
@@ -206,17 +256,23 @@ class PingViewModel(
     private fun startPing(replayEntry: PingHistoryEntry?) {
         val rawHost = _uiState.value.host
         if (rawHost.isBlank() || _uiState.value.isRunning) return
+        val nextRunId = _uiState.value.lastRunId + 1
         val host = HostValidator.validateTargetHost(rawHost).getOrElse { err ->
             val hv = err as? HostValidationException
             val msg = err.message ?: "Invalid host"
             AppLogger.e(LogCategory.PING, "Ping rejected invalid host: $msg")
             _uiState.value = _uiState.value.copy(
+                activeHost = rawHost.trim(),
                 isRunning = false,
                 outputLines = emptyList(),
                 stats = PingStats(),
+                resolvedIp = null,
+                customDnsServer = null,
                 dnsTraceLine = null,
                 timeoutMessage = null,
                 errorMessage = hv?.let(HostValidator::toUiText) ?: UiText.Plain(msg),
+                errorKind = PingErrorKind.INVALID_HOST,
+                lastRunId = nextRunId,
             )
             return
         }
@@ -224,14 +280,19 @@ class PingViewModel(
         activeRunIpv6 = replayEntry?.isIpv6 ?: DnsResolutionHelper.isEffectiveIpv6(host, false)
         activeRunForcedIpv4 = replayEntry?.forceIpv4 ?: false
         _uiState.value = _uiState.value.copy(
+            activeHost = host,
             isRunning = true,
             outputLines = emptyList(),
             stats = PingStats(),
+            resolvedIp = null,
+            customDnsServer = null,
             isIpv6 = activeRunIpv6,
             isForcedIpv4 = activeRunForcedIpv4,
             dnsTraceLine = null,
             timeoutMessage = null,
             errorMessage = null,
+            errorKind = null,
+            lastRunId = nextRunId,
         )
 
         pingJob = viewModelScope.launch {
@@ -271,13 +332,28 @@ class PingViewModel(
                     } else {
                         null
                     }
-                    if (activeDnsServer != null && literalAddr == null && resolvedTarget?.hostAddress != null) {
-                        _uiState.value = _uiState.value.copy(
-                            dnsTraceLine = UiText.Res(
-                                R.string.dns_trace_resolved_via,
-                                listOf(host, resolvedTarget.hostAddress!!, activeDnsServer.formatTrace()),
-                            ),
-                        )
+                    val resolvedIpFromLookup = resolvedTarget?.hostAddress?.takeIf { it.isNotBlank() }
+                        ?: if (literalAddr != null) host else null
+                    val dnsTraceServer = if (activeDnsServer != null && literalAddr == null && resolvedTarget?.hostAddress != null) {
+                        activeDnsServer.formatTrace()
+                    } else {
+                        null
+                    }
+                    if (resolvedIpFromLookup != null || dnsTraceServer != null) {
+                        _uiState.update { current ->
+                            current.copy(
+                                resolvedIp = resolvedIpFromLookup ?: current.resolvedIp,
+                                customDnsServer = dnsTraceServer ?: current.customDnsServer,
+                                dnsTraceLine = if (dnsTraceServer != null && resolvedTarget?.hostAddress != null) {
+                                    UiText.Res(
+                                        R.string.dns_trace_resolved_via,
+                                        listOf(host, resolvedTarget.hostAddress!!, dnsTraceServer),
+                                    )
+                                } else {
+                                    current.dnsTraceLine
+                                },
+                            )
+                        }
                     }
                     val pingTarget = HostValidator.requireValidTargetHost(resolvedTarget?.hostAddress ?: host)
                     val isIpv6Target = resolvedTarget is Inet6Address
@@ -291,11 +367,15 @@ class PingViewModel(
                         onProcessStarted = { process -> pingProcess = process },
                         onLine = { trimmed ->
                             withContext(Dispatchers.Main) {
-                                val newStats = updateStats(trimmed, _uiState.value.stats)
-                                _uiState.value = _uiState.value.copy(
-                                    outputLines = _uiState.value.outputLines + trimmed,
-                                    stats = newStats,
-                                )
+                                _uiState.update { current ->
+                                    val newStats = updateStats(trimmed, current.stats)
+                                    val headerIp = current.resolvedIp ?: pingRepository.extractResolvedIp(trimmed)
+                                    current.copy(
+                                        outputLines = current.outputLines + trimmed,
+                                        stats = newStats,
+                                        resolvedIp = headerIp,
+                                    )
+                                }
                             }
                         },
                     )
@@ -307,6 +387,7 @@ class PingViewModel(
                 _uiState.value = _uiState.value.copy(
                     outputLines = listOf(msg),
                     errorMessage = UiText.Res(R.string.error_no_device_ipv6),
+                    errorKind = PingErrorKind.NO_IPV6_NETWORK,
                 )
             } catch (e: NoIpv4NetworkException) {
                 preResolutionFailed = true
@@ -315,6 +396,7 @@ class PingViewModel(
                 _uiState.value = _uiState.value.copy(
                     outputLines = listOf(msg),
                     errorMessage = UiText.Res(R.string.error_no_device_ipv4),
+                    errorKind = PingErrorKind.NO_IPV4_NETWORK,
                 )
             } catch (e: NoAaaaRecordException) {
                 preResolutionFailed = true
@@ -323,6 +405,7 @@ class PingViewModel(
                 _uiState.value = _uiState.value.copy(
                     outputLines = listOf(msg),
                     errorMessage = UiText.Res(R.string.error_no_aaaa_record, listOf(e.host)),
+                    errorKind = PingErrorKind.NO_AAAA_RECORD,
                 )
             } catch (e: NoARecordException) {
                 preResolutionFailed = true
@@ -331,6 +414,7 @@ class PingViewModel(
                 _uiState.value = _uiState.value.copy(
                     outputLines = listOf(msg),
                     errorMessage = UiText.Res(R.string.error_no_a_record, listOf(e.host)),
+                    errorKind = PingErrorKind.NO_A_RECORD,
                 )
             } catch (e: CustomDnsResolutionException) {
                 preResolutionFailed = true
@@ -339,6 +423,7 @@ class PingViewModel(
                 _uiState.value = _uiState.value.copy(
                     outputLines = listOf(msg),
                     errorMessage = UiText.Plain(msg),
+                    errorKind = PingErrorKind.DNS_FAILURE,
                 )
             } catch (e: UnknownHostException) {
                 preResolutionFailed = true
@@ -346,6 +431,7 @@ class PingViewModel(
                 _uiState.value = _uiState.value.copy(
                     outputLines = listOf(e.message ?: "Cannot resolve \"$host\""),
                     errorMessage = UiText.Res(R.string.ntp_error_dns_failure, listOf(host)),
+                    errorKind = PingErrorKind.DNS_FAILURE,
                 )
             } catch (_: TimeoutCancellationException) {
                 AppLogger.w(LogCategory.PING, "Ping $host timed out after ${timeoutMs / 1000}s")
@@ -355,6 +441,7 @@ class PingViewModel(
                         R.string.ping_timeout_marker,
                         listOf(timeoutMs / 1000),
                     ),
+                    errorKind = PingErrorKind.TIMEOUT,
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -365,8 +452,26 @@ class PingViewModel(
                 pingProcess = null
 
                 val wasRunning = _uiState.value.isRunning
-                val status = computeStatus(_uiState.value.outputLines)
-                _uiState.value = _uiState.value.copy(isRunning = false)
+                val currentLines = _uiState.value.outputLines
+                val status = computeStatus(currentLines)
+                val inferredDnsFailure = !preResolutionFailed &&
+                    _uiState.value.errorMessage == null &&
+                    _uiState.value.timeoutMessage == null &&
+                    _uiState.value.stats.received == 0 &&
+                    isNativePingDnsFailure(currentLines)
+                _uiState.value = _uiState.value.copy(
+                    isRunning = false,
+                    errorMessage = if (inferredDnsFailure) {
+                        UiText.Res(R.string.ntp_error_dns_failure, listOf(host))
+                    } else {
+                        _uiState.value.errorMessage
+                    },
+                    errorKind = if (inferredDnsFailure) {
+                        PingErrorKind.DNS_FAILURE
+                    } else {
+                        _uiState.value.errorKind
+                    },
+                )
 
                 if (wasRunning) {
                     if (!preResolutionFailed) {
@@ -429,6 +534,14 @@ class PingViewModel(
      */
     internal fun updateStats(line: String, current: PingStats): PingStats =
         pingRepository.updateStats(line, current)
+
+    private fun isNativePingDnsFailure(lines: List<String>): Boolean = lines.any { line ->
+        val lower = line.lowercase()
+        lower.contains("unknown host") ||
+            lower.contains("temporary failure in name resolution") ||
+            lower.contains("name or service not known") ||
+            lower.contains("bad address")
+    }
 
     private suspend fun saveHistory(
         host: String,

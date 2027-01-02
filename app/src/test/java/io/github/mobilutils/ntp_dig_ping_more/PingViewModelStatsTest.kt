@@ -488,4 +488,114 @@ class PingViewModelStatsTest {
         advanceUntilIdle()
         assertEquals("9.9.9.9", vm.uiState.value.host)
     }
+
+    @Test
+    fun `typed error classification distinguishes NO_AAAA_RECORD, NO_IPV6_NETWORK, DNS_FAILURE, and INVALID_HOST`() = runTest {
+        val historyStore = mockk<PingHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(5)
+            coEvery { it.ipv6DnsResolutionFlow } returns flowOf(true)
+            coEvery { it.ipv4DnsResolutionFlow } returns flowOf(false)
+        }
+
+        // NO_AAAA_RECORD
+        val noAaaaResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress =
+                throw NoAaaaRecordException(host)
+            override fun hasDeviceIpv6Address(): Boolean = true
+        }
+        val vmNoAaaa = PingViewModel(historyStore, settingsRepo, hostResolver = noAaaaResolver, ioDispatcher = testDispatcher)
+        vmNoAaaa.onHostChange("v4only.example.com")
+        vmNoAaaa.startPing()
+        advanceUntilIdle()
+        assertEquals(PingErrorKind.NO_AAAA_RECORD, vmNoAaaa.uiState.value.errorKind)
+
+        // NO_IPV6_NETWORK
+        val noIpv6Resolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress =
+                throw NoIpv6NetworkException()
+            override fun hasDeviceIpv6Address(): Boolean = false
+        }
+        val vmNoIpv6 = PingViewModel(historyStore, settingsRepo, hostResolver = noIpv6Resolver, ioDispatcher = testDispatcher)
+        vmNoIpv6.onHostChange("example.com")
+        vmNoIpv6.startPing()
+        advanceUntilIdle()
+        assertEquals(PingErrorKind.NO_IPV6_NETWORK, vmNoIpv6.uiState.value.errorKind)
+
+        // DNS_FAILURE (CustomDnsResolutionException)
+        val dnsSpec = DnsServerSpec(
+            host = "1.1.1.1",
+            address = java.net.InetAddress.getByAddress(byteArrayOf(1, 1, 1, 1)),
+        )
+        val dnsFailResolver = object : HostResolver {
+            override suspend fun resolve(host: String, forceIpv6: Boolean): java.net.InetAddress =
+                throw CustomDnsResolutionException(host = host, dnsServer = dnsSpec, reason = "NXDOMAIN")
+            override fun hasDeviceIpv6Address(): Boolean = true
+        }
+        val vmDnsFail = PingViewModel(historyStore, settingsRepo, hostResolver = dnsFailResolver, ioDispatcher = testDispatcher)
+        vmDnsFail.onHostChange("nohost.invalid")
+        vmDnsFail.startPing()
+        advanceUntilIdle()
+        assertEquals(PingErrorKind.DNS_FAILURE, vmDnsFail.uiState.value.errorKind)
+
+        // INVALID_HOST
+        vmDnsFail.onHostChange("-badflag")
+        vmDnsFail.startPing()
+        advanceUntilIdle()
+        assertEquals(PingErrorKind.INVALID_HOST, vmDnsFail.uiState.value.errorKind)
+    }
+
+    @Test
+    fun `switchToAutoDnsAndRetry clears IPv6 and IPv4 flags when not MDM locked`() = runTest {
+        val historyStore = mockk<PingHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(5)
+            coEvery { it.ipv6DnsResolutionFlow } returns flowOf(false)
+            coEvery { it.ipv4DnsResolutionFlow } returns flowOf(false)
+        }
+        val repo = PingRepository(processStarter = { throw java.io.IOException("no ping") })
+        val vm = PingViewModel(historyStore, settingsRepo, ioDispatcher = testDispatcher, pingRepository = repo)
+        advanceUntilIdle()
+
+        vm.onHostChange("example.com")
+        vm.switchToAutoDnsAndRetry()
+        advanceUntilIdle()
+
+        io.mockk.coVerify(exactly = 1) { settingsRepo.updateIpv6DnsResolution(false) }
+        io.mockk.coVerify(exactly = 1) { settingsRepo.updateIpv4DnsResolution(false) }
+        assertEquals(1, vm.uiState.value.lastRunId)
+    }
+
+    @Test
+    fun `switchToAutoDnsAndRetry is blocked when DNS family is locked by MDM`() = runTest {
+        val historyStore = mockk<PingHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(5)
+        }
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns MutableStateFlow(ManagedConfig(ipv6DnsResolution = true))
+        }
+        val vm = PingViewModel(
+            historyStore = historyStore,
+            settingsRepository = settingsRepo,
+            managedConfigRepository = mdmRepo,
+            ioDispatcher = testDispatcher,
+        )
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.isDnsFamilyMdmLocked)
+
+        vm.onHostChange("example.com")
+        vm.switchToAutoDnsAndRetry()
+        advanceUntilIdle()
+
+        io.mockk.coVerify(exactly = 0) { settingsRepo.updateIpv6DnsResolution(any()) }
+        io.mockk.coVerify(exactly = 0) { settingsRepo.updateIpv4DnsResolution(any()) }
+        assertEquals(0, vm.uiState.value.lastRunId)
+    }
 }

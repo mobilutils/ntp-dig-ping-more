@@ -104,7 +104,7 @@
     <!-- ══════════════════════════════════════════════════════════════ -->
     <!-- Ping screen                                                    -->
     <!-- ══════════════════════════════════════════════════════════════ -->
-    <string name="ping_btn_start">Ping</string>
+    <string name="ping_btn_start">Run Ping</string>
     <string name="ping_status_all_success">All packets received</string>
     <string name="ping_status_partial">Partial packet loss</string>
     <string name="ping_status_all_failed">No reply received</string>
@@ -1289,5 +1289,52 @@
     <string name="dig_next_check_cert">Check certificate</string>
     <string name="dig_share_subject">DIG %1$s</string>
     <string name="dig_history_sheet_title">DIG history</string>
+
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <!-- Wave 4.2 — Ping Screen Redesign                                -->
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <string name="ping_live_progress_caption">Sent %1$d · Loss %2$.1f%%</string>
+    <string name="ping_idle_placeholder_title">Results show up here: loss, latency, resolved IP.</string>
+    <string name="ping_idle_placeholder_tip">Tip: run a host from Tools search, or use next-step chips from DIG / Curl.</string>
+    <string name="ping_verdict_reachable">Reachable</string>
+    <string name="ping_verdict_partial">Partially reachable</string>
+    <string name="ping_verdict_no_reply">No reply</string>
+    <string name="ping_verdict_waiting">Waiting for reply</string>
+    <string name="ping_verdict_live_suffix">%1$s · live</string>
+    <string name="ping_verdict_timed_out">Timed out</string>
+    <string name="ping_verdict_dns_failure">Cannot resolve</string>
+    <string name="ping_verdict_no_aaaa">No AAAA record</string>
+    <string name="ping_verdict_no_a">No A record</string>
+    <string name="ping_verdict_no_ipv6">No IPv6 network</string>
+    <string name="ping_verdict_no_ipv4">No IPv4 network</string>
+    <string name="ping_verdict_invalid_host">Invalid host</string>
+    <string name="ping_metric_sent_received">Sent / Received</string>
+    <string name="ping_metric_loss">Loss</string>
+    <string name="ping_metric_rtt">Min / Avg / Max</string>
+    <string name="ping_metric_resolved_ip">Resolved IP</string>
+    <string name="ping_metric_family">Address family</string>
+    <string name="ping_metric_resolver">Resolver</string>
+    <string name="ping_family_ipv6">IPv6</string>
+    <string name="ping_family_ipv4">IPv4</string>
+    <string name="ping_family_auto">Auto (IPv4)</string>
+    <string name="ping_resolver_custom">%1$s (Custom DNS)</string>
+    <string name="ping_resolver_system">System resolver</string>
+    <string name="ping_fix_check_dig">Check DNS records in DIG</string>
+    <string name="ping_fix_switch_auto_ipv4">Switch to IPv4 / Auto</string>
+    <string name="ping_fix_switch_auto">Switch to Auto</string>
+    <string name="ping_fix_adjust_timeout">Adjust operation timeout</string>
+    <string name="ping_view_summary">Summary</string>
+    <string name="ping_view_raw">Raw ping output</string>
+    <string name="ping_detail_packets_title">Packet breakdown</string>
+    <string name="ping_detail_rtt_title">Latency (RTT)</string>
+    <string name="ping_detail_received">Received: %1$d</string>
+    <string name="ping_raw_copy_btn">Copy</string>
+    <string name="ping_next_traceroute">Traceroute</string>
+    <string name="ping_next_dig">DIG</string>
+    <string name="ping_next_curl">Curl https://%1$s</string>
+    <string name="ping_next_https_cert">HTTPS Cert</string>
+    <string name="ping_share_subject">Ping %1$s</string>
+    <string name="ping_history_sheet_title">Ping history</string>
+    <string name="ping_history_summary_line">%1$s · %2$s</string>
 
 </resources>

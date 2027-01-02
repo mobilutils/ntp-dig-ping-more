@@ -975,6 +975,12 @@ fun AppRoot() {
                                             initialTarget = target,
                                             autoRun = autoRun,
                                             navEntryId = backStackEntry.id,
+                                            onOpenActivity = { onSelectPrimaryNav(AppScreen.Activity) },
+                                            onOpenNetworkSettings = {
+                                                navController.navigate(settingsRoute(SettingsSection.NETWORK)) {
+                                                    launchSingleTop = true
+                                                }
+                                            },
                                         )
                                     }
                                 }
