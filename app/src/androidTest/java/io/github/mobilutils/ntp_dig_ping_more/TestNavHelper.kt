@@ -63,8 +63,7 @@ fun ComposeTestRule.openToolsHome(context: Context) {
 
 fun ComposeTestRule.navigateToTool(context: Context, screen: AppScreen) {
     when (screen) {
-        AppScreen.ToolsHome,
-        AppScreen.MoreTools -> openToolsHome(context)
+        AppScreen.ToolsHome -> openToolsHome(context)
         AppScreen.NtpCheck,
         AppScreen.DigTest,
         AppScreen.Ping,
@@ -121,23 +120,15 @@ fun ComposeTestRule.navigateToManageSection(
 
 fun ComposeTestRule.navigateToPresetsManagement(context: Context) {
     navigateToManageSection(context)
-    val managePresetsBtn = context.getString(R.string.settings_presets_manage_btn)
-    val presetsNavTitle = context.getString(R.string.nav_presets)
-    val scrollContainer = onAllNodes(hasScrollAction()).onFirst()
-    if (onAllNodesWithText(managePresetsBtn).fetchSemanticsNodes().isEmpty()) {
-        val scrolledToLegacy = runCatching {
-            scrollContainer.performScrollToNode(hasText(managePresetsBtn))
-        }.isSuccess
-        if (!scrolledToLegacy) {
-            scrollContainer.performScrollToNode(hasText(presetsNavTitle))
-        }
+    if (onAllNodesWithTag(SettingsTestTags.PRESETS_SUMMARY_ROW).fetchSemanticsNodes().isNotEmpty()) {
+        onNodeWithTag(SettingsTestTags.PRESETS_SUMMARY_ROW).performClick()
         waitForIdle()
+        return
     }
-    if (onAllNodesWithText(managePresetsBtn).fetchSemanticsNodes().isNotEmpty()) {
-        onNodeWithText(managePresetsBtn).performClick()
-    } else {
-        onAllNodes(hasText(presetsNavTitle) and hasClickAction()).onFirst().performClick()
-    }
+    val scrollContainer = onAllNodes(hasScrollAction()).onFirst()
+    scrollContainer.performScrollToNode(hasTestTag(SettingsTestTags.PRESETS_SUMMARY_ROW))
+    waitForIdle()
+    onNodeWithTag(SettingsTestTags.PRESETS_SUMMARY_ROW).performClick()
     waitForIdle()
 }
 
@@ -148,10 +139,10 @@ fun ComposeTestRule.navigateToMdmConfigurations(context: Context) {
         return
     }
     navigateToManageSection(context)
-    val mdmTitle = context.getString(R.string.more_tools_show_mdm_configs)
-    onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(mdmTitle))
+    val mdmBtnLabel = context.getString(R.string.manage_mdm_view_btn)
+    onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(mdmBtnLabel))
     waitForIdle()
-    onNodeWithText(mdmTitle).performClick()
+    onNodeWithText(mdmBtnLabel).performClick()
     waitForIdle()
 }
 

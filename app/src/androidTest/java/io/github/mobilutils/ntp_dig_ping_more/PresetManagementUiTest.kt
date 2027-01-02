@@ -41,7 +41,9 @@ import io.github.mobilutils.ntp_dig_ping_more.presets.PresetStore
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetTestTags
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import io.github.mobilutils.ntp_dig_ping_more.ui.theme.NtpDigPingMoreTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -100,6 +102,7 @@ class PresetManagementUiTest {
         val dir = tempFolder.newFolder("mgmt-import")
         val ds = PreferenceDataStoreFactory.create { dir.resolve("sel.preferences_pb") }
         val repo = PresetRepository(PresetStore(dir.resolve("personal.json")), PresetSelectionStore(ds))
+        repo.awaitLoaded()
         repo.replaceManagedPresets(
             listOf(
                 Preset(
@@ -161,30 +164,34 @@ class PresetManagementUiTest {
     }
 
     @Test
-    fun moreToolsAndSettings_exposePresetManagementNavigationShortcuts() {
+    fun manageSettingsScreen_exposesPresetManagementSummaryAndNavigationShortcut() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val navigated = mutableListOf<String>()
+        val catalog = io.github.mobilutils.ntp_dig_ping_more.presets.PresetCatalog(
+            presets = listOf(
+                Preset("p1", "P1", PresetFeature.PING, PresetSource.LOCAL, PingPresetConfig("1.1.1.1")),
+                Preset("p2", "P2", PresetFeature.PING, PresetSource.LOCAL, PingPresetConfig("1.0.0.1")),
+                Preset("p3", "P3", PresetFeature.PING, PresetSource.LOCAL, PingPresetConfig("8.8.8.8")),
+                Preset("m1", "M1", PresetFeature.PING, PresetSource.MDM, PingPresetConfig("10.0.0.1")),
+                Preset("m2", "M2", PresetFeature.PING, PresetSource.MDM, PingPresetConfig("10.0.0.2")),
+            ),
+        )
 
         composeRule.setContent {
             NtpDigPingMoreTheme {
-                MoreToolsContent(
-                    isMdmConfigured = false,
-                    logEntryCount = 0,
-                    personalPresetCount = 3,
-                    managedPresetCount = 2,
-                    onNavigate = { route -> navigated.add(route) },
+                SettingsScreen(
+                    presetCatalog = catalog,
+                    onNavigateToPresets = { navigated.add(AppScreen.Presets.route) },
                 )
             }
         }
 
-        composeRule.onNode(hasScrollAction())
-            .performScrollToNode(hasText(context.getString(R.string.more_tools_presets_title)))
-        composeRule.onNodeWithText(context.getString(R.string.more_tools_presets_title)).assertIsDisplayed()
+        composeRule.onNodeWithTag(SettingsTestTags.PRESETS_SUMMARY_ROW).assertIsDisplayed()
         composeRule.onNodeWithText(
-            context.getString(R.string.more_tools_presets_subtitle_counts, 3, 2)
+            context.getString(R.string.manage_presets_summary, 3, 2, 0)
         ).assertIsDisplayed()
 
-        composeRule.onNodeWithText(context.getString(R.string.more_tools_presets_title)).performClick()
+        composeRule.onNodeWithTag(SettingsTestTags.PRESETS_SUMMARY_ROW).performClick()
         assertEquals(listOf(AppScreen.Presets.route), navigated)
     }
 
@@ -207,13 +214,15 @@ class PresetManagementUiTest {
         composeRule.setContent {
             NtpDigPingMoreTheme {
                 val catalog by repo.catalog.collectAsState()
-                EnvironmentContextSubBar(
-                    catalog = catalog,
-                    onSelectEnvironment = { ref, forceReapply ->
-                        runBlocking { repo.selectEnvironment(ref, forceReapply) }
-                    },
-                )
-                PresetManagementScreen(viewModel = vm)
+                Column {
+                    EnvironmentContextSubBar(
+                        catalog = catalog,
+                        onSelectEnvironment = { ref, forceReapply ->
+                            runBlocking { repo.selectEnvironment(ref, forceReapply) }
+                        },
+                    )
+                    PresetManagementScreen(viewModel = vm)
+                }
             }
         }
         composeRule.waitForIdle()
@@ -222,20 +231,28 @@ class PresetManagementUiTest {
         composeRule.onNodeWithTag(PresetTestTags.ENVIRONMENT_SUB_BAR).assertDoesNotExist()
 
         // Create an environment in repository & switch to Environments tab
-        val env = repo.createLocalEnvironment(
-            name = "Paris Office",
-            selections = mapOf(PresetFeature.PING to pingPreset.id),
-            selectAfterCreate = false,
-        ).getOrThrow()
+        val env = withContext(Dispatchers.Main) {
+            repo.createLocalEnvironment(
+                name = "Paris Office",
+                selections = mapOf(PresetFeature.PING to pingPreset.id),
+                selectAfterCreate = false,
+            ).getOrThrow()
+        }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag(PresetTestTags.ENVIRONMENT_SUB_BAR).assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.preset_mgmt_tab_environments, 1)).performClick()
+        val envTabLabel = context.getString(R.string.preset_mgmt_tab_environments, 1)
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText(envTabLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(envTabLabel).performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Paris Office").assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.env_action_activate)).performClick()
-        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            repo.catalog.value.activeEnvironment == env.ref
+        }
 
         assertEquals(env.ref, repo.catalog.value.activeEnvironment)
         assertEquals(pingPreset.ref, repo.catalog.value.selectedPreset(PresetFeature.PING)?.ref)
@@ -295,7 +312,7 @@ class PresetManagementUiTest {
                 SettingsScreen(onNavigateToPresets = { settingsNavigated = true })
             }
         }
-        composeRule.onNodeWithText(context.getString(R.string.settings_presets_manage_btn))
+        composeRule.onNodeWithTag(SettingsTestTags.PRESETS_SUMMARY_ROW)
             .performScrollTo()
             .performClick()
         assertTrue(settingsNavigated)
@@ -360,6 +377,7 @@ class PresetManagementUiTest {
             val dir = tempFolder.newFolder("mgmt-export-rename")
             val ds = PreferenceDataStoreFactory.create { dir.resolve("sel.preferences_pb") }
             val repo = PresetRepository(PresetStore(dir.resolve("personal.json")), PresetSelectionStore(ds))
+            repo.awaitLoaded()
 
             val personalCurl = repo.createLocalPreset(
                 name = "My Auth Curl",

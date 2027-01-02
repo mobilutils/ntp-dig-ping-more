@@ -31,6 +31,7 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
@@ -165,14 +166,14 @@ class AccessibleControlsUiTest {
             }
         }
 
-        val checkboxLabels = listOf(
-            R.string.settings_ipv6_dns_resolution_label,
-            R.string.settings_ipv4_dns_resolution_label,
+        // 3-way DNS resolution segmented control exposes single radio buttons for Auto / IPv4 / IPv6
+        val familyTags = listOf(
+            SettingsTestTags.DNS_FAMILY_AUTO,
+            SettingsTestTags.DNS_FAMILY_IPV4,
+            SettingsTestTags.DNS_FAMILY_IPV6,
         )
-        checkboxLabels.forEach { resId ->
-            val label = context.getString(resId)
-            composeRule.onAllNodes(hasText(label) and checkboxRole and isToggleable())
-                .assertCountEquals(1)
+        familyTags.forEach { tag ->
+            composeRule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
         }
 
         val switchLabels = listOf(
@@ -299,10 +300,12 @@ class AccessibleControlsUiTest {
     }
 
     @Test
-    fun moreToolsScreen_hasNoDuplicateNavigateDescription() {
+    fun toolsHomeScreen_hasNoDuplicateNavigateDescription() {
         composeRule.setContent {
             NtpDigPingMoreTheme {
-                MoreToolsScreen(onNavigate = {})
+                io.github.mobilutils.ntp_dig_ping_more.navigation.ToolsHomeScreen(
+                    onOpenTool = { _, _, _ -> },
+                )
             }
         }
 

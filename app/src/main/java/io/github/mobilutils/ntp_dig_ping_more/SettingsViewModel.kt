@@ -18,6 +18,7 @@ import io.github.mobilutils.ntp_dig_ping_more.proxy.QuickJsEngine
 import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage
 import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguageManager
 import io.github.mobilutils.ntp_dig_ping_more.settings.CustomDnsConfig
+import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsKeys
@@ -82,6 +83,59 @@ enum class PacSourceMode {
  * @param logEntryCount Live count of recorded entries in [AppLogger].
  * @param logFileSizeBytes Current on-disk size of `app-logs.log`.
  */
+/**
+ * Per-setting MDM lock flags derived from the 22 existing [ManagedConfig] fields (zero new keys).
+ */
+data class ManageMdmLocks(
+    val dnsFamilyLocked: Boolean = false,
+    val customDnsLocked: Boolean = false,
+    val proxyLocked: Boolean = false,
+    val bulkKeepScreenOnLocked: Boolean = false,
+    val appLoggingLocked: Boolean = false,
+    val verboseLoggingLocked: Boolean = false,
+    val appLanguageLocked: Boolean = false,
+    val activeRestrictionCount: Int = 0,
+) {
+    companion object {
+        fun from(config: ManagedConfig): ManageMdmLocks {
+            val count = listOf(
+                !config.ntpServer.isNullOrBlank(),
+                !config.ntpPort.isNullOrBlank(),
+                !config.digServer.isNullOrBlank(),
+                !config.digFqdn.isNullOrBlank(),
+                !config.pingHost.isNullOrBlank(),
+                !config.portScannerHost.isNullOrBlank(),
+                !config.httpsCertHost.isNullOrBlank(),
+                !config.httpsCertPort.isNullOrBlank(),
+                config.ipv6DnsResolution != null,
+                config.ipv4DnsResolution != null,
+                config.dnsServerEnabled != null,
+                !config.dnsServer.isNullOrBlank(),
+                config.proxyEnabled != null,
+                !config.proxyPacUrl.isNullOrBlank(),
+                config.proxyLoggingEnabled != null,
+                !config.bulkActionsJson.isNullOrBlank(),
+                config.bulkActionsAutoRunSet || config.bulkActionsAutoRun,
+                config.bulkActionsKeepScreenOn != null,
+                config.appLoggingEnabled != null,
+                config.appVerboseLoggingEnabled != null,
+                !config.presetsJson.isNullOrBlank(),
+                !config.appLanguage.isNullOrBlank(),
+            ).count { it }
+            return ManageMdmLocks(
+                dnsFamilyLocked = config.ipv6DnsResolution != null || config.ipv4DnsResolution != null,
+                customDnsLocked = !config.dnsServer.isNullOrBlank() || config.dnsServerEnabled != null,
+                proxyLocked = !config.proxyPacUrl.isNullOrBlank() || config.proxyEnabled != null,
+                bulkKeepScreenOnLocked = config.bulkActionsKeepScreenOn != null,
+                appLoggingLocked = config.appLoggingEnabled != null,
+                verboseLoggingLocked = config.appVerboseLoggingEnabled != null,
+                appLanguageLocked = !config.appLanguage.isNullOrBlank(),
+                activeRestrictionCount = count,
+            )
+        }
+    }
+}
+
 data class SettingsUiState(
     val timeoutInput: String = SettingsKeys.DEFAULT_TIMEOUT_SECONDS.toString(),
     val isError: Boolean = false,
@@ -119,6 +173,10 @@ data class SettingsUiState(
     val appLanguage: AppLanguage = AppLanguage.Default,
     // Bulk Actions fields
     val bulkActionsKeepScreenOn: Boolean = false,
+    // Managed configuration (MDM) state
+    val hasMdmConfig: Boolean = false,
+    val managedConfig: ManagedConfig = ManagedConfig(),
+    val mdmLocks: ManageMdmLocks = ManageMdmLocks(),
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -336,6 +394,32 @@ class SettingsViewModel(
          }
 
         managedConfigRepository?.let { repo ->
+            viewModelScope.launch {
+                repo.configFlow.collect { config ->
+                    val locks = ManageMdmLocks.from(config)
+                    val repoHasMdm = runCatching { repo.hasMdmConfig }.getOrDefault(false)
+                    _uiState.update {
+                        it.copy(
+                            managedConfig = config,
+                            mdmLocks = locks,
+                            hasMdmConfig = config.hasAnyConfig() || repoHasMdm,
+                        )
+                    }
+                }
+            }
+            viewModelScope.launch {
+                try {
+                    repo.isAppManagedFlow.collect { managed ->
+                        _uiState.update { current ->
+                            current.copy(hasMdmConfig = managed || current.managedConfig.hasAnyConfig())
+                        }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // Relaxed MockK stubs in unit tests may leave isAppManagedFlow unstubbed.
+                }
+            }
             repo.collectKey(
                 viewModelScope,
                 { cfg ->
@@ -546,6 +630,33 @@ class SettingsViewModel(
          )
      }
 
+    /**
+     * Selects a validated operation timeout (clamped to `1..60 s`) and persists immediately.
+     */
+    fun onTimeoutSelect(seconds: Int) {
+        val clamped = seconds.coerceIn(
+            SettingsKeys.MIN_TIMEOUT_SECONDS,
+            SettingsKeys.MAX_TIMEOUT_SECONDS,
+        )
+        _uiState.update {
+            it.copy(
+                timeoutInput = clamped.toString(),
+                savedTimeout = clamped,
+                isError = false,
+            )
+        }
+        viewModelScope.launch {
+            settingsRepository.updateTimeout(clamped)
+        }
+    }
+
+    /**
+     * Steps the current operation timeout by [delta] seconds, clamped to `1..60 s`.
+     */
+    fun onTimeoutStep(delta: Int) {
+        onTimeoutSelect(_uiState.value.savedTimeout + delta)
+    }
+
      // ── IPv6 / IPv4 DNS resolution actions ──────────────────────────────────
 
      /**
@@ -699,6 +810,12 @@ class SettingsViewModel(
                 dnsServerError = null,
             )
         }
+    }
+
+    fun onUseDefaultCloudflareDnsAndRetest() {
+        onDnsServerEnabledChange(true)
+        onDnsServerQuickPick("1.1.1.1")
+        onTestDnsServer()
     }
 
     fun onTestDnsServer() {

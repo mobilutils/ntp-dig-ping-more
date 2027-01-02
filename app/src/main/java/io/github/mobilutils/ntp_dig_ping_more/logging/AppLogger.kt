@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicLong
  *  - Never throws into application/network logic.
  *  - Automatically redacts sensitive HTTP credentials (`Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`).
  *  - Mirrors entries to Android `Log` under tag `ntp_dig/<CATEGORY>` so `adb logcat | grep ntp_dig` works.
- *  - Exposes reactive [StateFlow]s for the full `AppLogsScreen`, `MoreToolsScreen`, and `TopAppBar` Quick-Peek sheet.
+ *  - Exposes reactive [StateFlow]s for the full `AppLogsScreen`, `ActivityScreen`, and `TopAppBar` Quick-Peek sheet.
  */
 class AppLogger internal constructor(
     internal val logFile: File,

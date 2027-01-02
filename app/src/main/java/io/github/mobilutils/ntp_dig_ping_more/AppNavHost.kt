@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Http
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Route
@@ -94,12 +93,13 @@ import androidx.navigation.navArgument
 import io.github.mobilutils.ntp_dig_ping_more.deviceinfo.DeviceInfoScreen
 import io.github.mobilutils.ntp_dig_ping_more.di.AppContainer
 import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
-import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogsScreen
 import io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory
 import io.github.mobilutils.ntp_dig_ping_more.logging.LoggingConfig
 import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogPeekMode
 import io.github.mobilutils.ntp_dig_ping_more.logging.QuickLogsBottomSheet
 import io.github.mobilutils.ntp_dig_ping_more.navigation.ActivityScreen
+import io.github.mobilutils.ntp_dig_ping_more.navigation.ActivitySegment
+import io.github.mobilutils.ntp_dig_ping_more.navigation.PendingToolShortcutStore
 import io.github.mobilutils.ntp_dig_ping_more.navigation.ToolsHomeScreen
 import io.github.mobilutils.ntp_dig_ping_more.presets.LocalNavigateToPresets
 import io.github.mobilutils.ntp_dig_ping_more.presets.LocalRunCompiledBulk
@@ -192,7 +192,6 @@ sealed class AppScreen(
     )
     object Presets : AppScreen("presets", R.string.nav_presets, Icons.Filled.Bookmarks)
     object AppLogs : AppScreen("app_logs", R.string.nav_app_logs, Icons.Filled.Description)
-    object MoreTools : AppScreen("more_tools", R.string.nav_more, Icons.Filled.MoreHoriz)
 
     companion object {
         /** Alias for the `Manage` primary tab backed by the preserved `"settings"` route. */
@@ -201,9 +200,14 @@ sealed class AppScreen(
 }
 
 enum class SettingsSection {
+    PRESETS,
     NETWORK,
     CUSTOM_DNS,
     PROXY,
+    BULK_ACTIONS,
+    LOGGING,
+    GENERAL,
+    MDM,
 }
 
 internal val toolAppScreens = listOf(
@@ -247,7 +251,6 @@ internal val allAppScreens = listOf(
     AppScreen.Settings,
     AppScreen.Presets,
     AppScreen.AppLogs,
-    AppScreen.MoreTools,
 )
 
 internal val primaryNavItems = listOf(
@@ -286,8 +289,7 @@ internal fun primaryTabForRoute(route: String?): AppScreen {
         AppScreen.AppLogs -> AppScreen.Activity
         AppScreen.Settings,
         AppScreen.Presets,
-        AppScreen.ShowMdmConfigurations,
-        AppScreen.MoreTools -> AppScreen.Manage
+        AppScreen.ShowMdmConfigurations -> AppScreen.Manage
         else -> AppScreen.ToolsHome
     }
 }
@@ -483,7 +485,17 @@ fun AppRoot() {
     val pendingBulkIntentLaunch by PendingBulkIntentLaunchStore.pendingLaunch.collectAsState()
     val pendingCompiledBulk by PendingBulkLaunchStore.pending.collectAsState()
     val pendingMdmNavId by PendingMdmBulkAutoRunStore.pendingNavigationId.collectAsState()
+    val pendingShortcutRoute by PendingToolShortcutStore.pendingRoute.collectAsState()
     val isNavGraphReady = currentDest != null
+
+    LaunchedEffect(pendingShortcutRoute, pendingBulkNavId, pendingMdmNavId, isNavGraphReady) {
+        if (pendingShortcutRoute == null || !isNavGraphReady) return@LaunchedEffect
+        if (pendingBulkNavId != null || pendingMdmNavId != null) return@LaunchedEffect
+        val route = PendingToolShortcutStore.consume() ?: return@LaunchedEffect
+        navController.navigate(route) {
+            launchSingleTop = true
+        }
+    }
 
     LaunchedEffect(
         appManagedConfig.bulkActionsJson,
@@ -887,8 +899,31 @@ fun AppRoot() {
                                 composable(AppScreen.ToolsHome.route) { backStackEntry ->
                                     CompositionLocalProvider(LocalNavEntryKey provides backStackEntry.id) {
                                         ToolsHomeScreen(
-                                            onOpenTool = { screen ->
-                                                navController.navigate(screen.route) {
+                                            onOpenTool = { screen, target, autoRun ->
+                                                navController.navigate(toolRoute(screen, target, autoRun)) {
+                                                    launchSingleTop = true
+                                                }
+                                            },
+                                            onOpenBulkActions = {
+                                                onSelectPrimaryNav(AppScreen.BulkActions)
+                                            },
+                                            onOpenActivity = { openLogsTab ->
+                                                if (openLogsTab) {
+                                                    navController.navigate(appLogsRoute(null)) {
+                                                        launchSingleTop = true
+                                                    }
+                                                } else {
+                                                    onSelectPrimaryNav(AppScreen.Activity)
+                                                }
+                                            },
+                                            onOpenManageSection = { section ->
+                                                navController.navigate(settingsRoute(section)) {
+                                                    launchSingleTop = true
+                                                }
+                                            },
+                                            onRunQuickHealthCheck = { launch ->
+                                                PendingBulkLaunchStore.post(launch)
+                                                navController.navigate(AppScreen.BulkActions.route) {
                                                     launchSingleTop = true
                                                 }
                                             },
@@ -1046,7 +1081,17 @@ fun AppRoot() {
                                 }
                                 composable(AppScreen.Activity.route) { backStackEntry ->
                                     CompositionLocalProvider(LocalNavEntryKey provides backStackEntry.id) {
-                                        ActivityScreen()
+                                        ActivityScreen(
+                                            initialSegment = ActivitySegment.RUNS,
+                                            onOpenTool = { screen, target, autoRun ->
+                                                navController.navigate(toolRoute(screen, target, autoRun)) {
+                                                    launchSingleTop = true
+                                                }
+                                            },
+                                            onOpenBulkActions = {
+                                                onSelectPrimaryNav(AppScreen.BulkActions)
+                                            },
+                                        )
                                     }
                                 }
                                 composable(
@@ -1076,6 +1121,17 @@ fun AppRoot() {
                                             hasMdmConfig = hasMdmConfig,
                                             onNavigateToMdmConfigs = {
                                                 navController.navigate(AppScreen.ShowMdmConfigurations.route) {
+                                                    launchSingleTop = true
+                                                }
+                                            },
+                                            presetCatalog = presetCatalog,
+                                            onSelectEnvironment = { ref, forceReapply ->
+                                                rootCoroutineScope.launch {
+                                                    presetRepository.selectEnvironment(ref, forceReapply = forceReapply)
+                                                }
+                                            },
+                                            onManageEnvironments = {
+                                                navController.navigate(presetsRoute(PresetMgmtTab.ENVIRONMENTS)) {
                                                     launchSingleTop = true
                                                 }
                                             },
@@ -1112,7 +1168,18 @@ fun AppRoot() {
                                     val catArg = backStackEntry.arguments?.getString("category")
                                     val initialCategory = catArg?.let { LogCategory.fromTag(it) }
                                     CompositionLocalProvider(LocalNavEntryKey provides backStackEntry.id) {
-                                        AppLogsScreen(initialCategory = initialCategory)
+                                        ActivityScreen(
+                                            initialSegment = ActivitySegment.LOGS,
+                                            initialLogsCategory = initialCategory,
+                                            onOpenTool = { screen, target, autoRun ->
+                                                navController.navigate(toolRoute(screen, target, autoRun)) {
+                                                    launchSingleTop = true
+                                                }
+                                            },
+                                            onOpenBulkActions = {
+                                                onSelectPrimaryNav(AppScreen.BulkActions)
+                                            },
+                                        )
                                     }
                                 }
                                 composable(AppScreen.ShowMdmConfigurations.route) { backStackEntry ->

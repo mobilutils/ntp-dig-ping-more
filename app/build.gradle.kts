@@ -60,7 +60,7 @@ android {
         versionCode = 102
         versionName = "4.15"
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "io.github.mobilutils.ntp_dig_ping_more.KeepScreenOnTestRunner"
         val captureScreenshots = project.findProperty("android.testInstrumentationRunnerArguments.captureScreenshots")
             ?.toString()?.equals("true", ignoreCase = true) == true
         if (!captureScreenshots) {

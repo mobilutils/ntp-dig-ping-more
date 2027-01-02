@@ -110,7 +110,7 @@ class PresetManagementViewModel(
     val snackbarEvents: SharedFlow<PresetMgmtSnackbar> = _snackbarEvents.asSharedFlow()
 
     init {
-        val debouncedQuery = searchInput.debounce(150L)
+        val debouncedQuery = searchInput.debounce { if (it.isEmpty()) 0L else 150L }
         val diagFlow = managedPresetProvider?.diagnostics ?: flowOf(MdmPresetDiagnostics())
 
         viewModelScope.launch {

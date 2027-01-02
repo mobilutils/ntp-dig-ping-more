@@ -1,5 +1,6 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import android.os.Bundle
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
@@ -29,12 +31,15 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage
 import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguageManager
+import io.github.mobilutils.ntp_dig_ping_more.settings.ManagedConfigRepository
 import io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
 import io.github.mobilutils.ntp_dig_ping_more.ui.components.ContextStripTestTags
 import io.github.mobilutils.ntp_dig_ping_more.ui.theme.NtpDigPingMoreTheme
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -46,6 +51,7 @@ class DnsFamilyUiTest {
 
     @Before
     fun setUp() {
+        ManagedConfigRepository.restrictionsBundleOverride = null
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val settingsRepo = SettingsRepository(context)
         AppLanguageManager.applyLanguage(context, AppLanguage.SYSTEM)
@@ -57,6 +63,11 @@ class DnsFamilyUiTest {
             settingsRepo.updateDnsServer("")
             settingsRepo.saveProxyConfig(ProxyConfig(enabled = false, pacUrl = ""))
         }
+    }
+
+    @After
+    fun tearDown() {
+        ManagedConfigRepository.restrictionsBundleOverride = null
     }
 
     @Test
@@ -445,39 +456,116 @@ class DnsFamilyUiTest {
     }
 
     @Test
-    fun settingsScreen_ipv4AndIpv6CheckboxesAreMutuallyExclusive() {
+    fun settingsScreen_threeWayDnsFamilyControl_switchesCleanlyAndHandlesMdmAndTimeout() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         composeRule.setContent {
             NtpDigPingMoreTheme {
-                SettingsScreen()
+                SettingsScreen(hasMdmConfig = false)
             }
         }
 
-        val v6Label = context.getString(R.string.settings_ipv6_dns_resolution_label)
-        val v4Label = context.getString(R.string.settings_ipv4_dns_resolution_label)
-
-        composeRule.onNodeWithText(v6Label).assertIsDisplayed()
-        composeRule.onNodeWithText(v4Label).assertIsDisplayed()
-
-        // Match IPv6/IPv4 checkboxes by label + toggleable semantics (robust to row reordering)
-        val v6Row = composeRule.onNode(hasText(v6Label) and isToggleable())
-        val v4Row = composeRule.onNode(hasText(v4Label) and isToggleable())
-        v4Row.performClick()
+        // 3-way DNS resolution segmented control: Auto -> IPv4 -> IPv6 -> Auto
+        composeRule.onNodeWithTag(SettingsTestTags.DNS_FAMILY_AUTO).performScrollTo().assertIsSelected()
+        composeRule.onNodeWithTag(SettingsTestTags.DNS_FAMILY_IPV4).performScrollTo().performClick()
         composeRule.waitForIdle()
-        v6Row.assertIsOff()
-        v4Row.assertIsOn()
+        composeRule.onNodeWithTag(SettingsTestTags.DNS_FAMILY_IPV4).assertIsSelected()
+        composeRule.onNodeWithTag(SettingsTestTags.DNS_FAMILY_AUTO).assertIsDisplayed()
 
-        // Enabling IPv6 automatically unchecks IPv4
-        v6Row.performClick()
+        composeRule.onNodeWithTag(SettingsTestTags.DNS_FAMILY_IPV6).performScrollTo().performClick()
         composeRule.waitForIdle()
-        v6Row.assertIsOn()
-        v4Row.assertIsOff()
+        composeRule.onNodeWithTag(SettingsTestTags.DNS_FAMILY_IPV6).assertIsSelected()
 
-        // Unchecking IPv6 leaves both unchecked (System DNS)
-        v6Row.performClick()
+        composeRule.onNodeWithTag(SettingsTestTags.DNS_FAMILY_AUTO).performScrollTo().performClick()
         composeRule.waitForIdle()
-        v6Row.assertIsOff()
-        v4Row.assertIsOff()
+        composeRule.onNodeWithTag(SettingsTestTags.DNS_FAMILY_AUTO).assertIsSelected()
+
+        // Timeout quick-pick chip & +/- stepper
+        composeRule.onNodeWithTag(SettingsTestTags.timeoutChipTag(10)).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(SettingsTestTags.TIMEOUT_VALUE)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals(context.getString(R.string.manage_timeout_value_sec, 10))
+        composeRule.onNodeWithTag(SettingsTestTags.TIMEOUT_INCREMENT).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(SettingsTestTags.TIMEOUT_VALUE)
+            .assertTextEquals(context.getString(R.string.manage_timeout_value_sec, 11))
+
+        // Managed by IT section hidden when hasMdmConfig == false
+        composeRule.onNodeWithTag(SettingsTestTags.MDM_SECTION).assertDoesNotExist()
+    }
+
+    @Test
+    fun settingsScreen_managedByItSectionVisibleOnlyWhenMdmActive() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        composeRule.setContent {
+            NtpDigPingMoreTheme {
+                SettingsScreen(
+                    hasMdmConfig = true,
+                    onNavigateToMdmConfigs = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag(SettingsTestTags.MDM_SECTION)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.manage_mdm_view_btn))
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsScreen_mdmLockedRows_showLockCaptionDisableControlsAndExposeMdmSection() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        ManagedConfigRepository.restrictionsBundleOverride = {
+            Bundle().apply {
+                putBoolean("ipv6_dns_resolution", true)
+                putBoolean("dns_server_enabled", true)
+                putString("dns_server", "10.0.0.53")
+                putBoolean("proxy_enabled", true)
+                putString("proxy_pac_url", "http://pac.corp/proxy.pac")
+            }
+        }
+
+        composeRule.setContent {
+            NtpDigPingMoreTheme {
+                SettingsScreen(onNavigateToMdmConfigs = {})
+            }
+        }
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag(SettingsTestTags.MDM_SECTION)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag(SettingsTestTags.DNS_FAMILY_AUTO)
+            .performScrollTo()
+            .assertIsNotEnabled()
+        composeRule.onNodeWithTag(SettingsTestTags.DNS_FAMILY_IPV4)
+            .performScrollTo()
+            .assertIsNotEnabled()
+        composeRule.onNodeWithTag(SettingsTestTags.DNS_FAMILY_IPV6)
+            .performScrollTo()
+            .assertIsNotEnabled()
+
+        composeRule.onNode(hasText(context.getString(R.string.settings_dns_enable_label)) and isToggleable())
+            .performScrollTo()
+            .assertIsNotEnabled()
+
+        composeRule.onNode(hasText(context.getString(R.string.settings_proxy_enable_label)) and isToggleable())
+            .performScrollTo()
+            .assertIsNotEnabled()
+
+        val lockedCaption = context.getString(R.string.ctx_sheet_mdm_locked_caption)
+        assertTrue(
+            "Expected MDM locked caption '$lockedCaption' to be rendered",
+            composeRule.onAllNodes(hasText(lockedCaption)).fetchSemanticsNodes().isNotEmpty(),
+        )
+
+        composeRule.onNodeWithTag(SettingsTestTags.MDM_SECTION)
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 
     @Test
@@ -492,7 +580,9 @@ class DnsFamilyUiTest {
         composeRule.onNodeWithText(context.getString(R.string.settings_section_general))
             .performScrollTo()
             .assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.settings_language_system))
+        composeRule.onNode(
+            hasText(context.getString(R.string.settings_language_system)) and hasClickAction()
+        )
             .performScrollTo()
             .assertIsDisplayed()
             .assertIsSelected()
