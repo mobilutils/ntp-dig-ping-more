@@ -655,4 +655,228 @@ class NtpViewModelTest {
         assertEquals(25_000L, capturedTimeout.captured)
         coVerify(exactly = 1) { repository.query("pool.ntp.org", 123, DnsAddressFamily.SYSTEM, 25_000L) }
     }
+
+    @Test
+    fun `onServerAddressChange splits pasted ntp uri, host port, and bracketed IPv6`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val vm = createViewModel()
+
+        vm.onServerAddressChange("ntp://time.google.com:1230")
+        assertEquals("time.google.com", vm.uiState.value.serverAddress)
+        assertEquals("1230", vm.uiState.value.port)
+
+        vm.onServerAddressChange("[2001:4860:4860::8888]:123")
+        assertEquals("2001:4860:4860::8888", vm.uiState.value.serverAddress)
+        assertEquals("123", vm.uiState.value.port)
+
+        vm.onServerAddressChange("fr.pool.ntp.org:1123")
+        assertEquals("fr.pool.ntp.org", vm.uiState.value.serverAddress)
+        assertEquals("1123", vm.uiState.value.port)
+
+        // Bare IPv6 literal must not split port
+        vm.onServerAddressChange("2001:4860:4860::8888")
+        assertEquals("2001:4860:4860::8888", vm.uiState.value.serverAddress)
+        assertEquals("1123", vm.uiState.value.port)
+    }
+
+    @Test
+    fun `offset direction and drift tier classification match RFC 5905 and Kerberos rules`() {
+        // Negative offset = device ahead of server (matches GoogleTimeSync)
+        assertEquals(NtpOffsetDirection.AHEAD, classifyNtpOffsetDirection(-106L))
+        // Positive offset = device behind server
+        assertEquals(NtpOffsetDirection.BEHIND, classifyNtpOffsetDirection(106L))
+        assertEquals(NtpOffsetDirection.SYNCED, classifyNtpOffsetDirection(0L))
+
+        assertEquals(NtpDriftTier.IN_SYNC, classifyNtpDriftTier(0L))
+        assertEquals(NtpDriftTier.IN_SYNC, classifyNtpDriftTier(-50L))
+        assertEquals(NtpDriftTier.IN_SYNC, classifyNtpDriftTier(50L))
+        assertEquals(NtpDriftTier.MINOR_DRIFT, classifyNtpDriftTier(-51L))
+        assertEquals(NtpDriftTier.MINOR_DRIFT, classifyNtpDriftTier(500L))
+        assertEquals(NtpDriftTier.DRIFT, classifyNtpDriftTier(-501L))
+        assertEquals(NtpDriftTier.DRIFT, classifyNtpDriftTier(299_999L))
+        assertEquals(NtpDriftTier.KERBEROS_ALERT, classifyNtpDriftTier(-300_000L))
+        assertEquals(NtpDriftTier.KERBEROS_ALERT, classifyNtpDriftTier(312_000L))
+        assertEquals(NtpDriftTier.KERBEROS_ALERT, classifyNtpDriftTier(Long.MIN_VALUE))
+
+        val normal = classifyNtpSuccess(
+            NtpResult.Success("t", offsetMs = -106L, delayMs = 24L),
+        )
+        assertEquals(io.github.mobilutils.ntp_dig_ping_more.ui.components.VerdictTone.SUCCESS, normal.cardTone)
+
+        val kerberos = classifyNtpSuccess(
+            NtpResult.Success("t", offsetMs = 312_000L, delayMs = 24L),
+        )
+        assertEquals(io.github.mobilutils.ntp_dig_ping_more.ui.components.VerdictTone.ERROR, kerberos.cardTone)
+
+        val unsync = classifyNtpSuccess(
+            NtpResult.Success(
+                serverTime = "t",
+                offsetMs = 10L,
+                delayMs = 20L,
+                packetDetails = NtpPacketDetails(
+                    stratum = 16,
+                    referenceIdString = "INIT",
+                    leapIndicator = 3,
+                    version = 4,
+                    modeName = "Server (4)",
+                    pollIntervalSec = 64,
+                    precisionExp = -20,
+                    rootDelayMs = 0.0,
+                    rootDispersionMs = 0.0,
+                    originateTimeMs = 1000L,
+                    receiveTimeMs = 1010L,
+                    transmitTimeMs = 1010L,
+                    destinationTimeMs = 1020L,
+                ),
+            ),
+        )
+        assertTrue(unsync.isUnsynchronized)
+        assertTrue(unsync.hasLeapAlarm)
+        assertEquals(io.github.mobilutils.ntp_dig_ping_more.ui.components.VerdictTone.WARNING, unsync.cardTone)
+
+        val kod = classifyNtpSuccess(
+            NtpResult.Success(
+                serverTime = "t",
+                offsetMs = 0L,
+                delayMs = 10L,
+                packetDetails = NtpPacketDetails(
+                    stratum = 0,
+                    referenceIdString = "RATE",
+                    leapIndicator = 0,
+                    version = 4,
+                    modeName = "Server (4)",
+                    pollIntervalSec = 64,
+                    precisionExp = -20,
+                    rootDelayMs = 0.0,
+                    rootDispersionMs = 0.0,
+                    originateTimeMs = 1000L,
+                    receiveTimeMs = 1005L,
+                    transmitTimeMs = 1005L,
+                    destinationTimeMs = 1010L,
+                ),
+            ),
+        )
+        assertTrue(kod.isKissOfDeath)
+        assertEquals(io.github.mobilutils.ntp_dig_ping_more.ui.components.VerdictTone.WARNING, kod.cardTone)
+    }
+
+    @Test
+    fun `pseudoCommand reflects port, timeout, custom DNS, and address family`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true).also {
+            coEvery { it.timeoutSecondsFlow } returns flowOf(15)
+            coEvery { it.effectiveDnsServerFlow } returns flowOf("1.1.1.1")
+            coEvery { it.ipv6DnsResolutionFlow } returns flowOf(true)
+            coEvery { it.ipv4DnsResolutionFlow } returns flowOf(false)
+        }
+        val historyStore = mockk<NtpHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val vm = SimpleNtpViewModel(mockk(relaxed = true), historyStore, settingsRepo)
+        advanceUntilIdle()
+
+        vm.onServerAddressChange("time.google.com")
+        vm.onPortChange("1230")
+        assertEquals(
+            "ntp --ipv6 -p 1230 -t 15 --dns-server 1.1.1.1 time.google.com",
+            vm.uiState.value.pseudoCommand,
+        )
+    }
+
+    @Test
+    fun `applyNavigationTarget splits target and autoRuns`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = mockk<NtpRepository>(relaxed = true)
+        coEvery { repository.query("time.google.com", 1230, DnsAddressFamily.SYSTEM, 5_000L) } returns
+            NtpResult.Success("2026-12-30 12:00:00 UTC", -12L, 8L, resolvedIp = "216.239.35.0")
+        val historyStore = mockk<NtpHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val vm = SimpleNtpViewModel(repository, historyStore, fakeSettingsRepository())
+
+        vm.applyNavigationTarget("ntp://time.google.com:1230", autoRun = true)
+        advanceUntilIdle()
+
+        assertEquals("time.google.com", vm.uiState.value.serverAddress)
+        assertEquals("1230", vm.uiState.value.port)
+        assertTrue(vm.uiState.value.result is NtpResult.Success)
+        assertEquals(1, vm.uiState.value.lastRunId)
+        coVerify(exactly = 1) { repository.query("time.google.com", 1230, DnsAddressFamily.SYSTEM, 5_000L) }
+    }
+
+    @Test
+    fun `resetPortToDefaultAndRetry sets port 123 and queries again`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = mockk<NtpRepository>(relaxed = true)
+        coEvery { repository.query("pool.ntp.org", 123, DnsAddressFamily.SYSTEM, 5_000L) } returns
+            NtpResult.Success("2026-12-30 12:00:00 UTC", 5L, 12L)
+        val historyStore = mockk<NtpHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val vm = SimpleNtpViewModel(repository, historyStore, fakeSettingsRepository())
+        vm.onPortChange("1230")
+
+        vm.resetPortToDefaultAndRetry()
+        advanceUntilIdle()
+
+        assertEquals("123", vm.uiState.value.port)
+        assertTrue(vm.uiState.value.result is NtpResult.Success)
+        coVerify(exactly = 1) { repository.query("pool.ntp.org", 123, DnsAddressFamily.SYSTEM, 5_000L) }
+    }
+
+    @Test
+    fun `switchDnsFamilyAndRetry updates settings and retries unless MDM locked`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = mockk<NtpRepository>(relaxed = true)
+        coEvery { repository.query(any(), any(), any<DnsAddressFamily>(), any()) } returns
+            NtpResult.Success("2026-12-30 12:00:00 UTC", 5L, 12L)
+        val settingsRepo = fakeSettingsRepository()
+        val historyStore = mockk<NtpHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val vm = SimpleNtpViewModel(repository, historyStore, settingsRepo)
+
+        vm.switchDnsFamilyAndRetry(DnsAddressFamily.IPV4_ONLY)
+        advanceUntilIdle()
+
+        coVerify { settingsRepo.updateIpv4DnsResolution(true) }
+        coVerify { settingsRepo.updateIpv6DnsResolution(false) }
+        assertEquals(DnsAddressFamily.IPV4_ONLY, vm.uiState.value.configuredAddressFamily)
+    }
+
+    @Test
+    fun `buildNtpRawOutput includes Bulk-compatible diagnostic fields`() {
+        val raw = buildNtpRawOutput(
+            command = "ntp -t 5 pool.ntp.org",
+            host = "pool.ntp.org",
+            port = 123,
+            timeoutSec = 5,
+            dnsLabel = "System DNS",
+            result = NtpResult.Success(
+                serverTime = "2026-12-30 06:40:12 CET",
+                offsetMs = -106L,
+                delayMs = 25L,
+                resolvedIp = "185.19.184.35",
+                packetDetails = NtpPacketDetails(
+                    stratum = 2,
+                    referenceIdString = "193.52.184.106",
+                    leapIndicator = 0,
+                    version = 4,
+                    modeName = "Server (4)",
+                    pollIntervalSec = 64,
+                    precisionExp = -24,
+                    rootDelayMs = 12.4,
+                    rootDispersionMs = 8.7,
+                    originateTimeMs = 1000L,
+                    receiveTimeMs = 1010L,
+                    transmitTimeMs = 1010L,
+                    destinationTimeMs = 1025L,
+                ),
+            ),
+        )
+        assertTrue(raw.contains("$ ntp -t 5 pool.ntp.org"))
+        assertTrue(raw.contains("offset=-106ms delay=25ms"))
+        assertTrue(raw.contains("stratum:          2"))
+        assertTrue(raw.contains("ref_id:           193.52.184.106"))
+    }
 }

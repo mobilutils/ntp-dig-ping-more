@@ -1,5 +1,20 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -20,6 +35,9 @@ import io.github.mobilutils.ntp_dig_ping_more.presets.PresetStore
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetTestTags
 import io.github.mobilutils.ntp_dig_ping_more.presets.TraceroutePresetConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.LocalNavEntryKey
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.LocalTopBarActionsRegistry
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.rememberTopBarActionsRegistry
 import io.github.mobilutils.ntp_dig_ping_more.ui.theme.NtpDigPingMoreTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -48,6 +66,43 @@ class PresetSelectorUiTest {
         override fun hasDeviceIpv6Address(): Boolean = false
     }
 
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun WithTestTopBar(content: @Composable () -> Unit) {
+        val registry = rememberTopBarActionsRegistry()
+        val entryKey = "preset_selector_test_entry"
+        val actions = registry[entryKey]
+        CompositionLocalProvider(
+            LocalTopBarActionsRegistry provides registry,
+            LocalNavEntryKey provides entryKey,
+        ) {
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        title = { Text("NTP Check") },
+                        actions = {
+                            actions?.onSavePresetClick?.let { onStar ->
+                                IconButton(
+                                    onClick = onStar,
+                                    modifier = Modifier.testTag(PresetTestTags.STAR_BUTTON),
+                                ) {
+                                    Icon(
+                                        imageVector = if (actions.isSavedAsPreset) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                        contentDescription = "Save preset",
+                                    )
+                                }
+                            }
+                        },
+                    )
+                },
+            ) { innerPadding ->
+                Box(modifier = Modifier.padding(innerPadding)) {
+                    content()
+                }
+            }
+        }
+    }
+
     @Test
     fun zero_presets_renders_nothing_above_fields() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -65,7 +120,9 @@ class PresetSelectorUiTest {
 
         composeRule.setContent {
             NtpDigPingMoreTheme {
-                NtpCheckScreen(viewModel = vm)
+                WithTestTopBar {
+                    NtpCheckScreen(viewModel = vm)
+                }
             }
         }
 
@@ -99,7 +156,9 @@ class PresetSelectorUiTest {
 
         composeRule.setContent {
             NtpDigPingMoreTheme {
-                NtpCheckScreen(viewModel = vm)
+                WithTestTopBar {
+                    NtpCheckScreen(viewModel = vm)
+                }
             }
         }
 
