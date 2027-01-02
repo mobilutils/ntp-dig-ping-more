@@ -12,6 +12,7 @@ import io.github.mobilutils.ntp_dig_ping_more.NtpHistoryStore
 import io.github.mobilutils.ntp_dig_ping_more.PingHistoryStore
 import io.github.mobilutils.ntp_dig_ping_more.PortScannerHistoryStore
 import io.github.mobilutils.ntp_dig_ping_more.TracerouteHistoryStore
+import io.github.mobilutils.ntp_dig_ping_more.history.ActivityRepository
 import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
 import io.github.mobilutils.ntp_dig_ping_more.presets.ManagedPresetProvider
 import io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository
@@ -77,6 +78,7 @@ class AppContainer private constructor(context: Context) {
         )
     }
     val historyStores: ToolHistoryStores by lazy { ToolHistoryStores(appContext) }
+    val activityRepository: ActivityRepository by lazy { ActivityRepository(historyStores) }
 
     // Dynamic getters delegate to existing singletons so their *.resetInstance() test hooks stay authoritative.
     val appLogger: AppLogger

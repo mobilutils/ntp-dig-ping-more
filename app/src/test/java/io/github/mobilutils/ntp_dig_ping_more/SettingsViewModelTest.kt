@@ -1076,4 +1076,126 @@ class SettingsViewModelTest {
         }
         verify { appLogger.w(io.github.mobilutils.ntp_dig_ping_more.logging.LogCategory.MDM, match { it.contains("dns_server") }) }
     }
+
+    @Test
+    fun `onTimeoutSelect and onTimeoutStep clamp bounds and persist immediately`() = runTest {
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.onTimeoutSelect(0)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, viewModel.uiState.value.savedTimeout)
+        assertEquals("1", viewModel.uiState.value.timeoutInput)
+        assertFalse(viewModel.uiState.value.isError)
+        coVerify { settingsRepository.updateTimeout(1) }
+
+        viewModel.onTimeoutStep(-1) // stays clamped at 1
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, viewModel.uiState.value.savedTimeout)
+
+        viewModel.onTimeoutSelect(99)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(60, viewModel.uiState.value.savedTimeout)
+        assertEquals("60", viewModel.uiState.value.timeoutInput)
+        coVerify { settingsRepository.updateTimeout(60) }
+
+        viewModel.onTimeoutStep(1) // stays clamped at 60
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(60, viewModel.uiState.value.savedTimeout)
+
+        listOf(5, 10, 15, 30, 60).forEach { seconds ->
+            viewModel.onTimeoutSelect(seconds)
+            testDispatcher.scheduler.advanceUntilIdle()
+            assertEquals(seconds, viewModel.uiState.value.savedTimeout)
+            coVerify { settingsRepository.updateTimeout(seconds) }
+        }
+    }
+
+    @Test
+    fun `onDnsAddressFamilyChange maps 3-way selector to existing booleans`() = runTest {
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.onDnsAddressFamilyChange(DnsAddressFamily.IPV4_ONLY)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.ipv4DnsResolution)
+        assertFalse(viewModel.uiState.value.ipv6DnsResolution)
+        coVerify { settingsRepository.updateIpv4DnsResolution(true) }
+
+        viewModel.onDnsAddressFamilyChange(DnsAddressFamily.IPV6_ONLY)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.ipv6DnsResolution)
+        assertFalse(viewModel.uiState.value.ipv4DnsResolution)
+        coVerify { settingsRepository.updateIpv6DnsResolution(true) }
+
+        viewModel.onDnsAddressFamilyChange(DnsAddressFamily.SYSTEM)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.ipv6DnsResolution)
+        assertFalse(viewModel.uiState.value.ipv4DnsResolution)
+        coVerify { settingsRepository.updateIpv6DnsResolution(false) }
+        coVerify { settingsRepository.updateIpv4DnsResolution(false) }
+    }
+
+    @Test
+    fun `mdmLocks and hasMdmConfig react live to ManagedConfigRepository`() = runTest {
+        val mdmFlow = MutableStateFlow(ManagedConfig())
+        val isManagedFlow = MutableStateFlow(false)
+        val mdmRepo = mockk<ManagedConfigRepository>(relaxed = true) {
+            every { configFlow } returns mdmFlow
+            every { isAppManagedFlow } returns isManagedFlow
+            every { hasMdmConfig } returns false
+        }
+        val vm = SettingsViewModel(
+            settingsRepository = settingsRepository,
+            proxyResolver = proxyResolver,
+            proxyPacLogger = proxyPacLogger,
+            appContext = null,
+            managedConfigRepository = mdmRepo,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.hasMdmConfig)
+        assertEquals(0, vm.uiState.value.mdmLocks.activeRestrictionCount)
+
+        mdmFlow.value = ManagedConfig(
+            dnsServer = "10.0.0.53",
+            proxyPacUrl = "http://pac.corp/proxy.pac",
+            bulkActionsKeepScreenOn = true,
+            appLanguage = "fr",
+        )
+        isManagedFlow.value = true
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.hasMdmConfig)
+        assertTrue(vm.uiState.value.mdmLocks.customDnsLocked)
+        assertTrue(vm.uiState.value.mdmLocks.proxyLocked)
+        assertTrue(vm.uiState.value.mdmLocks.bulkKeepScreenOnLocked)
+        assertTrue(vm.uiState.value.mdmLocks.appLanguageLocked)
+        assertFalse(vm.uiState.value.mdmLocks.dnsFamilyLocked)
+        assertEquals(4, vm.uiState.value.mdmLocks.activeRestrictionCount)
+    }
+
+    @Test
+    fun `onUseDefaultCloudflareDnsAndRetest enables 1_1_1_1 and runs DNS test`() = runTest {
+        val tester = mockk<suspend (DnsServerSpec) -> DnsServerTestResult>()
+        coEvery { tester.invoke(any()) } returns DnsServerTestResult(
+            success = true,
+            latencyMs = 19L,
+            rcode = "NOERROR",
+        )
+        val vm = SettingsViewModel(
+            settingsRepository = settingsRepository,
+            proxyResolver = proxyResolver,
+            proxyPacLogger = proxyPacLogger,
+            appContext = null,
+            dnsServerTester = tester,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.onUseDefaultCloudflareDnsAndRetest()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.dnsServerEnabled)
+        assertEquals("1.1.1.1", vm.uiState.value.dnsServerInput)
+        assertEquals("1.1.1.1", vm.uiState.value.savedDnsServer)
+        assertEquals(true, vm.uiState.value.dnsTestResult?.success)
+        coVerify { tester.invoke(match { it.displayString == "1.1.1.1" }) }
+    }
 }

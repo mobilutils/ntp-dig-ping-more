@@ -1181,4 +1181,64 @@
     <string name="tools_cat_time">Time</string>
     <string name="tools_cat_local_device">Local network &amp; device</string>
 
+    <!-- UX #243 Wave 3B: Tools Home, Activity Timeline & Manage Redesign -->
+    <string name="tools_home_search_placeholder">Search tools, settings or a host</string>
+    <string name="tools_home_search_cd_clear">Clear search</string>
+    <string name="tools_home_section_pinned">Pinned</string>
+    <string name="tools_home_btn_edit">Edit</string>
+    <string name="tools_home_btn_done">Done</string>
+    <string name="tools_home_pin_edit_hint">Tap tools below to pin or unpin (up to 4). Pinned tools also appear as launcher shortcuts.</string>
+    <string name="tools_home_pin_add">Add</string>
+    <string name="tools_home_pin_limit_msg">Up to 4 pinned tools: unpin one first</string>
+    <string name="tools_home_cd_pinned">Pinned</string>
+    <string name="tools_home_cd_unpinned">Not pinned</string>
+    <string name="tools_home_section_recent">Recent runs</string>
+    <string name="tools_home_btn_see_all">See all</string>
+    <string name="tools_home_run_on_host_title">Run on %1$s</string>
+    <string name="tools_home_run_on_host_subtitle">Tap a tool to open it with this target and run immediately.</string>
+    <string name="tools_home_quick_health_check">Quick health check (4 tools)</string>
+    <string name="tools_home_search_section_tools">Tools</string>
+    <string name="tools_home_search_section_settings">Settings &amp; more</string>
+    <string name="tools_home_search_empty">No matches for \"%1$s\". Try dns, ssl, time, proxy, or a hostname.</string>
+    <string name="time_ago_just_now">now</string>
+    <string name="time_ago_minutes">%1$d min</string>
+    <string name="time_ago_hours">%1$d h</string>
+    <string name="time_ago_yesterday">yesterday</string>
+
+    <string name="activity_tab_runs">Runs</string>
+    <string name="activity_tab_logs">App logs</string>
+    <string name="activity_filter_all">All</string>
+    <string name="activity_filter_failures">Failures</string>
+    <string name="activity_group_today">Today</string>
+    <string name="activity_group_yesterday">Yesterday</string>
+    <string name="activity_group_earlier">Earlier</string>
+    <string name="activity_empty_title">No diagnostic runs yet</string>
+    <string name="activity_empty_subtitle">Runs from all tools and Bulk Actions appear here in chronological order.</string>
+    <string name="activity_empty_filtered">No runs match the current filter.</string>
+    <string name="activity_btn_clear_all">Clear all history</string>
+    <string name="activity_cd_outcome_success">Success</string>
+    <string name="activity_cd_outcome_warning">Warning</string>
+    <string name="activity_cd_outcome_failure">Failure</string>
+
+    <string name="manage_section_presets_envs">Presets &amp; environments</string>
+    <string name="manage_presets_summary">%1$d personal · %2$d managed · %3$d workflows</string>
+    <string name="manage_active_env_label">Active environment</string>
+    <string name="manage_active_env_action">Switch</string>
+    <string name="manage_timeout_label">Operation timeout</string>
+    <string name="manage_timeout_desc">Applies globally to all tools (1–60 s)</string>
+    <string name="manage_timeout_value_sec">%1$d s</string>
+    <string name="manage_timeout_cd_decrease">Decrease timeout</string>
+    <string name="manage_timeout_cd_increase">Increase timeout</string>
+    <string name="manage_dns_family_label">DNS resolution</string>
+    <string name="manage_dns_strict_note">Strict mode: if this server is unreachable, queries fail without falling back to system DNS.</string>
+    <string name="manage_dns_fix_use_cloudflare">Use 1.1.1.1 &amp; retest</string>
+    <string name="manage_proxy_affected_tools">Applies to Curl, HTTPS Cert, and Google Time Sync.</string>
+    <string name="manage_status_on">On</string>
+    <string name="manage_status_off">Off</string>
+    <string name="manage_open_app_logs_arrow">Open App logs →</string>
+    <string name="manage_section_general_about">General &amp; About</string>
+    <string name="manage_about_version_label">App version</string>
+    <string name="manage_mdm_summary">%1$d active managed restriction(s)</string>
+    <string name="manage_mdm_view_btn">View MDM configuration</string>
+
 </resources>

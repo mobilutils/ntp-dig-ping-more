@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import io.github.mobilutils.ntp_dig_ping_more.di.AppContainer
 import io.github.mobilutils.ntp_dig_ping_more.logging.AppLogger
+import io.github.mobilutils.ntp_dig_ping_more.navigation.PendingToolShortcutStore
 import io.github.mobilutils.ntp_dig_ping_more.presets.ManagedPresetProvider
 import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguageManager
 import io.github.mobilutils.ntp_dig_ping_more.ui.theme.NtpDigPingMoreTheme
@@ -106,6 +107,8 @@ class MainActivity : ComponentActivity() {
         val launch = PendingBulkIntentLaunchStore.postFromIntent(intent, sanitizeData = sanitizeData)
         if (launch != null) {
             setIntent(intent)
+        } else {
+            PendingToolShortcutStore.postFromIntent(intent)
         }
     }
 }

@@ -523,9 +523,11 @@ class ScreenshotCaptureAndroidTest {
             }
         }
 
-        // 20. App Logs (Full Viewer via Activity tab)
+        // 20. App Logs (Full Viewer via Activity tab -> App logs segment)
         if (shouldCapture("14_screencap_applogs")) {
             composeRule.navigateToActivity(localizedContext)
+            waitForTag(io.github.mobilutils.ntp_dig_ping_more.navigation.ActivityTestTags.SEGMENT_LOGS, timeoutMs = 5_000L)
+            composeRule.onNodeWithTag(io.github.mobilutils.ntp_dig_ping_more.navigation.ActivityTestTags.SEGMENT_LOGS).performClick()
             waitForText(str(R.string.logs_btn_share), timeoutMs = 5_000L)
             capture("14_screencap_applogs")
         }

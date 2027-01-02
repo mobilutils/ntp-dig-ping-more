@@ -1176,4 +1176,64 @@
     <string name="tools_cat_time">Temps &amp; horloge</string>
     <string name="tools_cat_local_device">Réseau local &amp; appareil</string>
 
+    <!-- UX #243 Wave 3B: Tools Home, Activity Timeline & Manage Redesign -->
+    <string name="tools_home_search_placeholder">Rechercher un outil, un réglage ou un hôte</string>
+    <string name="tools_home_search_cd_clear">Effacer la recherche</string>
+    <string name="tools_home_section_pinned">Épinglés</string>
+    <string name="tools_home_btn_edit">Modifier</string>
+    <string name="tools_home_btn_done">Terminé</string>
+    <string name="tools_home_pin_edit_hint">Touchez les outils ci-dessous pour épingler ou désépingler (4 max). Les outils épinglés apparaissent aussi en raccourcis d\'icône.</string>
+    <string name="tools_home_pin_add">Ajouter</string>
+    <string name="tools_home_pin_limit_msg">4 outils épinglés maximum : désépinglez-en un d\'abord</string>
+    <string name="tools_home_cd_pinned">Épinglé</string>
+    <string name="tools_home_cd_unpinned">Non épinglé</string>
+    <string name="tools_home_section_recent">Exécutions récentes</string>
+    <string name="tools_home_btn_see_all">Tout voir</string>
+    <string name="tools_home_run_on_host_title">Exécuter sur %1$s</string>
+    <string name="tools_home_run_on_host_subtitle">Touchez un outil pour l\'ouvrir avec cette cible et l\'exécuter.</string>
+    <string name="tools_home_quick_health_check">Bilan rapide (4 outils)</string>
+    <string name="tools_home_search_section_tools">Outils</string>
+    <string name="tools_home_search_section_settings">Paramètres et plus</string>
+    <string name="tools_home_search_empty">Aucun résultat pour « %1$s ». Essayez dns, ssl, heure, proxy ou un nom d\'hôte.</string>
+    <string name="time_ago_just_now">à l\'instant</string>
+    <string name="time_ago_minutes">%1$d min</string>
+    <string name="time_ago_hours">%1$d h</string>
+    <string name="time_ago_yesterday">hier</string>
+
+    <string name="activity_tab_runs">Exécutions</string>
+    <string name="activity_tab_logs">Journaux</string>
+    <string name="activity_filter_all">Tout</string>
+    <string name="activity_filter_failures">Échecs</string>
+    <string name="activity_group_today">Aujourd\'hui</string>
+    <string name="activity_group_yesterday">Hier</string>
+    <string name="activity_group_earlier">Plus tôt</string>
+    <string name="activity_empty_title">Aucune exécution pour le moment</string>
+    <string name="activity_empty_subtitle">Les exécutions de tous les outils et des Actions Groupées apparaissent ici.</string>
+    <string name="activity_empty_filtered">Aucune exécution ne correspond à ce filtre.</string>
+    <string name="activity_btn_clear_all">Effacer tout l\'historique</string>
+    <string name="activity_cd_outcome_success">Réussi</string>
+    <string name="activity_cd_outcome_warning">Avertissement</string>
+    <string name="activity_cd_outcome_failure">Échec</string>
+
+    <string name="manage_section_presets_envs">Préréglages et environnements</string>
+    <string name="manage_presets_summary">%1$d perso · %2$d gérés · %3$d workflows</string>
+    <string name="manage_active_env_label">Environnement actif</string>
+    <string name="manage_active_env_action">Changer</string>
+    <string name="manage_timeout_label">Délai d\'expiration</string>
+    <string name="manage_timeout_desc">S\'applique à tous les outils (1–60 s)</string>
+    <string name="manage_timeout_value_sec">%1$d s</string>
+    <string name="manage_timeout_cd_decrease">Diminuer le délai</string>
+    <string name="manage_timeout_cd_increase">Augmenter le délai</string>
+    <string name="manage_dns_family_label">Résolution DNS</string>
+    <string name="manage_dns_strict_note">Mode strict : si ce serveur est injoignable, les requêtes échouent sans repli sur le DNS système.</string>
+    <string name="manage_dns_fix_use_cloudflare">Utiliser 1.1.1.1 et retester</string>
+    <string name="manage_proxy_affected_tools">S\'applique à Curl, Cert HTTPS et Heure Google.</string>
+    <string name="manage_status_on">Activé</string>
+    <string name="manage_status_off">Désactivé</string>
+    <string name="manage_open_app_logs_arrow">Ouvrir les journaux →</string>
+    <string name="manage_section_general_about">Général et À propos</string>
+    <string name="manage_about_version_label">Version de l\'application</string>
+    <string name="manage_mdm_summary">%1$d restriction(s) gérée(s) active(s)</string>
+    <string name="manage_mdm_view_btn">Voir la configuration MDM</string>
+
 </resources>
