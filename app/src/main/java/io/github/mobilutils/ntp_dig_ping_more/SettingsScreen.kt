@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -102,9 +103,12 @@ fun SettingsScreen(
     initialSection: SettingsSection? = null,
     onNavigateToLogs: (LogCategory?) -> Unit = {},
     onNavigateToPresets: () -> Unit = {},
+    hasMdmConfig: Boolean = false,
+    onNavigateToMdmConfigs: (() -> Unit)? = null,
+    settingsViewModel: SettingsViewModel? = null,
 ) {
     val context = LocalContext.current
-    val viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(context))
+    val viewModel: SettingsViewModel = settingsViewModel ?: viewModel(factory = SettingsViewModel.factory(context))
     val uiState by viewModel.uiState.collectAsState()
     var showClearLogsConfirm by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
@@ -874,6 +878,29 @@ fun SettingsScreen(
                         else R.string.settings_clear_all_histories_btn,
                     ),
                 )
+            }
+        }
+
+        if (hasMdmConfig && onNavigateToMdmConfigs != null) {
+            SettingsSectionCard(title = stringResource(R.string.ctx_sheet_mdm_locked_caption)) {
+                Text(
+                    text = stringResource(R.string.more_tools_mdm_configured),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onNavigateToMdmConfigs,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AdminPanelSettings,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.more_tools_show_mdm_configs))
+                }
             }
         }
 

@@ -52,6 +52,7 @@ import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage
 import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguageManager
 import io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.ContextStripTestTags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -202,6 +203,7 @@ class ScreenshotCaptureAndroidTest {
 
         // 1. NTP Check
         if (shouldCapture("1_screencap_ntp")) {
+            composeRule.navigateToTool(localizedContext, AppScreen.NtpCheck)
             val checkBtn = str(R.string.ntp_btn_check)
             waitForText(checkBtn)
             composeRule.onNodeWithText(checkBtn).performClick()
@@ -219,7 +221,7 @@ class ScreenshotCaptureAndroidTest {
 
         // 2. DIG Test
         if (shouldCapture("2_screencap_dig")) {
-            navigateBottomTab(R.string.nav_dig_test)
+            composeRule.navigateToTool(localizedContext, AppScreen.DigTest)
             val runDig = str(R.string.dig_btn_run)
             waitForText(runDig)
             if (!isDnsReachable("1.1.1.1")) {
@@ -247,10 +249,10 @@ class ScreenshotCaptureAndroidTest {
             capture("2_screencap_dig")
         }
 
-        // 3. Ping (clean active Environment sub-bar) + 25. Multi-Preset Picker (no Environment sub-bar)
+        // 3. Ping (clean active Environment chip) + 25. Multi-Preset Picker
         if (shouldCapture("3_screencap_ping") || shouldCapture("15_screencap_presets_picker")) {
             val sampleEnvRef = PresetRef(PresetSource.LOCAL, "sample-env-public")
-            navigateBottomTab(R.string.nav_ping)
+            composeRule.navigateToTool(localizedContext, AppScreen.Ping)
             val pingBtn = str(R.string.ping_btn_start)
             waitForText(pingBtn)
 
@@ -260,11 +262,8 @@ class ScreenshotCaptureAndroidTest {
                     presetRepo.selectEnvironment(sampleEnvRef, forceReapply = true)
                 }
                 composeRule.waitForIdle()
-                waitForTag(PresetTestTags.ENVIRONMENT_SUB_BAR, timeoutMs = 5_000L)
-                waitForText(
-                    localizedContext.getString(R.string.env_bar_active_label, "Public Baseline"),
-                    timeoutMs = 5_000L,
-                )
+                waitForTag(ContextStripTestTags.CHIP_ENVIRONMENT, timeoutMs = 5_000L)
+                waitForText("Public Baseline", timeoutMs = 5_000L)
                 waitForText("1.1.1.1", timeoutMs = 5_000L)
 
                 clickButton(R.string.ping_btn_start)
@@ -323,20 +322,20 @@ class ScreenshotCaptureAndroidTest {
             }
         }
 
-        // 4. More Menu
+        // 4. Tools Home Hub
         if (shouldCapture("4_screencap_more")) {
-            openMoreHub()
-            waitForText(str(R.string.more_tools_presets_title))
+            composeRule.openToolsHome(localizedContext)
+            waitForTag(NavShellTestTags.TOOLS_HOME_LIST)
             capture("4_screencap_more")
         }
 
-        // 5-7. Settings (Top, Middle, Bottom Presets + Language)
+        // 5-7. Settings / Manage (Top, Middle, Bottom Presets + Language)
         if (
             shouldCapture("5_screencap_settings_top") ||
             shouldCapture("5_screencap_settings_bottom") ||
             shouldCapture("5_screencap_settings_presets_lang")
         ) {
-            openMoreTool(R.string.nav_settings)
+            composeRule.navigateToManageSection(localizedContext)
             waitForText(str(R.string.settings_section_network))
             if (shouldCapture("5_screencap_settings_top")) {
                 capture("5_screencap_settings_top")
@@ -355,7 +354,7 @@ class ScreenshotCaptureAndroidTest {
 
         // 10. Traceroute (with Max Hops)
         if (shouldCapture("7_screencap_traceroute")) {
-            openMoreTool(R.string.nav_traceroute)
+            composeRule.navigateToTool(localizedContext, AppScreen.Traceroute)
             waitForButton(R.string.traceroute_btn_start)
             setFieldValue(str(R.string.common_label_hostname_ip), "1.1.1.1")
             setFieldValue(str(R.string.traceroute_label_max_hops), "15")
@@ -371,7 +370,7 @@ class ScreenshotCaptureAndroidTest {
 
         // 11. Port Scan
         if (shouldCapture("8_screencap_portscan")) {
-            openMoreTool(R.string.nav_port_scanner)
+            composeRule.navigateToTool(localizedContext, AppScreen.PortScanner)
             val scanBtn = str(R.string.port_scanner_btn_scan)
             waitForText(scanBtn)
             setFieldValue(str(R.string.common_label_hostname_ip), "example.com")
@@ -383,7 +382,7 @@ class ScreenshotCaptureAndroidTest {
 
         // 12. LAN Scan
         if (shouldCapture("9_screencap_lanscan")) {
-            openMoreTool(R.string.nav_lan_scanner)
+            composeRule.navigateToTool(localizedContext, AppScreen.LanScanner)
             val fullScanBtn = str(R.string.lan_scanner_label_full_scan)
             waitForText(fullScanBtn)
             val lanRepo = LanScannerRepository(targetContext)
@@ -402,7 +401,7 @@ class ScreenshotCaptureAndroidTest {
 
         // 13. Google Time Sync
         if (shouldCapture("10_screencap_ggtimesync")) {
-            openMoreTool(R.string.nav_google_time_sync)
+            composeRule.navigateToTool(localizedContext, AppScreen.GoogleTimeSync)
             val syncBtn = str(R.string.google_time_sync_btn_sync)
             waitForText(syncBtn)
             composeRule.onNodeWithText(syncBtn).performClick()
@@ -412,7 +411,7 @@ class ScreenshotCaptureAndroidTest {
 
         // 14-15. HTTPS Cert (Expired warning + Valid full chain & history)
         if (shouldCapture("11_screencap_checkcert_expired") || shouldCapture("11_screencap_checkcert_chain")) {
-            openMoreTool(R.string.nav_https_cert)
+            composeRule.navigateToTool(localizedContext, AppScreen.HttpsCert)
             val fetchBtn = str(R.string.https_cert_btn_fetch)
             waitForText(fetchBtn)
 
@@ -440,7 +439,7 @@ class ScreenshotCaptureAndroidTest {
 
         // 16. Device Info
         if (shouldCapture("12_screencap_deviceinfo")) {
-            openMoreTool(R.string.nav_device_info)
+            composeRule.navigateToTool(localizedContext, AppScreen.DeviceInfo)
             waitForText(str(R.string.device_info_section_network), timeoutMs = 10_000L)
             capture("12_screencap_deviceinfo")
         }
@@ -452,7 +451,7 @@ class ScreenshotCaptureAndroidTest {
             shouldCapture("13_screencap_curl_good") ||
             shouldCapture("14_screencap_applogs_quickpeek")
         ) {
-            openMoreTool(R.string.nav_curl)
+            composeRule.navigateToTool(localizedContext, AppScreen.Curl)
             val runCurlBtn = str(R.string.curl_btn_run)
             waitForText(runCurlBtn)
 
@@ -524,9 +523,9 @@ class ScreenshotCaptureAndroidTest {
             }
         }
 
-        // 20. App Logs (Full Viewer)
+        // 20. App Logs (Full Viewer via Activity tab)
         if (shouldCapture("14_screencap_applogs")) {
-            openMoreTool(R.string.nav_app_logs)
+            composeRule.navigateToActivity(localizedContext)
             waitForText(str(R.string.logs_btn_share), timeoutMs = 5_000L)
             capture("14_screencap_applogs")
         }
@@ -541,7 +540,7 @@ class ScreenshotCaptureAndroidTest {
             shouldCapture("6_screencap_bulkactions") ||
             shouldCapture("6_screencap_bulkactions_comparison")
         ) {
-            openMoreTool(R.string.more_tools_presets_title)
+            composeRule.navigateToPresetsManagement(localizedContext)
             waitForTag(PresetTestTags.MANAGEMENT_LIST, timeoutMs = 10_000L)
 
             if (shouldCapture("15_screencap_presets_tab")) {
@@ -602,7 +601,7 @@ class ScreenshotCaptureAndroidTest {
                                 autoRun = true,
                             )
                         )
-                        openMoreTool(R.string.nav_bulk_actions)
+                        composeRule.navigateToBulkActions(localizedContext)
                     }
                     waitForAnyText(
                         listOf(
@@ -617,7 +616,7 @@ class ScreenshotCaptureAndroidTest {
             }
 
             if (shouldCapture("6_screencap_bulkactions_comparison")) {
-                openMoreTool(R.string.more_tools_presets_title)
+                composeRule.navigateToPresetsManagement(localizedContext)
                 if (composeRule.onAllNodesWithTag(PresetTestTags.ENVIRONMENT_MANAGEMENT_LIST).fetchSemanticsNodes().isNotEmpty() ||
                     composeRule.onAllNodesWithTag(PresetTestTags.WORKFLOW_MANAGEMENT_LIST).fetchSemanticsNodes().isNotEmpty()
                 ) {
@@ -665,40 +664,6 @@ class ScreenshotCaptureAndroidTest {
 
     private fun str(resId: Int): String = localizedContext.getString(resId)
 
-    private fun navigateBottomTab(labelResId: Int) {
-        Espresso.closeSoftKeyboard()
-        composeRule.onNode(
-            SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and hasText(str(labelResId))
-        ).performClick()
-        composeRule.waitForIdle()
-    }
-
-    private fun isOnMoreHubScreen(): Boolean =
-        composeRule.onAllNodes(
-            hasText(str(R.string.nav_more)) and
-                !SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and
-                !SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
-        ).fetchSemanticsNodes().isNotEmpty()
-
-    private fun openMoreHub() {
-        var didNavigate = false
-        if (!isOnMoreHubScreen()) {
-            navigateBottomTab(R.string.nav_more)
-            didNavigate = true
-        }
-        // Pop back to root of More tab if a sub-screen under More was active.
-        if (!isOnMoreHubScreen()) {
-            navigateBottomTab(R.string.nav_more)
-            didNavigate = true
-        }
-        composeRule.waitUntil(5_000L) { isOnMoreHubScreen() }
-        if (didNavigate) {
-            // Allow NavHost pop/switch transition to finish so MoreTools reaches RESUMED before clicking.
-            Thread.sleep(450)
-            composeRule.waitForIdle()
-        }
-    }
-
     private fun buttonMatcher(labelResId: Int): SemanticsMatcher =
         SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button) and
             hasClickAction() and
@@ -718,15 +683,6 @@ class ScreenshotCaptureAndroidTest {
 
     private fun verticalScrollableMatcher(): SemanticsMatcher =
         SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
-
-    private fun openMoreTool(labelResId: Int) {
-        openMoreHub()
-        val label = str(labelResId)
-        composeRule.onNode(verticalScrollableMatcher()).performScrollToNode(hasText(label))
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(label).performClick()
-        composeRule.waitForIdle()
-    }
 
     private fun selectPresetInManagement(name: String) {
         composeRule.onNodeWithTag(PresetTestTags.MANAGEMENT_LIST)

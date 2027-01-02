@@ -1164,4 +1164,16 @@
     <string name="tool_history_see_all_activity">Voir tout dans Activité →</string>
     <string name="tool_history_cd_replay">Relancer</string>
 
+    <!-- UX #243 Wave 3A: 4-Tab Navigation Shell -->
+    <string name="nav_tools">Outils</string>
+    <string name="nav_bulk_actions_tab">Groupées</string>
+    <string name="nav_activity">Activité</string>
+    <string name="nav_manage">Gérer</string>
+    <string name="nav_cd_back">Retour</string>
+    <string name="cd_top_bar_history">Historique</string>
+    <string name="tools_cat_reachability_dns">Accessibilité &amp; DNS</string>
+    <string name="tools_cat_web_tls">Web &amp; TLS</string>
+    <string name="tools_cat_time">Temps &amp; horloge</string>
+    <string name="tools_cat_local_device">Réseau local &amp; appareil</string>
+
 </resources>

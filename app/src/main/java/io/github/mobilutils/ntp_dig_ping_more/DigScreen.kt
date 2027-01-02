@@ -89,7 +89,17 @@ fun DigScreen(
     viewModel: DigViewModel = viewModel(
         factory = DigViewModel.factory(LocalContext.current),
     ),
+    initialTarget: String? = null,
+    autoRun: Boolean = false,
+    navEntryId: String? = null,
 ) {
+    ConsumeNavLaunchArgsOnce(
+        navEntryId = navEntryId,
+        hasLaunchPayload = !initialTarget.isNullOrBlank() || autoRun,
+    ) {
+        viewModel.applyNavigationTarget(initialTarget, autoRun)
+    }
+
     val uiState by viewModel.uiState.collectAsState()
     val presetState by viewModel.presetUiState.collectAsState()
     val presetModalState = rememberToolPresetModalState()

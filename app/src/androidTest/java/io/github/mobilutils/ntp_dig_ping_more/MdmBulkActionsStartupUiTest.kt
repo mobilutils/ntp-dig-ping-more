@@ -1,19 +1,12 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -84,6 +77,12 @@ class MdmBulkActionsStartupUiTest {
             putString("bulk_actions_json", json)
             putBoolean("bulk_actions_auto_run", autoRun)
         }
+
+    private fun activityContext(): Context {
+        lateinit var ctx: Context
+        scenario!!.onActivity { ctx = it }
+        return ctx
+    }
 
     private fun activityString(resId: Int, vararg args: Any): String {
         var value = ""
@@ -159,27 +158,17 @@ class MdmBulkActionsStartupUiTest {
         Thread.sleep(700L)
         assertEquals(sentinel, outV1.readText(Charsets.UTF_8))
 
-        // Navigate away to NTP Check, then manually revisit More -> Bulk Actions
-        val ntpLabel = activityString(R.string.nav_ntp_check)
-        val moreLabel = activityString(R.string.nav_more)
-        val bulkNavLabel = activityString(R.string.nav_bulk_actions)
-
-        composeRule.onNodeWithText(ntpLabel).performClick()
+        // Navigate away to NTP Check via Tools tab, then manually revisit Bulk Actions tab
+        composeRule.navigateToTool(activityContext(), AppScreen.NtpCheck)
         waitForText(activityString(R.string.ntp_label_server_address))
 
-        composeRule.onNode(
-            hasText(moreLabel) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab),
-        ).performClick()
-        composeRule.waitForIdle()
-        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(bulkNavLabel))
-        waitForText(bulkNavLabel)
-        composeRule.onNodeWithText(bulkNavLabel).performClick()
+        composeRule.navigateToBulkActions(activityContext())
         waitForText(activityString(R.string.bulk_btn_load_config))
         Thread.sleep(700L)
-        assertEquals("Revisiting More -> Bulk Actions must not replay MDM auto-run", sentinel, outV1.readText(Charsets.UTF_8))
+        assertEquals("Revisiting Bulk Actions tab must not replay MDM auto-run", sentinel, outV1.readText(Charsets.UTF_8))
 
         // Switch back to NTP Check and push a live MDM policy revision update -> must auto-navigate & run v2 once
-        composeRule.onNodeWithText(ntpLabel).performClick()
+        composeRule.navigateToTool(activityContext(), AppScreen.NtpCheck)
         waitForText(activityString(R.string.ntp_label_server_address))
 
         val mdmJsonV2 = """

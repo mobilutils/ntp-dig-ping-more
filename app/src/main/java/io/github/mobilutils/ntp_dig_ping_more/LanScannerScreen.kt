@@ -62,9 +62,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 @Composable
-fun LanScannerScreen() {
+fun LanScannerScreen(
+    initialSubnet: String? = null,
+    autoRun: Boolean = false,
+    navEntryId: String? = null,
+) {
     val context = LocalContext.current
     val vm: LanScannerViewModel = viewModel(factory = LanScannerViewModel.factory(context))
+    ConsumeNavLaunchArgsOnce(
+        navEntryId = navEntryId,
+        hasLaunchPayload = !initialSubnet.isNullOrBlank() || autoRun,
+    ) {
+        vm.applyNavigationSubnet(initialSubnet, autoRun)
+    }
     val uiState by vm.uiState.collectAsState()
 
     Column(

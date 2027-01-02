@@ -108,7 +108,17 @@ import kotlinx.coroutines.delay
 @Composable
 fun CurlScreen(
     vm: CurlViewModel = viewModel(factory = CurlViewModel.factory(LocalContext.current)),
+    initialTarget: String? = null,
+    autoRun: Boolean = false,
+    navEntryId: String? = null,
 ) {
+    ConsumeNavLaunchArgsOnce(
+        navEntryId = navEntryId,
+        hasLaunchPayload = !initialTarget.isNullOrBlank() || autoRun,
+    ) {
+        vm.applyNavigationTarget(initialTarget, autoRun)
+    }
+
     val uiState by vm.uiState.collectAsState()
     val target by vm.target.collectAsState()
     val https by vm.https.collectAsState()

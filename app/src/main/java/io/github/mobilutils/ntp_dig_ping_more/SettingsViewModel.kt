@@ -30,6 +30,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -313,6 +314,23 @@ class SettingsViewModel(
                         _uiState.update { it.copy(proxyLoggingEnabled = mdmLogging) }
                         saveCurrentProxyConfig()
                     }
+                }
+            }
+
+            // Observe subsequent external changes to proxyConfigFlow (e.g. Quick-Edit sheet or tests).
+            launch {
+                settingsRepository.proxyConfigFlow.drop(1).collect { persisted ->
+                    _uiState.update { current ->
+                        val activeEdit = pacUrlDebounceJob?.isActive == true || current.proxyPacUrlError != null
+                        current.copy(
+                            proxyEnabled = persisted.enabled,
+                            proxyPacUrl = if (activeEdit) current.proxyPacUrl else persisted.pacUrl,
+                            proxyLastTested = persisted.lastTested,
+                            proxyTestResult = persisted.lastTestResult,
+                            proxyLoggingEnabled = persisted.loggingEnabled,
+                        )
+                    }
+                    proxyPacLogger.enabled = persisted.loggingEnabled
                 }
             }
          }

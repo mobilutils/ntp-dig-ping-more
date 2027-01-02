@@ -1,19 +1,13 @@
 package io.github.mobilutils.ntp_dig_ping_more
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -76,6 +70,12 @@ class BulkActionsIntentLifecycleUiTest {
             data = Uri.fromFile(configFile)
             putExtra(PendingBulkIntentLaunchStore.EXTRA_AUTO_RUN, autoRun)
         }
+    }
+
+    private fun activityContext(): Context {
+        lateinit var ctx: Context
+        scenario!!.onActivity { ctx = it }
+        return ctx
     }
 
     private fun activityString(resId: Int, vararg args: Any): String {
@@ -142,26 +142,16 @@ class BulkActionsIntentLifecycleUiTest {
             outFile.readText(Charsets.UTF_8),
         )
 
-        // Navigate away to NTP Check, then revisit More -> Bulk Actions
-        val ntpLabel = activityString(R.string.nav_ntp_check)
-        val moreLabel = activityString(R.string.nav_more)
-        val bulkNavLabel = activityString(R.string.nav_bulk_actions)
-
-        composeRule.onNodeWithText(ntpLabel).performClick()
+        // Navigate away to NTP Check via Tools tab, then revisit Bulk Actions tab
+        composeRule.navigateToTool(activityContext(), AppScreen.NtpCheck)
         waitForText(activityString(R.string.ntp_label_server_address))
 
-        composeRule.onNode(
-            hasText(moreLabel) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab),
-        ).performClick()
-        composeRule.waitForIdle()
-        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(bulkNavLabel))
-        waitForText(bulkNavLabel)
-        composeRule.onNodeWithText(bulkNavLabel).performClick()
+        composeRule.navigateToBulkActions(activityContext())
         waitForText(activityString(R.string.bulk_btn_load_config))
         Thread.sleep(800L)
 
         assertEquals(
-            "Output file must not be rewritten when revisiting More -> Bulk Actions",
+            "Output file must not be rewritten when revisiting Bulk Actions tab",
             sentinel,
             outFile.readText(Charsets.UTF_8),
         )

@@ -31,7 +31,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import io.github.mobilutils.ntp_dig_ping_more.navigation.ToolsSearchIndex
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.BufferedReader
@@ -177,6 +179,23 @@ class PingViewModel(
     fun onHostChange(value: String) {
         _uiState.value = _uiState.value.copy(host = value)
         presetController.onFormChanged()
+    }
+
+    fun applyNavigationTarget(target: String?, autoRun: Boolean) {
+        val clean = target?.trim()?.takeIf { it.isNotEmpty() }
+        if (clean == null && !autoRun) return
+        viewModelScope.launch {
+            presetController.awaitInitialHydration()
+            presetRepository?.awaitReadyForMdmDefaults()
+            yield()
+            if (clean != null) {
+                val host = ToolsSearchIndex.detectTarget(clean)?.host ?: clean
+                onHostChange(host)
+            }
+            if (autoRun) {
+                startPing()
+            }
+        }
     }
 
     /** Starts pinging [PingUiState.host]. No-op if already running. */
