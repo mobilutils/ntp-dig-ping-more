@@ -955,6 +955,12 @@ fun AppRoot() {
                                             initialTarget = target,
                                             autoRun = autoRun,
                                             navEntryId = backStackEntry.id,
+                                            onOpenActivity = { onSelectPrimaryNav(AppScreen.Activity) },
+                                            onOpenDnsSettings = {
+                                                navController.navigate(settingsRoute(SettingsSection.CUSTOM_DNS)) {
+                                                    launchSingleTop = true
+                                                }
+                                            },
                                         )
                                     }
                                 }

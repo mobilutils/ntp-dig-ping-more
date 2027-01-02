@@ -83,8 +83,8 @@
     <string name="dig_dns_server_hint_from_settings">Utilise le serveur DNS des Paramètres (%1$s)</string>
     <string name="dig_dns_server_hint_override_settings">Remplace le serveur DNS des Paramètres (%1$s)</string>
     <string name="dig_dns_server_hint_default_fallback">Vide utilise le serveur DNS des Paramètres (%1$s)</string>
-    <string name="dig_label_fqdn">FQDN à interroger</string>
-    <string name="dig_placeholder_fqdn">ex. pool.ntp.org</string>
+    <string name="dig_label_fqdn">Domaine à interroger</string>
+    <string name="dig_placeholder_fqdn">ex. example.com</string>
     <string name="dig_btn_run">Exécuter DIG</string>
     <string name="dig_btn_resolving">Résolution…</string>
     <string name="dig_status_resolved">Résolu</string>
@@ -1235,5 +1235,54 @@
     <string name="manage_about_version_label">Version de l\'application</string>
     <string name="manage_mdm_summary">%1$d restriction(s) gérée(s) active(s)</string>
     <string name="manage_mdm_view_btn">Voir la configuration MDM</string>
+
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <!-- Wave 4.1 — DIG Screen Redesign                                 -->
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <string name="dig_server_caption">Serveur</string>
+    <string name="dig_server_chip_label">\@%1$s · %2$s</string>
+    <string name="dig_server_chip_cd">Serveur DNS %1$s (%2$s). Appuyer pour modifier</string>
+    <string name="dig_server_source_override">Remplacement</string>
+    <string name="dig_server_source_custom_dns">DNS personnalisé</string>
+    <string name="dig_server_source_default">Par défaut</string>
+    <string name="dig_server_sheet_title">Serveur DNS</string>
+    <string name="dig_server_sheet_subtitle">Utilisé pour cette requête. Les paramètres de l\'app suivent Gérer › Réseau (DNS personnalisé).</string>
+    <string name="dig_server_option_app_settings">DNS des paramètres de l\'app</string>
+    <string name="dig_server_option_app_settings_active">%1$s · depuis Gérer › Réseau</string>
+    <string name="dig_server_option_app_settings_default">%1$s · Résolveur par défaut</string>
+    <string name="dig_server_option_google">Google Public DNS</string>
+    <string name="dig_server_option_cloudflare">Cloudflare DNS</string>
+    <string name="dig_server_option_quad9">Quad9 DNS</string>
+    <string name="dig_server_custom_placeholder">IP ou FQDN personnalisé</string>
+    <string name="dig_server_btn_use">Utiliser</string>
+    <string name="dig_server_link_manage">Gérer le DNS dans les Paramètres →</string>
+    <string name="dig_any_rfc8482_inline_warning">ANY renvoie souvent une réponse minimale (RFC 8482). Préférez des types précis pour la liste complète.</string>
+    <string name="dig_any_rfc8482_result_notice">ANY a renvoyé une réponse minimale (RFC 8482). Interrogez des types précis pour tous les enregistrements.</string>
+    <string name="dig_running_status">Interrogation de \@%1$s pour %2$s…</string>
+    <string name="dig_idle_placeholder_title">Les résultats s\'affichent ici.</string>
+    <string name="dig_idle_placeholder_tip">Astuce : saisissez un hôte dans la recherche Outils pour lancer plusieurs outils à la fois.</string>
+    <string name="dig_summary_meta_success">%1$d enregistrement(s) · %2$d ms · via %3$s (%4$s)</string>
+    <string name="dig_summary_meta_success_cname">%1$d enregistrement(s) · %2$d ms · via %3$s (%4$s) · via CNAME</string>
+    <string name="dig_summary_meta_zero">0 réponse · %1$d ms · via %2$s (%3$s)</string>
+    <string name="dig_summary_meta_server_only">via %1$s (%2$s)</string>
+    <string name="dig_diagnosis_nodata">Le domaine existe mais ne possède aucun enregistrement %1$s (NOERROR / NODATA).</string>
+    <string name="dig_diagnosis_nxdomain">« %1$s » n\'existe pas sur ce résolveur (NXDOMAIN). Vérifiez l\'orthographe ou essayez un autre serveur DNS.</string>
+    <string name="dig_fix_query_default_types">Interroger A + AAAA et relancer</string>
+    <string name="dig_fix_use_app_settings_dns">Utiliser le DNS de l\'app (%1$s) et relancer</string>
+    <string name="dig_cname_chain_title">Chaîne de résolution</string>
+    <string name="dig_cname_chain_steps">CNAME · %1$d étape(s)</string>
+    <string name="dig_view_summary">Résumé</string>
+    <string name="dig_view_raw">Sortie dig brute</string>
+    <string name="dig_records_count">%1$d enregistrement(s)</string>
+    <string name="dig_records_none">0 enregistrement</string>
+    <string name="dig_ttl_label">TTL %1$ds</string>
+    <string name="dig_raw_copy_btn">Copier</string>
+    <string name="dig_cd_copy_record">Copier %1$s</string>
+    <string name="dig_next_ping_ip">Ping %1$s</string>
+    <string name="dig_next_traceroute">Traceroute</string>
+    <string name="dig_next_curl">Curl https://%1$s</string>
+    <string name="dig_next_check_cert">Vérifier le certificat</string>
+    <string name="dig_share_subject">DIG %1$s</string>
+    <string name="dig_history_sheet_title">Historique DIG</string>
 
 </resources>

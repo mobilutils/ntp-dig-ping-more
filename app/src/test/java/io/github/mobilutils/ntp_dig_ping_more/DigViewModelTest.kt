@@ -725,4 +725,249 @@ class DigViewModelTest {
             repository.resolve("8.8.8.8", "example.com", DigRecordType.DEFAULT_SELECTION, null, 25_000L)
         }
     }
+
+    @Test
+    fun `applyNavigationTarget normalizes URLs, clears differing active preset, and respects autoRun`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val dir = java.nio.file.Files.createTempDirectory("dig_vm_nav_target").toFile()
+        try {
+            val ds = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                dir.resolve("sel.preferences_pb")
+            }
+            val presetRepo = io.github.mobilutils.ntp_dig_ping_more.presets.PresetRepository(
+                store = io.github.mobilutils.ntp_dig_ping_more.presets.PresetStore(dir.resolve("personal.json")),
+                selectionStore = io.github.mobilutils.ntp_dig_ping_more.presets.PresetSelectionStore(ds),
+                ioDispatcher = testDispatcher,
+            )
+            val savedPreset = presetRepo.createLocalPreset(
+                name = "Corp Preset",
+                feature = io.github.mobilutils.ntp_dig_ping_more.presets.PresetFeature.DIG,
+                configuration = io.github.mobilutils.ntp_dig_ping_more.presets.DigPresetConfig(
+                    server = "10.1.0.53",
+                    fqdn = "corp.local",
+                    recordTypes = listOf(DigRecordType.A),
+                ),
+                selectAfterCreate = true,
+            ).getOrThrow()
+
+            val historyStore = mockk<DigHistoryStore>(relaxed = true).also {
+                coEvery { it.historyFlow } returns flowOf(emptyList())
+                coEvery { it.save(any()) } coAnswers { }
+            }
+            val repository = mockk<DigRepository>(relaxed = true)
+            coEvery {
+                repository.resolve(any(), "example.com", any(), any(), any())
+            } returns DigResult.Success(
+                questionSection = ";example.com. IN A",
+                records = listOf("example.com. 60 IN A 93.184.216.34"),
+                dnsServer = "10.1.0.53",
+                queryTimeMs = 18L,
+            )
+
+            val vm = DigViewModel(
+                repository = repository,
+                historyStore = historyStore,
+                settingsRepository = fakeSettingsRepository(),
+                presetRepository = presetRepo,
+            )
+            advanceUntilIdle()
+            assertEquals(savedPreset.ref, vm.presetUiState.value.selectedPreset?.ref)
+
+            // autoRun = false normalizes pasted URL & clears active preset without running
+            vm.applyNavigationTarget("https://example.com:8443/health?ok=1", autoRun = false)
+            advanceUntilIdle()
+            assertEquals("example.com", vm.uiState.value.fqdn)
+            assertNull(vm.presetUiState.value.selectedPreset)
+            coVerify(exactly = 0) { repository.resolve(any(), any(), any(), any(), any()) }
+
+            // autoRun = true normalizes trailing dot and runs immediately
+            vm.applyNavigationTarget("example.com.", autoRun = true)
+            advanceUntilIdle()
+            assertEquals("example.com", vm.uiState.value.fqdn)
+            assertTrue(vm.uiState.value.result is DigResult.Success)
+            coVerify(exactly = 1) { repository.resolve(any(), "example.com", any(), any(), any()) }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `serverSource and effectiveServer reflect default, global Custom DNS, override, and selectAppSettingsDns`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val settingsRepo = fakeSettingsRepository()
+        val globalDnsFlow = MutableStateFlow("")
+        every { settingsRepo.effectiveDnsServerFlow } returns globalDnsFlow
+
+        val historyStore = mockk<DigHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+        }
+        val vm = DigViewModel(mockk(relaxed = true), historyStore, settingsRepo)
+        advanceUntilIdle()
+
+        // Default when neither override nor global DNS is set
+        assertEquals("8.8.8.8", vm.uiState.value.effectiveServer)
+        assertEquals(DigServerSource.DEFAULT, vm.uiState.value.serverSource)
+        assertEquals("Default", vm.uiState.value.serverSourceLabel)
+
+        // Enabling global Custom DNS transitions to CUSTOM_DNS
+        globalDnsFlow.value = "1.1.1.1"
+        advanceUntilIdle()
+        assertEquals("1.1.1.1", vm.uiState.value.effectiveServer)
+        assertEquals(DigServerSource.CUSTOM_DNS, vm.uiState.value.serverSource)
+        assertEquals("Custom DNS", vm.uiState.value.serverSourceLabel)
+
+        // Explicit per-query override transitions to OVERRIDE
+        vm.onDnsServerChange("9.9.9.9")
+        assertEquals("9.9.9.9", vm.uiState.value.effectiveServer)
+        assertEquals(DigServerSource.OVERRIDE, vm.uiState.value.serverSource)
+        assertEquals("Override", vm.uiState.value.serverSourceLabel)
+
+        // Selecting App Settings DNS resets dnsServer to blank and follows global DNS
+        vm.selectAppSettingsDns()
+        assertEquals("", vm.uiState.value.dnsServer)
+        assertEquals("1.1.1.1", vm.uiState.value.effectiveServer)
+        assertEquals(DigServerSource.CUSTOM_DNS, vm.uiState.value.serverSource)
+    }
+
+    @Test
+    fun `queryDefaultTypesAndRerun fixes NoMatchingRecords when A or AAAA excluded`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val repository = mockk<DigRepository>(relaxed = true)
+        val historyStore = mockk<DigHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+            coEvery { it.save(any()) } coAnswers { }
+        }
+        coEvery {
+            repository.resolve(any(), "example.com", listOf(DigRecordType.CAA), any(), any())
+        } returns DigResult.NoMatchingRecords(
+            fqdn = "example.com",
+            queriedTypes = listOf(DigRecordType.CAA),
+            dnsServer = "8.8.8.8",
+            queryTimeMs = 14L,
+        )
+        coEvery {
+            repository.resolve(any(), "example.com", DigRecordType.DEFAULT_SELECTION, any(), any())
+        } returns DigResult.Success(
+            questionSection = ";example.com. IN A",
+            records = listOf("example.com. 60 IN A 93.184.216.34"),
+            dnsServer = "8.8.8.8",
+            queryTimeMs = 20L,
+        )
+
+        val vm = DigViewModel(repository, historyStore, fakeSettingsRepository())
+        vm.onFqdnChange("example.com")
+        vm.onRecordTypeToggle(DigRecordType.CAA)
+        vm.onRecordTypeToggle(DigRecordType.A)
+        vm.onRecordTypeToggle(DigRecordType.AAAA)
+
+        vm.runDigQuery()
+        advanceUntilIdle()
+        assertEquals(DigQuickFix.QueryDefaultTypesAndRerun, vm.uiState.value.quickFix)
+
+        vm.queryDefaultTypesAndRerun()
+        advanceUntilIdle()
+        assertEquals(DigRecordType.DEFAULT_SELECTION.toSet(), vm.uiState.value.selectedRecordTypes)
+        assertTrue(vm.uiState.value.result is DigResult.Success)
+        assertNull(vm.uiState.value.quickFix)
+        coVerify(exactly = 1) {
+            repository.resolve(any(), "example.com", DigRecordType.DEFAULT_SELECTION, any(), any())
+        }
+    }
+
+    @Test
+    fun `resetServerAndRerun clears per-query override on DnsServerError and reruns with App Settings DNS`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        val settingsRepo = fakeSettingsRepository()
+        every { settingsRepo.effectiveDnsServerFlow } returns MutableStateFlow("1.1.1.1")
+
+        val repository = mockk<DigRepository>(relaxed = true)
+        val historyStore = mockk<DigHistoryStore>(relaxed = true).also {
+            coEvery { it.historyFlow } returns flowOf(emptyList())
+            coEvery { it.save(any()) } coAnswers { }
+        }
+        coEvery {
+            repository.resolve("192.0.2.1", "example.com", DigRecordType.DEFAULT_SELECTION, null, 5_000L)
+        } returns DigResult.DnsServerError("DNS server \"192.0.2.1\" did not respond within 5s")
+        coEvery {
+            repository.resolve("1.1.1.1", "example.com", DigRecordType.DEFAULT_SELECTION, DnsServerSource.APP_SETTINGS, 5_000L)
+        } returns DigResult.Success(
+            questionSection = ";example.com. IN A",
+            records = listOf("example.com. 60 IN A 93.184.216.34"),
+            dnsServer = "1.1.1.1",
+            queryTimeMs = 19L,
+        )
+
+        val vm = DigViewModel(repository, historyStore, settingsRepo)
+        advanceUntilIdle()
+        vm.onFqdnChange("example.com")
+        vm.onDnsServerChange("192.0.2.1")
+
+        vm.runDigQuery()
+        advanceUntilIdle()
+        assertEquals(
+            DigQuickFix.UseAppSettingsDnsAndRerun(fallbackServer = "1.1.1.1", isCustomGlobalDns = true),
+            vm.uiState.value.quickFix,
+        )
+
+        vm.resetServerAndRerun()
+        advanceUntilIdle()
+        assertEquals("", vm.uiState.value.dnsServer)
+        assertEquals(DigServerSource.CUSTOM_DNS, vm.uiState.value.serverSource)
+        assertTrue(vm.uiState.value.result is DigResult.Success)
+        coVerify(exactly = 1) {
+            repository.resolve("1.1.1.1", "example.com", DigRecordType.DEFAULT_SELECTION, DnsServerSource.APP_SETTINGS, 5_000L)
+        }
+    }
+
+    @Test
+    fun `presentation helpers group records, build CNAME chain, pick first IP, and format verbatim raw dig output`() {
+        val cnameHop = DigAnswerRecord(
+            name = "www.example.com",
+            ttlSeconds = 300,
+            type = DigRecordType.CNAME,
+            value = "example.com",
+        )
+        val aRec = DigAnswerRecord(
+            name = "example.com",
+            ttlSeconds = 60,
+            type = DigRecordType.A,
+            value = "93.184.216.34",
+        )
+        val success = DigResult.Success(
+            questionSection = ";www.example.com. IN A",
+            questionSections = listOf(";www.example.com. IN A", ";www.example.com. IN AAAA"),
+            records = listOf(
+                "www.example.com. 300 IN CNAME example.com.",
+                "example.com. 60 IN A 93.184.216.34",
+            ),
+            dnsServer = "1.1.1.1",
+            queryTimeMs = 23L,
+            answers = listOf(cnameHop, aRec),
+            cnameChain = listOf(cnameHop),
+        )
+
+        val groups = buildDigAnswerGroups(success, listOf(DigRecordType.A, DigRecordType.AAAA))
+        assertEquals(listOf("A", "AAAA", "CNAME"), groups.map { it.typeName })
+        assertEquals(1, groups[0].records.size)
+        assertEquals(0, groups[1].records.size)
+        assertEquals(1, groups[2].records.size)
+
+        val chain = buildCnameDisplayChain(success)
+        assertEquals(listOf(cnameHop, aRec), chain)
+        assertEquals("93.184.216.34", firstResolvedIp(success))
+
+        val raw = formatRawDigOutput(success, "www.example.com", listOf(DigRecordType.A, DigRecordType.AAAA))
+        assertTrue(raw.contains(";; SERVER: 1.1.1.1"))
+        assertTrue(raw.contains(";; QUESTION SECTION:"))
+        assertTrue(raw.contains(";; ANSWER SECTION:"))
+        assertTrue(raw.contains(";; Query time: 23 msec"))
+    }
 }
