@@ -97,6 +97,8 @@ fun ContextStripWithQuickSheets(
     onNavigateToMdmConfigs: () -> Unit,
     modifier: Modifier = Modifier,
     showDnsFamilyChip: Boolean = true,
+    onOpenCustomDnsSettings: () -> Unit = onOpenNetworkSettings,
+    onOpenProxySettings: () -> Unit = onOpenNetworkSettings,
 ) {
     val settingsState by settingsViewModel.uiState.collectAsState()
     val mdmLocks = remember(managedConfig) { ContextMdmLocks.from(managedConfig) }
@@ -119,6 +121,8 @@ fun ContextStripWithQuickSheets(
         onProxyEnabledChange = settingsViewModel::onProxyEnabledChange,
         onTestProxy = settingsViewModel::testProxy,
         onOpenNetworkSettings = onOpenNetworkSettings,
+        onOpenCustomDnsSettings = onOpenCustomDnsSettings,
+        onOpenProxySettings = onOpenProxySettings,
         onNavigateToMdmConfigs = onNavigateToMdmConfigs,
         modifier = modifier,
     )
@@ -151,6 +155,8 @@ fun ContextStripWithQuickSheets(
     onNavigateToMdmConfigs: () -> Unit,
     modifier: Modifier = Modifier,
     showDnsFamilyChip: Boolean = true,
+    onOpenCustomDnsSettings: () -> Unit = onOpenNetworkSettings,
+    onOpenProxySettings: () -> Unit = onOpenNetworkSettings,
 ) {
     var activeSheet by rememberSaveable { mutableStateOf<ContextQuickSheetType?>(null) }
 
@@ -215,7 +221,7 @@ fun ContextStripWithQuickSheets(
                 onTestDnsServer = onTestDnsServer,
                 onOpenNetworkSettings = {
                     activeSheet = null
-                    onOpenNetworkSettings()
+                    onOpenCustomDnsSettings()
                 },
                 onDismiss = { activeSheet = null },
             )
@@ -247,7 +253,7 @@ fun ContextStripWithQuickSheets(
                 onTestProxy = onTestProxy,
                 onOpenNetworkSettings = {
                     activeSheet = null
-                    onOpenNetworkSettings()
+                    onOpenProxySettings()
                 },
                 onDismiss = { activeSheet = null },
             )

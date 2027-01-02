@@ -225,7 +225,17 @@ fun PingScreen(
     vm: PingViewModel = viewModel(
         factory = PingViewModel.factory(LocalContext.current),
     ),
+    initialTarget: String? = null,
+    autoRun: Boolean = false,
+    navEntryId: String? = null,
 ) {
+    ConsumeNavLaunchArgsOnce(
+        navEntryId = navEntryId,
+        hasLaunchPayload = !initialTarget.isNullOrBlank() || autoRun,
+    ) {
+        vm.applyNavigationTarget(initialTarget, autoRun)
+    }
+
     val uiState by vm.uiState.collectAsState()
     val presetState by vm.presetUiState.collectAsState()
     val presetModalState = rememberToolPresetModalState()

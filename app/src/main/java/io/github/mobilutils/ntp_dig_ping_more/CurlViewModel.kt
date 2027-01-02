@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -309,6 +310,26 @@ class CurlViewModel(
     }
 
     fun onHttpsChange(checked: Boolean) { _https.value = checked; recomputeDerivedState() }
+
+    fun applyNavigationTarget(target: String?, autoRun: Boolean) {
+        val clean = target?.trim()?.takeIf { it.isNotEmpty() }
+        if (clean == null && !autoRun) return
+        viewModelScope.launch {
+            presetController.awaitInitialHydration()
+            yield()
+            if (clean != null) {
+                val currentScheme = if (_https.value) "https" else "http"
+                val parsed = CurlFormTargetCodec.parsePaste(clean, currentScheme = currentScheme)
+                val legacy = CurlFormTargetCodec.toLegacyTarget(parsed.formTarget)
+                _https.value = legacy.https
+                _resolveOption.value = legacy.resolveOption
+                onTargetChange(legacy.legacyTarget)
+            }
+            if (autoRun) {
+                run()
+            }
+        }
+    }
     fun onVerboseChange(checked: Boolean) { _verbose.value = checked; recomputeDerivedState() }
     fun onHeadChange(checked: Boolean) { _head.value = checked; recomputeDerivedState() }
     fun onIncludeChange(checked: Boolean) { _include.value = checked; recomputeDerivedState() }

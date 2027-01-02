@@ -3,6 +3,7 @@ package io.github.mobilutils.ntp_dig_ping_more.presets
 import io.github.mobilutils.ntp_dig_ping_more.DnsAddressFamily
 import io.github.mobilutils.ntp_dig_ping_more.R
 import io.github.mobilutils.ntp_dig_ping_more.UiText
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,25 +56,43 @@ class ToolPresetController(
     private var lastAppliedRef: PresetRef? = null
     private var lastAppliedSnapshot: Preset? = null
     private var lastFeatureReapplyVersion = 0L
+    private val initialHydrationDeferred = CompletableDeferred<Unit>()
 
     init {
-        presetRepository?.let { repo ->
+        if (presetRepository == null) {
+            initialHydrationDeferred.complete(Unit)
+        } else {
             scope.launch {
                 // Defer past synchronous construction when `scope` uses an immediate dispatcher
                 // (e.g. Dispatchers.Main.immediate) and `repo` is already loaded.
                 yield()
                 try {
-                    repo.awaitLoaded()
-                    repo.catalog.collect { catalog ->
+                    presetRepository.awaitLoaded()
+                    presetRepository.catalog.collect { catalog ->
                         handleCatalogUpdate(catalog)
+                        if (!initialHydrationDeferred.isCompleted) {
+                            initialHydrationDeferred.complete(Unit)
+                        }
                     }
                 } finally {
+                    if (!initialHydrationDeferred.isCompleted) {
+                        initialHydrationDeferred.complete(Unit)
+                    }
                     withContext(NonCancellable) {
-                        repo.setFeatureModified(feature, false)
+                        presetRepository.setFeatureModified(feature, false)
                     }
                 }
             }
         }
+    }
+
+    /**
+     * Suspends until the initial remembered preset hydration has run so navigation-supplied
+     * `?target=...&autoRun=...` overrides are applied after (and never overwritten by) startup
+     * preset selection.
+     */
+    suspend fun awaitInitialHydration() {
+        initialHydrationDeferred.await()
     }
 
     private fun handleCatalogUpdate(catalog: PresetCatalog) {

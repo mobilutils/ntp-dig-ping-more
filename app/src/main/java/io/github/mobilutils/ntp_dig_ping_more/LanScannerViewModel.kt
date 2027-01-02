@@ -100,6 +100,42 @@ class LanScannerViewModel(
         _uiState.value = _uiState.value.copy(endIp = value)
     }
 
+    /**
+     * Applies optional `?subnet={subnet}&autoRun={autoRun}` navigation arguments.
+     * Supports `"startIp - endIp"`, `"startIp-endIp"`, IPv4 CIDR `"a.b.c.d/prefix"` (`16..30`),
+     * or a single IPv4 literal.
+     */
+    fun applyNavigationSubnet(subnet: String?, autoRun: Boolean) {
+        val clean = subnet?.trim()?.takeIf { it.isNotEmpty() }
+        if (clean != null) {
+            if (clean.contains('-')) {
+                val parts = clean.split('-', limit = 2).map { it.trim() }
+                if (parts.size == 2 && parts[0].isNotEmpty() && parts[1].isNotEmpty()) {
+                    onStartIpChange(parts[0])
+                    onEndIpChange(parts[1])
+                }
+            } else if (clean.contains('/')) {
+                val parts = clean.split('/', limit = 2).map { it.trim() }
+                val prefix = parts.getOrNull(1)?.toIntOrNull()
+                val ipLong = runCatching { repository.ipToLong(parts[0]) }.getOrNull()
+                if (ipLong != null && prefix != null && prefix in 16..30) {
+                    val hostBits = 32 - prefix
+                    val mask = (0xFFFFFFFFL shl hostBits) and 0xFFFFFFFFL
+                    val baseIp = ipLong and mask
+                    val numHosts = ((1L shl hostBits) - 2L).coerceAtLeast(1L)
+                    onStartIpChange(repository.longToIp(baseIp + 1L))
+                    onEndIpChange(repository.longToIp(baseIp + numHosts))
+                }
+            } else if (runCatching { repository.ipToLong(clean) }.isSuccess) {
+                onStartIpChange(clean)
+                onEndIpChange(clean)
+            }
+        }
+        if (autoRun) {
+            startScan(isFullScan = false)
+        }
+    }
+
     fun startScan(isFullScan: Boolean) {
         val startStr = _uiState.value.startIp.trim()
         val endStr = _uiState.value.endIp.trim()

@@ -25,7 +25,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import io.github.mobilutils.ntp_dig_ping_more.navigation.ToolsSearchIndex
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.withTimeout
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -184,6 +186,23 @@ class DigViewModel(
     fun onFqdnChange(value: String) {
         _uiState.value = _uiState.value.copy(fqdn = value, result = null)
         presetController.onFormChanged()
+    }
+
+    fun applyNavigationTarget(target: String?, autoRun: Boolean) {
+        val clean = target?.trim()?.takeIf { it.isNotEmpty() }
+        if (clean == null && !autoRun) return
+        viewModelScope.launch {
+            presetController.awaitInitialHydration()
+            presetRepository?.awaitReadyForMdmDefaults()
+            yield()
+            if (clean != null) {
+                val fqdn = ToolsSearchIndex.detectTarget(clean)?.host ?: clean
+                onFqdnChange(fqdn)
+            }
+            if (autoRun) {
+                runDigQuery()
+            }
+        }
     }
 
     fun onRecordTypeToggle(type: DigRecordType) {

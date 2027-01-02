@@ -101,7 +101,17 @@ fun HttpsCertScreen(
     vm: HttpsCertViewModel = viewModel(
         factory = HttpsCertViewModel.factory(LocalContext.current)
     ),
+    initialTarget: String? = null,
+    autoRun: Boolean = false,
+    navEntryId: String? = null,
 ) {
+    ConsumeNavLaunchArgsOnce(
+        navEntryId = navEntryId,
+        hasLaunchPayload = !initialTarget.isNullOrBlank() || autoRun,
+    ) {
+        vm.applyNavigationTarget(initialTarget, autoRun)
+    }
+
     val uiState      by vm.uiState.collectAsState()
     val host         by vm.host.collectAsState()
     val port         by vm.port.collectAsState()

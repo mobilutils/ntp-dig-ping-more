@@ -20,16 +20,18 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguage
 import io.github.mobilutils.ntp_dig_ping_more.settings.AppLanguageManager
 import io.github.mobilutils.ntp_dig_ping_more.settings.ProxyConfig
 import io.github.mobilutils.ntp_dig_ping_more.settings.SettingsRepository
+import io.github.mobilutils.ntp_dig_ping_more.ui.components.ContextStripTestTags
 import io.github.mobilutils.ntp_dig_ping_more.ui.theme.NtpDigPingMoreTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -155,7 +157,7 @@ class DnsFamilyUiTest {
     }
 
     @Test
-    fun appRoot_tappingIpv6Badge_navigatesToSettingsAndMoreTabNavigatesToMoreTools() {
+    fun appRoot_tappingIpv6ContextChip_navigatesToManageNetworkAndToolsTabReturnsToToolsHome() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val settingsRepo = SettingsRepository(context)
         runBlocking {
@@ -168,30 +170,29 @@ class DnsFamilyUiTest {
             }
         }
 
-        val ipv6Cd = context.getString(R.string.cd_ipv6_active)
+        val ipv6ChipCd = context.getString(
+            R.string.ctx_strip_cd_family,
+            context.getString(R.string.ctx_strip_family_ipv6),
+        )
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodes(hasContentDescription(ipv6Cd)).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasContentDescription(ipv6ChipCd)).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithContentDescription(ipv6Cd).assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(ContextStripTestTags.CHIP_DNS_FAMILY).assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(context.getString(R.string.ctx_sheet_link_network_settings))
+            .performScrollTo()
+            .performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText(context.getString(R.string.settings_section_network)).assertIsDisplayed()
 
-        composeRule.onNode(
-            hasText(context.getString(R.string.nav_more)) and
-                hasClickAction() and
-                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab),
-        ).performClick()
-        composeRule.waitForIdle()
-
-        composeRule.onNode(hasScrollAction())
-            .performScrollToNode(hasText(context.getString(R.string.more_tools_show_mdm_configs)))
-        composeRule.onNodeWithText(context.getString(R.string.more_tools_show_mdm_configs))
-            .assertIsDisplayed()
+        composeRule.openToolsHome(context)
+        composeRule.onNodeWithTag(NavShellTestTags.TOOLS_HOME_LIST).assertIsDisplayed()
     }
 
     @Test
-    fun appRoot_tappingIpv6Badge_thenNtpThenDigThenNtp_neverStuckInSettings() {
+    fun appRoot_tappingIpv6ContextChip_thenNtpThenDigThenNtp_neverStuckInSettings() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val settingsRepo = SettingsRepository(context)
         runBlocking {
@@ -204,41 +205,46 @@ class DnsFamilyUiTest {
             }
         }
 
-        val ipv6Cd = context.getString(R.string.cd_ipv6_active)
-        val ntpLabel = context.getString(R.string.nav_ntp_check)
-        val digLabel = context.getString(R.string.nav_dig_test)
+        val ipv6ChipCd = context.getString(
+            R.string.ctx_strip_cd_family,
+            context.getString(R.string.ctx_strip_family_ipv6),
+        )
         val ntpButton = context.getString(R.string.ntp_btn_check)
         val digButton = context.getString(R.string.dig_btn_run)
         val networkSection = context.getString(R.string.settings_section_network)
 
-        // Start on NTP and tap the IPv6 TopAppBar badge -> Settings
+        // Open NTP Check and tap the IPv6 ContextStrip chip -> Network settings -> Manage
+        composeRule.navigateToTool(context, AppScreen.NtpCheck)
+        composeRule.onNodeWithText(ntpButton).assertIsDisplayed()
+
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodes(hasContentDescription(ipv6Cd)).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasContentDescription(ipv6ChipCd)).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithContentDescription(ipv6Cd).assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(ContextStripTestTags.CHIP_DNS_FAMILY).assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.ctx_sheet_link_network_settings))
+            .performScrollTo()
+            .performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText(networkSection).assertIsDisplayed()
 
-        // Tap NTP -> must return to NTP (not stay stuck in Settings)
-        composeRule.onNode(hasText(ntpLabel) and hasClickAction()).performClick()
-        composeRule.waitForIdle()
+        // Navigate to NTP via Tools -> must return to NTP (not stay stuck in Manage/Settings)
+        composeRule.navigateToTool(context, AppScreen.NtpCheck)
         composeRule.onNodeWithText(ntpButton).assertIsDisplayed()
         composeRule.onNodeWithText(networkSection).assertDoesNotExist()
 
-        // Tap DIG -> opens DIG
-        composeRule.onNode(hasText(digLabel) and hasClickAction()).performClick()
-        composeRule.waitForIdle()
+        // Navigate to DIG -> opens DIG
+        composeRule.navigateToTool(context, AppScreen.DigTest)
         composeRule.onNodeWithText(digButton).assertIsDisplayed()
 
-        // Tap NTP again -> must return to NTP (must NOT restore Settings)
-        composeRule.onNode(hasText(ntpLabel) and hasClickAction()).performClick()
-        composeRule.waitForIdle()
+        // Navigate to NTP again -> must show NTP (must NOT restore Settings)
+        composeRule.navigateToTool(context, AppScreen.NtpCheck)
         composeRule.onNodeWithText(ntpButton).assertIsDisplayed()
         composeRule.onNodeWithText(networkSection).assertDoesNotExist()
     }
 
     @Test
-    fun appRoot_tappingDnsBadgeFromDig_thenDigAndNtp_navigatesCleanly() {
+    fun appRoot_tappingDnsContextChipFromDig_thenDigAndNtp_navigatesCleanly() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val settingsRepo = SettingsRepository(context)
         runBlocking {
@@ -252,40 +258,42 @@ class DnsFamilyUiTest {
             }
         }
 
-        val dnsCd = context.getString(R.string.cd_dns_active, "1.0.0.1")
-        val ntpLabel = context.getString(R.string.nav_ntp_check)
-        val digLabel = context.getString(R.string.nav_dig_test)
+        val dnsChipCd = context.getString(
+            R.string.ctx_strip_cd_dns,
+            context.getString(R.string.ctx_strip_dns_active, "1.0.0.1"),
+        )
         val ntpButton = context.getString(R.string.ntp_btn_check)
         val digButton = context.getString(R.string.dig_btn_run)
         val customDnsSection = context.getString(R.string.settings_section_custom_dns)
 
-        // Navigate to DIG and tap the DNS TopAppBar badge -> Settings
-        composeRule.onNode(hasText(digLabel) and hasClickAction()).performClick()
-        composeRule.waitForIdle()
+        // Navigate to DIG and tap the Custom DNS ContextStrip chip -> Network settings (Custom DNS)
+        composeRule.navigateToTool(context, AppScreen.DigTest)
         composeRule.onNodeWithText(digButton).assertIsDisplayed()
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodes(hasContentDescription(dnsCd)).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasContentDescription(dnsChipCd)).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithContentDescription(dnsCd).assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(ContextStripTestTags.CHIP_CUSTOM_DNS).assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.ctx_sheet_link_network_settings))
+            .performScrollTo()
+            .performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText(customDnsSection).assertIsDisplayed()
 
-        // Tap DIG -> must return to DIG (not stay stuck in Settings)
-        composeRule.onNode(hasText(digLabel) and hasClickAction()).performClick()
-        composeRule.waitForIdle()
+        // Navigate back to DIG -> must show DIG (not stay stuck in Manage/Settings)
+        composeRule.navigateToTool(context, AppScreen.DigTest)
         composeRule.onNodeWithText(digButton).assertIsDisplayed()
         composeRule.onNodeWithText(customDnsSection).assertDoesNotExist()
 
-        // Tap NTP -> must show NTP (not Settings)
-        composeRule.onNode(hasText(ntpLabel) and hasClickAction()).performClick()
-        composeRule.waitForIdle()
+        // Navigate to NTP -> must show NTP (not Settings)
+        composeRule.navigateToTool(context, AppScreen.NtpCheck)
         composeRule.onNodeWithText(ntpButton).assertIsDisplayed()
         composeRule.onNodeWithText(customDnsSection).assertDoesNotExist()
     }
 
     @Test
-    fun appRoot_tappingIpv4Badge_navigatesToSettings() {
+    fun appRoot_tappingIpv4ContextChip_navigatesToManageNetwork() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val settingsRepo = SettingsRepository(context)
         runBlocking {
@@ -298,18 +306,26 @@ class DnsFamilyUiTest {
             }
         }
 
-        val ipv4Cd = context.getString(R.string.cd_ipv4_active)
+        val ipv4ChipCd = context.getString(
+            R.string.ctx_strip_cd_family,
+            context.getString(R.string.ctx_strip_family_ipv4),
+        )
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodes(hasContentDescription(ipv4Cd)).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasContentDescription(ipv4ChipCd)).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithContentDescription(ipv4Cd).assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(ContextStripTestTags.CHIP_DNS_FAMILY).assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(context.getString(R.string.ctx_sheet_link_network_settings))
+            .performScrollTo()
+            .performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText(context.getString(R.string.settings_section_network)).assertIsDisplayed()
     }
 
     @Test
-    fun appRoot_tappingDnsBadge_navigatesToSettings() {
+    fun appRoot_tappingDnsContextChip_navigatesToManageCustomDns() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val settingsRepo = SettingsRepository(context)
         runBlocking {
@@ -323,11 +339,19 @@ class DnsFamilyUiTest {
             }
         }
 
-        val dnsCd = context.getString(R.string.cd_dns_active, "1.0.0.1")
+        val dnsChipCd = context.getString(
+            R.string.ctx_strip_cd_dns,
+            context.getString(R.string.ctx_strip_dns_active, "1.0.0.1"),
+        )
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodes(hasContentDescription(dnsCd)).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasContentDescription(dnsChipCd)).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithContentDescription(dnsCd).assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(ContextStripTestTags.CHIP_CUSTOM_DNS).assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(context.getString(R.string.ctx_sheet_link_network_settings))
+            .performScrollTo()
+            .performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText(context.getString(R.string.settings_section_custom_dns))
@@ -335,11 +359,11 @@ class DnsFamilyUiTest {
     }
 
     @Test
-    fun appRoot_proxyBadge_requiresPacUrlAndNavigatesToSettings() {
+    fun appRoot_proxyContextChip_omittedOnUdpAndPresentOnHttpToolsAndNavigatesToManageProxy() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val settingsRepo = SettingsRepository(context)
         runBlocking {
-            settingsRepo.saveProxyConfig(ProxyConfig(enabled = true, pacUrl = ""))
+            settingsRepo.saveProxyConfig(ProxyConfig(enabled = false, pacUrl = ""))
         }
 
         composeRule.setContent {
@@ -348,46 +372,39 @@ class DnsFamilyUiTest {
             }
         }
 
-        composeRule.onNode(
-            hasText(context.getString(R.string.nav_more)) and
-                hasClickAction() and
-                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab),
-        ).performClick()
-        composeRule.waitForIdle()
+        // Proxy chip must be omitted on UDP/ICMP tools like NTP Check
+        composeRule.navigateToTool(context, AppScreen.NtpCheck)
+        composeRule.onNodeWithTag(ContextStripTestTags.CHIP_PROXY).assertDoesNotExist()
 
-        val googleTimeSyncLabel = context.getString(R.string.nav_google_time_sync)
-        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(googleTimeSyncLabel))
-        composeRule.onNodeWithText(googleTimeSyncLabel).performClick()
-        composeRule.waitForIdle()
-
-        val proxyCd = context.getString(R.string.cd_proxy_active)
-        composeRule.onNodeWithContentDescription(proxyCd).assertDoesNotExist()
+        // Proxy chip must appear on HTTP/TLS tools like Google Time Sync
+        composeRule.navigateToTool(context, AppScreen.GoogleTimeSync)
+        composeRule.onNodeWithTag(ContextStripTestTags.CHIP_PROXY).assertIsDisplayed()
 
         runBlocking {
             settingsRepo.saveProxyConfig(
                 ProxyConfig(enabled = true, pacUrl = "http://proxy.corp.com/proxy.pac"),
             )
         }
+        val activeProxyCd = context.getString(
+            R.string.ctx_strip_cd_proxy,
+            context.getString(R.string.ctx_strip_proxy_active),
+        )
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodes(hasContentDescription(proxyCd)).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasContentDescription(activeProxyCd)).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithContentDescription(proxyCd).assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(ContextStripTestTags.CHIP_PROXY).assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(context.getString(R.string.ctx_sheet_proxy_edit_link))
+            .performScrollTo()
+            .performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText(context.getString(R.string.settings_section_proxy))
             .assertIsDisplayed()
 
-        composeRule.onNode(
-            hasText(context.getString(R.string.nav_more)) and
-                hasClickAction() and
-                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab),
-        ).performClick()
-        composeRule.waitForIdle()
-
-        composeRule.onNode(hasScrollAction())
-            .performScrollToNode(hasText(context.getString(R.string.more_tools_show_mdm_configs)))
-        composeRule.onNodeWithText(context.getString(R.string.more_tools_show_mdm_configs))
-            .assertIsDisplayed()
+        composeRule.openToolsHome(context)
+        composeRule.onNodeWithTag(NavShellTestTags.TOOLS_HOME_LIST).assertIsDisplayed()
     }
 
     @Test

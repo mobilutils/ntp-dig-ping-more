@@ -34,8 +34,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,7 +60,55 @@ data class ToolTopBarActions(
     val historyCount: Int = 0,
     val onSavePresetClick: (() -> Unit)? = null,
     val isSavedAsPreset: Boolean = false,
+    val isPresetModified: Boolean = false,
+    val onShareClick: (() -> Unit)? = null,
 )
+
+/**
+ * Navigation-entry-scoped registry for hoisted [ToolTopBarActions].
+ *
+ * Keying registrations by the active `NavBackStackEntry.id` (or unique screen owner key) ensures
+ * an outgoing screen's `onDispose` during `NavHost` crossfade animations never clears the
+ * incoming destination's actions.
+ */
+class TopBarActionsRegistry {
+    private val entries = mutableStateMapOf<String, ToolTopBarActions>()
+
+    fun set(entryKey: String, actions: ToolTopBarActions) {
+        entries[entryKey] = actions
+    }
+
+    fun clear(entryKey: String) {
+        entries.remove(entryKey)
+    }
+
+    operator fun get(entryKey: String?): ToolTopBarActions? =
+        if (entryKey == null) null else entries[entryKey]
+}
+
+@Composable
+fun rememberTopBarActionsRegistry(): TopBarActionsRegistry =
+    remember { TopBarActionsRegistry() }
+
+val LocalTopBarActionsRegistry = staticCompositionLocalOf<TopBarActionsRegistry?> { null }
+val LocalNavEntryKey = staticCompositionLocalOf<String> { "default_nav_entry" }
+
+/**
+ * Hoists [actions] into `AppRoot`'s outer `TopAppBar` for the lifetime of the current composition.
+ */
+@Composable
+fun RegisterTopBarActions(actions: ToolTopBarActions) {
+    val registry = LocalTopBarActionsRegistry.current ?: return
+    val entryKey = LocalNavEntryKey.current
+    SideEffect {
+        registry.set(entryKey, actions)
+    }
+    DisposableEffect(registry, entryKey) {
+        onDispose {
+            registry.clear(entryKey)
+        }
+    }
+}
 
 /**
  * Test tags for the Wave 2B shared Tool-Screen Template Kit.

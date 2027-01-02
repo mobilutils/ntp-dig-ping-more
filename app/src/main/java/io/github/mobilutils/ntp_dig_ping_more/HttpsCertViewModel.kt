@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.time.LocalDateTime
@@ -176,6 +177,28 @@ class HttpsCertViewModel(
         // Clear results when the user edits the input
         if (_uiState.value !is HttpsCertUiState.Idle) reset()
         presetController.onFormChanged()
+    }
+
+    fun applyNavigationTarget(target: String?, autoRun: Boolean) {
+        val clean = target?.trim()?.takeIf { it.isNotEmpty() }
+        if (clean == null && !autoRun) return
+        viewModelScope.launch {
+            presetController.awaitInitialHydration()
+            presetRepository?.awaitReadyForMdmDefaults()
+            yield()
+            if (clean != null) {
+                val split = HttpsCertTargetSplitter.split(clean, _port.value)
+                if (split.host.isNotEmpty()) {
+                    onHostChange(split.host)
+                }
+                if (split.port != _port.value) {
+                    onPortChange(split.port)
+                }
+            }
+            if (autoRun) {
+                fetchCert()
+            }
+        }
     }
 
     fun onPortChange(value: String) {

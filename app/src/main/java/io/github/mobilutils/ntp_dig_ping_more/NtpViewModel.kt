@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.time.LocalDateTime
@@ -160,6 +161,32 @@ class SimpleNtpViewModel(
     fun onServerAddressChange(newValue: String) {
         _uiState.value = _uiState.value.copy(serverAddress = newValue, result = null)
         presetController.onFormChanged()
+    }
+
+    /**
+     * Applies optional route navigation arguments (`?target={target}&autoRun={autoRun}`)
+     * after initial preset/MDM hydration completes.
+     */
+    fun applyNavigationTarget(target: String?, autoRun: Boolean) {
+        val clean = target?.trim()?.takeIf { it.isNotEmpty() }
+        if (clean == null && !autoRun) return
+        viewModelScope.launch {
+            presetController.awaitInitialHydration()
+            presetRepository?.awaitReadyForMdmDefaults()
+            yield()
+            if (clean != null) {
+                val split = NtpTargetSplitter.split(clean, _uiState.value.port)
+                if (split.host.isNotEmpty()) {
+                    onServerAddressChange(split.host)
+                }
+                if (split.port != _uiState.value.port) {
+                    onPortChange(split.port)
+                }
+            }
+            if (autoRun) {
+                checkReachability()
+            }
+        }
     }
 
     /** Called whenever the user edits the port text field. */

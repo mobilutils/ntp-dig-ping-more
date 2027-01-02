@@ -89,7 +89,16 @@ fun GoogleTimeSyncScreen(
     vm: GoogleTimeSyncViewModel = viewModel(
         factory = GoogleTimeSyncViewModel.factory(LocalContext.current)
     ),
+    autoRun: Boolean = false,
+    navEntryId: String? = null,
 ) {
+    ConsumeNavLaunchArgsOnce(
+        navEntryId = navEntryId,
+        hasLaunchPayload = autoRun,
+    ) {
+        vm.syncTime()
+    }
+
     val screenState      by vm.uiState.collectAsState()
     val url              by vm.url.collectAsState()
     val syncState         = screenState.syncState
