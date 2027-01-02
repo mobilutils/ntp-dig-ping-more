@@ -104,7 +104,7 @@
     <!-- ══════════════════════════════════════════════════════════════ -->
     <!-- Ping screen                                                    -->
     <!-- ══════════════════════════════════════════════════════════════ -->
-    <string name="ping_btn_start">Ping</string>
+    <string name="ping_btn_start">Lancer Ping</string>
     <string name="ping_status_all_success">Tous les paquets reçus</string>
     <string name="ping_status_partial">Perte partielle de paquets</string>
     <string name="ping_status_all_failed">Aucune réponse reçue</string>
@@ -1284,5 +1284,52 @@
     <string name="dig_next_check_cert">Vérifier le certificat</string>
     <string name="dig_share_subject">DIG %1$s</string>
     <string name="dig_history_sheet_title">Historique DIG</string>
+
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <!-- Wave 4.2 — Ping Screen Redesign                                -->
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <string name="ping_live_progress_caption">Envoyés %1$d · Perte %2$.1f%%</string>
+    <string name="ping_idle_placeholder_title">Les résultats s\'affichent ici : perte, latence, IP résolue.</string>
+    <string name="ping_idle_placeholder_tip">Astuce : lancez un hôte depuis la recherche Outils, ou utilisez les étapes suivantes depuis DIG / Curl.</string>
+    <string name="ping_verdict_reachable">Joignable</string>
+    <string name="ping_verdict_partial">Partiellement joignable</string>
+    <string name="ping_verdict_no_reply">Aucune réponse</string>
+    <string name="ping_verdict_waiting">En attente de réponse</string>
+    <string name="ping_verdict_live_suffix">%1$s · en direct</string>
+    <string name="ping_verdict_timed_out">Délai dépassé</string>
+    <string name="ping_verdict_dns_failure">Résolution impossible</string>
+    <string name="ping_verdict_no_aaaa">Aucun enregistrement AAAA</string>
+    <string name="ping_verdict_no_a">Aucun enregistrement A</string>
+    <string name="ping_verdict_no_ipv6">Aucun réseau IPv6</string>
+    <string name="ping_verdict_no_ipv4">Aucun réseau IPv4</string>
+    <string name="ping_verdict_invalid_host">Hôte invalide</string>
+    <string name="ping_metric_sent_received">Envoyés / Reçus</string>
+    <string name="ping_metric_loss">Perte</string>
+    <string name="ping_metric_rtt">Min / Moy / Max</string>
+    <string name="ping_metric_resolved_ip">IP résolue</string>
+    <string name="ping_metric_family">Famille d\'adresses</string>
+    <string name="ping_metric_resolver">Résolveur</string>
+    <string name="ping_family_ipv6">IPv6</string>
+    <string name="ping_family_ipv4">IPv4</string>
+    <string name="ping_family_auto">Auto (IPv4)</string>
+    <string name="ping_resolver_custom">%1$s (DNS personnalisé)</string>
+    <string name="ping_resolver_system">Résolveur système</string>
+    <string name="ping_fix_check_dig">Vérifier les enregistrements DNS dans DIG</string>
+    <string name="ping_fix_switch_auto_ipv4">Passer en IPv4 / Auto</string>
+    <string name="ping_fix_switch_auto">Passer en Auto</string>
+    <string name="ping_fix_adjust_timeout">Ajuster le délai d\'expiration</string>
+    <string name="ping_view_summary">Résumé</string>
+    <string name="ping_view_raw">Sortie ping brute</string>
+    <string name="ping_detail_packets_title">Détail des paquets</string>
+    <string name="ping_detail_rtt_title">Latence (RTT)</string>
+    <string name="ping_detail_received">Reçus : %1$d</string>
+    <string name="ping_raw_copy_btn">Copier</string>
+    <string name="ping_next_traceroute">Traceroute</string>
+    <string name="ping_next_dig">DIG</string>
+    <string name="ping_next_curl">Curl https://%1$s</string>
+    <string name="ping_next_https_cert">Certificat HTTPS</string>
+    <string name="ping_share_subject">Ping %1$s</string>
+    <string name="ping_history_sheet_title">Historique Ping</string>
+    <string name="ping_history_summary_line">%1$s · %2$s</string>
 
 </resources>

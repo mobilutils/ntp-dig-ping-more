@@ -384,4 +384,78 @@ class PingViewModelLifecycleTest {
         assertFalse(vm.uiState.value.isRunning)
         assertTrue(vm.uiState.value.outputLines.isEmpty())
     }
+
+    @Test
+    fun `startPing extracts resolvedIp from ping header line and increments lastRunId`() = runTest {
+        val output = listOf(
+            "PING example.com (93.184.216.34) 56(84) bytes of data.",
+            "64 bytes from 93.184.216.34: icmp_seq=1 ttl=56 time=11.4 ms",
+        ).joinToString("\n", postfix = "\n")
+
+        val repo = PingRepository(
+            processStarter = {
+                FakeProcess(ByteArrayInputStream(output.toByteArray(Charsets.UTF_8))).also {
+                    it.completeNormally()
+                }
+            },
+        )
+        val vm = PingViewModel(
+            historyStore = fakeHistoryStore(),
+            settingsRepository = fakeSettingsRepository(),
+            ioDispatcher = testDispatcher,
+            pingRepository = repo,
+        )
+        advanceUntilIdle()
+
+        assertEquals(0, vm.uiState.value.lastRunId)
+        vm.onHostChange("example.com")
+        vm.startPing()
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertEquals("example.com", state.activeHost)
+        assertEquals("93.184.216.34", state.resolvedIp)
+        assertEquals(1, state.lastRunId)
+        assertEquals(null, state.errorKind)
+    }
+
+    @Test
+    fun `applyNavigationTarget extracts host from URL and auto-runs when requested`() = runTest {
+        val output = listOf(
+            "PING example.org (93.184.215.14) 56(84) bytes of data.",
+            "64 bytes from 93.184.215.14: icmp_seq=1 ttl=56 time=18.2 ms",
+        ).joinToString("\n", postfix = "\n")
+
+        var capturedArgs: List<String>? = null
+        val repo = PingRepository(
+            processStarter = { args ->
+                capturedArgs = args
+                FakeProcess(ByteArrayInputStream(output.toByteArray(Charsets.UTF_8))).also {
+                    it.completeNormally()
+                }
+            },
+        )
+        val vm = PingViewModel(
+            historyStore = fakeHistoryStore(),
+            settingsRepository = fakeSettingsRepository(),
+            ioDispatcher = testDispatcher,
+            pingRepository = repo,
+        )
+        advanceUntilIdle()
+
+        // Without autoRun: only updates host
+        vm.applyNavigationTarget("https://example.org:8443/status?check=1", autoRun = false)
+        advanceUntilIdle()
+        assertEquals("example.org", vm.uiState.value.host)
+        assertEquals(null, capturedArgs)
+        assertEquals(0, vm.uiState.value.lastRunId)
+
+        // With autoRun: extracts host and runs ping
+        vm.applyNavigationTarget("https://example.org/health", autoRun = true)
+        advanceUntilIdle()
+        assertEquals("example.org", vm.uiState.value.host)
+        assertEquals(listOf("ping", "-c", "100", "--", "example.org"), capturedArgs)
+        assertEquals("93.184.215.14", vm.uiState.value.resolvedIp)
+        assertEquals(1, vm.uiState.value.lastRunId)
+    }
 }
